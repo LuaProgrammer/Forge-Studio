@@ -12,7 +12,7 @@ import { View } from '../view/viewport';
 
 export function initDrop() {
   const dz = $('#dropzone'); let n = 0;
-  addEventListener('dragenter', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { n++; dz.style.display = 'flex'; dz.textContent = S.mode === 'sheet' ? 'Drop PNG frames to build a sheet' : 'Drop images, SVGs or a project file'; } });
+  addEventListener('dragenter', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { n++; dz.style.display = 'flex'; dz.textContent = S.mode === 'sheet' ? 'Drop PNG frames to build a sheet' : 'Drop images, SVGs, VectorForge drawings or a project file'; } });
   addEventListener('dragleave', () => { if (--n <= 0) { n = 0; dz.style.display = 'none'; } });
   addEventListener('dragover', e => e.preventDefault());
   addEventListener('drop', e => {

@@ -28,6 +28,7 @@ export const PD = {
   fill: { label: 'Fill', type: 'paint', def: { type: 'solid', color: [255, 255, 255, 1], stops: [[0, [255, 255, 255, 1]], [1, [0, 0, 0, 1]]], angle: 90 } },
   stroke: { label: 'Stroke', type: 'paint', def: { type: 'none', color: [0, 0, 0, 1], stops: [[0, [255, 255, 255, 1]], [1, [0, 0, 0, 1]]], angle: 90 } },
   strokeWidth: { label: 'Width', type: 'num', def: 4, min: 0 },
+  dashOffset: { label: 'Dash offset', type: 'num', def: 0 },
   trimStart: { label: 'Trim start', type: 'num', def: 0, min: 0, max: 100, unit: '%' },
   trimEnd: { label: 'Trim end', type: 'num', def: 100, min: 0, max: 100, unit: '%' },
   trimOffset: { label: 'Trim offset', type: 'num', def: 0, unit: '°' },
@@ -49,13 +50,30 @@ export const KIND_PROPS: Record<string, string[]> = {
 };
 export const TRANSFORM = ['anchor', 'position', 'scale', 'rotation', 'opacity'];
 export const TEXT_ANIM = ['taStart', 'taEnd', 'taOffset', 'taOpacity', 'taPos', 'taScale', 'taRot'];
-export const STYLE = ['fill', 'stroke', 'strokeWidth', 'trimStart', 'trimEnd', 'trimOffset'];
+export const STYLE = ['fill', 'stroke', 'strokeWidth', 'dashOffset', 'trimStart', 'trimEnd', 'trimOffset'];
+/** Extra fills and strokes (see paints.ts) have numbered properties: give each its definition when it first appears. */
+export function ensurePaintDef(name: string) {
+  const m = !PD[name] && /^(fill|stroke|strokeWidth)(\d+)$/.exec(name);
+  if (m) PD[name] = { ...PD[m[1]], label: m[1] === 'fill' ? `Fill ${m[2]}` : m[1] === 'stroke' ? `Stroke ${m[2]}` : `Width ${m[2]}` };
+  return PD[name];
+}
+function paintNames(L) {
+  const out: string[] = [];
+  for (const x of L.fills || []) out.push(`fill${x.id}`);
+  for (const x of L.strokes || []) out.push(`stroke${x.id}`, `strokeWidth${x.id}`);
+  out.forEach(ensurePaintDef);
+  return out;
+}
 export function layerPropNames(L) {
   const kp = KIND_PROPS[L.type === 'shape' ? L.kind : L.type] || [];
-  const st = L.type === 'image' || L.type === 'null' || L.type === 'particles' ? [] : L.type === 'text' ? ['fill', 'stroke', 'strokeWidth', ...(L.textAnim ? TEXT_ANIM : [])] : STYLE;
+  const st = L.type === 'image' || L.type === 'null' || L.type === 'particles' ? [] : L.type === 'text' ? ['fill', 'stroke', 'strokeWidth', ...paintNames(L), ...(L.textAnim ? TEXT_ANIM : [])] : [...STYLE, ...paintNames(L)];
   return [...TRANSFORM, ...kp, ...st, ...extraPropNames(L)];
 }
-export const BLENDS = { normal: 'source-over', add: 'lighter', screen: 'screen', multiply: 'multiply', overlay: 'overlay' };
+export const BLENDS = {
+  normal: 'source-over', add: 'lighter', screen: 'screen', multiply: 'multiply', overlay: 'overlay', darken: 'darken', lighten: 'lighten',
+  'color-dodge': 'color-dodge', 'color-burn': 'color-burn', 'hard-light': 'hard-light', 'soft-light': 'soft-light', difference: 'difference',
+  exclusion: 'exclusion', hue: 'hue', saturation: 'saturation', color: 'color', luminosity: 'luminosity',
+};
 /* ================= effects, repeater, motion helpers, particles ================= */
 Object.assign(PD, {
   // effects

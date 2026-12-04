@@ -1,5 +1,5 @@
 import { evalPropBase } from './interp';
-import { PD } from './schema';
+import { PD, ensurePaintDef } from './schema';
 import { lerp } from '../util';
 
 
@@ -17,7 +17,7 @@ export function wiggleAt(seed, freq, t) { return (noise1(seed, t * freq) * 0.75 
 export function evalProp(L, name, t) {
   const mods = L.mods && L.mods[name];
   if (!mods || !mods.length) return evalPropBase(L, name, t);
-  const def = PD[name]; let tt = t;
+  const def = PD[name] || ensurePaintDef(name); let tt = t;
   for (const m of mods) {
     if (m.off) continue;
     if (m.type === 'steps') { const f = Math.max(0.5, m.fps || 8); tt = Math.floor(tt * f + 1e-6) / f; }

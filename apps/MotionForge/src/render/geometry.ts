@@ -1,4 +1,4 @@
-import { expandCorners } from '../core/geometry/corners';
+import { cornerStyleIndex, expandCorners } from '../core/geometry/corners';
 import { V, subsBounds } from '../core/geometry/path';
 import { KAPPA, ellipsePath, polyPoints, starPoints, wavePath } from '../core/geometry/shape-gen';
 import { evalLayer } from '../core/model/interp';
@@ -36,7 +36,8 @@ export function cornerRadius(L, ev, i) { const c = ev.cornerR; return c && c.len
 /* smooth path through points (Catmull-Rom → cubic) */
 export function catmull(pts) { const n = pts.length; return pts.map((q, i) => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)]; const tx = (b[0] - a[0]) / 6, ty = (b[1] - a[1]) / 6; return V(q[0], q[1], i ? -tx : 0, i ? -ty : 0, i < n - 1 ? tx : 0, i < n - 1 ? ty : 0); }); }
 export function shapeNodes(L, ev) {
-  const R = (pts, rf) => ({ c: true, p: pts.map((q, i) => { const v = V(q[0], q[1]); v[6] = rf(i); return v; }) });
+  const cs = cornerStyleIndex(L.cornerStyle);
+  const R = (pts, rf) => ({ c: true, p: pts.map((q, i) => { const v = V(q[0], q[1]); v[6] = rf(i); if (cs) v[7] = cs; return v; }) });
   switch (L.kind) {
     case 'rect': { const w = ev.size[0] / 2, hh = ev.size[1] / 2; return [R([[-w, -hh], [w, -hh], [w, hh], [-w, hh]], i => Math.max(0, Math.min(cornerRadius(L, ev, i), w, hh)))]; }
     case 'ellipse': return [ellipsePath(ev.size[0], ev.size[1])];
@@ -76,7 +77,7 @@ export function textFont(L, ev) { return `${L.italic ? 'italic ' : ''}${L.weight
 export function textLayout(L, ev) {
   measureCtx.font = textFont(L, ev);
   try { measureCtx.letterSpacing = (ev.tracking || 0) + 'px'; } catch (e) { }
-  const lines = String(L.text ?? '').split('\n'), lh = ev.fontSize * 1.2;
+  const lines = String(L.text ?? '').split('\n'), lh = ev.fontSize * (L.lineHeight || 1.2);
   const ws = lines.map(s => measureCtx.measureText(s).width), W = Math.max(1, ...ws), H = lines.length * lh;
   return { lines, ws, lh, W, H, x: L.align === 'left' ? 0 : L.align === 'right' ? -W : -W / 2, y: -H / 2 };
 }

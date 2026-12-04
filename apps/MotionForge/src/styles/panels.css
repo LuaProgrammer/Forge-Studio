@@ -29,6 +29,19 @@
 .seg div+div{border-left:1px solid var(--line)}
 .seg div.on{background:var(--accent);color:#fff}
 .gbar{height:16px;border-radius:2px;border:1px solid var(--line);margin:4px 0 6px;position:relative}
+.gradbar{position:relative;margin:4px 6px 4px;padding-bottom:15px;cursor:copy}
+.gradbar .gbar{margin:0}
+.gstops{position:absolute;left:0;right:0;bottom:0;height:14px}
+.gstop{position:absolute;top:0;width:12px;height:13px;margin-left:-6px;border:1px solid var(--text);border-radius:2px;padding:1px;cursor:grab;background:var(--line)}
+.gstop i{display:block;width:100%;height:100%;border-radius:1px}
+.gstop.away{opacity:.35}
+.paintx{display:flex;align-items:center;gap:4px;margin:8px 0 2px;padding:4px 0 0 40px;border-top:1px solid var(--line)}
+.paintx b{flex:1;font-weight:600}
+.paintx .ibtn{width:20px;height:20px}
+.paintx.off b{color:var(--dim)}
+.cgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:4px 0 2px 40px}
+.cgrid label{display:flex;flex-direction:column;gap:1px;color:var(--dim);font-size:10px;min-width:0}
+.cgrid input.num{width:100%;min-width:0}
 .stoprow{display:flex;align-items:center;gap:5px;margin:3px 0}
 .stoprow .inp[type=number]{width:46px}
 /* curve editor */

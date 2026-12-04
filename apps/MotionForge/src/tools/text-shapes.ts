@@ -1,6 +1,7 @@
 import { V } from '../core/geometry/path';
 import { commit } from '../core/history';
 import { evalLayer } from '../core/model/interp';
+import { copyPaints } from '../core/model/paints';
 import { P, newLayer } from '../core/model/project';
 import { TRANSFORM } from '../core/model/schema';
 import { deep, h, uid } from '../core/util';
@@ -45,10 +46,9 @@ export async function textToShapes(L, mode = 'letters') {
   for (const n of TRANSFORM) grp.props[n] = deep(L.props[n]);
   const made: any[] = [];
   const mk = (name, subs) => {
-    const c = centerPath(subs), NL = newLayer('path', { name, parent: grp.id, join: 'round', cap: 'round', strokeOver: L.strokeOver });
+    const c = centerPath(subs), NL = newLayer('path', { name, parent: grp.id, join: 'round', cap: 'round' });
     NL.props.path = { v: subs }; NL.props.position = { v: [Math.round(c[0] * 100) / 100, Math.round(c[1] * 100) / 100] };
-    for (const n of ['fill', 'stroke', 'strokeWidth']) NL.props[n] = deep(L.props[n]);
-    for (const n of ['fill', 'stroke', 'strokeWidth']) if (NL.props[n].k) NL.props[n].k.forEach(k => k.id = uid('k'));
+    copyPaints(L, NL, () => uid('k'));
     made.push(NL);
   };
   if (mode === 'single') mk(L.name || 'Text', letters.flatMap(l => l.subs)); else letters.forEach(l => mk(l.ch, l.subs));

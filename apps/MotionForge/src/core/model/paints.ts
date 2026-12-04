@@ -1,0 +1,96 @@
+// Several fills and strokes on one layer, as in VectorForge. The main ones are the properties 'fill', 'stroke' and
+// 'strokeWidth'; each extra one is listed on the layer (L.fills / L.strokes) with a number, and has its own animatable
+// properties: fill2, stroke2, strokeWidth2…
+import { deep } from '../util';
+import { ensurePaintDef, PD } from './schema';
+
+export type PaintKind = 'fill' | 'stroke';
+export type StrokeAlign = 'center' | 'inside' | 'outside';
+/** An extra fill or stroke. Unset stroke settings follow the layer's own. */
+export interface ExtraPaint { id: number; hidden?: boolean; align?: StrokeAlign; cap?: string; join?: string; miter?: number; dash?: number[]; under?: boolean }
+
+export const listKey = (kind: PaintKind) => (kind === 'fill' ? 'fills' : 'strokes');
+export const extras = (L: any, kind: PaintKind): ExtraPaint[] => L[listKey(kind)] || [];
+export const paintProp = (kind: PaintKind, id?: number) => (id ? `${kind}${id}` : kind);
+export const widthProp = (id?: number) => (id ? `strokeWidth${id}` : 'strokeWidth');
+export const hasPaints = (L: any) => L.type === 'shape' || L.type === 'path' || L.type === 'text';
+
+/** Add a fill or stroke over the others; it starts from the main one's settings. Returns it. */
+export function addPaint(L: any, kind: PaintKind, value?: any, width?: number): ExtraPaint {
+  const list = [...extras(L, kind)];
+  const id = Math.max(1, ...list.map((x) => x.id)) + 1;
+  const x: ExtraPaint = { id };
+  L[listKey(kind)] = [...list, x];
+  const name = paintProp(kind, id);
+  ensurePaintDef(name);
+  L.props[name] = { v: value ? deep(value) : { ...deep(PD[kind].def), type: 'solid', color: kind === 'fill' ? [255, 255, 255, 0.35] : [0, 0, 0, 1] } };
+  if (kind === 'stroke') {
+    ensurePaintDef(widthProp(id));
+    L.props[widthProp(id)] = { v: width ?? Math.max(1, Math.round((L.props.strokeWidth?.v ?? 4) / 2)) };
+  }
+  return x;
+}
+
+export function removePaint(L: any, kind: PaintKind, id: number) {
+  L[listKey(kind)] = extras(L, kind).filter((x) => x.id !== id);
+  if (!L[listKey(kind)].length) delete L[listKey(kind)];
+  for (const n of kind === 'fill' ? [paintProp(kind, id)] : [paintProp(kind, id), widthProp(id)]) { delete L.props[n]; if (L.mods) delete L.mods[n]; }
+}
+
+/** Move an extra paint up (+1, drawn later) or down (-1) among the extras. */
+export function movePaint(L: any, kind: PaintKind, id: number, d: number) {
+  const list = [...extras(L, kind)], i = list.findIndex((x) => x.id === id), j = i + d;
+  if (i < 0 || j < 0 || j >= list.length) return false;
+  [list[i], list[j]] = [list[j], list[i]];
+  L[listKey(kind)] = list;
+  return true;
+}
+
+export interface Fill { paint: any; id?: number }
+export interface Stroke extends Fill { width: number; align: StrokeAlign; cap: CanvasLineCap; join: CanvasLineJoin; miter: number; dash: number[]; under: boolean }
+
+/** The visible fills at an evaluated moment, bottom first. */
+export function fillsOf(L: any, ev: any): Fill[] {
+  return [{ paint: ev.fill } as Fill, ...extras(L, 'fill').filter((x) => !x.hidden).map((x) => ({ paint: ev[paintProp('fill', x.id)], id: x.id }))]
+    .filter((f) => f.paint && f.paint.type !== 'none');
+}
+
+/** The visible strokes at an evaluated moment, bottom first, each with all its settings. */
+export function strokesOf(L: any, ev: any): Stroke[] {
+  const main = {
+    align: (L.strokeAlign || 'center') as StrokeAlign, cap: (L.cap || 'round') as CanvasLineCap, join: (L.join || 'round') as CanvasLineJoin,
+    miter: L.miter || 4, dash: (L.dash || []) as number[], under: L.strokeOver === false,
+  };
+  const list: Stroke[] = [{ ...main, paint: ev.stroke, width: ev.strokeWidth }];
+  for (const x of extras(L, 'stroke')) {
+    if (x.hidden) continue;
+    list.push({
+      id: x.id, paint: ev[paintProp('stroke', x.id)], width: ev[widthProp(x.id)],
+      align: x.align ?? main.align, cap: (x.cap ?? main.cap) as CanvasLineCap, join: (x.join ?? main.join) as CanvasLineJoin,
+      miter: x.miter ?? main.miter, dash: x.dash ?? main.dash, under: x.under ?? main.under,
+    });
+  }
+  return list.filter((s) => s.paint && s.paint.type !== 'none' && s.width > 0);
+}
+
+/** "12 6" or "12, 6" as a dash pattern; an empty or all-zero one is solid. */
+export function parseDash(text: string): number[] {
+  const d = String(text).split(/[\s,]+/).filter(Boolean).map(Number).filter((n) => isFinite(n) && n >= 0).slice(0, 12);
+  return d.some((n) => n > 0) ? d : [];
+}
+
+/** Copy every fill and stroke (extra ones and their settings too) from one layer to another. */
+export function copyPaints(from: any, to: any, newKeyId: () => string) {
+  const names = ['fill', 'stroke', 'strokeWidth', 'dashOffset'];
+  for (const k of ['fills', 'strokes'] as const) {
+    if (!from[k]) continue;
+    to[k] = deep(from[k]);
+    for (const x of from[k]) names.push(...(k === 'fills' ? [paintProp('fill', x.id)] : [paintProp('stroke', x.id), widthProp(x.id)]));
+  }
+  for (const k of ['cap', 'join', 'miter', 'strokeAlign', 'dash', 'strokeOver']) if (from[k] !== undefined) to[k] = deep(from[k]);
+  for (const n of names) {
+    if (!from.props[n]) continue;
+    to.props[n] = deep(from.props[n]);
+    if (to.props[n].k) for (const k of to.props[n].k) k.id = newKeyId();
+  }
+}

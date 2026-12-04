@@ -1,10 +1,12 @@
+import { setTool } from '../core/layer-ops';
+import { pointsFor, setPointsFor } from '../tools/shape-size';
 import { Play } from '../anim/playback';
 import { KeyMap, Keys, typing } from './keymap';
 import { Docs } from '../core/documents';
 import { $ } from '../core/util';
 import { S, selLayer } from '../state/app-state';
 import { NodeBar } from '../tools/node-bar';
-import { Nodes, exitNodeEdit } from '../tools/node-editor';
+import { Nodes, exitNodeEdit, nodeKey } from '../tools/node-editor';
 import { Builder } from '../tools/shape-builder';
 import { TextEdit } from '../tools/text-edit';
 import { ColorPop } from '../ui/components/color-popup';
@@ -25,14 +27,19 @@ addEventListener('keydown', e => {
   if (S.mode === 'animate') {
     // context keys that always behave the same
     if (Builder.st) { if (k === 'Enter') { e.preventDefault(); Builder.apply(); return; } if (k === 'Escape') { e.preventDefault(); Builder.cancel(); return; } }
+    // While dragging out a polygon or star, ↑ / ↓ change its sides or points.
+    if (View.drag?.type === 'shape' && (k === 'ArrowUp' || k === 'ArrowDown') && pointsFor(S.shapeKind)) {
+      e.preventDefault(); setPointsFor(S.shapeKind, pointsFor(S.shapeKind) + (k === 'ArrowUp' ? 1 : -1)); View.shapeDrag(View.drag); return;
+    }
     if (S.pen) {
       if (k === 'Backspace' || k === 'Delete') { e.preventDefault(); View.penBackspace(); return; }
-      if (k === 'Escape' || k === 'Enter') { e.preventDefault(); View.finishPen(); View.request(); UI.status(); return; }
+      if (k === 'Escape' || k === 'Enter') { e.preventDefault(); View.finishPen(); if (k === 'Escape') setTool('select'); View.request(); UI.status(); return; }
     }
     if (S.tool === 'node') {
       if (k === 'Escape') { if (S.selVerts.size) { S.selVerts.clear(); View.request(); NodeBar.update(); } else exitNodeEdit(); return; }
       if (k === 'Enter') { exitNodeEdit(); return; }
       if (mod && k.toLowerCase() === 'a' && nodeL) { e.preventDefault(); Nodes.selectAll(nodeL); return; }
+      if (nodeL && nodeKey(nodeL, e)) { e.preventDefault(); return; }
       if (nodeL && S.selVerts.size && k.startsWith('Arrow') && !mod) { e.preventDefault(); const st = e.shiftKey ? 10 : 1; Nodes.nudge(nodeL, k === 'ArrowLeft' ? -st : k === 'ArrowRight' ? st : 0, k === 'ArrowUp' ? -st : k === 'ArrowDown' ? st : 0); return; }
     }
     if (k === 'Escape') { EaseUI.closePopover(); S.selKeys.clear(); UI.live(); return; }

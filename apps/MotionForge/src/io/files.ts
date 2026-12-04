@@ -5,8 +5,8 @@ import { native } from './neutralino';
 export interface FileKind { name: string; ext: string[]; mime: string }
 export const KINDS = {
   project: { name: 'MotionForge project', ext: ['mfproj'], mime: 'application/json' },
-  openable: { name: 'MotionForge projects, SVGs and images', ext: ['mfproj', 'json', 'svg', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'], mime: 'application/octet-stream' },
-  importable: { name: 'Images, SVGs and projects', ext: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg', 'mfproj', 'json'], mime: 'application/octet-stream' },
+  openable: { name: 'MotionForge and VectorForge projects, SVGs and images', ext: ['mfproj', 'vforge', 'json', 'svg', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'], mime: 'application/octet-stream' },
+  importable: { name: 'Images, SVGs, VectorForge drawings and projects', ext: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg', 'vforge', 'mfproj', 'json'], mime: 'application/octet-stream' },
   images: { name: 'Images', ext: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'], mime: 'image/png' },
   pictures: { name: 'Images and SVGs', ext: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg'], mime: 'image/png' },
   fonts: { name: 'Fonts', ext: ['ttf', 'otf', 'woff'], mime: 'font/ttf' },
@@ -15,7 +15,7 @@ export const KINDS = {
   lua: { name: 'Luau script', ext: ['lua', 'luau'], mime: 'text/plain' },
 } satisfies Record<string, FileKind>;
 
-const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', bmp: 'image/bmp', svg: 'image/svg+xml', mfproj: 'application/json', json: 'application/json' };
+const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', bmp: 'image/bmp', svg: 'image/svg+xml', mfproj: 'application/json', vforge: 'application/json', json: 'application/json' };
 export const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 const joinPath = (dir: string, name: string) => dir.replace(/[\\/]+$/, '') + '\\' + name;
 const toFile = (data: ArrayBuffer, path: string) => new File([data], baseName(path), { type: MIME[path.split('.').pop()?.toLowerCase() ?? ''] ?? '' });

@@ -5,11 +5,13 @@ import { evalLayer, isAnimated } from '../core/model/interp';
 import { evalProp } from '../core/model/motion';
 import { KIND_PROPS } from '../core/model/schema';
 import { clamp, deep, fmtNum } from '../core/util';
+import { isCornerNode } from '../ui/properties/corners';
 import { hasHandles, layerWorld, shapeToPath } from '../render/geometry';
 import { hitLayer } from '../render/hit';
 import { S, layerById } from '../state/app-state';
 import { Prefs } from '../state/prefs';
-import { NodeBar, insertVertexAll, mapPathValues } from './node-bar';
+import { NodeBar, deleteSelVerts, insertVertexAll, mapPathValues } from './node-bar';
+import { breakNodes, deleteSegments, joinSelected, joinWithSegment } from './path-ops';
 import { toast } from '../ui/components/toast';
 import { Props } from '../ui/properties/panel';
 import { UI } from '../ui/ui';
@@ -18,6 +20,22 @@ import { View, shiftAxis } from '../view/viewport';
 
 
 /* ================= node editor ================= */
+/** The Node tool's keys, the same as in VectorForge (and Inkscape). True when the key did something. */
+export function nodeKey(L, e: KeyboardEvent) {
+  const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
+  if (mod) return false;
+  const shift: Record<string, () => void> = {
+    c: () => Nodes.setType(L, 'corner'), s: () => Nodes.setType(L, 'smooth'), y: () => Nodes.setType(L, 'symmetric'), a: () => Nodes.setType(L, 'auto'),
+    l: () => Nodes.segType(L, 'line'), u: () => Nodes.segType(L, 'curve'), j: () => { joinSelected(L); NodeBar.update(); }, b: () => { breakNodes(L); NodeBar.update(); },
+  };
+  const alt: Record<string, () => void> = { j: () => { joinWithSegment(L); NodeBar.update(); }, b: () => { deleteSegments(L); NodeBar.update(); } };
+  const code = e.code.startsWith('Key') ? e.code.slice(3).toLowerCase() : k;
+  if (e.altKey && !e.shiftKey && alt[code]) { alt[code](); return true; }
+  if (e.shiftKey && !e.altKey && shift[k] && S.selVerts.size) { shift[k](); return true; }
+  if (e.key === 'Insert' || e.key === '+') { Nodes.insertSelected(L); return true; }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && S.selVerts.size) { deleteSelVerts(L); commit('Delete nodes'); UI.live(); NodeBar.update(); return true; }
+  return false;
+}
 export function enterNodeEdit(L) {
   if (!L) { toast('Select a path or shape first'); return; }
   if (L.type === 'text') { toast('Text has no nodes — use Layer › Text to shapes first'); return; }
@@ -33,9 +51,11 @@ export const Nodes = {
   showHandlesFor(si, vi, sub) { const n = sub.p.length; return S.selVerts.has(si + ':' + vi) || S.selVerts.has(si + ':' + ((vi + 1) % n)) || S.selVerts.has(si + ':' + ((vi - 1 + n) % n)); },
   /* corner radius handle for a selected corner node: returns {pos(screen), dir, k} */
   cornerInfo(sub, vi, T) {
-    const p = sub.p, n = p.length, v = p[vi]; if (hasHandles(v)) return null; if (!sub.c && (vi === 0 || vi === n - 1)) return null; if (n < 3) return null;
+    const p = sub.p, n = p.length, v = p[vi]; if (!isCornerNode(sub, vi)) return null;
     const A = p[(vi - 1 + n) % n], B = p[(vi + 1) % n];
-    const s = T(v[0], v[1]), sa = T(A[0] + (A[4] || 0), A[1] + (A[5] || 0)), sb = T(B[0] + (B[2] || 0), B[1] + (B[3] || 0));
+    const s = T(v[0], v[1]);
+    // Where the outline leaves the corner: along its own handle, or toward the neighbor's.
+    const sa = v[2] || v[3] ? T(v[0] + v[2], v[1] + v[3]) : T(A[0] + (A[4] || 0), A[1] + (A[5] || 0)), sb = v[4] || v[5] ? T(v[0] + v[4], v[1] + v[5]) : T(B[0] + (B[2] || 0), B[1] + (B[3] || 0));
     let ax = sa[0] - s[0], ay = sa[1] - s[1], bx = sb[0] - s[0], by = sb[1] - s[1]; const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by); if (la < 1 || lb < 1) return null;
     ax /= la; ay /= la; bx /= lb; by /= lb; let mx = ax + bx, my = ay + by; const ml = Math.hypot(mx, my); if (ml < 1e-3) return null; mx /= ml; my /= ml;
     const theta = Math.acos(clamp(ax * bx + ay * by, -1, 1)), k = 1 / Math.sin(theta / 2) - 1;
@@ -152,7 +172,7 @@ export const Nodes = {
       const L = D.L, ci = D.hv.ci, M = layerWorld(L, S.t), sc = Math.hypot(M.a, M.b) * S.zoom;
       const s = (p.sx - ci.s[0]) * ci.dir[0] + (p.sy - ci.s[1]) * ci.dir[1];
       const r = Math.max(0, Math.round(s / Math.max(1e-6, ci.k) / sc * 10) / 10);
-      const path = deep(D.path0); for (const k of S.selVerts) { const [si, vi] = k.split(':').map(Number); const v = path[si] && path[si].p[vi]; if (v && !hasHandles(v)) v[6] = r; }
+      const path = deep(D.path0); for (const k of S.selVerts) { const [si, vi] = k.split(':').map(Number); const v = path[si] && path[si].p[vi]; if (v && isCornerNode(path[si], vi)) v[6] = r; }
       setValue(L, 'path', path); UI.live(); NodeBar.update(); return true;
     }
     return false;
@@ -178,6 +198,13 @@ export const Nodes = {
     for (const k of keys) {
       const [si, vi] = k.split(':').map(Number), sub = path[si]; if (!sub) continue; const v = sub.p[vi], n = sub.p.length; if (!v) continue;
       if (type === 'corner') { v[2] = v[3] = v[4] = v[5] = 0; continue; }
+      if (type === 'auto') {
+        // Auto-smooth (VectorForge): the tangent follows the neighbors, each handle a third of the way there.
+        const p0 = sub.c || vi > 0 ? sub.p[(vi - 1 + n) % n] : v, p1 = sub.c || vi < n - 1 ? sub.p[(vi + 1) % n] : v;
+        const dx = p1[0] - p0[0], dy = p1[1] - p0[1], dl = Math.hypot(dx, dy) || 1;
+        const a1 = Math.hypot(v[0] - p0[0], v[1] - p0[1]) / 3, b1 = Math.hypot(p1[0] - v[0], p1[1] - v[1]) / 3;
+        v[2] = -dx / dl * a1; v[3] = -dy / dl * a1; v[4] = dx / dl * b1; v[5] = dy / dl * b1; v[6] = 0; continue;
+      }
       const a = sub.p[(vi - 1 + n) % n], b = sub.p[(vi + 1) % n], useA = sub.c || vi > 0, useB = sub.c || vi < n - 1;
       let li = Math.hypot(v[2], v[3]), lo = Math.hypot(v[4], v[5]);
       let tx, ty;
@@ -193,17 +220,21 @@ export const Nodes = {
   segType(L, type) {
     const path = deep(evalProp(L, 'path', S.t)); let n0 = 0;
     path.forEach((sub, si) => { const n = sub.p.length; for (let i = 0; i < (sub.c ? n : n - 1); i++) { const j = (i + 1) % n; if (!S.selVerts.has(si + ':' + i) || !S.selVerts.has(si + ':' + j)) continue; const a = sub.p[i], b = sub.p[j]; n0++; if (type === 'line') { a[4] = a[5] = 0; b[2] = b[3] = 0; } else { a[4] = (b[0] - a[0]) / 3; a[5] = (b[1] - a[1]) / 3; b[2] = (a[0] - b[0]) / 3; b[3] = (a[1] - b[1]) / 3; } } });
-    if (!n0) return toast('Select two neighbouring nodes'); setValue(L, 'path', path); commit(type === 'line' ? 'Straighten segment' : 'Curve segment'); UI.live();
+    if (!n0) return toast('Select two neighboring nodes'); setValue(L, 'path', path); commit(type === 'line' ? 'Straighten segment' : 'Curve segment'); UI.live();
   },
   insertSelected(L) {
     const path = evalProp(L, 'path', S.t), segs: any[] = [];
     path.forEach((sub, si) => { const n = sub.p.length; for (let i = 0; i < (sub.c ? n : n - 1); i++) if (S.selVerts.has(si + ':' + i) && S.selVerts.has(si + ':' + ((i + 1) % n))) segs.push([si, i]); });
-    if (!segs.length) { const k = [...S.selVerts][0]; if (!k) return toast('Select nodes first (or double-click a segment)'); const [si, vi] = k.split(':').map(Number); const n = path[si].p.length; if (!path[si].c && vi === n - 1) return toast('Select two neighbouring nodes'); segs.push([si, vi]); }
-    segs.sort((a, b) => b[0] - a[0] || b[1] - a[1]).forEach(([si, i]) => mapPathValues(L, v => { if (v[si] && v[si].p.length > i) v[si] = splitSeg(v[si], i, 0.5); return v; }));
-    S.selVerts.clear(); commit('Insert nodes'); UI.live(); NodeBar.update();
+    if (!segs.length) { const k = [...S.selVerts][0]; if (!k) return toast('Select nodes first (or double-click a segment)'); const [si, vi] = k.split(':').map(Number); const n = path[si].p.length; if (!path[si].c && vi === n - 1) return toast('Select two neighboring nodes'); segs.push([si, vi]); }
+    // Old and new nodes stay selected (as in VectorForge): each split moves the nodes after it one along.
+    const picked = path.map((sub, si) => sub.p.map((_, vi) => S.selVerts.has(si + ':' + vi)));
+    segs.sort((a, b) => b[0] - a[0] || b[1] - a[1]).forEach(([si, i]) => { picked[si].splice(i + 1, 0, true); mapPathValues(L, v => { if (v[si] && v[si].p.length > i) v[si] = splitSeg(v[si], i, 0.5); return v; }); });
+    S.selVerts.clear();
+    picked.forEach((sub, si) => sub.forEach((on, vi) => { if (on) S.selVerts.add(si + ':' + vi); }));
+    commit('Insert nodes'); UI.live(); NodeBar.update();
   },
-  radiusValue(L) { const path = evalProp(L, 'path', S.t); for (const k of S.selVerts) { const [si, vi] = k.split(':').map(Number); const v = path[si] && path[si].p[vi]; if (v && !hasHandles(v)) return v[6] || 0; } return null; },
-  setRadius(L, r, final) { const path = deep(evalProp(L, 'path', S.t)); let n = 0; for (const k of S.selVerts) { const [si, vi] = k.split(':').map(Number); const v = path[si] && path[si].p[vi]; if (v && !hasHandles(v)) { v[6] = Math.max(0, r); n++; } } if (!n) return; setValue(L, 'path', path); UI.live(); if (final) commit('Corner radius'); },
+  radiusValue(L) { const path = evalProp(L, 'path', S.t); for (const k of S.selVerts) { const [si, vi] = k.split(':').map(Number); const v = path[si] && path[si].p[vi]; if (v && isCornerNode(path[si], vi)) return v[6] || 0; } return null; },
+  setRadius(L, r, final) { const path = deep(evalProp(L, 'path', S.t)); let n = 0; for (const k of S.selVerts) { const [si, vi] = k.split(':').map(Number); const v = path[si] && path[si].p[vi]; if (v && isCornerNode(path[si], vi)) { v[6] = Math.max(0, r); n++; } } if (!n) return; setValue(L, 'path', path); UI.live(); if (final) commit('Corner radius'); },
   selectAll(L) { const path = evalProp(L, 'path', S.t); S.selVerts.clear(); path.forEach((s, si) => s.p.forEach((_, vi) => S.selVerts.add(si + ':' + vi))); View.request(); NodeBar.update(); },
   nudge(L, dx, dy) {
     const M = layerWorld(L, S.t), inv = new DOMMatrix([M.a, M.b, M.c, M.d, 0, 0]).inverse(), d = inv.transformPoint(new DOMPoint(dx, dy));

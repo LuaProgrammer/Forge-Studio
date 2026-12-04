@@ -53,6 +53,7 @@ npm run icons          # PNG icons from brand/logo.svg
 | `src/ui/components/` | The shared inputs (number box, dropdown, menu, dialog, color popup, toast…). Every panel uses these. |
 | `src/ui/` | Menus, panels and docking, Properties, Easing, Timeline, dialogs, spelling, themes. |
 | `src/app/` | Startup, commands, menus, shortcuts. |
+| `src/vforge/` | Geometry code copied from VectorForge (corners, booleans, text outlines, `.vforge` model). |
 | `src/engine/` | The Rust engine's loader, its built WebAssembly (`pkg/`, committed) and the dictionary. |
 | `wasm-engine/` | Rust: spell checking, path booleans for the shape builder, ZIP writing. |
 | `native/` | Rust: `mf-native.exe`, the screen color picker and `.mfproj` file association. |
@@ -69,11 +70,38 @@ Home, tabs and recent files work as in VectorForge.
 * **Tabs**: one per composition, `*` when unsaved. Ctrl+Tab / Ctrl+Shift+Tab move between them, Ctrl+W closes.
 * **Saving**: Ctrl+S writes back to the file the composition came from; Ctrl+Shift+S saves under a new name; Save a Copy
   leaves the open one as it is. Every save also keeps a copy listed under Home › Projects.
-* **Opening**: File › Open takes `.mfproj`, pictures and SVG (a picture or SVG becomes a composition of its size).
+* **Opening**: File › Open takes `.mfproj`, `.vforge`, pictures and SVG (a picture or SVG becomes a composition of its size).
   Dropping or pasting into an open composition adds it as layers. A file that is already open goes to its tab.
 * **Closing the app** keeps the open tabs, with their unsaved changes, for next time.
 
 Home is `src/ui/home/`; documents are `src/core/documents.ts`; storage, recents and saving are in `src/io/`.
+
+## Vector editing
+
+Drawing and node editing work as in VectorForge.
+
+* **Shapes**: Ctrl = square or circle, Shift = from the center, Alt = no snapping; polygons and stars are drawn from the
+  center, with ↑ / ↓ for sides or points. A click without dragging asks for the exact size.
+* **Pen**: Shift or Ctrl holds 45°, dragging on the first node shapes the closing curve, and Ctrl+Z takes back one node.
+* **Nodes**: Shift+C / S / Y / A make nodes sharp, smooth, symmetric or auto; Shift+L / U make segments straight or
+  curved; Shift+J / B join and break; Alt+J / B join with a segment or delete one; Insert adds nodes.
+* **Paint**: several fills and strokes per layer (each animatable), stroke position, caps, joins, miter limit and dashes,
+  and a gradient bar for the stops.
+* **Corners**: round, inverted or chamfered, for all corners at once or one at a time.
+* **Align**: to the selection, the canvas, all layers, or the first, last, biggest or smallest selected layer.
+
+## VectorForge drawings
+
+`.vforge` files work as if the two apps were one suite.
+
+* **Drop or File › Import** into a composition: one group named after the file, centered, with the drawing's groups, names
+  and color tags inside. Shapes, paths, text, pictures, fills, strokes and clips stay editable.
+* **File › Open** (or a drop on Home): a new composition of the drawing's size, with its background and guides.
+* What MotionForge has no equivalent for is baked or simplified, and a message says what: booleans, effects and custom
+  corners become paths; variable-width strokes become filled outlines; pattern, picture and mesh fills become colors.
+
+The outlines come from VectorForge's own geometry code, copied into `src/vforge/` (see its README). The converter is
+`src/io/vforge-convert.ts`.
 
 ## Panels
 

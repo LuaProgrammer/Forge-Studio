@@ -8,6 +8,7 @@ import { PD } from '../core/model/schema';
 import { deep, h } from '../core/util';
 import { NONE } from '../demos/demos';
 import { addAsset, openProjectObj, readFileAs } from './persistence';
+import { importVforge, openVforge } from './vforge-import';
 import { centerPath, svgToLayers } from './svg-import';
 import { S, layerById, selLayer } from '../state/app-state';
 import { Dialog } from '../ui/components/dialog';
@@ -39,6 +40,7 @@ export const Importer = {
       const n = f.name.toLowerCase();
       try {
         if (n.endsWith('.mfproj') || n.endsWith('.json')) { await openProjectObj(JSON.parse(await readFileAs(f, 'text')), { name: f.name, path: from.path }); continue; }
+        if (n.endsWith('.vforge')) { if (from.asNew || Docs.home) await openVforge(f); else await importVforge(f, at); continue; }
         const svg = n.endsWith('.svg') || f.type === 'image/svg+xml', picture = !svg && /^image\//.test(f.type);
         if (!svg && !picture) { toast('Unsupported file: ' + f.name); continue; }
         if (from.asNew || Docs.home) await newCompositionFor(f);

@@ -1,5 +1,6 @@
 import { pathTo2D } from '../core/geometry/path';
 import { effVisible } from '../core/groups';
+import { fillsOf, strokesOf } from '../core/model/paints';
 import { evalLayer } from '../core/model/interp';
 import { P } from '../core/model/project';
 import { layerBounds, layerShape, layerWorld } from './geometry';
@@ -21,7 +22,8 @@ export function hitTestLayer(L, pt, t, ctxHit, tol = 4) {
   ctxHit.setTransform(1, 0, 0, 1, 0, 0);
   const sc = Math.max(1e-6, Math.hypot(m.a, m.b));
   const closed = subs.filter(s => s.c);
-  if (closed.length && paintVisible(ev.fill) && ctxHit.isPointInPath(pathTo2D(closed), q.x, q.y)) return true;
-  ctxHit.lineWidth = Math.max(ev.strokeWidth, 0) + tol * 2 / sc;
+  if (closed.length && fillsOf(L, ev).some(f => paintVisible(f.paint)) && ctxHit.isPointInPath(pathTo2D(closed), q.x, q.y)) return true;
+  const width = Math.max(0, ev.strokeWidth || 0, ...strokesOf(L, ev).map(s => s.width * (s.align === 'outside' ? 2 : 1)));
+  ctxHit.lineWidth = width + tol * 2 / sc;
   return ctxHit.isPointInStroke(pathTo2D(subs), q.x, q.y);
 }

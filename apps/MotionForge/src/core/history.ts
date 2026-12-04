@@ -17,7 +17,10 @@ export const Hist = {
     if (this.stack.length > 150) this.stack.shift(); this.idx = this.stack.length - 1;
     Autosave.queue(); UI.dirty = true; touch();
   },
-  restore() { setProject(JSON.parse(this.stack[this.idx].s)); if (!layerById(S.sel)) S.sel = null; if (S.tool === 'node') { const NL = layerById(S.nodeEdit); if (!NL || NL.type !== 'path') { S.nodeEdit = null; S.tool = 'select'; } } S.selKeys.clear(); S.selVerts.clear(); S.pen = null; Autosave.queue(); UI.refreshAll(); },
+  restore() { const pen = S.pen; setProject(JSON.parse(this.stack[this.idx].s)); if (!layerById(S.sel)) S.sel = null; if (S.tool === 'node') { const NL = layerById(S.nodeEdit); if (!NL || NL.type !== 'path') { S.nodeEdit = null; S.tool = 'select'; } } S.selKeys.clear(); S.selVerts.clear();
+    // Undo while drawing with the pen takes the last node away and drawing goes on (VectorForge).
+    const drawing = pen && S.tool === 'pen' ? layerById(pen.lid)?.props?.path?.v?.[pen.si] : null;
+    S.pen = drawing && !drawing.c && drawing.p.length ? pen : null; Autosave.queue(); UI.refreshAll(); },
   undo() { if (this.idx > 0) { this.idx--; this.restore(); toast('Undo ' + this.stack[this.idx + 1].label); } },
   redo() { if (this.idx < this.stack.length - 1) { this.idx++; this.restore(); toast('Redo ' + this.stack[this.idx].label); } },
 };

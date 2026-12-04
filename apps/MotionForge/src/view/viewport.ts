@@ -1,3 +1,4 @@
+import { RADIAL_KINDS, askShapeSize, pointsFor } from '../tools/shape-size';
 import { setValue } from '../anim/keyframes';
 import { Play } from '../anim/playback';
 import { Keys } from '../app/keymap';
@@ -166,7 +167,7 @@ export const View = {
       }
     }
     if (this.drag && this.drag.type === 'shape') {
-      const r = this.drag.rect; if (r && r.w > 0.5 && r.h > 0.5) { try { const G = this.shapeFromRect(r); x.save(); x.setTransform(this.base()); x.globalAlpha = 0.9; drawLayerContent(x, G, evalLayer(G, S.t), S.t); x.restore(); } catch (err) { } const a = this.c2s(r.x, r.y), b = this.c2s(r.x + r.w, r.y + r.h); x.strokeStyle = acc; x.setLineDash([4, 3]); x.strokeRect(a[0], a[1], b[0] - a[0], b[1] - a[1]); x.setLineDash([]); }
+      const r = this.drag.rect; if (r && r.w > 0.5 && r.h > 0.5) { try { const G = this.shapeFromRect(r, S.shapeKind, this.drag.extra); x.save(); x.setTransform(this.base()); x.globalAlpha = 0.9; drawLayerContent(x, G, evalLayer(G, S.t), S.t); x.restore(); } catch (err) { } const a = this.c2s(r.x, r.y), b = this.c2s(r.x + r.w, r.y + r.h); x.strokeStyle = acc; x.setLineDash([4, 3]); x.strokeRect(a[0], a[1], b[0] - a[0], b[1] - a[1]); x.setLineDash([]); }
     }
     if (this.drag && (this.drag.type === 'marquee' || this.drag.type === 'lmarquee') && this.drag.r) { const r = this.drag.r; x.fillStyle = 'rgba(123,97,255,.12)'; x.strokeStyle = acc; x.setLineDash([3, 3]); x.fillRect(r.x, r.y, r.w, r.h); x.strokeRect(r.x + .5, r.y + .5, r.w, r.h); x.setLineDash([]); }
     Snap.drawInd(x);
@@ -227,7 +228,7 @@ export const View = {
     if (Tools[tool]) return Tools[tool].down(e, p);
     if (tool === 'pen') return this.penDown(e, p);
     if (tool === 'node') return Nodes.down(e, p);
-    if (tool === 'shape') { const c0 = Snap.point(p.c, e); this.drag = { type: 'shape', c0, rect: null }; return; }
+    if (tool === 'shape') { const c0 = e.altKey ? p.c : Snap.point(p.c, {}); this.drag = { type: 'shape', c0, rect: null }; return; }
     if (tool === 'text') return this.textDown(p);
     // select tool
     const sels = selLayers();
@@ -275,7 +276,7 @@ export const View = {
       else if (Tools[S.tool]) cur = Tools[S.tool].cursor(p);
       else cur = S.tool === 'hand' || Keys.space ? 'grab' : 'crosshair';
       this.c.style.cursor = cur;
-      if (S.pen) { const c = Snap.point(p.c, e, { exclude: this.penExclude() }); p.snapped = this.c2s(c[0], c[1]); p.closing = this.penCloseHit(p); this.request(); }
+      if (S.pen) { const c = this.penPoint(p, e); p.snapped = this.c2s(c[0], c[1]); p.closing = this.penCloseHit(p); this.request(); }
       else if (['shape', 'line', 'pencil', 'pen', 'text'].includes(S.tool) && Prefs.snap) { this.hoverSnap = true; Snap.point(p.c, e); this.request(); } else if (this.hoverSnap) { this.hoverSnap = false; Snap.clear(); this.request(); }
       UI.status(p.c);
       return;
@@ -341,16 +342,12 @@ export const View = {
     if (D.type === 'penHandle') {
       const q = this.toLocal(D.L, p.c), path = deep(evalProp(D.L, 'path', S.t)), v = path[D.si].p[D.vi];
       const dx = q[0] - v[0], dy = q[1] - v[1]; if (Math.hypot(dx, dy) * S.zoom < 3) return;
-      v[4] = dx; v[5] = dy; if (!e.altKey) { v[2] = -dx; v[3] = -dy; }
+      // Dragging sets the handles (Alt: a cusp). On the first node again, it shapes the curve that closes the path.
+      if (D.closing) { v[2] = -dx; v[3] = -dy; if (!e.altKey) { v[4] = dx; v[5] = dy; } }
+      else { v[4] = dx; v[5] = dy; if (!e.altKey) { v[2] = -dx; v[3] = -dy; } }
       setValue(D.L, 'path', path, { static: true }); UI.live(); return;
     }
-    if (D.type === 'shape') {
-      const c1 = Snap.point(p.c, e);
-      let x0 = D.c0[0], y0 = D.c0[1], w = c1[0] - x0, hh = c1[1] - y0;
-      if (e.shiftKey) { const m = Math.max(Math.abs(w), Math.abs(hh)); w = Math.sign(w || 1) * m; hh = Math.sign(hh || 1) * m; }
-      if (e.altKey) { x0 -= w; y0 -= hh; w *= 2; hh *= 2; }
-      D.rect = { x: Math.min(x0, x0 + w), y: Math.min(y0, y0 + hh), w: Math.abs(w), h: Math.abs(hh) }; D.tip = () => `${Math.round(D.rect.w)} × ${Math.round(D.rect.h)}`; this.request(); return;
-    }
+    if (D.type === 'shape') { D.last = { c: p.c, ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey, alt: e.altKey }; this.shapeDrag(D); return; }
     if (Nodes.move(e, p, D)) return;
   },
   up(e) {
@@ -369,8 +366,14 @@ export const View = {
         if (ids.length) selectMany(ids, D.add);
       }
     }
-    else if (D.type === 'penHandle') commit('Pen');
-    else if (D.type === 'shape') this.createShape(D.rect && D.rect.w * S.zoom > 3 ? D.rect : null, D.c0);
+    else if (D.type === 'penHandle') {
+      if (D.closing) { this.finishPen(); toast('Path closed — filled'); }
+      else commit('Pen node');
+    }
+    else if (D.type === 'shape') {
+      if (D.rect && Math.max(D.rect.w, D.rect.h) * S.zoom > 3) this.createShape(D.rect, D.c0, S.shapeKind, D.extra);
+      else { const kind = S.shapeKind; askShapeSize(kind, (r, extra) => { this.createShape(r, D.c0, kind, extra); UI.live(); this.request(); }, [Math.round(D.c0[0]), Math.round(D.c0[1])]); }
+    }
     else Nodes.up(e, D);
     UI.live(); this.request();
   },
@@ -400,11 +403,33 @@ export const View = {
     Menu.context(L ? ['node.edit', 'layer.toPath', 'text.outline', '-', 'layer.dup', 'layer.del', '-', 'layer.up', 'layer.down', '-', 'layer.center', 'layer.centerComp', '-', 'view.fit'] : ['new.star', 'new.rect', 'new.ellipse', 'new.text', 'new.null', '-', 'file.import', '-', 'view.fit'], e);
   },
   /* ---------- tools ---------- */
-  createShape(r, c0, kind = S.shapeKind) {
-    if (!r) r = { x: c0[0] - 50, y: c0[1] - 50, w: 100, h: 100 };
-    addLayer(this.shapeFromRect(r, kind)); commit('New ' + SHAPE_KINDS[kind].toLowerCase());
+  /* the shape being dragged (VectorForge: Ctrl = square / circle, Shift = from the center, Alt = no snapping;
+     polygons, stars, bursts and spirals are drawn from their center, Ctrl snaps the angle) */
+  shapeDrag(D) {
+    const kind = S.shapeKind, m = D.last; if (!m) return;
+    const c1 = m.alt ? m.c : Snap.point(m.c, {}), cx0 = D.c0[0], cy0 = D.c0[1];
+    if (RADIAL_KINDS.includes(kind)) {
+      const R = Math.hypot(c1[0] - cx0, c1[1] - cy0);
+      let rot = R < 1e-6 ? 0 : Math.atan2(c1[1] - cy0, c1[0] - cx0) * 180 / Math.PI + 90;
+      if (m.ctrl || m.shift) rot = Math.round(rot / 15) * 15;
+      if (rot > 180) rot -= 360;
+      const points = pointsFor(kind);
+      D.rect = { x: cx0 - R, y: cy0 - R, w: 2 * R, h: 2 * R }; D.extra = { rot: Math.round(rot * 10) / 10, points };
+      D.tip = () => `r ${Math.round(R)} · ${Math.round(rot)}°` + (points ? ` · ${points} ${kind === 'star' ? 'points' : 'sides'} (↑ ↓)` : '');
+    } else {
+      let w = c1[0] - cx0, hh = c1[1] - cy0, x0 = cx0, y0 = cy0;
+      if (m.ctrl) { const mx = Math.max(Math.abs(w), Math.abs(hh)); w = Math.sign(w || 1) * mx; hh = Math.sign(hh || 1) * mx; }
+      if (m.shift) { x0 -= w; y0 -= hh; w *= 2; hh *= 2; }
+      D.rect = { x: Math.min(x0, x0 + w), y: Math.min(y0, y0 + hh), w: Math.abs(w), h: Math.abs(hh) }; D.extra = {};
+      D.tip = () => `${Math.round(D.rect.w)} × ${Math.round(D.rect.h)}`;
+    }
+    this.request();
   },
-  shapeFromRect(r, kind = S.shapeKind) {
+  createShape(r, c0, kind = S.shapeKind, extra: any = {}) {
+    if (!r) r = { x: c0[0] - 50, y: c0[1] - 50, w: 100, h: 100 };
+    addLayer(this.shapeFromRect(r, kind, extra)); commit('New ' + SHAPE_KINDS[kind].toLowerCase());
+  },
+  shapeFromRect(r, kind = S.shapeKind, extra: any = {}) {
     const L = newLayer('shape', { kind, name: SHAPE_KINDS[kind] + ' ' + (P.layers.filter(l => l.kind === kind).length + 1) });
     setStatic(L, 'position', [Math.round(r.x + r.w / 2), Math.round(r.y + r.h / 2)]);
     const R = Math.round(Math.max(r.w, r.h) / 2);
@@ -414,6 +439,8 @@ export const View = {
     if (kind === 'wave') { const amp = Math.max(2, Math.round(r.h * 0.08)); setStatic(L, 'width', Math.round(r.w)); setStatic(L, 'depth', Math.max(1, Math.round(r.h - amp))); setStatic(L, 'position', [Math.round(r.x + r.w / 2), Math.round(r.y + amp)]); setStatic(L, 'amplitude', amp); setStatic(L, 'wavelength', Math.max(10, Math.round(r.w / 3))); }
     if (kind === 'burst') { setStatic(L, 'outer', R); setStatic(L, 'inner', Math.round(R * 0.3)); }
     setStatic(L, 'fill', solid('#7b61ff'));
+    if (extra.points && (kind === 'polygon' || kind === 'star')) setStatic(L, 'points', extra.points);
+    if (extra.rot) setStatic(L, 'rotation', extra.rot);
     if (kind === 'spiral') { setStatic(L, 'outer', R); setStatic(L, 'inner', 0); setStatic(L, 'fill', deep(NONE)); setStatic(L, 'stroke', solid('#ffffff')); setStatic(L, 'strokeWidth', Math.max(2, Math.round(R / 14))); }
     return L;
   },
@@ -435,8 +462,8 @@ export const View = {
     if (S.pen) {
       const L = layerById(S.pen.lid); if (!L) { S.pen = null; return; }
       const path = deep(evalProp(L, 'path', S.t)), sub = path[S.pen.si];
-      if (this.penCloseHit(p)) { sub.c = true; setValue(L, 'path', path, { static: true }); this.finishPen(); toast('Path closed — filled'); return; }
-      const c = Snap.point(p.c, e, { exclude: this.penExclude() });
+      if (this.penCloseHit(p)) { sub.c = true; setValue(L, 'path', path, { static: true }); this.drag = { type: 'penHandle', L, si: S.pen.si, vi: 0, closing: true }; UI.live(); return; }
+      const c = this.penPoint(p, e);
       const q = this.toLocal(L, c); sub.p.push(V(q[0], q[1])); setValue(L, 'path', path, { static: true });
       this.drag = { type: 'penHandle', L, si: S.pen.si, vi: sub.p.length - 1 }; UI.live(); return;
     }
@@ -455,6 +482,15 @@ export const View = {
     setStatic(NL, 'fill', solid('#7b61ff')); setStatic(NL, 'stroke', solid('#ffffff')); setStatic(NL, 'strokeWidth', 2);
     addLayer(NL); S.pen = { lid: NL.id, si: 0 };
     this.drag = { type: 'penHandle', L: NL, si: 0, vi: 0 }; UI.live(); UI.status();
+  },
+  /** Where the next pen node goes: snapped; Shift or Ctrl holds it to 45° from the last node. */
+  penPoint(p, e) {
+    const L = S.pen && layerById(S.pen.lid);
+    const sub = L && evalProp(L, 'path', S.t)[S.pen.si];
+    if (!(e.shiftKey || e.ctrlKey || e.metaKey) || !sub || !sub.p.length) return Snap.point(p.c, e, { exclude: this.penExclude() });
+    const last = sub.p[sub.p.length - 1], a = layerWorld(L, S.t).transformPoint(new DOMPoint(last[0], last[1]));
+    const len = Math.hypot(p.c[0] - a.x, p.c[1] - a.y), ang = Math.round(Math.atan2(p.c[1] - a.y, p.c[0] - a.x) / (Math.PI / 4)) * Math.PI / 4;
+    return [a.x + Math.cos(ang) * len, a.y + Math.sin(ang) * len];
   },
   penBackspace() {
     if (!S.pen) return false; const L = layerById(S.pen.lid); if (!L) return false;

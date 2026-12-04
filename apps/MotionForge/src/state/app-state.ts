@@ -3,7 +3,7 @@ import { clamp } from '../core/util';
 
 
 export const S = {
-  t: 0, playing: false, loop: true, sel: null, selKeys: new Set<any>(), tool: 'select', shapeKind: 'star', rec: false, mode: 'animate',
+  t: 0, playing: false, loop: true, sel: null, selKeys: new Set<any>(), tool: 'select', shapeKind: 'star', polySides: 5, starPoints: 5, rec: false, mode: 'animate',
   zoom: 1, panX: 0, panY: 0, fitPending: true, selSet: new Set<any>(), selVerts: new Set<any>(), pen: null, nodeEdit: null, textEdit: null,
   tlZoom: null, tlScroll: 0, tlScrollY: 0,
 };

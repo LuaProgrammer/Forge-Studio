@@ -7,6 +7,7 @@ import { Assets, P } from '../core/model/project';
 import { BLENDS } from '../core/model/schema';
 import { clamp, cx, lerp, mkCanvas, scratch } from '../core/util';
 import { compositeFx, drawLayerBody, fxActive } from './effects';
+import { fillsOf, strokesOf } from '../core/model/paints';
 import { layerShape, layerWorld, srcBounds, textFont, textLayout } from './geometry';
 import { makePaint } from './paint';
 import { drawParticles } from './particles';
@@ -32,43 +33,60 @@ export function drawLayerContent(ctx, L, ev, t, extra?: any, opMul = 1, raw = fa
     const tl = textLayout(L, ev), b = { x: tl.x, y: tl.y, w: tl.W, h: tl.H };
     ctx.font = textFont(L, ev); ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
     try { ctx.letterSpacing = (ev.tracking || 0) + 'px'; } catch (e) { }
-    ctx.lineJoin = 'round'; ctx.lineWidth = ev.strokeWidth;
-    const fillS = makePaint(ctx, ev.fill, b), strokeS = ev.strokeWidth > 0 ? makePaint(ctx, ev.stroke, b) : null;
-    if (L.textAnim && L.textAnim.on !== false) { drawTextAnimated(ctx, L, ev, tl, fillS, strokeS); ctx.restore(); return; }
+    const paints = textPaints(ctx, L, ev, b);
+    if (L.textAnim && L.textAnim.on !== false) { drawTextAnimated(ctx, L, ev, tl, paints); ctx.restore(); return; }
     tl.lines.forEach((s, i) => {
       const x = L.align === 'left' ? tl.x : L.align === 'right' ? tl.x + tl.W - tl.ws[i] : tl.x + (tl.W - tl.ws[i]) / 2, y = tl.y + tl.lh * (i + 0.5);
-      if (strokeS && !L.strokeOver) { ctx.strokeStyle = strokeS; ctx.strokeText(s, x, y); }
-      if (fillS) { ctx.fillStyle = fillS; ctx.fillText(s, x, y); }
-      if (strokeS && L.strokeOver) { ctx.strokeStyle = strokeS; ctx.strokeText(s, x, y); }
+      paints(s, x, y);
     });
     ctx.restore(); return;
   }
   const subs = layerShape(L, ev);
-  if (subs) {
-    const P2 = pathTo2D(subs), closed = subs.filter(s => s.c), b = subsBounds(subs);
-    const fillS = closed.length ? makePaint(ctx, ev.fill, b) : null;
-    const strokeS = ev.strokeWidth > 0 ? makePaint(ctx, ev.stroke, b) : null;
-    const wgF = fillS && warpGradOn(L, ev, ev.fill), wgS = strokeS && warpGradOn(L, ev, ev.stroke), sb = (wgF || wgS) ? srcBounds(L, ev) : null;
-    const strokePath = (c, path) => { if (wgS) warpStroke(c, ev.stroke, sb, ev.warp, sx => { sx.strokeStyle = '#000'; sx.lineWidth = ev.strokeWidth; sx.lineJoin = L.join; sx.lineCap = L.cap; sx.miterLimit = 4; sx.stroke(path); }); else c.stroke(path); };
-    const doStroke = () => {
-      if (!strokeS) return;
-      ctx.strokeStyle = strokeS; ctx.lineWidth = ev.strokeWidth; ctx.lineJoin = L.join; ctx.lineCap = L.cap; ctx.miterLimit = 4;
-      const ts = ev.trimStart / 100, te = ev.trimEnd / 100;
-      if (Math.abs(te - ts) >= 0.99999) strokePath(ctx, P2);
-      else {
-        const polys = trimPolys(flatten(subs), clamp(ts, 0, 1), clamp(te, 0, 1), ev.trimOffset / 360);
-        const T = new Path2D(); for (const pl of polys) { T.moveTo(pl[0][0], pl[0][1]); for (let i = 1; i < pl.length; i++) T.lineTo(pl[i][0], pl[i][1]); }
-        strokePath(ctx, T);
-        if (L.arrowStart || L.arrowEnd) drawArrows(ctx, L, ev, polys, strokeS);
-        return;
-      }
-      if (L.arrowStart || L.arrowEnd) drawArrows(ctx, L, ev, flatten(subs.filter(s => !s.c)).map(f => f.pts), strokeS);
-    };
-    if (!L.strokeOver) doStroke();
-    if (fillS) { const fp = closed.length === subs.length ? P2 : pathTo2D(closed); if (wgF) warpFill(ctx, ev.fill, sb, ev.warp, fp); else { ctx.fillStyle = fillS; ctx.fill(fp, 'nonzero'); } }
-    if (L.strokeOver) doStroke();
-  }
+  if (subs) drawShape(ctx, L, ev, subs);
   ctx.restore();
+}
+/** Every fill and stroke of a text layer, as a function that paints one run of letters. */
+function textPaints(ctx, L, ev, b) {
+  const fills = fillsOf(L, ev).map(f => makePaint(ctx, f.paint, b)), strokes = strokesOf(L, ev).map(s => ({ s, style: makePaint(ctx, s.paint, b) }));
+  const line = ({ s, style }, text, x, y) => { if (!style) return; ctx.strokeStyle = style; ctx.lineWidth = s.width; ctx.lineJoin = s.join; ctx.miterLimit = s.miter; ctx.setLineDash(s.dash); ctx.lineDashOffset = -(ev.dashOffset || 0); ctx.strokeText(text, x, y); ctx.setLineDash([]); };
+  return (text: string, x: number, y: number) => {
+    for (const st of strokes) if (st.s.under) line(st, text, x, y);
+    for (const f of fills) if (f) { ctx.fillStyle = f; ctx.fillText(text, x, y); }
+    for (const st of strokes) if (!st.s.under) line(st, text, x, y);
+  };
+}
+/** A shape or path: strokes set under the fill, the fills bottom first, then the other strokes. */
+function drawShape(ctx, L, ev, subs) {
+  const P2 = pathTo2D(subs), closed = subs.filter(s => s.c), b = subsBounds(subs);
+  const closedPath = closed.length === subs.length ? P2 : pathTo2D(closed);
+  const fills = closed.length ? fillsOf(L, ev) : [], strokes = strokesOf(L, ev);
+  const warped = [...fills, ...strokes].some(x => warpGradOn(L, ev, x.paint)), sb = warped ? srcBounds(L, ev) : null;
+  const ts = clamp(ev.trimStart / 100, 0, 1), te = clamp(ev.trimEnd / 100, 0, 1), trimmed = Math.abs(ev.trimEnd - ev.trimStart) < 99.999;
+  const polys = trimmed ? trimPolys(flatten(subs), ts, te, ev.trimOffset / 360) : null;
+  let line = P2;
+  if (polys) { line = new Path2D(); for (const pl of polys) { line.moveTo(pl[0][0], pl[0][1]); for (let i = 1; i < pl.length; i++) line.lineTo(pl[i][0], pl[i][1]); } }
+  const drawStroke = (s) => {
+    const style = makePaint(ctx, s.paint, b); if (!style) return;
+    // Inside and outside strokes are twice as wide, kept to one side of the outline. Open lines stay centered.
+    const side = closed.length ? s.align : 'center';
+    const set = c => { c.lineWidth = side === 'center' ? s.width : s.width * 2; c.lineJoin = s.join; c.lineCap = s.cap; c.miterLimit = s.miter; c.setLineDash(s.dash); c.lineDashOffset = -(ev.dashOffset || 0); };
+    ctx.save();
+    if (warpGradOn(L, ev, s.paint)) warpStroke(ctx, s.paint, sb, ev.warp, sx => { sx.strokeStyle = '#000'; set(sx); if (side !== 'center') clipSide(sx, closedPath, side); sx.stroke(line); });
+    else { if (side !== 'center') clipSide(ctx, closedPath, side); ctx.strokeStyle = style; set(ctx); ctx.stroke(line); }
+    ctx.restore();
+  };
+  const main = (s) => { drawStroke(s); if (!s.id && (L.arrowStart || L.arrowEnd)) drawArrows(ctx, L, ev, polys || flatten(subs.filter(s2 => !s2.c)).map(f => f.pts), makePaint(ctx, s.paint, b)); };
+  for (const s of strokes) if (s.under) main(s);
+  for (const f of fills) {
+    const style = makePaint(ctx, f.paint, b); if (!style) continue;
+    if (warpGradOn(L, ev, f.paint)) warpFill(ctx, f.paint, sb, ev.warp, closedPath); else { ctx.fillStyle = style; ctx.fill(closedPath, L.fillRule === 'evenodd' ? 'evenodd' : 'nonzero'); }
+  }
+  for (const s of strokes) if (!s.under) main(s);
+}
+/** Keep what is drawn next inside (or outside) a closed outline. */
+function clipSide(c, path: Path2D, side: 'inside' | 'outside' | 'center') {
+  if (side === 'inside') return c.clip(path, 'nonzero');
+  const out = new Path2D(); out.rect(-1e5, -1e5, 2e5, 2e5); out.addPath(path); c.clip(out, 'evenodd');
 }
 /* ---- text animator: a range selector over the characters drives per-character opacity / offset / scale / rotation ---- */
 export function charSelection(L, ev, N) {
@@ -96,7 +114,7 @@ export function letterEase(L, s) {
   let e = LETTER_EASES[k]; if (k === 'custom') { const lo = clamp(ta.easeLow ?? 0, 0, 100) / 100, hi = clamp(ta.easeHigh ?? 0, 0, 100) / 100; e = [lo * 0.9, 0, 1 - hi * 0.9, 1]; }
   if (!e) return s; return 1 - cubicEase(e, 1 - s);
 }
-export function drawTextAnimated(ctx, L, ev, tl, fillS, strokeS) {
+export function drawTextAnimated(ctx, L, ev, tl, paints) {
   const total = tl.lines.reduce((n, s) => n + [...s].length, 0); if (!total) return;
   const sel = charSelection(L, ev, total); let g = 0;
   tl.lines.forEach((line, li) => {
@@ -107,9 +125,7 @@ export function drawTextAnimated(ctx, L, ev, tl, fillS, strokeS) {
       const alpha = clamp(lerp(1, ev.taOpacity / 100, s), 0, 1), sc = lerp(1, ev.taScale / 100, s);
       if (alpha > 0.001 && Math.abs(sc) > 1e-4 && ch.trim()) {
         ctx.save(); ctx.translate(x0 + px + cw / 2 + ev.taPos[0] * s, y + ev.taPos[1] * s); if (ev.taRot) ctx.rotate(ev.taRot * s * Math.PI / 180); ctx.scale(sc, sc); ctx.globalAlpha *= alpha;
-        if (strokeS && !L.strokeOver) { ctx.strokeStyle = strokeS; ctx.strokeText(ch, -cw / 2, 0); }
-        if (fillS) { ctx.fillStyle = fillS; ctx.fillText(ch, -cw / 2, 0); }
-        if (strokeS && L.strokeOver) { ctx.strokeStyle = strokeS; ctx.strokeText(ch, -cw / 2, 0); }
+        paints(ch, -cw / 2, 0);
         ctx.restore();
       }
       pre += ch; px = nx;

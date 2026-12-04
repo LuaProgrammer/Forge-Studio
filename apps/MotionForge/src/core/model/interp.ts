@@ -1,7 +1,7 @@
 import { lerpColor } from '../color';
 import { cubicEase } from '../easing';
 import { evalProp } from './motion';
-import { PD, layerPropNames } from './schema';
+import { PD, ensurePaintDef, layerPropNames } from './schema';
 import { clamp, deep, lerp } from '../util';
 
 
@@ -26,10 +26,10 @@ export function interp(type, a, b, u) {
 }
 export function pathsCompatible(a, b) { return a && b && a.length === b.length && a.every((s, i) => s.p.length === b[i].p.length); }
 export function propDef(name) { return PD[name]; }
-export function getProp(L, name) { return L.props[name] || (L.props[name] = { v: deep(PD[name].def) }); }
+export function getProp(L, name) { return L.props[name] || (L.props[name] = { v: deep((PD[name] || ensurePaintDef(name)).def) }); }
 export function isAnimated(L, name) { const p = L.props[name]; return !!(p && p.k && p.k.length); }
 export function evalPropBase(L, name, t) {
-  const p = L.props[name], def = PD[name];
+  const p = L.props[name], def = PD[name] || ensurePaintDef(name);
   if (!p) return def.def;
   if (!p.k || !p.k.length) return p.v;
   const k = p.k;

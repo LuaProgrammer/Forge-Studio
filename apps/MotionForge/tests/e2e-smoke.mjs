@@ -238,6 +238,27 @@ if (font) {
 }
 noNewErrors('files', mark);
 
+// ───── vector editing and VectorForge drawings ─────
+mark = errors.length;
+const drawing = fileURLToPath(new URL('./fixtures/sample.vforge', import.meta.url));
+await closeAll();
+await W(() => { const M = window.MF; M.Docs.open(M.normalize({ w: 640, h: 360, name: 'Vectors', layers: [] }), {}); M.S.shapeKind = 'rect'; M.runCmd('new.rect'); });
+await wait(300);
+const pressButton = (label) => W((label) => [...document.querySelectorAll('button')].find((b) => b.textContent === label)?.click(), label);
+await pressButton('+ Fill'); await wait(); await pressButton('+ Stroke'); await wait();
+check('a layer takes several fills and strokes', await W(() => { const L = window.MF.P.layers[0]; return L.fills?.length === 1 && L.strokes?.length === 1 && !!L.props.stroke2; }));
+[chooser] = await Promise.all([page.waitForFileChooser(), W(() => window.MF.runCmd('file.import'))]);
+await chooser.accept([drawing]); await wait(1200);
+check('a VectorForge drawing drops in as one group', await W(() => { const P = window.MF.P; const top = P.layers.filter((l) => !l.parent); return top.length === 2 && top[0].name === 'sample' && top[0].type === 'null' && P.layers.length === 18; }), `${await W(() => window.MF.P.layers.length)} layers`);
+await shot('08-vforge-import');
+await W(() => window.MF.runCmd('edit.undo')); await wait(300);
+check('and undoes in one step', await W(() => window.MF.P.layers.length === 1));
+[chooser] = await Promise.all([page.waitForFileChooser(), W(() => window.MF.runCmd('file.open'))]);
+await chooser.accept([drawing]); await wait(1200);
+check('File › Open makes a composition of its size', await W(() => { const P = window.MF.P; return P.name === 'sample' && P.w === 800 && P.h === 600 && P.guides.length === 2; }));
+await shot('09-vforge-open');
+noNewErrors('VectorForge drawings', mark);
+
 await browser.close();
 console.log(failed ? `${failed} check(s) failed` : 'all checks passed');
 process.exit(failed ? 1 : 0);

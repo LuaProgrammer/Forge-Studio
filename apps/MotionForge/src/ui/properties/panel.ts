@@ -23,6 +23,8 @@ import { Pick } from '../../tools/pick';
 import { TextEdit } from '../../tools/text-edit';
 import { textToShapesDialog } from '../../tools/text-shapes';
 import { ColorPop, pickColor } from '../components/color-popup';
+import { gradDragging, gradientBar } from '../components/gradient-bar';
+import { addPaint, extras, movePaint, paintProp, parseDash, removePaint, widthProp } from '../../core/model/paints';
 import { dd } from '../components/dropdown-field';
 import { Menu } from '../components/menu';
 import { numInput, numScrubbing } from '../components/number-input';
@@ -31,9 +33,10 @@ import { toast } from '../components/toast';
 import { compSettingsDialog } from '../dialogs/composition';
 import { LAYER_ICON, icon } from '../icons';
 import { pickAssetFor } from './asset-pickers';
+import { secCorners } from './corners';
 import { setGradAngle } from './gradient';
 import { addHelper } from './section-helpers';
-import { KdPaint, MIXED, NORM, keyState, normOn, setKeyState, sig } from './state';
+import { KdPaint, MIXED, keyState, normFor, normOn, setKeyState, sig } from './state';
 import { applyTextPreset, importPathDialog } from './text-presets';
 import { Timeline } from '../timeline/timeline';
 import { UI } from '../ui';
@@ -66,6 +69,8 @@ export const Props = {
     if (all(l => l.type === 'shape' && l.kind === L0.kind)) pane.append(this.secShape(Ls));
     else if (multi && all(l => l.type === 'shape')) pane.append(h('div', { class: 'empty', style: 'padding:10px' }, 'Shapes of different types — shape settings are hidden.'));
     if (!multi && L0.type === 'path') pane.append(this.secPath(L0));
+    const corners = secCorners(Ls);
+    if (corners) pane.append(corners);
     if (all(l => l.type === 'text')) pane.append(this.secText(Ls));
     if (!multi && L0.type === 'image') pane.append(this.secImage(L0));
     if (!multi && L0.type === 'particles') pane.append(this.secParticles(L0));
@@ -122,7 +127,7 @@ export const Props = {
     if (d.type === 'num' || d.type === 'vec2') { pl.oncontextmenu = e => { e.preventDefault(); Menu.context([{ header: label + ' — motion helpers' }, ...Object.entries(MOD_DEFS).map(([k, md]) => ({ label: 'Add ' + md.label.toLowerCase(), run: () => addHelper(Ls, name, k) }))], e); }; if (Ls.some(l => l.mods && l.mods[name] && l.mods[name].length)) pl.append(h('span', { class: 'modtag', title: 'Has a motion helper (see Motion helpers below)', html: icon('wiggle', 10) })); }
     const cur = (l = L) => evalProp(l, name, S.t);
     const commitL = () => commit(label);
-    const nm = normOn(name), N = NORM[name];
+    const nm = normOn(name), N = normFor(name);
     if (d.type === 'num') {
       const toRaw = u => nm ? N.f(0, u, L) : u, toDisp = v => nm ? N.c(0, v, L) : v;
       const setAll = u => { const v = toRaw(u); for (const l of Ls) setValue(l, name, v); UI.live(); };
@@ -156,7 +161,7 @@ export const Props = {
     const sel = dd(mixed ? [[MIXED, '— mixed —'], ...opts] : opts, mixed ? MIXED : String(Ls[0][key] ?? ''), v => { if (v === MIXED) return; for (const l of Ls) l[key] = v; commit(label); after ? after() : (Props.build(), View.request()); });
     return sel;
   },
-  prow(label, kids, cls, icn) { return h('div', { class: 'prow' + (cls || '') }, icn ? h('span', { class: 'lt', html: icon(icn, 13), style: 'color:var(--dim)' }) : h('span'), h('div', { class: 'pl', title: label }, label), h('div', { class: 'pv' }, kids)); },
+  prow(label, kids, cls?: string, icn?: string) { return h('div', { class: 'prow' + (cls || '') }, icn ? h('span', { class: 'lt', html: icon(icn, 13), style: 'color:var(--dim)' }) : h('span'), h('div', { class: 'pl', title: label }, label), h('div', { class: 'pv' }, kids)); },
   secLayer(Ls) {
     const L = Ls[0], multi = Ls.length > 1, ids = new Set(Ls.map(l => l.id));
     const kids: any[] = [];
@@ -190,13 +195,8 @@ export const Props = {
   secShape(Ls) {
     const L = Ls[0];
     const kind = this.fieldDD(Ls, 'kind', Object.entries(SHAPE_KINDS), 'Shape type', () => { for (const l of Ls) for (const n of layerPropNames(l)) if (!l.props[n]) l.props[n] = { v: deep(PD[n].def) }; UI.refreshAll(); });
-    const rows = [this.prow('Type', [kind]), ...KIND_PROPS[L.kind].filter(n => !PD[n].hidden).map(n => this.row(Ls, n))];
+    const rows = [this.prow('Type', [kind]), ...KIND_PROPS[L.kind].filter(n => !PD[n].hidden && !['radius', 'roundness', 'iroundness'].includes(n)).map(n => this.row(Ls, n))];
     if (L.kind === 'burst') rows.push(this.prow('Ray tips', [this.fieldDD(Ls, 'rayTip', [['flat', 'Flat'], ['round', 'Rounded'], ['point', 'Pointed']], 'Ray tips')]));
-    if (['rect', 'polygon', 'star'].includes(L.kind)) {
-      const note = h('div', { style: 'padding:6px 0 0 40px;display:flex;gap:6px;align-items:center;flex-wrap:wrap' });
-      const upd = () => { const any = Ls.some(l => (evalProp(l, 'cornerR', S.t) || []).length); note.innerHTML = ''; note.style.display = any ? 'flex' : 'none'; if (any) note.append(h('span', { class: 'unit' }, 'Corners rounded individually'), h('button', { class: 'btn sm', onclick: () => { for (const l of Ls) setValue(l, 'cornerR', []); commit('Reset corners'); UI.live(); } }, 'Make all equal')); };
-      this.updaters.push(upd); rows.push(note);
-    }
     if (Ls.length === 1) rows.push(h('div', { style: 'padding:6px 0 0 40px;display:flex;gap:6px;align-items:center;flex-wrap:wrap' }, h('button', { class: 'btn sm', onclick: () => enterNodeEdit(L) }, 'Edit nodes (N)'), h('span', { class: 'unit' }, 'converts to a path')));
     rows.push(h('div', { class: 'unit', style: 'padding:6px 0 0 40px;line-height:1.4' }, L.kind === 'wave' ? 'Drag the ◆ handles on the canvas. Keyframe Phase 0 → 360° (×N) for a seamless loop, and Position Y to fill or drain.' : ['rect', 'polygon', 'star'].includes(L.kind) ? 'Drag a ○ corner handle to round that corner · Alt+drag rounds all corners · ◆ handles change size.' : 'Drag the ◆ handles on the canvas.'));
     return this.section(SHAPE_KINDS[L.kind] + (Ls.length > 1 ? ` (${Ls.length})` : ''), 'shape', rows);
@@ -254,11 +254,15 @@ export const Props = {
     return this.section('Image', 'image', [h('div', { class: 'unit', style: 'padding:2px 0 6px' }, a ? `${a.name} · ${a.w} × ${a.h}px` : 'Missing image'), h('div', { style: 'display:flex;gap:6px' }, fitB, rep)]);
   },
   secStroke(Ls) {
-    const isShape = Ls.every(l => l.type !== 'text');
-    const over = h('input', { type: 'checkbox', checked: Ls[0].strokeOver !== false }); over.onchange = () => { for (const l of Ls) l.strokeOver = over.checked; commit('Stroke order'); View.request(); };
+    const L = Ls[0], isShape = Ls.every(l => l.type !== 'text');
+    const over = h('input', { type: 'checkbox', checked: L.strokeOver !== false }); over.onchange = () => { for (const l of Ls) l.strokeOver = over.checked; commit('Stroke order'); View.request(); };
     const kids = [...this.paintRows(Ls, 'stroke'), this.row(Ls, 'strokeWidth'),
-      isShape ? this.prow('Corners', [this.fieldDD(Ls, 'join', [['round', 'Round'], ['miter', 'Sharp (miter)'], ['bevel', 'Bevel']], 'Line join')]) : null,
+      isShape ? this.prow('Position', [this.fieldDD(Ls, 'strokeAlign', [['', 'Center'], ['inside', 'Inside'], ['outside', 'Outside']], 'Stroke position')]) : null,
+      this.prow('Corners', [this.fieldDD(Ls, 'join', [['round', 'Round'], ['miter', 'Sharp (miter)'], ['bevel', 'Bevel']], 'Line join')]),
+      L.join === 'miter' ? this.prow('Miter limit', [this.fieldNum(Ls, 'miter', 4, 'Miter limit', { min: 1, max: 100 })]) : null,
       isShape ? this.prow('Ends', [this.fieldDD(Ls, 'cap', [['round', 'Round'], ['butt', 'Flat'], ['square', 'Square']], 'Line cap')]) : null,
+      this.prow('Dashes', [this.dashInput(Ls.map(l => l.dash || []), d => { for (const l of Ls) { if (d.length) l.dash = d; else delete l.dash; } })]),
+      Ls.some(l => (l.dash || []).length) ? this.row(Ls, 'dashOffset') : null,
     ];
     if (Ls.some(l => l.type === 'path' || (l.type === 'shape' && l.kind === 'spiral'))) {
       const opts = [['', 'None'], ...ARROW_TYPES];
@@ -278,9 +282,58 @@ export const Props = {
     }
     kids.push(h('div', { class: 'prow' }, h('span'), h('div', { class: 'pl' }, ''), h('div', { class: 'pv' }, h('label', { class: 'chkl' }, over, 'Stroke above fill'))));
     if (isShape) kids.push(h('div', { class: 'unit', style: 'padding:8px 0 2px 40px' }, 'Trim paths — animate these for spinners & progress rings'), this.row(Ls, 'trimStart', 'Start'), this.row(Ls, 'trimEnd', 'End'), this.row(Ls, 'trimOffset', 'Offset'));
-    return this.section('Stroke', 'stroke', kids);
+    kids.push(...this.extraPaints(Ls, 'stroke'));
+    return this.section('Stroke', 'stroke', kids, this.addPaintButton(Ls, 'stroke'));
   },
-  secPaint(Ls, name, title) { return this.section(title, name, this.paintRows(Ls, name)); },
+  secPaint(Ls, name, title) { return this.section(title, name, [...this.paintRows(Ls, name), ...this.extraPaints(Ls, name)], this.addPaintButton(Ls, name)); },
+  /** A number kept on the layer itself (not animated), shared by the selection. */
+  fieldNum(Ls, key, def, label, o: any = {}) {
+    const set = v => { for (const l of Ls) l[key] = v; View.request(); };
+    return numInput({ value: Ls[0][key] ?? def, width: 56, ...o, live: set, onChange: v => { set(v); commit(label); } });
+  },
+  dashInput(values: number[][], set: (d: number[]) => void) {
+    const texts = values.map(d => (d || []).join(' ')), mixed = new Set(texts).size > 1;
+    const inp = h('input', { class: 'inp', style: 'flex:1;min-width:0', value: mixed ? '' : texts[0], placeholder: mixed ? '—' : 'Solid — e.g. 12 6', title: 'Dash and gap lengths in pixels, separated by spaces. Empty = a solid line.', spellcheck: 'false' });
+    inp.onchange = () => { set(parseDash(inp.value)); commit('Dashes'); Props.build(); View.request(); };
+    inp.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') inp.blur(); };
+    return inp;
+  },
+  addPaintButton(Ls, kind) {
+    const label = kind === 'fill' ? 'Add another fill' : 'Add another stroke';
+    const b = h('button', { class: 'btn sm', title: label + ' on top', onclick: e => { e.stopPropagation(); for (const l of Ls) addPaint(l, kind); commit(label); UI.refreshAll(); View.request(); } }, '+ ' + (kind === 'fill' ? 'Fill' : 'Stroke'));
+    return h('span', { class: 'act' }, b);
+  },
+  /** The extra fills or strokes, each with its own header (show/hide, order, remove) and settings. */
+  extraPaints(Ls, kind) {
+    const ids = l => extras(l, kind).map(x => x.id).join();
+    if (Ls.some(l => ids(l) !== ids(Ls[0]))) return [h('div', { class: 'unit', style: 'padding:8px 0 2px 40px;line-height:1.4' }, `The selected layers have different extra ${kind}s — select one layer to edit them.`)];
+    const L = Ls[0], out: any[] = [], word = kind === 'fill' ? 'Fill' : 'Stroke';
+    const redo = label => { commit(label); UI.refreshAll(); View.request(); };
+    const each = (id, fn) => { for (const l of Ls) fn(extras(l, kind).find(x => x.id === id), l); };
+    const mini = (ic, title, run) => { const b = h('div', { class: 'ibtn', title, html: icon(ic, 12) }); b.onclick = run; return b; };
+    for (const x of extras(L, kind)) {
+      out.push(h('div', { class: 'paintx' + (x.hidden ? ' off' : '') }, h('b', null, `${word} ${x.id}`),
+        mini(x.hidden ? 'eyeOff' : 'eye', x.hidden ? 'Show' : 'Hide', () => { const v = !x.hidden; each(x.id, e => { e.hidden = v; }); redo(`${v ? 'Hide' : 'Show'} ${word.toLowerCase()}`); }),
+        mini('mfChevronUp', 'Draw it higher', () => { for (const l of Ls) movePaint(l, kind, x.id, 1); redo(`Reorder ${word.toLowerCase()}s`); }),
+        mini('chevronDown', 'Draw it lower', () => { for (const l of Ls) movePaint(l, kind, x.id, -1); redo(`Reorder ${word.toLowerCase()}s`); }),
+        mini('x', `Remove this ${word.toLowerCase()}`, () => { for (const l of Ls) removePaint(l, kind, x.id); redo(`Remove ${word.toLowerCase()}`); })));
+      out.push(...this.paintRows(Ls, paintProp(kind, x.id)));
+      if (kind === 'stroke') {
+        const opt = (key, label, opts) => {
+          const vals = new Set(Ls.map(l => String(extras(l, kind).find(e => e.id === x.id)?.[key] ?? ''))), mixed = vals.size > 1;
+          return this.prow(label, [dd([...(mixed ? [[MIXED, '— mixed —']] : []), ['', 'Same as main'], ...opts], mixed ? MIXED : [...vals][0], v => { if (v === MIXED) return; each(x.id, e => { if (v === '') delete e[key]; else e[key] = key === 'under' ? v === '1' : v; }); redo(label); })]);
+        };
+        const under = Ls.map(l => extras(l, kind).find(e => e.id === x.id));
+        out.push(this.row(Ls, widthProp(x.id), 'Width'),
+          Ls.every(l => l.type !== 'text') ? opt('align', 'Position', [['center', 'Center'], ['inside', 'Inside'], ['outside', 'Outside']]) : null,
+          opt('join', 'Corners', [['round', 'Round'], ['miter', 'Sharp (miter)'], ['bevel', 'Bevel']]),
+          Ls.every(l => l.type !== 'text') ? opt('cap', 'Ends', [['round', 'Round'], ['butt', 'Flat'], ['square', 'Square']]) : null,
+          this.prow('Dashes', [this.dashInput(under.map((e, i) => e?.dash ?? Ls[i].dash ?? []), d => each(x.id, e => { e.dash = d; }))]),
+          this.prow('Order', [dd([['', 'Same as main'], ['0', 'Above the fill'], ['1', 'Below the fill']], x.under == null ? '' : x.under ? '1' : '0', v => { each(x.id, e => { if (v === '') delete e.under; else e.under = v === '1'; }); redo('Stroke order'); })]));
+      }
+    }
+    return out;
+  },
   paintRows(Ls, name) {
     Ls = [].concat(Ls); const L = Ls[0];
     const cur = () => deep(evalProp(L, name, S.t));
@@ -305,13 +358,12 @@ export const Props = {
         body.append(pre);
       }
       if (isGrad(v.type)) {
-        const st = [...v.stops].sort((a, b) => a[0] - b[0]);
-        const bar = h('div', { class: 'gbar', style: `background:linear-gradient(90deg,${st.map(s => css(s[1]) + ' ' + Math.round(s[0] * 100) + '%').join(',')}),repeating-conic-gradient(#bbb 0 25%,#fff 0 50%) 0 0/8px 8px` });
-        body.append(bar);
+        body.append(gradientBar({ stops: () => cur().stops, live: s => { const n = cur(); n.stops = s.map(x => [x[0], x[1].slice()]); live(n); }, done: () => { done(); rebuildBody(); } }));
         if (v.type !== 'radial') {
-          const ang = numInput({ value: Math.round(v.angle), width: 50, live: a => { const n = cur(); setGradAngle(n, a); live(n); }, onChange: a => { const n = cur(); setGradAngle(n, a); live(n); done(); rebuildBody(); } });
+          const ang = numInput({ value: Math.round(v.angle), width: 50, title: 'Angle', live: a => { const n = cur(); setGradAngle(n, a); live(n); }, onChange: a => { const n = cur(); setGradAngle(n, a); live(n); done(); rebuildBody(); } });
           const quick = dd([['', 'Direction…'], [0, '↑ Up'], [90, '→ Right'], [180, '↓ Down'], [270, '← Left'], [45, '↗ Up-right'], [135, '↘ Down-right']], '', a => { if (a === '') return; const n = cur(); setGradAngle(n, +a); live(n); done(); rebuildBody(); });
           body.append(h('div', { style: 'display:flex;gap:6px;align-items:center;margin-bottom:4px' }, h('span', { class: 'unit' }, v.type === 'linear' ? 'Angle' : 'Rotate'), ang, h('span', { class: 'unit' }, '°'), quick));
+          ang.style.flex = 'none'; Object.assign(quick.style, { flex: '1 1 0', width: '0', minWidth: '0' });
         }
         v.stops.forEach((s, i) => {
           const sw = h('div', { class: 'cswatch', style: 'width:26px' }, h('i', { style: `background:${css(s[1])}` }));
@@ -331,7 +383,7 @@ export const Props = {
     rebuildBody();
     const row = h('div', { class: 'prow' }, this.kd(Ls, name), h('div', { class: 'pl' }, PD[name].label), head);
     let lastSig = '';
-    this.updaters.push(() => { row.classList.toggle('mixed', this.mixedOf(Ls, name)); const v = evalProp(L, name, S.t), sg = JSON.stringify(v); if (sg !== lastSig && !numScrubbing && !ColorPop.el) { lastSig = sg; if (!body.contains(document.activeElement) && !head.contains(document.activeElement)) rebuildBody(); } });
+    this.updaters.push(() => { row.classList.toggle('mixed', this.mixedOf(Ls, name)); const v = evalProp(L, name, S.t), sg = JSON.stringify(v); if (sg !== lastSig && !numScrubbing && !gradDragging && !ColorPop.el) { lastSig = sg; if (!body.contains(document.activeElement) && !head.contains(document.activeElement)) rebuildBody(); } });
     return [row, body];
   },
 };

@@ -94,10 +94,12 @@ export const Tools = {
   /* ---- line / arrow (L) ---- */
   line: {
     cursor: () => 'crosshair',
-    down(e, p) { const c = Snap.point(p.c, e); View.drag = { tool: 'line', a: c, b: c, tip: () => { const D = View.drag; return `${fmtNum(Math.hypot(D.b[0] - D.a[0], D.b[1] - D.a[1]), 0)} px · ${fmtNum(Math.atan2(D.b[1] - D.a[1], D.b[0] - D.a[0]) * 180 / Math.PI, 0)}°`; } }; },
+    down(e, p) { const c = e.altKey ? p.c : Snap.point(p.c, {}); View.drag = { tool: 'line', a: c, b: c, tip: () => { const D = View.drag; return `${fmtNum(Math.hypot(D.b[0] - D.a[0], D.b[1] - D.a[1]), 0)} px · ${fmtNum(Math.atan2(D.b[1] - D.a[1], D.b[0] - D.a[0]) * 180 / Math.PI, 0)}°`; } }; },
     move(e, p, D) {
-      let b = Snap.point(p.c, e);
-      if (e.shiftKey) { const dx = b[0] - D.a[0], dy = b[1] - D.a[1], l = Math.hypot(dx, dy), an = Math.round(Math.atan2(dy, dx) / (Math.PI / 12)) * Math.PI / 12; b = [D.a[0] + Math.cos(an) * l, D.a[1] + Math.sin(an) * l]; }
+      // As in VectorForge: Shift holds 45°, Ctrl 15°, Alt skips snapping.
+      let b = e.altKey ? p.c : Snap.point(p.c, {});
+      const step = e.ctrlKey || e.metaKey ? Math.PI / 12 : e.shiftKey ? Math.PI / 4 : 0;
+      if (step) { const dx = b[0] - D.a[0], dy = b[1] - D.a[1], l = Math.hypot(dx, dy), an = Math.round(Math.atan2(dy, dx) / step) * step; b = [D.a[0] + Math.cos(an) * l, D.a[1] + Math.sin(an) * l]; }
       D.b = b; View.request();
     },
     up(e, p, D) {

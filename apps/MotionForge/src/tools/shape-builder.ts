@@ -5,8 +5,9 @@ import { flatten } from '../core/geometry/path';
 import { commit } from '../core/history';
 import { removeLayer, selectMany, setTool } from '../core/layer-ops';
 import { evalLayer } from '../core/model/interp';
+import { copyPaints } from '../core/model/paints';
 import { P, newLayer, setStatic } from '../core/model/project';
-import { $, clamp, deep, h } from '../core/util';
+import { $, clamp, deep, h, uid } from '../core/util';
 import { centerPath } from '../io/svg-import';
 import { layerShape, layerWorld } from '../render/geometry';
 import { S, layerById, selLayers } from '../state/app-state';
@@ -78,9 +79,15 @@ export const Builder = {
       const subs: any[] = []; for (const poly of mp) for (const ring of poly) { const pts = ring.slice(0, -1); const sub = Fit.ring(pts, 0.35, 35); if (sub) subs.push(sub); }
       if (!subs.length) continue;
       const { top } = this.colorOf(fs[0]);
-      const L = newLayer('path', { name: (top ? top.name : 'Shape') + ' piece', join: top ? top.join : 'round' });
+      const L = newLayer('path', { name: (top ? top.name : 'Shape') + ' piece' });
       const c = centerPath(subs); setStatic(L, 'path', subs); setStatic(L, 'position', [Math.round(c[0] * 100) / 100, Math.round(c[1] * 100) / 100]);
-      if (top) { const ev = evalLayer(top, S.t); setStatic(L, 'fill', deep(ev.fill)); setStatic(L, 'stroke', deep(ev.stroke)); setStatic(L, 'strokeWidth', ev.strokeWidth); setStatic(L, 'opacity', ev.opacity); }
+      if (top) {
+        // The piece takes the top shape's look as it is at this moment: every fill, stroke and stroke setting.
+        const ev = evalLayer(top, S.t); copyPaints(top, L, () => uid('k'));
+        for (const n of Object.keys(L.props)) if (/^(fill|stroke|strokeWidth|dashOffset)\d*$/.test(n)) setStatic(L, n, deep(ev[n]));
+        for (const n of Object.keys(L.props)) delete L.props[n].k;
+        setStatic(L, 'opacity', ev.opacity);
+      }
       made.push(L);
     }
     for (const o of originals) removeLayer(o.id);

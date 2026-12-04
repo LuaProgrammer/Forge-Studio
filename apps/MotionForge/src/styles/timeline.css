@@ -40,3 +40,4 @@
 #dragtip{position:fixed;z-index:3000;background:var(--accent);color:#fff;font-size:11px;padding:2px 7px;border-radius:3px;pointer-events:none}
 body.lyrdrag,body.lyrdrag *{cursor:grabbing!important}
 .tlempty{padding:16px;color:var(--dim)}
+.ltag{width:8px;height:8px;border-radius:2px;flex:none}
