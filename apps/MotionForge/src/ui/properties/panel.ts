@@ -8,13 +8,14 @@ import { centerAnchor, setTool } from '../../core/layer-ops';
 import { isAnimated } from '../../core/model/interp';
 import { MOD_DEFS, evalProp } from '../../core/model/motion';
 import { Assets, P } from '../../core/model/project';
+import { BOX_SHAPES, roundable } from '../../core/geometry/live-shapes';
 import { BLENDS, KIND_PROPS, PD, SHAPE_KINDS, TEXT_ANIM, TRANSFORM, layerPropNames } from '../../core/model/schema';
 import { $, deep, fmtNum, h, store } from '../../core/util';
 import { FontList } from '../../io/fonts';
 import { Importer } from '../../io/importer';
 import { ARROW_TYPES, arrowType } from '../../render/draw';
 import { GRADIENT_PRESETS, presetStops } from '../../render/paint';
-import { WARP_TYPES } from '../../render/warp';
+import { BEZ_LEN, WARP_TYPES } from '../../render/warp';
 import { EPS, S, frames, layerById, selLayer, selLayers } from '../../state/app-state';
 import { Prefs, savePrefs } from '../../state/prefs';
 import { bakeWarp } from '../../tools/bake-warp';
@@ -59,12 +60,15 @@ export const Props = {
     pane.append(this.secLayer(Ls));
     const units = dd([['norm', '0 – 1'], ['px', 'Pixels']], Prefs.units === 'px' ? 'px' : 'norm', v => { Prefs.units = v; savePrefs(); Props.build(); Timeline.build(); }, { title: 'Show position, anchor, scale and opacity as 0–1 values (like DaVinci Resolve) or as pixels / percent', style: 'height:20px;font-size:11px' });
     units.onclick = e => e.stopPropagation();
-    pane.append(this.section('Transform', 'transform', TRANSFORM.map(n => this.row(Ls, n)), h('span', { class: 'act' }, units, h('button', { class: 'btn sm', title: 'Move the anchor to the center of the layer', onclick: e => { e.stopPropagation(); Ls.forEach(centerAnchor); commit('Center anchor'); UI.live(); } }, 'Center anchor'))));
+    const models = all(l => l.type === 'model');
+    // A 3D model turns on all three axes: its Rotation is Z.
+    const transform = TRANSFORM.flatMap(n => models && n === 'rotation' ? [this.row(Ls, 'rotX'), this.row(Ls, 'rotY'), this.row(Ls, 'rotation', 'Rotation Z')] : [this.row(Ls, n)]);
+    pane.append(this.section('Transform', 'transform', transform, h('span', { class: 'act' }, units, h('button', { class: 'btn sm', title: 'Move the anchor to the center of the layer', onclick: e => { e.stopPropagation(); Ls.forEach(centerAnchor); commit('Center anchor'); UI.live(); } }, 'Center anchor'))));
     if (!multi && WARP_TYPES.includes(L0.type)) {
-      const on = L0.warpOn && L0.props.warp && (L0.props.warp.v || []).length === 8;
-      const rows = on ? [h('div', { class: 'prow' }, this.kd(L0, 'warp'), h('div', { class: 'pl' }, 'Corners'), h('div', { class: 'pv', style: 'gap:4px;flex-wrap:wrap' }, h('button', { class: 'btn sm primary', onclick: () => setTool('warp') }, 'Edit (W)'), h('button', { class: 'btn sm', onclick: () => { L0.warpOn = false; delete L0.props.warp; commit('Remove warp'); UI.refreshAll(); View.request(); } }, 'Remove'), (L0.type === 'shape' || L0.type === 'path') ? h('button', { class: 'btn sm', onclick: () => bakeWarp(L0) }, 'Bake') : null)), h('div', { class: 'unit', style: 'padding:2px 0 4px 40px;line-height:1.4' }, 'Click ◆ to keyframe the corners — the perspective animates between keys.')]
-        : [h('div', { style: 'padding:2px 0 4px 40px;display:flex;gap:6px;align-items:center;flex-wrap:wrap' }, h('button', { class: 'btn sm', onclick: () => setTool('warp') }, 'Perspective warp (W)'), h('span', { class: 'unit' }, 'pin the 4 corners anywhere'))];
-      pane.append(this.section(L0.warpOn && L0.props.warp && (L0.props.warp.v || []).length > 8 ? 'Warp (envelope)' : 'Warp (perspective)', 'warp', rows));
+      const len = L0.warpOn && L0.props.warp ? (L0.props.warp.v || []).length : 0, bez = len === BEZ_LEN, tool = bez ? 'envelope' : 'warp';
+      const rows = len >= 8 ? [h('div', { class: 'prow' }, this.kd(L0, 'warp'), h('div', { class: 'pl' }, len === 8 ? 'Corners' : 'Grid'), h('div', { class: 'pv', style: 'gap:4px;flex-wrap:wrap' }, h('button', { class: 'btn sm primary', onclick: () => setTool(tool) }, bez ? 'Edit' : 'Edit (W)'), h('button', { class: 'btn sm', onclick: () => { L0.warpOn = false; delete L0.props.warp; delete L0.warpMode; commit('Remove warp'); UI.refreshAll(); View.request(); } }, 'Remove'), (L0.type === 'shape' || L0.type === 'path') ? h('button', { class: 'btn sm', onclick: () => bakeWarp(L0) }, 'Bake') : null)), h('div', { class: 'unit', style: 'padding:2px 0 4px 40px;line-height:1.4' }, 'Click ◆ to keyframe the warp — it animates between keys.')]
+        : [h('div', { style: 'padding:2px 0 4px 40px;display:flex;gap:6px;align-items:center;flex-wrap:wrap' }, h('button', { class: 'btn sm', onclick: () => setTool('warp') }, 'Perspective warp (W)'), h('button', { class: 'btn sm', onclick: () => setTool('envelope') }, 'Envelope warp'))];
+      pane.append(this.section(len > 8 ? 'Warp (envelope)' : len ? 'Warp (perspective)' : 'Warp', 'warp', rows));
     }
     if (all(l => l.type === 'shape' && l.kind === L0.kind)) pane.append(this.secShape(Ls));
     else if (multi && all(l => l.type === 'shape')) pane.append(h('div', { class: 'empty', style: 'padding:10px' }, 'Shapes of different types — shape settings are hidden.'));
@@ -73,8 +77,9 @@ export const Props = {
     if (corners) pane.append(corners);
     if (all(l => l.type === 'text')) pane.append(this.secText(Ls));
     if (!multi && L0.type === 'image') pane.append(this.secImage(L0));
+    if (models) pane.append(this.secModel(Ls));
     if (!multi && L0.type === 'particles') pane.append(this.secParticles(L0));
-    if (all(l => l.type !== 'image' && l.type !== 'null' && l.type !== 'particles')) { pane.append(this.secPaint(Ls, 'fill', 'Fill')); pane.append(this.secStroke(Ls)); }
+    if (all(l => l.type !== 'image' && l.type !== 'model' && l.type !== 'null' && l.type !== 'particles')) { pane.append(this.secPaint(Ls, 'fill', 'Fill')); pane.append(this.secStroke(Ls)); }
     pane.append(this.secEffects(Ls));
     pane.append(this.secHelpers(Ls));
     if (!multi && L0.type === 'null') pane.append(h('div', { class: 'empty' }, 'A group (folder). Moving, rotating, scaling or fading it changes everything inside. Drag layers onto it in the Layers panel to put them inside, or drag one layer onto another to make a new group (Alt+G groups the selection).'));
@@ -128,7 +133,12 @@ export const Props = {
     const cur = (l = L) => evalProp(l, name, S.t);
     const commitL = () => commit(label);
     const nm = normOn(name), N = normFor(name);
-    if (d.type === 'num') {
+    if (d.type === 'num' && d.toggle) {
+      const cb = h('input', { type: 'checkbox' });
+      cb.onchange = () => { for (const l of Ls) setValue(l, name, cb.checked ? 1 : 0); commitL(); UI.live(); };
+      pv.append(cb);
+      this.updaters.push(() => { cb.checked = cur() > 0.5; cb.indeterminate = this.mixedOf(Ls, name); });
+    } else if (d.type === 'num') {
       const toRaw = u => nm ? N.f(0, u, L) : u, toDisp = v => nm ? N.c(0, v, L) : v;
       const setAll = u => { const v = toRaw(u); for (const l of Ls) setValue(l, name, v); UI.live(); };
       const inp = numInput({ value: toDisp(cur()), min: d.min != null ? toDisp(d.min) : null, max: d.max != null ? toDisp(d.max) : null, int: d.int && !nm, step: nm ? 0.01 : 1, dec: nm ? 3 : 2, live: setAll, onChange: v => { setAll(v); commitL(); } });
@@ -195,10 +205,10 @@ export const Props = {
   secShape(Ls) {
     const L = Ls[0];
     const kind = this.fieldDD(Ls, 'kind', Object.entries(SHAPE_KINDS), 'Shape type', () => { for (const l of Ls) for (const n of layerPropNames(l)) if (!l.props[n]) l.props[n] = { v: deep(PD[n].def) }; UI.refreshAll(); });
-    const rows = [this.prow('Type', [kind]), ...KIND_PROPS[L.kind].filter(n => !PD[n].hidden && !['radius', 'roundness', 'iroundness'].includes(n)).map(n => this.row(Ls, n))];
+    const rows = [this.prow('Type', [kind]), ...KIND_PROPS[L.kind].filter(n => !PD[n].hidden && !['radius', 'roundness', 'iroundness'].includes(n)).map(n => { const r = this.row(Ls, n); if (PD[n].tip) r.title = PD[n].tip; return r; })];
     if (L.kind === 'burst') rows.push(this.prow('Ray tips', [this.fieldDD(Ls, 'rayTip', [['flat', 'Flat'], ['round', 'Rounded'], ['point', 'Pointed']], 'Ray tips')]));
     if (Ls.length === 1) rows.push(h('div', { style: 'padding:6px 0 0 40px;display:flex;gap:6px;align-items:center;flex-wrap:wrap' }, h('button', { class: 'btn sm', onclick: () => enterNodeEdit(L) }, 'Edit nodes (N)'), h('span', { class: 'unit' }, 'converts to a path')));
-    rows.push(h('div', { class: 'unit', style: 'padding:6px 0 0 40px;line-height:1.4' }, L.kind === 'wave' ? 'Drag the ◆ handles on the canvas. Keyframe Phase 0 → 360° (×N) for a seamless loop, and Position Y to fill or drain.' : ['rect', 'polygon', 'star'].includes(L.kind) ? 'Drag a ○ corner handle to round that corner · Alt+drag rounds all corners · ◆ handles change size.' : 'Drag the ◆ handles on the canvas.'));
+    rows.push(h('div', { class: 'unit', style: 'padding:6px 0 0 40px;line-height:1.4' }, BOX_SHAPES[L.kind] ? (roundable(L.kind) ? 'Drag a ○ corner handle to round that corner · Alt+drag rounds all corners.' : 'Every setting here can be keyframed.') : L.kind === 'wave' ? 'Drag the ◆ handles on the canvas. Keyframe Phase 0 → 360° (×N) for a seamless loop, and Position Y to fill or drain.' : ['rect', 'polygon', 'star'].includes(L.kind) ? 'Drag a ○ corner handle to round that corner · Alt+drag rounds all corners · ◆ handles change size.' : 'Drag the ◆ handles on the canvas.'));
     return this.section(SHAPE_KINDS[L.kind] + (Ls.length > 1 ? ` (${Ls.length})` : ''), 'shape', rows);
   },
   secPath(L) {
@@ -252,6 +262,24 @@ export const Props = {
     const fitB = h('button', { class: 'btn sm', onclick: () => { if (!a) return; const f = Math.min(P.w / a.w, P.h / a.h) * 100; setValue(L, 'scale', [Math.round(f * 100) / 100, Math.round(f * 100) / 100]); setValue(L, 'position', [P.w / 2, P.h / 2]); commit('Fit image'); UI.live(); } }, 'Fit to canvas');
     const rep = h('button', { class: 'btn sm', onclick: () => { void importFiles('Replace the image', KINDS.pictures, L.id); } }, 'Replace…');
     return this.section('Image', 'image', [h('div', { class: 'unit', style: 'padding:2px 0 6px' }, a ? `${a.name} · ${a.w} × ${a.h}px` : 'Missing image'), h('div', { style: 'display:flex;gap:6px' }, fitB, rep)]);
+  },
+  secModel(Ls) {
+    const L = Ls[0], a = Assets[L.asset], info = a?.model;
+    const looks = this.fieldDD(Ls, 'look', [['original', 'Its own materials'], ['clay', 'Clay'], ['toon', 'Toon']], 'Materials');
+    const flat = h('input', { type: 'checkbox', checked: !!L.flat });
+    flat.onchange = () => { for (const l of Ls) l.flat = flat.checked; commit('Flat shading'); View.request(); };
+    const row = (n) => { const r = this.anyRow(Ls, n); if (PD[n].tip) r.title = PD[n].tip; return r; };
+    const face = h('button', { class: 'btn sm', title: 'Turn the model back to face the front', onclick: () => { for (const l of Ls) for (const n of ['rotX', 'rotY', 'rotation']) setValue(l, n, 0); commit('Face front'); UI.live(); } }, 'Face front');
+    const rep = h('button', { class: 'btn sm', title: 'Pick another model (and its textures); the animation stays', onclick: () => { void importFiles('Replace the 3D model', KINDS.models, L.id); } }, 'Replace…');
+    return this.section('3D model', 'model', [
+      h('div', { class: 'unit', style: 'padding:2px 0 6px;line-height:1.45' }, info ? `${a.name} · ${info.triangles.toLocaleString('en-US')} triangles · ${info.textures} texture${info.textures === 1 ? '' : 's'}` : 'The model could not be read'),
+      info?.missing.length ? h('div', { class: 'unit', style: 'padding:0 0 6px;line-height:1.45;color:#f2b234' }, `Missing: ${info.missing.join(', ')} (pick them together with the model)`) : null,
+      row('modelSize'), row('fov'), this.prow('Materials', [looks]),
+      Ls.some(l => l.look === 'clay') ? row('clayColor') : null,
+      this.prow('Flat shading', [flat]),
+      row('lightYaw'), row('lightPitch'), row('light'), row('ambient'), row('lightColor'),
+      Ls.length === 1 ? h('div', { style: 'display:flex;gap:6px;padding-top:6px' }, face, rep) : null,
+    ]);
   },
   secStroke(Ls) {
     const L = Ls[0], isShape = Ls.every(l => l.type !== 'text');

@@ -1,4 +1,5 @@
 import { allKeyTimes, animatedProps, clearAnim, deleteSelKeys, forSelKeys, keyRef, toggleKey } from '../../anim/keyframes';
+import { barLayers, lifeIn, lifeOut, lifeSnapshot, moveLives, trimLives } from '../../anim/timing';
 import { stepFrame } from '../../anim/navigation';
 import { Play, setTime } from '../../anim/playback';
 import { runCmd } from '../../app/commands';
@@ -23,6 +24,8 @@ import { LAYER_ICON, icon } from '../icons';
 import { KdPaint, fmtProp, keyState, setKeyState } from '../properties/state';
 import { cssVar } from '../theme';
 import { dragTip } from './drag-tip';
+import { timelineSettingsMenu } from './settings-menu';
+import { toggleRec } from '../options-bar';
 import { UI } from '../ui';
 import { View } from '../../view/viewport';
 import { promptBox } from '../components/dialog';
@@ -72,7 +75,7 @@ export const Timeline = {
     this.scrollY = clamp(this.scrollY, 0, Math.max(0, this.rows.length * ROW - host.clientHeight + 4)); this.applyScrollY();
     const head = $('#tlhead'); head.innerHTML = '';
     const add = h('div', { class: 'ibtn', title: 'New layer', html: icon('plus', 14), style: 'width:22px;height:20px' });
-    add.onclick = e => { const r = add.getBoundingClientRect(); Menu.build(['new.rect', 'new.ellipse', 'new.polygon', 'new.star', 'new.burst', 'new.spiral', 'new.wave', 'new.text', 'new.path', '-', 'new.particles', 'new.null', '-', 'layer.group', '-', 'file.import'], r.left, r.bottom + 2); };
+    add.onclick = e => { const r = add.getBoundingClientRect(); Menu.build(['new.rect', 'new.ellipse', 'new.polygon', 'new.star', 'new.burst', 'new.spiral', 'new.wave', 'new.text', 'new.path', '-', 'new.particles', 'new.null', 'file.import3d', '-', 'layer.group', '-', 'file.import'], r.left, r.bottom + 2); };
     const del = h('div', { class: 'ibtn' + (S.sel ? '' : ' dis'), title: 'Delete layer', html: icon('trash', 14), style: 'width:22px;height:20px' }); del.onclick = () => runCmd('layer.del');
     const dup = h('div', { class: 'ibtn' + (S.sel ? '' : ' dis'), title: 'Duplicate layer', html: icon('dup', 14), style: 'width:22px;height:20px' }); dup.onclick = () => runCmd('layer.dup');
     head.append(h('span', null, 'Layers'), h('span', { style: 'flex:1' }), add, dup, del);
@@ -90,9 +93,10 @@ export const Timeline = {
     tw.onclick = e => { e.stopPropagation(); if (g) L.collapsed = !L.collapsed; else L.open = !L.open; this.build(); };
     eye.onclick = e => { e.stopPropagation(); L.visible = !L.visible; commit(L.visible ? 'Show layer' : 'Hide layer'); this.build(); View.request(); };
     add.onclick = e => {
-      e.stopPropagation(); selectLayer(L.id);
+      // Measure first: selecting the layer rebuilds the timeline, which detaches this button.
+      e.stopPropagation(); const at = add.getBoundingClientRect(); selectLayer(L.id);
       const items = layerPropNames(L).filter(n => n !== 'path' || L.type === 'path').map(n => ({ label: PD[n].label + (isAnimated(L, n) ? '  ◆' : ''), run: () => { if (!keyAt(L, n, snapT(S.t), EPS())) toggleKey(L, n); L.open = true; commit('Keyframe'); UI.refreshAll(); } }));
-      const r = add.getBoundingClientRect(); Menu.build([{ header: 'Add keyframe at playhead' }, ...items], r.left, r.bottom + 2);
+      Menu.build([{ header: 'Add keyframe at playhead' }, ...items], at.left, at.bottom + 2);
     };
     nm.ondblclick = e => { e.stopPropagation(); const i = h('input', { class: 'inp', value: L.name, spellcheck: 'true' }); nm.innerHTML = ''; nm.append(i); i.focus(); i.select(); const done = () => { L.name = i.value.trim() || L.name; commit('Rename layer'); UI.refreshAll(); }; i.onblur = done; i.onkeydown = ev => { if (ev.key === 'Enter') i.blur(); if (ev.key === 'Escape') { i.value = L.name; i.blur(); } ev.stopPropagation(); }; };
     row.addEventListener('contextmenu', e => { if (!isSel(L.id)) selectLayer(L.id); Menu.context(['layer.dup', 'layer.del', '-', 'layer.up', 'layer.down', '-', 'layer.group', ...(g ? ['layer.ungroup'] : []), ...(L.parent ? ['layer.unparent'] : []), '-', 'layer.center', 'layer.centerComp', { label: L.visible ? 'Hide' : 'Show', run: () => { L.visible = !L.visible; commit('Visibility'); UI.refreshAll(); } }], e); });
@@ -144,6 +148,7 @@ export const Timeline = {
   },
   update() { for (const f of this.updaters) f(); },
   /* ---------- top bar ---------- */
+  /** Time on the left, the player (with auto-key and settings) in the middle, zoom and easing on the right. */
   bar() {
     const b = $('#tlbar'); b.innerHTML = '';
     const ib = (ic, title, fn, on?: any) => { const e = h('div', { class: 'ibtn' + (on ? ' on' : ''), title, html: icon(ic, 15) }); e.onclick = fn; return e; };
@@ -152,15 +157,22 @@ export const Timeline = {
     makeScrub(tc, { get: () => fr(S.t), set: v => setTime(tf(Math.round(v))), step: 0.25 });
     tc.addEventListener('dblclick', async () => { const v = await promptBox('Go to frame', 'Frame', String(fr(S.t))); if (v != null && v.trim() !== '' && !isNaN(+v)) setTime(tf(+v)); });
     const ease = dd([['', 'Apply easing…'], ...Object.keys(EASES).map(k => [k, EASE_NAMES[k]])], '', k => { if (!k) return; if (!S.selKeys.size) { toast('Select keyframes first'); } else { EaseUI.set(EASES[k] === 'hold' ? 'hold' : EASES[k].slice(), true); EaseUI.refresh(); } ease.value = ''; }, { title: 'Easing for selected keyframes (double-click a keyframe for the curve editor)' });
+    const rec = ib('autokey', 'Auto-key (K): when on, every change creates a keyframe at the playhead', () => { toggleRec(); }, S.rec);
+    rec.id = 'tl-autokey';
+    const gear = ib('settings', 'Composition and timeline settings', () => timelineSettingsMenu(gear));
+    gear.id = 'tl-settings';
     b.append(
-      ib('first', 'First frame (Home)', () => setTime(0)), ib('prev', 'Previous frame (←)', () => stepFrame(-1)),
-      ib(S.playing ? 'pause' : 'play', 'Play / pause (Space)', () => Play.toggle()),
-      ib('next', 'Next frame (→)', () => stepFrame(1)), ib('last', 'Last frame (End)', () => setTime(P.duration)),
-      ib('loop', 'Loop playback', () => { S.loop = !S.loop; this.bar(); }, S.loop),
-      h('div', { class: 'ob-sep' }), tc, tcs, h('div', { class: 'ob-sep' }),
-      ib('zout', 'Zoom timeline out', () => this.setPPF(this.ppf() / 1.5)), ib('fit', 'Fit timeline', () => { S.tlZoom = null; S.tlScroll = 0; this.draw(); }), ib('zin', 'Zoom timeline in', () => this.setPPF(this.ppf() * 1.5)),
-      h('div', { class: 'ob-sep' }), ease,
-      h('div', { style: 'flex:1' }), h('span', { class: 'unit', id: 'selinfo' })
+      h('div', { class: 'tl-side' }, tc, tcs),
+      h('div', { class: 'tl-mid' },
+        rec, h('div', { class: 'ob-sep' }),
+        ib('first', 'First frame (Home)', () => setTime(0)), ib('prev', 'Previous frame (←)', () => stepFrame(-1)),
+        ib(S.playing ? 'pause' : 'play', 'Play / pause (Space)', () => Play.toggle()),
+        ib('next', 'Next frame (→)', () => stepFrame(1)), ib('last', 'Last frame (End)', () => setTime(P.duration)),
+        ib('loop', 'Loop playback', () => { S.loop = !S.loop; this.bar(); }, S.loop),
+        h('div', { class: 'ob-sep' }), gear),
+      h('div', { class: 'tl-side end' },
+        h('span', { class: 'unit', id: 'selinfo' }), ease, h('div', { class: 'ob-sep' }),
+        ib('zout', 'Zoom timeline out', () => this.setPPF(this.ppf() / 1.5)), ib('fit', 'Fit timeline', () => { S.tlZoom = null; S.tlScroll = 0; this.draw(); }), ib('zin', 'Zoom timeline in', () => this.setPPF(this.ppf() * 1.5)))
     );
     UI.time();
   },
@@ -177,7 +189,7 @@ export const Timeline = {
       x.fillStyle = r.kind === 'layer' ? (isSel(r.L.id) ? col.row : col.panel) : col.bg; x.fillRect(0, y, W, ROW);
       x.fillStyle = col.border; x.fillRect(0, y + ROW - 1, W, 1);
       if (r.kind === 'layer') {
-        x.globalAlpha = r.L.visible ? 0.22 : 0.08; x.fillStyle = col.acc; x.fillRect(this.fx(0), y + 5, endX - this.fx(0), ROW - 11); x.globalAlpha = 1;
+        this.lifeBar(x, r.L, y, col);
         const times = allKeyTimes(r.L);
         for (const t of times) { const sel = this.layerTimeSelected(r.L, t); this.diamond(x, this.tx(t), y + ROW / 2 - 1, 4, sel ? col.sel : col.key, 'linear'); }
       } else {
@@ -209,6 +221,30 @@ export const Timeline = {
     this.update();
     const n = S.selKeys.size, si = $('#selinfo'); if (si) si.textContent = n ? `${n} keyframe${n > 1 ? 's' : ''} selected` : '';
   },
+  /** A layer's life bar: solid in its color tag (groups: a blue-gray) or the theme color; the ends are grips. */
+  lifeBar(x, L, y, col) {
+    const a = this.tx(lifeIn(L)), b = this.tx(lifeOut(L)), w = Math.max(2, b - a), hh = ROW - 8, Y = y + 3, sel = isSel(L.id);
+    x.save();
+    x.beginPath(); x.roundRect(a, Y, w, hh, 3);
+    x.fillStyle = L.tag || (isGroup(L) ? '#4f7d9c' : col.acc); x.fill();
+    if (!L.visible || (L.parent && !effVisible(layerById(L.parent)))) { x.fillStyle = 'rgba(48,48,48,.7)'; x.fill(); }
+    else if (!sel) { x.fillStyle = 'rgba(0,0,0,.24)'; x.fill(); }
+    x.clip();
+    // Lighter top edge, and the two trim grips.
+    x.fillStyle = 'rgba(255,255,255,.16)'; x.fillRect(a, Y, w, 1);
+    if (w > 14) { x.fillStyle = 'rgba(255,255,255,.34)'; x.fillRect(a, Y, 4, hh); x.fillRect(b - 4, Y, 4, hh); }
+    x.restore();
+    x.strokeStyle = sel ? 'rgba(255,255,255,.85)' : 'rgba(0,0,0,.45)'; x.lineWidth = 1;
+    x.beginPath(); x.roundRect(a + 0.5, Y + 0.5, w - 1, hh - 1, 3); x.stroke();
+  },
+  /** The part of a life bar under the pointer. `outer`: past the end of the bar, where trimming wins over keyframes. */
+  barAt(mx, my): { L: any; part: 'in' | 'out' | 'body'; outer: boolean } | null {
+    const r = this.rowAt(my); if (!r || r.kind !== 'layer' || r.L.locked) return null;
+    const a = this.tx(lifeIn(r.L)), b = this.tx(lifeOut(r.L)), grip = Math.min(6, Math.max(2, (b - a) / 3));
+    if (mx >= a - 8 && mx <= a + grip) return { L: r.L, part: 'in', outer: mx < a - 2 };
+    if (mx >= b - grip && mx <= b + 8) return { L: r.L, part: 'out', outer: mx > b + 2 };
+    return mx > a && mx < b ? { L: r.L, part: 'body', outer: false } : null;
+  },
   diamond(x, X, Y, r, color, kind) {
     x.fillStyle = color; x.strokeStyle = 'rgba(0,0,0,.55)'; x.lineWidth = 1; x.beginPath();
     if (kind === 'hold') x.rect(X - r * .8, Y - r * .8, r * 1.6, r * 1.6);
@@ -233,7 +269,8 @@ export const Timeline = {
     if (e.button !== 0) return;
     EaseUI.closePopover();
     if (my < RULER) { if (S.playing) Play.stop(); this.drag = { type: 'scrub' }; setTime(tf(Math.round(this.xToF(mx)))); return; }
-    const hit = this.keysAt(mx, my);
+    const bar = this.barAt(mx, my);
+    const hit = bar?.outer ? null : this.keysAt(mx, my);
     if (hit) {
       const refs = hit.list.map(o => keyRef(o.L, o.n, o.k)), allSel = refs.every(r => S.selKeys.has(r));
       if (e.shiftKey || e.ctrlKey || e.metaKey) { if (allSel) refs.forEach(r => S.selKeys.delete(r)); else refs.forEach(r => S.selKeys.add(r)); }
@@ -243,12 +280,25 @@ export const Timeline = {
       this.drag = { type: 'keys', x0: mx, orig, moved: false, clickRefs: refs, additive: e.shiftKey || e.ctrlKey || e.metaKey };
       EaseUI.refresh(); this.draw(); return;
     }
+    // Ctrl / ⌘ + drag draws a selection box over the bars instead.
+    if (bar && !(e.ctrlKey || e.metaKey)) {
+      if (e.shiftKey) { toggleSelect(bar.L.id); return; }
+      S.selKeys.clear();
+      const wasSel = isSel(bar.L.id); if (!wasSel) selectLayer(bar.L.id);
+      this.drag = { type: 'life', x0: mx, part: bar.part, L: bar.L, snap: lifeSnapshot(barLayers(bar.L), bar.part === 'body'), moved: false, wasSel };
+      EaseUI.refresh(); this.draw(); return;
+    }
     if (!e.shiftKey) S.selKeys.clear();
     this.drag = { type: 'marquee', x0: mx, y0: my, r: null, base: new Set(S.selKeys), row: this.rowAt(my) };
     EaseUI.refresh(); this.draw();
   },
   move(e) {
-    const D = this.drag; if (!D) { const [mx, my] = this.pos(e); this.c.style.cursor = my < RULER ? 'ew-resize' : this.keysAt(mx, my) ? 'pointer' : 'default'; return; }
+    const D = this.drag;
+    if (!D) {
+      const [mx, my] = this.pos(e), bar = this.barAt(mx, my), key = !bar?.outer && this.keysAt(mx, my);
+      this.c.style.cursor = my < RULER ? 'ew-resize' : key ? 'pointer' : !bar ? 'default' : bar.part === 'body' ? 'grab' : 'ew-resize';
+      return;
+    }
     const [mx, my] = this.pos(e);
     if (D.type === 'pan') { S.tlScroll = clamp(D.s0 - (mx - D.x0), 0, this.maxScroll()); this.draw(); return; }
     if (D.type === 'scrub') { setTime(tf(Math.round(this.xToF(mx)))); return; }
@@ -258,6 +308,14 @@ export const Timeline = {
       const dt = clamp(tf(df), -lo, P.duration - hi);
       for (const [k, t0] of D.orig) k.t = tf(fr(t0 + dt));
       for (const L of P.layers) for (const n in L.props) if (L.props[n].k) sortKeys(L.props[n]);
+      UI.live(); return;
+    }
+    if (D.type === 'life') {
+      let df = Math.round((mx - D.x0) / this.ppf()); if (!D.moved && df === 0) return; D.moved = true;
+      if (D.part === 'body') { this.c.style.cursor = 'grabbing'; df = moveLives(D.snap, df); for (const L of P.layers) for (const n in L.props) if (L.props[n].k) sortKeys(L.props[n]); }
+      else trimLives(D.snap, D.part, df);
+      const a = fr(lifeIn(D.L)), b = fr(lifeOut(D.L));
+      dragTip(e, `${D.part === 'body' ? `Moved ${df > 0 ? '+' : ''}${df} · ` : ''}frames ${a} – ${b} (${b - a})`);
       UI.live(); return;
     }
     if (D.type === 'marquee') {
@@ -281,6 +339,11 @@ export const Timeline = {
       } else if (!D.additive) { S.selKeys = new Set(D.clickRefs); }
       UI.live();
     }
+    if (D.type === 'life') {
+      dragTip(null);
+      if (D.moved) { commit(D.part === 'body' ? 'Move layer in time' : 'Trim layer'); UI.live(); }
+      else if (D.wasSel) selectLayer(D.L.id);
+    }
     if (D.type === 'marquee') {
       if (!D.r || D.r.w < 3 && D.r.h < 3) { if (D.row) selectLayer(D.row.L.id); }
       EaseUI.refresh(); this.draw();
@@ -291,7 +354,7 @@ export const Timeline = {
     const [mx, my] = this.pos(e), hit = this.keysAt(mx, my);
     if (hit) {
       const refs = hit.list.map(o => keyRef(o.L, o.n, o.k)); if (!refs.every(r => S.selKeys.has(r))) { S.selKeys = new Set(refs); this.draw(); }
-      Menu.context([{ header: 'Easing' }, ...Object.keys(EASES).map(k => ({ label: EASE_NAMES[k], run: () => { EaseUI.set(EASES[k] === 'hold' ? 'hold' : EASES[k].slice(), true); EaseUI.refresh(); } })), { label: 'Curve editor…', run: () => EaseUI.openPopover(e.clientX, e.clientY) }, '-', 'edit.copy', 'edit.paste', { label: 'Delete keyframes', key: 'Del', run: () => { deleteSelKeys(); commit('Delete keyframes'); UI.refreshAll(); } }], e);
+      Menu.context([{ header: 'Easing' }, ...Object.keys(EASES).map(k => ({ label: EASE_NAMES[k], run: () => { EaseUI.set(EASES[k] === 'hold' ? 'hold' : EASES[k].slice(), true); EaseUI.refresh(); } })), { label: 'Curve editor…', run: () => EaseUI.openPopover(e.clientX, e.clientY) }, '-', 'anim.even', 'anim.spread', 'anim.stretch', '-', 'edit.copy', 'edit.paste', { label: 'Delete keyframes', key: 'Del', run: () => { deleteSelKeys(); commit('Delete keyframes'); UI.refreshAll(); } }], e);
     } else {
       e.preventDefault();
       if (my < RULER) setTime(tf(Math.round(this.xToF(mx))));
@@ -303,7 +366,8 @@ export const Timeline = {
         items.push({ label: 'Keyframe all animated properties', run: () => { let k = 0; for (const l of Ls) for (const n of animatedProps(l)) { setKeyState(l, n, true); k++; } if (!k) return toast('Nothing animated yet — use “Add keyframe to”'); commit('Keyframes'); UI.refreshAll(); } });
         items.push({ label: 'Keyframe the transform', run: () => { for (const l of Ls) for (const n of TRANSFORM) setKeyState(l, n, true); for (const l of Ls) l.open = true; commit('Keyframes'); UI.refreshAll(); } });
       } else items.push({ label: 'Select a layer to add keyframes', enabled: () => false, run: () => { } });
-      items.push('-', 'edit.paste');
+      if (Ls.length) items.push('-', 'layer.startHere', 'layer.endHere', 'layer.trimIn', 'layer.trimOut', 'layer.fullLength');
+      items.push('-', 'anim.even', 'anim.spread', 'anim.stretch', '-', 'edit.paste');
       Menu.context(items, e);
     }
   },

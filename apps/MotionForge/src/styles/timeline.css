@@ -1,7 +1,10 @@
 /* The timeline panel. */
 /* timeline */
 #timeline{display:flex;flex-direction:column;background:var(--panel);min-height:0}
-#tlbar{height:38px;display:flex;align-items:center;gap:6px;padding:0 10px;border-bottom:1px solid var(--border);flex:none;white-space:nowrap;overflow:hidden}
+#tlbar{height:38px;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px;padding:0 10px;border-bottom:1px solid var(--border);flex:none;white-space:nowrap;overflow:hidden}
+#tlbar .tl-side,#tlbar .tl-mid{display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden}
+#tlbar .tl-side.end{justify-content:flex-end}
+#tlbar .tl-mid{overflow:visible}
 #tlbar .tc{font-variant-numeric:tabular-nums;font-size:15px;font-weight:600;min-width:74px;color:var(--accent);cursor:ew-resize}
 #tlbar .tcs{color:var(--dim);font-variant-numeric:tabular-nums;min-width:64px}
 #tlbody{flex:1;display:flex;min-height:0;position:relative}

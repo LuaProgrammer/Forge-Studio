@@ -1,6 +1,6 @@
 // Which animatable properties effects, repeaters, particles and warping add to a layer. Plain data with no imports, so the
 // schema can use it without pulling in the renderer (which would load the app's modules in a loop).
-export const WARP_TYPES = ['shape', 'path', 'text', 'image', 'null'];
+export const WARP_TYPES = ['shape', 'path', 'text', 'image', 'null', 'model'];
 export const FX_DEFS = {
   glow: { label: 'Outer glow', props: ['glowColor', 'glowSize', 'glowStrength'], tip: 'A soft colored halo around the layer — neon, energy, highlights.' },
   iglow: { label: 'Inner glow', props: ['iglowColor', 'iglowSize', 'iglowStrength'], tip: 'Light along the inside edges — makes shapes look lit or glassy.' },

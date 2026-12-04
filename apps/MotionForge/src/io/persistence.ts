@@ -1,4 +1,5 @@
 import { Docs } from '../core/documents';
+import { parseModel, type SideFile } from '../model3d/load';
 import { Assets, P, newProject } from '../core/model/project';
 import { PD, layerPropNames } from '../core/model/schema';
 import { deep, store, uid } from '../core/util';
@@ -7,7 +8,7 @@ import { listFiles, readText, removeFile, writeText, fileName } from './storage'
 
 
 /* ================= persistence ================= */
-export function packAssets(only) { const o: any = {}; for (const id in Assets) if (!only || only.has(id)) o[id] = { name: Assets[id].name, data: Assets[id].data, w: Assets[id].w, h: Assets[id].h }; return o; }
+export function packAssets(only) { const o: any = {}; for (const id in Assets) if (!only || only.has(id)) { const a = Assets[id]; o[id] = a.kind === 'model' ? { kind: 'model', name: a.name, data: a.data, files: a.files } : { name: a.name, data: a.data, w: a.w, h: a.h }; } return o; }
 export function layerAssets(L) { return [L.asset, L.pt && L.pt.asset, L.arrowStartImg, L.arrowEndImg].filter(Boolean); }
 export function assetsOf(...projects) { const s = new Set(); for (const p of projects) for (const L of p.layers) for (const a of layerAssets(L)) s.add(a); return s; }
 /** The .mfproj file of a composition (the one in front unless given). */
@@ -58,8 +59,15 @@ export const deleteProjectCopy = (name: string) => removeFile('projects', `${nam
 
 export function loadAssetsFrom(obj) {
   const jobs: any[] = [];
-  for (const id in obj || {}) { const a = obj[id]; jobs.push(addAsset(a.data, a.name, id, a.w, a.h)); }
+  for (const id in obj || {}) { const a = obj[id]; jobs.push(a.kind === 'model' ? addModelAsset(a.name, a.data, a.files || [], id).catch((e) => toast(`Could not read the 3D model ${a.name}: ${e.message}`, 4000)) : addAsset(a.data, a.name, id, a.w, a.h)); }
   return Promise.all(jobs);
+}
+/** A 3D model with the textures and material files that came with it; they are saved inside the project. */
+export async function addModelAsset(name: string, data: string, files: SideFile[], id = uid('m')) {
+  // Kept even if it can't be read, so saving the project again doesn't lose the file.
+  Assets[id] = { kind: 'model', name, data, files, img: null, w: 0, h: 0, model: null };
+  Assets[id].model = await parseModel(name, data, files);
+  return id;
 }
 export function addAsset(data, name, id = uid('a'), w0?: any, h0?: any) {
   return new Promise<any>(res => {

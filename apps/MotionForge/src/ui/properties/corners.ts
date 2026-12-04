@@ -7,6 +7,7 @@ import { evalLayer } from '../../core/model/interp';
 import { evalProp } from '../../core/model/motion';
 import { P } from '../../core/model/project';
 import { deep, h } from '../../core/util';
+import { roundable } from '../../core/geometry/live-shapes';
 import { cornerCount, cornerRadius } from '../../render/geometry';
 import { S } from '../../state/app-state';
 import { setCornerRadius } from '../../view/shape-handles';
@@ -54,7 +55,9 @@ function editCorners(L, pick: { si: number; i: number }[], fn: (v: any[]) => voi
   setValue(L, 'path', path); UI.live();
 }
 
-export const cornerable = (L) => (L.type === 'shape' && !!BASE[L.kind]) || (L.type === 'path' && cornerKeys(evalProp(L, 'path', S.t)).length > 0);
+const baseOf = (kind: string): [string, string][] | undefined => BASE[kind] ?? (roundable(kind) ? [['radius', 'All corners']] : undefined);
+
+export const cornerable = (L) => (L.type === 'shape' && !!baseOf(L.kind)) || (L.type === 'path' && cornerKeys(evalProp(L, 'path', S.t)).length > 0);
 
 export function secCorners(Ls) {
   const L = Ls[0];
@@ -74,7 +77,7 @@ function grid(items: { name: string; tip: string; get: () => number; set: (v: nu
 
 function shapeCorners(Ls) {
   const L = Ls[0];
-  const rows: any[] = BASE[L.kind].map(([n, label]) => Props.row(Ls, n, label));
+  const rows: any[] = baseOf(L.kind)!.map(([n, label]) => Props.row(Ls, n, label));
   const styles = new Set(Ls.map((l) => l.cornerStyle || 'round')), mixed = styles.size > 1;
   rows.push(Props.prow('Style', [dd([...(mixed ? [[MIXED, '— mixed —']] : []), ...CORNER_STYLES.map((s, i) => [s, CORNER_LABELS[i]])], mixed ? MIXED : [...styles][0], (v) => {
     if (v === MIXED) return;

@@ -1,3 +1,4 @@
+import { BOX_SHAPES, boxProp, roundable } from '../geometry/live-shapes';
 import { extraPropNames } from './layer-extras';
 
 
@@ -42,12 +43,38 @@ export const PD = {
   taRot: { label: 'Char rotation', type: 'num', def: 0, unit: '°' },
   tracking: { label: 'Tracking', type: 'num', def: 0 },
 };
-export const SHAPE_KINDS = { rect: 'Rectangle', ellipse: 'Ellipse', polygon: 'Polygon', star: 'Star', burst: 'Burst', spiral: 'Spiral', wave: 'Wave' };
+export const SHAPE_KINDS: Record<string, string> = { rect: 'Rectangle', ellipse: 'Ellipse', polygon: 'Polygon', star: 'Star', burst: 'Burst', spiral: 'Spiral', wave: 'Wave' };
 export const KIND_PROPS: Record<string, string[]> = {
   rect: ['size', 'radius', 'cornerR'], ellipse: ['size'], polygon: ['points', 'outer', 'roundness', 'cornerR'], star: ['points', 'outer', 'inner', 'roundness', 'iroundness', 'cornerR'],
   burst: ['rays', 'inner', 'outer', 'rayWidth'], spiral: ['turns', 'inner', 'outer'],
-  wave: ['width', 'amplitude', 'wavelength', 'phase', 'depth'], path: ['path'], text: ['fontSize', 'tracking'], image: [], null: []
+  wave: ['width', 'amplitude', 'wavelength', 'phase', 'depth'], path: ['path'], text: ['fontSize', 'tracking'], image: [], null: [],
+  model: ['rotX', 'rotY', 'modelSize', 'fov', 'lightYaw', 'lightPitch', 'light', 'ambient', 'lightColor', 'clayColor'],
 };
+/* 3D model layers: Rotation X / Y turn the model itself (any number of turns); Rotation is the layer's Z. */
+Object.assign(PD, {
+  rotX: { label: 'Rotation X', type: 'num', def: 0, unit: '°', tip: 'Tips the model toward or away from you' },
+  rotY: { label: 'Rotation Y', type: 'num', def: 0, unit: '°', tip: 'Spins the model around its upright axis: 0 → 360 is one full turn' },
+  modelSize: { label: 'Size', type: 'num', def: 300, min: 4, unit: 'px', tip: 'How big the model is drawn: it fits this square at any angle' },
+  fov: { label: 'Perspective', type: 'num', def: 30, min: 0, max: 120, unit: '°', tip: 'Camera field of view; 0 is flat (orthographic)' },
+  lightYaw: { label: 'Light around', type: 'num', def: -35, unit: '°' },
+  lightPitch: { label: 'Light height', type: 'num', def: 40, min: -90, max: 90, unit: '°' },
+  light: { label: 'Light', type: 'num', def: 100, min: 0, max: 400, unit: '%' },
+  ambient: { label: 'Ambient', type: 'num', def: 100, min: 0, max: 400, unit: '%', tip: 'Soft light from all around' },
+  lightColor: { label: 'Light color', type: 'color', def: [255, 255, 255, 1] },
+  clayColor: { label: 'Clay color', type: 'color', def: [216, 216, 216, 1] },
+});
+/* The box shapes (VectorForge's Shapes tool and MotionForge's own): Size, their settings, corners. */
+for (const [kind, shape] of Object.entries(BOX_SHAPES)) {
+  SHAPE_KINDS[kind] = shape.name;
+  const names = ['size'];
+  for (const q of shape.params) {
+    if (q.key === 'round') continue;
+    const name = boxProp(kind, q.key);
+    names.push(name);
+    PD[name] = { label: q.label, type: 'num', def: q.def, min: q.min, max: q.max, tip: q.title, ...(q.step === 1 ? { int: true } : {}), ...(q.toggle ? { int: true, toggle: true } : {}), ...(q.suffix ? { unit: q.suffix } : {}) };
+  }
+  KIND_PROPS[kind] = roundable(kind) ? [...names, 'radius', 'cornerR'] : names;
+}
 export const TRANSFORM = ['anchor', 'position', 'scale', 'rotation', 'opacity'];
 export const TEXT_ANIM = ['taStart', 'taEnd', 'taOffset', 'taOpacity', 'taPos', 'taScale', 'taRot'];
 export const STYLE = ['fill', 'stroke', 'strokeWidth', 'dashOffset', 'trimStart', 'trimEnd', 'trimOffset'];
@@ -66,7 +93,7 @@ function paintNames(L) {
 }
 export function layerPropNames(L) {
   const kp = KIND_PROPS[L.type === 'shape' ? L.kind : L.type] || [];
-  const st = L.type === 'image' || L.type === 'null' || L.type === 'particles' ? [] : L.type === 'text' ? ['fill', 'stroke', 'strokeWidth', ...paintNames(L), ...(L.textAnim ? TEXT_ANIM : [])] : [...STYLE, ...paintNames(L)];
+  const st = L.type === 'image' || L.type === 'null' || L.type === 'particles' || L.type === 'model' ? [] : L.type === 'text' ? ['fill', 'stroke', 'strokeWidth', ...paintNames(L), ...(L.textAnim ? TEXT_ANIM : [])] : [...STYLE, ...paintNames(L)];
   return [...TRANSFORM, ...kp, ...st, ...extraPropNames(L)];
 }
 export const BLENDS = {

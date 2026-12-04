@@ -8,6 +8,7 @@ import { toast } from './components/toast';
 import { iconEl, icon } from './icons';
 import { UI } from './ui';
 import { GRID_DEFAULTS, ONION_DEFAULTS, SNAP_DEFAULTS, gridO, onionO, snapO } from '../view/aids-settings';
+import { ANGLE_STEPS, type SnapSettings } from '../view/snapper';
 import { Grid } from '../view/grid';
 import { View } from '../view/viewport';
 
@@ -29,32 +30,56 @@ export const Pop = {
 };
 export const popCheck = (label, get, set, ic?: any, indent?: any, tip?: any) => { const cb = h('input', { type: 'checkbox', checked: !!get() }); cb.onchange = () => { set(cb.checked); savePrefs(); View.request(); UI.statusChips(); Pop.rebuild(); }; const l = h('label', { class: 'spchk' + (indent ? ' ind' : '') }, cb, h('span', null, label), h('span', { style: 'flex:1' }), ic ? h('span', { class: 'spic', html: ic }) : null); if (tip) l.title = tip; return l; };
 export const popRow = (label, ...kids) => h('div', { class: 'sprow' }, h('span', { class: 'splab' }, label), ...kids);
-/* tiny pictograms for the snapping list */
-const sn = (name: string) => icon(name, 17);
-export const SN = {
-  edges: sn('snapBBox'), corners: sn('snapStops'), mids: sn('snapBBoxMid'), centers: sn('snapCenter'),
-  cusp: sn('nodeCusp'), smooth: sn('snapSmooth'), linemid: sn('snapMid'), anchor: sn('mfAnchor'),
-  text: sn('text'), align: sn('snapSmart'), dist: sn('snapSpacing'), grid: sn('snapGrid'),
-  guide: sn('guides'), page: sn('snapArtboard'), pagec: sn('snapIntersection'),
-};
+/** The snapping options, row for row as in VectorForge. */
 export function snapPopBody() {
-  const o = snapO(), set = (k) => v => { Prefs.snapO = Object.assign(snapO(), { [k]: v }); };
-  const grp = (label, k, ic?: any, tip?: any) => popCheck(label, () => o[k], set(k), ic, false, tip), sub = (label, k, ic, tip?: any) => popCheck(label, () => o[k], set(k), ic, true, tip);
-  const dist = numInput({ value: o.dist, min: 1, max: 60, int: true, width: 46, dec: 0, live: v => { Prefs.snapO = Object.assign(snapO(), { dist: v }); }, onChange: v => { Prefs.snapO = Object.assign(snapO(), { dist: v }); savePrefs(); } });
-  return h('div', null,
-    h('div', { class: 'sphead' }, iconEl('magnet', 14), h('b', null, 'Snapping'), h('span', { style: 'flex:1' }), h('span', { class: 'unit' }, o.ctrlBypass ? 'hold ' + MODK + ' to bypass' : '')),
-    popCheck('Enable snapping', () => Prefs.snap, v => { Prefs.snap = v; }, null, false),
-    h('div', { class: 'spsep' }),
-    grp('Bounding boxes', 'bbox', null, 'Snap the outer box of what you move'), sub('Edges', 'bbEdges', SN.edges), sub('Corners', 'bbCorners', SN.corners), sub('Edge midpoints', 'bbMids', SN.mids), sub('Centers', 'bbCenters', SN.centers),
-    grp('Nodes', 'nodes', null, 'Snap to path and shape nodes'), sub('Cusp (sharp) nodes', 'nodeCusp', SN.cusp), sub('Smooth nodes', 'nodeSmooth', SN.smooth), sub('Line midpoints', 'lineMids', SN.linemid),
-    grp('Other points', 'other'), sub('Anchors (rotation centers)', 'anchors', SN.anchor), sub('Text baselines', 'textBase', SN.text),
-    grp('Smart guides', 'align', SN.align, 'Line up with other objects’ edges and centers (pink lines)'), sub('Equal spacing', 'sameDist', SN.dist, 'Match the gaps between neighbours'),
-    grp('Grid', 'grid', SN.grid), grp('Guide lines', 'guides', SN.guide), grp('Page borders', 'page', SN.page), grp('Page center', 'pageCenter', SN.pagec),
-    h('div', { class: 'spsep' }),
-    popRow('Snap distance', dist, h('span', { class: 'unit' }, 'px on screen')),
-    popCheck('Show labels and gap sizes', () => o.showDist, set('showDist')),
-    popCheck('Hold ' + MODK + ' to bypass snapping', () => o.ctrlBypass, set('ctrlBypass'), null, false, 'While dragging, moving, resizing or drawing, holding ' + MODK + ' turns snapping off for that moment'),
-    h('div', { class: 'spfoot' }, h('a', { onclick: () => { Prefs.snapO = Object.assign({}, SNAP_DEFAULTS); Prefs.snap = true; savePrefs(); UI.statusChips(); Pop.rebuild(); toast('Snapping reset to defaults'); } }, 'Reset to defaults')));
+  const o = snapO();
+  const apply = () => { savePrefs(); View.request(); UI.statusChips(); };
+  const row = (k: keyof SnapSettings, ic: string, label: string, hint: string) => {
+    const cb = h('input', { type: 'checkbox', checked: !!o[k] });
+    cb.onchange = () => { (o as any)[k] = cb.checked; apply(); };
+    return h('label', { class: 'snap-row', title: hint }, cb, h('span', { class: 'snap-ic', html: icon(ic, 16) }), h('span', null, label));
+  };
+  const head = (t: string) => h('div', { class: 'snap-head' }, t);
+  const master = h('input', { type: 'checkbox', checked: Prefs.snap });
+  master.onchange = () => { Prefs.snap = master.checked; apply(); };
+  const g = gridO();
+  const grid = numInput({ value: g.size, min: 1, max: 1024, width: 56, dec: 1, onChange: (v) => { Prefs.gridO = Object.assign(gridO(), { size: Math.max(1, v), unit: 'px' }); apply(); } });
+  const gtype = dd(Grid.TYPES, g.type, (v) => { Prefs.gridO = Object.assign(gridO(), { type: v }); apply(); Pop.rebuild(); }, { style: 'flex:1' });
+  const gshow = h('input', { type: 'checkbox', checked: !!Prefs.grid });
+  gshow.onchange = () => { Prefs.grid = gshow.checked; apply(); };
+  const tol = numInput({ value: o.threshold, min: 1, max: 30, int: true, width: 46, dec: 0, onChange: (v) => { o.threshold = Math.max(1, Math.min(30, v || 6)); apply(); } });
+  const angle = dd(ANGLE_STEPS.map((a) => [String(a), a + '°']), String(o.angleStep), (v) => { o.angleStep = Number(v) || 15; apply(); }, { style: 'width:70px' });
+  return h('div', { class: 'snap-pop' },
+    h('label', { class: 'snap-row master' }, master, h('span', { class: 'snap-ic', html: icon('magnet', 16) }), h('b', null, 'Snapping')),
+    head('Smart guides'),
+    row('smart', 'snapSmart', 'Alignment guides', 'Edges and centers of other layers'),
+    row('spacing', 'snapSpacing', 'Spacing guides', 'Equal gaps between neighbors, and gap labels'),
+    head('Nodes'),
+    row('point', 'snapNodes', 'Cusp nodes', 'Corners and sharp nodes, of what you move and of everything else'),
+    row('smooth', 'snapSmooth', 'Smooth nodes', 'Nodes where the curve runs through smoothly'),
+    row('midpoints', 'snapMid', 'Line midpoints', 'The middle of straight segments'),
+    row('paths', 'snapPath', 'Paths', 'Anywhere along another layer’s outline'),
+    row('intersections', 'snapIntersection', 'Path intersections', 'Where two outlines cross'),
+    head('Bounding boxes'),
+    row('bboxCorners', 'snapBBox', 'Corners', 'Corners of the bounding boxes'),
+    row('bboxMidpoints', 'snapBBoxMid', 'Edge midpoints', 'The middle of each side of the bounding boxes'),
+    row('centers', 'snapCenter', 'Object centers', 'The centers of the bounding boxes'),
+    row('shapeCenters', 'snapShapeCenter', 'Shape & rotation centers', 'The true center of shapes, and each layer’s anchor (rotation center)'),
+    head('Canvas & guides'),
+    row('guides', 'guides', 'Ruler guides', 'Guides dragged from the rulers'),
+    row('artboard', 'snapArtboard', 'Canvas', 'Edges, corners and center of the composition'),
+    h('div', { class: 'snap-line' }, row('grid', 'snapGrid', 'Grid', 'Snap to the grid'), grid),
+    h('div', { class: 'snap-line snap-sub' }, gtype, h('label', { class: 'chkl' }, gshow, h('span', null, 'Show'))),
+    row('pixel', 'snapPixel', 'Pixel', 'Whole pixels when nothing else snaps'),
+    head('Handles & dragged points'),
+    row('handles', 'snapHandles', 'Handles', 'Gradient ends, Bézier handles, warp points and other on-canvas handles snap like nodes'),
+    h('div', { class: 'snap-line' }, row('angles', 'snapAngle', 'Construction guides', 'A dragged point lands on rays at fixed angles through the point it leaves from, and slides along them to edges and guides'), angle),
+    row('perpendicular', 'snapPerp', 'Perpendicular & tangent', 'A line from its start lands square to a path, or just grazing a curve'),
+    row('stops', 'snapStops', 'Gradient stops', 'Stops snap to the other stops, the quarters of the line and halfway between two stops'),
+    row('pivot', 'rotateT', 'Rotation center', 'The anchor snaps to the box’s corners, edge midpoints and center and to the layer’s nodes'),
+    h('div', { class: 'snap-line' }, h('span', { class: 'snap-tol' }, 'Snap distance'), tol, h('span', { class: 'unit' }, 'px')),
+    h('p', { class: 'snap-hint' }, 'Hold Alt while dragging to ignore snapping.'),
+    h('div', { class: 'spfoot' }, h('a', { onclick: () => { Prefs.snapO = { ...SNAP_DEFAULTS, v: 2 }; Prefs.snap = true; apply(); Pop.rebuild(); toast('Snapping reset to defaults'); } }, 'Reset to defaults')));
 }
 export function gridPopBody() {
   const g = gridO(), set = (k, v, re = true) => { Prefs.gridO = Object.assign(gridO(), { [k]: v }); savePrefs(); View.request(); if (re) Pop.rebuild(); };
@@ -70,7 +95,7 @@ export function gridPopBody() {
   if (t === 'lines' || t === 'dots') rows.push(popRow('Major every', num('major', { int: true, dec: 0, min: 0, max: 64, width: 46 }), h('span', { class: 'unit' }, 'cells (0 = off)')));
   if (t === 'polar') rows.push(popRow('Rings', num('rings', { int: true, dec: 0, min: 1, max: 64, width: 46 })), popRow('Spokes', num('spokes', { int: true, dec: 0, min: 1, max: 360, width: 46 })));
   if (t === 'golden') rows.push(popCheck('Golden spiral', () => g.spiral, v => set('spiral', v)), popRow('Spiral from', dd([['tl', 'Top left'], ['tr', 'Top right'], ['bl', 'Bottom left'], ['br', 'Bottom right']], g.corner, v => set('corner', v), { style: 'flex:1' })));
-  rows.push(popRow('Color', sw, h('span', { class: 'unit' }, 'alpha sets the strength')), popCheck('Snap to this grid', () => g.snap !== false, v => set('snap', v)), popCheck('Always snap drawing tools to it', () => g.always !== false, v => set('always', v), null, true, 'Pen, pencil, line, shapes and nodes always land on the grid (no snap distance). Objects you move still snap by distance.'));
+  rows.push(popRow('Color', sw, h('span', { class: 'unit' }, 'alpha sets the strength')), popCheck('Snap to the grid', () => snapO().grid, v => { snapO().grid = v; }), popCheck('Always snap drawing tools to it', () => g.always !== false, v => set('always', v), null, true, 'Pen, pencil, line, shapes and nodes always land on the grid (no snap distance). Objects you move still snap by distance.'));
   const tips = { lines: 'A classic square grid. 8 or 16 px keeps Roblox UI edges on clean pixels.', dots: 'Same as lines but lighter — dots sit at the crossings.', pixel: 'Shows every pixel once you zoom in to 600 % or more. Snaps to whole pixels.', iso: '2 : 1 isometric lines (pixel-art style). Snaps to the line crossings.', tri: 'Equilateral triangles — handy for hexagon and gem shapes.', polar: 'Rings and spokes from the canvas center — perfect for dials, wheels and spinners.', thirds: 'Rule of thirds: place important things on the lines or crossings for a balanced look.', golden: 'The golden ratio (1 : 1.618) splits the canvas into “naturally pleasing” proportions — like thirds, but a bit tighter. The spiral shows where the eye tends to travel.' };
   rows.push(h('div', { class: 'tipline' }, h('b', null, Grid.TYPES.find(x => x[0] === t)[1] + ':'), ' ', tips[t]));
   rows.push(h('div', { class: 'spfoot' }, h('a', { onclick: () => { Prefs.gridO = Object.assign({}, GRID_DEFAULTS); savePrefs(); View.request(); Pop.rebuild(); toast('Grid reset to defaults'); } }, 'Reset to defaults')));

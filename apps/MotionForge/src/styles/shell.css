@@ -18,21 +18,22 @@ textarea.inp{height:auto;padding:4px 5px;resize:vertical;user-select:text;-webki
 .btn:disabled{opacity:.45;pointer-events:none}
 .ibtn{width:26px;height:24px;display:grid;place-items:center;border-radius:3px;border:1px solid transparent;background:none;cursor:pointer;color:var(--text);flex:none}
 .ibtn:hover{background:var(--hover)}
-.ibtn.on{background:var(--tool-on);border-color:var(--line)}
+.ibtn.on{background:var(--on-fill);border-color:var(--on-line);color:var(--on-text)}
+.ibtn.on:hover{background:color-mix(in srgb,var(--on-fill) 85%,#fff)}
 .ibtn.dis{opacity:.4;pointer-events:none}
 .chkl{display:flex;align-items:center;gap:5px;cursor:pointer}
-input[type=checkbox]{accent-color:var(--accent);width:13px;height:13px}
+input[type=checkbox]{appearance:none;-webkit-appearance:none;width:14px;height:14px;margin:0;flex:none;border-radius:3px;border:1px solid var(--line);background:var(--input);cursor:pointer;display:inline-grid;place-content:center;vertical-align:middle}
+input[type=checkbox]:checked{background:var(--on-fill);border-color:var(--on-line)}
+input[type=checkbox]:checked::after{content:"";width:4px;height:8px;margin-top:-2px;border:solid var(--on-text);border-width:0 2px 2px 0;transform:rotate(45deg)}
+input[type=checkbox]:disabled{opacity:.45;cursor:default}
 input[type=range]{accent-color:var(--accent)}
-#rec{display:flex;align-items:center;gap:6px;height:24px;padding:0 10px 0 8px;border-radius:12px;border:1px solid var(--line);background:var(--panel-hi);cursor:pointer}
-#rec .dot{width:10px;height:10px;border-radius:50%;border:2px solid var(--dim)}
-#rec.on{border-color:var(--rec);background:rgba(229,72,77,.16)}
-#rec.on .dot{background:var(--rec);border-color:var(--rec);box-shadow:0 0 6px var(--rec)}
 .unit{color:var(--dim);font-size:11px}
 /* toolbar */
 #toolbar{background:var(--panel);border-right:1px solid var(--border);display:flex;flex-direction:column;align-items:center;padding:6px 0;gap:1px;overflow-y:auto;scrollbar-width:none}
 .tool{width:32px;height:28px;display:grid;place-items:center;border-radius:3px;cursor:pointer;position:relative;color:var(--text);flex:none}
 .tool:hover{background:var(--hover)}
-.tool.on{background:var(--tool-on);color:#fff}
+/* The selected tool: a 20 % black square, its icon in the theme color. */
+.tool.on,.tool.on:hover{background:rgba(0,0,0,.2);color:var(--accent)}
 .tool.on svg{color:var(--accent)}
 .tool.grp::after{content:"";position:absolute;right:2px;bottom:2px;border:2px solid transparent;border-right-color:var(--dim);border-bottom-color:var(--dim)}
 .tsep{width:24px;height:1px;background:var(--line);margin:4px 0;flex:none}
@@ -57,4 +58,11 @@ body.sheetmode #sheetview{display:block}
 #zoomin{width:58px;height:17px;font-size:11px;padding:0 4px}
 .chip{display:inline-flex;align-items:center;gap:4px;padding:1px 8px;border-radius:9px;border:1px solid var(--line);cursor:pointer;color:var(--dim);height:17px}
 .chip:hover{color:var(--text)}
-.chip.on{background:var(--accent-soft);border-color:var(--accent);color:var(--text)}
+.chip.on{background:var(--on-fill);border-color:var(--on-line);color:var(--on-text)}
+
+/* Status bar toggles (right-click the bar). */
+#st-zoom,.sb-item{display:flex;align-items:center;gap:6px}
+#st-zoom{gap:4px}
+#status .sb-off{display:none}
+@keyframes sb-blink{0%,12%{box-shadow:0 0 0 2px var(--accent),inset 0 0 0 999px color-mix(in srgb,var(--accent) 55%,transparent)}100%{box-shadow:0 0 0 2px transparent,inset 0 0 0 999px transparent}}
+#status .sb-blink{animation:sb-blink 1.4s ease-out 1;border-radius:3px}

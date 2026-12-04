@@ -25,10 +25,12 @@ export function evalProp(L, name, t) {
   }
   let v = evalPropBase(L, name, tt);
   if (def.type !== 'num' && def.type !== 'vec2') return v;
+  // Wiggle, pulse and spin run on the layer's own clock, so moving its bar moves them too.
+  const lt = t - (L.shift || 0);
   const add = (i) => { let o = 0; for (const m of mods) { if (m.off) continue; const ax = m.axis || 'both'; if (def.type === 'vec2' && ((ax === 'x' && i) || (ax === 'y' && !i))) continue;
-    if (m.type === 'wiggle') o += wiggleAt((m.seed || 1) * 13 + i * 71 + hashStr(L.id + name), m.freq || 1, t) * (m.amount || 0);
-    else if (m.type === 'pulse') o += Math.sin((t * (m.freq || 1) + (m.phase || 0) / 360) * Math.PI * 2) * (m.amount || 0);
-    else if (m.type === 'spin') o += (m.rate || 0) * t; } return o; };
+    if (m.type === 'wiggle') o += wiggleAt((m.seed || 1) * 13 + i * 71 + hashStr(L.id + name), m.freq || 1, lt) * (m.amount || 0);
+    else if (m.type === 'pulse') o += Math.sin((lt * (m.freq || 1) + (m.phase || 0) / 360) * Math.PI * 2) * (m.amount || 0);
+    else if (m.type === 'spin') o += (m.rate || 0) * lt; } return o; };
   if (def.type === 'num') { let r = v + add(0); if (def.min != null) r = Math.max(def.min, r); if (def.max != null) r = Math.min(def.max, r); return r; }
   return [v[0] + add(0), v[1] + add(1)];
 }

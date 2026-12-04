@@ -16,8 +16,8 @@ export function buildShell(): Shell {
       h('div', { class: 'modeseg' }, h('div', { class: 'mtab on', 'data-mode': 'animate' }, 'Animate'), h('div', { class: 'mtab', 'data-mode': 'sheet' }, 'Sheet'))),
     h('div', { id: 'viewport' }, h('canvas', { id: 'view' }), h('canvas', { id: 'sheetview' }), h('div', { id: 'dropzone' }, 'Drop images, SVGs or a project file')),
     h('div', { id: 'status' },
-      h('input', { class: 'inp', id: 'zoomin', title: 'Zoom' }),
-      h('span', { id: 'st-doc' }), h('span', { id: 'st-pos' }), h('span', { id: 'st-msg' })));
+      h('span', { id: 'st-zoom', 'data-sb': 'zoom' }, h('input', { class: 'inp', id: 'zoomin', title: 'Zoom' })),
+      h('span', { id: 'st-doc', 'data-sb': 'doc' }), h('span', { id: 'st-pos', 'data-sb': 'pos' }), h('span', { id: 'st-msg', 'data-sb': 'hint' })));
   center.append(StartPage.el);
   const main = h('div', { class: 'main' }, toolbar, center);
   app.replaceChildren(

@@ -4,7 +4,8 @@ A 2D mostly keyframe animation editor built with the intent of usage for Roblox.
 
 An offline-first PWA written in TypeScript, with a Rust engine (WebAssembly) and a small Rust helper for Windows. It makes
 UI effects and sprite sheets: layers and parenting, a timeline with easing curves, node editing, a shape builder,
-gradients, effects, warps, particles, text to shapes, PNG sequence and sprite sheet export, and Roblox Lua export.
+gradients, effects, warps, particles, text to shapes, 3D model layers, PNG sequence and sprite sheet export, and Roblox
+Lua export.
 
 ## Just use it
 
@@ -28,7 +29,7 @@ npm run preview        # then, in a second terminal:
 npm run smoke          # end-to-end check in headless Chrome (CHROME=/path/to/chrome)
 npm run build:single   # MotionForge.html
 npm run exe            # MotionForge.exe (builds the web app first; downloads the Neutralino binaries into bin/ once)
-npm run icons          # PNG icons from brand/logo.svg
+npm run icons          # PNG and ICO icons from the SVGs in brand/
 ```
 
 ## Release
@@ -76,10 +77,39 @@ Home, tabs and recent files work as in VectorForge.
 
 Home is `src/ui/home/`; documents are `src/core/documents.ts`; storage, recents and saving are in `src/io/`.
 
+## Timeline
+
+* The **player controls** sit in the middle. The **gear** beside them holds the composition (settings, size, frame rate,
+  length, transparent background), loop playback, **auto-key** and the keyframe timing commands. Auto-key also has its
+  own button (a keyframe, filled with the theme color while it is on; K).
+* Every layer and group has a **life bar**, as in After Effects. Drag it to move the layer in time (its keyframes, and
+  everything inside a group, go with it); drag either end to trim. `[` / `]` move the start / end to the playhead,
+  Alt+[ / Alt+] trim to it.
+* **Even out keyframes** gives equal gaps between the first and last key. **Spread keyframes across the composition**
+  does the same from the first frame to the end. **Stretch keyframes** fills the composition but keeps the rhythm. They
+  act on the selected keys, else the selected layers, else everything: handy after changing the length.
+
+## 3D models
+
+File › **Import 3D model…** (or a drop) takes `.glb`, `.gltf`, `.obj` (+ `.mtl`) and `.fbx` files. Pick or drop the texture pictures together with the model; `MotionForge.exe` also looks in the model's folder and
+its `textures/` folder. The model becomes a layer with the usual transform plus **Rotation X** and **Rotation Y** (any
+number of turns, so 0 → 360 is a full spin), size, perspective, lighting and a material look (its own, clay, toon, flat
+shading). Everything can be keyframed and exports with the composition. Models are saved inside the project.
+
 ## Vector editing
 
 Drawing and node editing work as in VectorForge.
 
+* **More shapes**: besides rectangle, ellipse, polygon, star, burst, spiral and wave: triangle, arrow, cross, heart,
+  ring, crescent, gear, speech bubble, parallelogram, trapezoid, chevron, check mark, frame, squircle, droplet, cloud,
+  lightning, shield, flower and map pin, each with its own adjustable (and animatable) settings. Shift+U cycles them.
+* **Select** is **S**.
+* **Shape builder** (X): drag across pieces to merge them, Shift+drag to remove, Delete removes the piece under the
+  pointer; the bar has the mode, straight lines, gap closing and where the fill comes from. Enter applies, Esc cancels.
+  It works on filled shapes and paths (not pictures, text or unfilled strokes).
+* **Gradient** (D): drag the ends, and the stops on the rail beside the line (drag one away to remove it); Shift picks
+  several. The bar has the type, reverse, distribute and the stop actions.
+* **Pencil** (B): freehand with a **Smoothness** setting (its floating bar, or Preferences).
 * **Shapes**: Ctrl = square or circle, Shift = from the center, Alt = no snapping; polygons and stars are drawn from the
   center, with ↑ / ↓ for sides or points. A click without dragging asks for the exact size.
 * **Pen**: Shift or Ctrl holds 45°, dragging on the first node shapes the closing curve, and Ctrl+Z takes back one node.
@@ -89,6 +119,20 @@ Drawing and node editing work as in VectorForge.
   and a gradient bar for the stops.
 * **Corners**: round, inverted or chamfered, for all corners at once or one at a time.
 * **Align**: to the selection, the canvas, all layers, or the first, last, biggest or smallest selected layer.
+
+## Warps
+
+* **Perspective warp** (W): drag four corners (or 3 × 3 / 4 × 4 handle grids from its bar).
+* **Envelope warp** (VectorForge's): a 4 × 4 Bézier grid. Drag corners (their handles follow; Alt: alone), handles,
+  inner points, or inside the grid. Styles (Arc, Bulge, Flag, Wave…) with Bend and direction, Reset, Release, Expand.
+* Both are layer properties: keyframe them to animate the warp.
+
+## Snapping, status bar and looks
+
+* **Snapping** works and is set up as in VectorForge (the arrow beside Snap). **Alt** turns it off while you drag.
+* **Right-click the status bar** to choose what it shows.
+* Options that are on are filled with a darker shade of the theme color and outlined in a lighter one; the picked tool
+  sits on a darker square with its icon in the theme color.
 
 ## VectorForge drawings
 
@@ -102,6 +146,11 @@ Drawing and node editing work as in VectorForge.
 
 The outlines come from VectorForge's own geometry code, copied into `src/vforge/` (see its README). The converter is
 `src/io/vforge-convert.ts`.
+
+## Project files in Explorer
+
+Preferences › Files › *Open .mfproj files with MotionForge* (the exe) also gives projects their own **MFPROJ** icon.
+If you had already done that, the exe gives them the icon the next time it starts.
 
 ## Panels
 

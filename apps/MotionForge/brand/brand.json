@@ -12,6 +12,10 @@
   "appId": "app.motionforge.desktop",
   "_appId": "The desktop app's id. Changing it makes Windows treat it as a different app (its saved settings start fresh).",
   "logo": "logo.svg",
-  "_logo": "The app icon (SVG). `npm run brand` copies it to public/icons/favicon.svg; `npm run icons` makes the PNG sizes from it.",
+  "_logo": "The app icon (SVG). `npm run brand` copies it to public/icons/favicon.svg; `npm run icons` draws the PNG sizes and brand/app.ico from it.",
+  "maskable": "maskable.svg",
+  "_maskable": "The same icon full bleed, for platforms that cut their own shape (maskable and Apple icons).",
+  "fileIcon": "file-icon.svg",
+  "_fileIcon": "The icon of project files; `npm run icons` also writes brand/file.ico for Explorer.",
   "_kept": "Saved data keeps its own ids so old files still open: the .mfproj extension, the 'motionforge' project format and the mf.* settings keys."
 }

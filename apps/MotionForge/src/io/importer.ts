@@ -7,7 +7,8 @@ import { Prefs } from '../state/prefs';
 import { PD } from '../core/model/schema';
 import { deep, h } from '../core/util';
 import { NONE } from '../demos/demos';
-import { addAsset, openProjectObj, readFileAs } from './persistence';
+import { addAsset, addModelAsset, openProjectObj, readFileAs } from './persistence';
+import { SIDE_EXT, extOf, isModelFile } from '../model3d/load';
 import { importVforge, openVforge } from './vforge-import';
 import { centerPath, svgToLayers } from './svg-import';
 import { S, layerById, selLayer } from '../state/app-state';
@@ -36,9 +37,23 @@ export const Importer = {
   replaceFor: null,
   /** `asNew` (File › Open, and any picture dropped on Home): pictures and SVGs make their own composition. */
   async files(files, at?: any, from: { path?: string | null; asNew?: boolean } = {}) {
-    for (const f of [...files]) {
+    // Textures, .mtl and .bin files picked or dropped with a 3D model belong to it, not to the composition.
+    let list: File[] = [...files];
+    const models = list.filter((f) => isModelFile(f.name));
+    if (models.length) {
+      const side = list.filter((f) => SIDE_EXT.includes(extOf(f.name)));
+      list = list.filter((f) => !side.includes(f) && !models.includes(f));
+      for (const f of models) {
+        try {
+          if (from.asNew || Docs.home) Docs.open(newProject({ name: f.name.replace(/\.[^.]+$/, ''), w: 512, h: 512, fps: Prefs.lastComp?.fps ?? 30, duration: Prefs.lastComp?.duration ?? 2 }));
+          await this.model(f, side, at);
+        } catch (e) { console.error(e); toast('Could not open ' + f.name + ': ' + e.message, 3000); }
+      }
+    }
+    for (const f of list) {
       const n = f.name.toLowerCase();
       try {
+        if (n.endsWith('.mtl') || n.endsWith('.bin')) { toast(`${f.name} goes with a 3D model: pick or drop them together`, 3500); continue; }
         if (n.endsWith('.mfproj') || n.endsWith('.json')) { await openProjectObj(JSON.parse(await readFileAs(f, 'text')), { name: f.name, path: from.path }); continue; }
         if (n.endsWith('.vforge')) { if (from.asNew || Docs.home) await openVforge(f); else await importVforge(f, at); continue; }
         const svg = n.endsWith('.svg') || f.type === 'image/svg+xml', picture = !svg && /^image\//.test(f.type);
@@ -48,6 +63,18 @@ export const Importer = {
         else await this.image(await readFileAs(f), f.name, at);
       } catch (e) { console.error(e); toast('Could not open ' + f.name + ': ' + e.message, 3000); }
     }
+  },
+  async model(f: File, side: File[], at?: any) {
+    toast(`Reading ${f.name}…`);
+    const files = await Promise.all(side.map(async (s) => ({ name: s.name, data: await readFileAs(s) as string })));
+    const id = await addModelAsset(f.name, await readFileAs(f), files), a = Assets[id], info = a.model;
+    if (this.replaceFor) { const R = layerById(this.replaceFor); this.replaceFor = null; if (R && R.type === 'model') { R.asset = id; commit('Replace 3D model'); UI.refreshAll(); return; } }
+    const L = newLayer('model', { name: f.name.replace(/\.[^.]+$/, ''), asset: id, look: 'original' });
+    setStatic(L, 'position', at || [P.w / 2, P.h / 2]);
+    setStatic(L, 'modelSize', Math.round(Math.min(P.w, P.h) * 0.8));
+    addLayer(L); commit('Import 3D model'); UI.refreshAll();
+    if (info.missing.length) toast(`Imported without ${info.missing.slice(0, 3).join(', ')}${info.missing.length > 3 ? '…' : ''}: pick the model together with its texture files`, 6000);
+    else toast(`Imported ${f.name}: ${info.triangles.toLocaleString('en-US')} triangles, ${info.textures} texture${info.textures === 1 ? '' : 's'}`);
   },
   async image(data, name, at?: any) {
     const id = await addAsset(data, name), a = Assets[id];

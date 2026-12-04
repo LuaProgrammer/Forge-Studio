@@ -37,7 +37,14 @@
         "application/json": [
           ".mfproj"
         ]
-      }
+      },
+      "icons": [
+        {
+          "src": "./icons/file-256.png",
+          "sizes": "256x256",
+          "type": "image/png"
+        }
+      ]
     }
   ]
 }

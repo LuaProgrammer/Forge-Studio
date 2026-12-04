@@ -18,6 +18,9 @@ export function descendantsOf(L, p = P) { const out: any[] = []; const walk = id
 export function ancestorsOf(L, p = P) { const out: any[] = []; let c = L, n = 0; while (c && c.parent && n++ < 64) { c = p.layers.find(l => l.id === c.parent); if (c) out.push(c); } return out; }
 export function depthOf(L) { return ancestorsOf(L).length; }
 export function effVisible(L) { if (!L.visible) return false; for (const a of ancestorsOf(L)) if (!a.visible) return false; return true; }
+/** Is time `t` inside the layer's life bar? (`out` is the first moment it is gone; unset: no limit.) */
+export function alive(L, t) { const e = 0.25 / P.fps; return (L.in == null || t >= L.in - e) && (L.out == null || t < L.out - e); }
+export function effAlive(L, t) { if (!alive(L, t)) return false; for (const a of ancestorsOf(L)) if (!alive(a, t)) return false; return true; }
 export function groupOpacity(L, t) { let o = 1; for (const a of ancestorsOf(L)) { if (_compG.has(a.id)) break; o *= clamp(evalProp(a, 'opacity', t), 0, 100) / 100; } return o; }
 /* rebuild the flat order from the tree, keeping siblings in their current relative order */
 export function normalizeOrder(p = P) {

@@ -1,5 +1,6 @@
 import { cornerStyleIndex, expandCorners } from '../core/geometry/corners';
 import { V, subsBounds } from '../core/geometry/path';
+import { BOX_SHAPES, boxParams, roundable } from '../core/geometry/live-shapes';
 import { KAPPA, ellipsePath, polyPoints, starPoints, wavePath } from '../core/geometry/shape-gen';
 import { evalLayer } from '../core/model/interp';
 import { Assets, P } from '../core/model/project';
@@ -30,8 +31,8 @@ export function isAncestor(a, L) { let p = L, n = 0; while (p && p.parent && n++
 export function hasHandles(v) { return Math.abs(v[2]) > 1e-6 || Math.abs(v[3]) > 1e-6 || Math.abs(v[4]) > 1e-6 || Math.abs(v[5]) > 1e-6; }
 /* editable node version of the parametric shapes (corner radius kept per node) */
 /* number of rounded corners on a parametric shape, and the radius of corner i */
-export function cornerCount(L, ev) { return L.kind === 'rect' ? 4 : L.kind === 'polygon' ? Math.max(3, Math.round(ev.points)) : L.kind === 'star' ? Math.max(3, Math.round(ev.points)) * 2 : 0; }
-export function cornerBase(L, ev, i) { return L.kind === 'rect' ? ev.radius : L.kind === 'polygon' ? ev.roundness : L.kind === 'star' ? (i % 2 ? ev.iroundness : ev.roundness) : 0; }
+export function cornerCount(L, ev) { return L.kind === 'rect' ? 4 : L.kind === 'polygon' ? Math.max(3, Math.round(ev.points)) : L.kind === 'star' ? Math.max(3, Math.round(ev.points)) * 2 : roundable(L.kind) ? boxCorners(L, ev) : 0; }
+export function cornerBase(L, ev, i) { return L.kind === 'rect' || roundable(L.kind) ? ev.radius : L.kind === 'polygon' ? ev.roundness : L.kind === 'star' ? (i % 2 ? ev.iroundness : ev.roundness) : 0; }
 export function cornerRadius(L, ev, i) { const c = ev.cornerR; return c && c.length === cornerCount(L, ev) && c[i] != null ? c[i] : cornerBase(L, ev, i); }
 /* smooth path through points (Catmull-Rom → cubic) */
 export function catmull(pts) { const n = pts.length; return pts.map((q, i) => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)]; const tx = (b[0] - a[0]) / 6, ty = (b[1] - a[1]) / 6; return V(q[0], q[1], i ? -tx : 0, i ? -ty : 0, i < n - 1 ? tx : 0, i < n - 1 ? ty : 0); }); }
@@ -52,7 +53,28 @@ export function shapeNodes(L, ev) {
     case 'spiral': { const turns = Math.max(0.1, ev.turns), tot = turns * 2 * Math.PI, n = Math.max(8, Math.ceil(turns * 24)), pts: any[] = []; for (let i = 0; i <= n; i++) { const a = i / n * tot, r = lerp(ev.inner, ev.outer, i / n); pts.push([Math.cos(a - Math.PI / 2) * r, Math.sin(a - Math.PI / 2) * r]); } return [{ c: false, p: catmull(pts) }]; }
     case 'wave': return [wavePath(ev.width, ev.amplitude, ev.wavelength, ev.phase, ev.depth)];
   }
-  return [];
+  return BOX_SHAPES[L.kind] ? boxShapeNodes(L, ev, cs) : [];
+}
+/** A box shape's outline, centered on the layer's origin; its rounded corners take the layer's corner radii. */
+function boxShapeNodes(L, ev, cs: number) {
+  const w = Math.max(0.01, ev.size[0]), hh = Math.max(0.01, ev.size[1]), p = boxParams(L.kind, ev);
+  // The radius also marks which nodes are corners (they are the ones the recipe rounds).
+  if ('round' in p) p.round = Math.max(0.001, p.round);
+  const list = ev.cornerR || [];
+  let i = 0;
+  const total = 'round' in p ? boxCorners(L, ev) : 0, own = list.length && list.length === total;
+  return BOX_SHAPES[L.kind].build(w, hh, p).map((sp) => ({
+    c: sp.closed, p: sp.nodes.map((a) => {
+      const v = V(a.x - w / 2, a.y - hh / 2, a.ix - a.x, a.iy - a.y, a.ox - a.x, a.oy - a.y);
+      if (a.r != null) { const r = 'round' in p ? Math.max(0, own ? list[i] ?? ev.radius : ev.radius) : a.r; i++; if (r > 0.01) { v[6] = r; if (cs) v[7] = cs; } }
+      return v;
+    }),
+  }));
+}
+/** How many corners a roundable box shape has (counted from its recipe). */
+export function boxCorners(L, ev) {
+  const p = boxParams(L.kind, ev); p.round = 1;
+  return BOX_SHAPES[L.kind].build(Math.max(0.01, ev.size[0]), Math.max(0.01, ev.size[1]), p).reduce((n, sp) => n + sp.nodes.filter((a) => a.r != null).length, 0);
 }
 export function layerShapeRaw(L, ev) {
   if (L.type === 'path') return expandCorners(ev.path);
@@ -82,12 +104,13 @@ export function textLayout(L, ev) {
   return { lines, ws, lh, W, H, x: L.align === 'left' ? 0 : L.align === 'right' ? -W : -W / 2, y: -H / 2 };
 }
 export function layerBounds(L, ev) {
-  if (warpOn(L, ev) && (L.type === 'text' || L.type === 'image' || L.type === 'null')) { const M = warpMap(rawBounds(L, ev), ev.warp), xs: any[] = [], ys: any[] = []; for (let k = 0; k <= 8; k++) for (const [u, v] of [[k / 8, 0], [k / 8, 1], [0, k / 8], [1, k / 8]]) { const rb = rawBounds(L, ev), q = M(rb.x + rb.w * u, rb.y + rb.h * v); xs.push(q[0]); ys.push(q[1]); } return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) }; }
+  if (warpOn(L, ev) && (L.type === 'text' || L.type === 'image' || L.type === 'null' || L.type === 'model')) { const M = warpMap(rawBounds(L, ev), ev.warp), xs: any[] = [], ys: any[] = []; for (let k = 0; k <= 8; k++) for (const [u, v] of [[k / 8, 0], [k / 8, 1], [0, k / 8], [1, k / 8]]) { const rb = rawBounds(L, ev), q = M(rb.x + rb.w * u, rb.y + rb.h * v); xs.push(q[0]); ys.push(q[1]); } return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) }; }
   return rawBounds(L, ev);
 }
 export function rawBounds(L, ev) {
   if (L.type === 'image') { const a = Assets[L.asset]; const w = a ? a.w : 100, hh = a ? a.h : 100; return { x: -w / 2, y: -hh / 2, w, h: hh }; }
   if (L.type === 'text') { const t = textLayout(L, ev); return { x: t.x, y: t.y, w: t.W, h: t.H }; }
+  if (L.type === 'model') { const s = Math.max(1, ev.modelSize); return { x: -s / 2, y: -s / 2, w: s, h: s }; }
   if (L.type === 'null') return groupBounds(L, ev);
   if (L.type === 'particles') { const r = Math.max(24, (ev.ptEmit || 0) + 16); return { x: -r, y: -r, w: 2 * r, h: 2 * r }; }
   const s = layerShape(L, ev); return s ? subsBounds(s) : { x: 0, y: 0, w: 0, h: 0 };

@@ -4,15 +4,23 @@ import { clamp, cx, lerp, scratch } from '../core/util';
 import { _compG, drawKids, drawLayerContent, mArr } from './draw';
 import { layerWorld, rawBounds } from './geometry';
 import { makePaint } from './paint';
+import { patchPoint } from '../vforge/core/geometry/envelope';
 import { Prefs } from '../state/prefs';
 
 
 /* ================= perspective warp + envelope =================
    ev.warp holds points in layer space. 8 numbers = perspective (TL, TR, BR, BL corners of the layer's own box).
-   2·n·n numbers = envelope: an n×n grid of handles (row by row) that the box is bent through (smooth Catmull-Rom surface). */
+   2·n·n numbers = envelope: an n×n grid of handles (row by row) that the box is bent through (smooth Catmull-Rom surface).
+   33 numbers = VectorForge's Envelope Warp (see below). */
 export { WARP_TYPES };
-export function warpOn(L, ev) { return !!(L.warpOn && WARP_TYPES.includes(L.type) && ev && ev.warp && ev.warp.length >= 8 && (ev.warp.length === 8 || Number.isInteger(Math.sqrt(ev.warp.length / 2)))); }
-export function warpGridN(w) { return w.length === 8 ? 2 : Math.round(Math.sqrt(w.length / 2)); }
+/* VectorForge's Envelope Warp is stored as its 16 Bézier control points followed by a marker, so it keyframes like
+   the other warps and can't be mistaken for a 4 × 4 handle grid. */
+export const BEZ_LEN = 33;
+export const isBez = (w) => w.length === BEZ_LEN;
+export const bezGrid = (w) => Array.from({ length: 16 }, (_, i) => ({ x: w[i * 2], y: w[i * 2 + 1] }));
+export const bezPack = (g) => [...g.flatMap((p) => [p.x, p.y]), 3];
+export function warpOn(L, ev) { return !!(L.warpOn && WARP_TYPES.includes(L.type) && ev && ev.warp && ev.warp.length >= 8 && (ev.warp.length === 8 || isBez(ev.warp) || Number.isInteger(Math.sqrt(ev.warp.length / 2)))); }
+export function warpGridN(w) { return w.length === 8 ? 2 : isBez(w) ? 4 : Math.round(Math.sqrt(w.length / 2)); }
 export function homography(q) {
   const [x0, y0, x1, y1, x2, y2, x3, y3] = q;
   const dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3, dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3;
@@ -28,7 +36,10 @@ export function envelope(w) {
   const curve = (get, u) => { const x = clamp(u, 0, 1) * (n - 1), s = Math.min(n - 2, Math.floor(x)), t = x - s; const p1 = get(s), p2 = get(s + 1), p0 = s > 0 ? get(s - 1) : [2 * p1[0] - p2[0], 2 * p1[1] - p2[1]], p3 = s + 2 < n ? get(s + 2) : [2 * p2[0] - p1[0], 2 * p2[1] - p1[1]]; return cr(p0, p1, p2, p3, t); };
   return (u, v) => curve(j => curve(i => P(i, j), u), v);
 }
-export function warpUV(w) { return w.length === 8 ? homography(w) : envelope(w); }
+export function warpUV(w) {
+  if (isBez(w)) { const g = bezGrid(w); return (u, v) => { const p = patchPoint(g, u, v); return [p.x, p.y]; }; }
+  return w.length === 8 ? homography(w) : envelope(w);
+}
 export function warpMap(b, w) { const H = warpUV(w), bw = b.w || 1, bh = b.h || 1; return (x, y) => H((x - b.x) / bw, (y - b.y) / bh); }
 /* inverse (warped point -> original layer point) by Newton steps; good enough for handles and editing */
 export function warpUnmap(b, w, X, Y) {
@@ -48,7 +59,18 @@ export function warpRect(b, n = 2) {
   const o: any[] = []; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) o.push(b.x + b.w * i / (n - 1), b.y + b.h * j / (n - 1)); return o;
 }
 /* convert a warp to another grid size while keeping its look */
-export function warpResample(b, w, n) { const M = warpMap(b, w); if (n === 2) { const r = warpRect(b, 2), o: any[] = []; for (let i = 0; i < 4; i++) o.push(...M(r[i * 2], r[i * 2 + 1])); return o; } const o: any[] = []; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) o.push(...M(b.x + b.w * i / (n - 1), b.y + b.h * j / (n - 1))); return o; }
+export function warpResample(b, w, n) {
+  const M = warpMap(b, w);
+  if (n === 'bez') {
+    // The Bézier patch through the warped surface's points at thirds (rows first, then columns).
+    const fit = (q) => { const [a, c, d, e] = q; return [a, (-5 * a + 18 * c - 9 * d + 2 * e) / 6, (2 * a - 9 * c + 18 * d - 5 * e) / 6, e]; };
+    const S4 = [0, 1, 2, 3].map((j) => [0, 1, 2, 3].map((i) => M(b.x + b.w * i / 3, b.y + b.h * j / 3)));
+    const rows = S4.map((r) => [fit(r.map((p) => p[0])), fit(r.map((p) => p[1]))]);
+    const cols = [0, 1, 2, 3].map((i) => [fit(rows.map((r) => r[0][i])), fit(rows.map((r) => r[1][i]))]);
+    const g = []; for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) g.push({ x: cols[i][0][j], y: cols[i][1][j] });
+    return bezPack(g);
+  }
+  if (n === 2) { const r = warpRect(b, 2), o: any[] = []; for (let i = 0; i < 4; i++) o.push(...M(r[i * 2], r[i * 2 + 1])); return o; } const o: any[] = []; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) o.push(...M(b.x + b.w * i / (n - 1), b.y + b.h * j / (n - 1))); return o; }
 export function warpSubs(subs, b, q) {
   const M = warpMap(b, q), out: any[] = [], env = q.length > 8, step = Math.max(2, (b.w + b.h) / (env ? 120 : 40));
   for (const s of subs) { const f = flatten([s])[0]; if (!f) continue; let pts = f.pts; if (s.c && pts.length > 1) { const a = pts[0], z = pts[pts.length - 1]; if (Math.hypot(a[0] - z[0], a[1] - z[1]) < 1e-6) pts = pts.slice(0, -1); }

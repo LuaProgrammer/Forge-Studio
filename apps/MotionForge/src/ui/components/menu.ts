@@ -35,6 +35,10 @@ export function toCtx(items: MenuEntry[]): CtxItem[] {
   }).filter((x): x is CtxItem => x !== undefined);
 }
 
+/** Where the pointer last went down: a safety net for menus whose button was rebuilt before it could be measured. */
+let last = { x: 0, y: 0 };
+if (typeof addEventListener === 'function') addEventListener('pointerdown', (e: PointerEvent) => { last = { x: e.clientX, y: e.clientY }; }, true);
+
 export const Menu = {
   close() { closeContextMenu(); },
   /** A menu at (x, y). */
@@ -42,6 +46,8 @@ export const Menu = {
     // Commands named by id keep their icons.
     const icons: Record<string, IconName> = {};
     for (const it of items) if (typeof it === 'string') { const g = glyphOf((CMDS as Record<string, any>)[it]?.icon ?? ''); if (g) icons[it] = g; }
+    // A detached button measures as (0, 0): open by the pointer instead of in the window's corner.
+    if (x <= 8 && y <= 8 && (last.x > 40 || last.y > 40)) { x = last.x; y = last.y; }
     contextMenu(x, y, toCtx(items), commandKeys, icons);
   },
   /** The right-click menu for an event. */

@@ -17,7 +17,7 @@ import { UI } from '../ui/ui';
 /* ================= keyboard (editable shortcuts) ================= */
 export const Keys = { space: false, spaceUsed: false, alt: false };
 export function typing(e) { const t = e.target; return t && (t.tagName === 'INPUT' && !['checkbox', 'range', 'color'].includes(t.type) || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable); }
-export const TOOL_DEFS = [['select', 'Select', 'V'], ['node', 'Node editor', 'N'], ['anchor', 'Anchor point', 'Y'], ['pen', 'Pen', 'P'], ['pencil', 'Pencil', 'B'], ['line', 'Line / arrow', 'L'], ['shape', 'Shapes', 'U'], ['text', 'Text', 'T'], ['scissors', 'Scissors', 'C'], ['builder', 'Shape builder', 'X'], ['motion', 'Motion path', 'G'], ['gradient', 'Gradient', 'D'], ['warp', 'Perspective warp', 'W'], ['zoom', 'Zoom', 'Z'], ['hand', 'Hand', 'H']];
+export const TOOL_DEFS = [['select', 'Select', 'S'], ['node', 'Node editor', 'N'], ['anchor', 'Anchor point', 'Y'], ['pen', 'Pen', 'P'], ['pencil', 'Pencil', 'B'], ['line', 'Line / arrow', 'L'], ['shape', 'Shapes', 'U'], ['text', 'Text', 'T'], ['scissors', 'Scissors', 'C'], ['builder', 'Shape builder', 'X'], ['motion', 'Motion path', 'G'], ['gradient', 'Gradient', 'D'], ['warp', 'Perspective warp', 'W'], ['envelope', 'Envelope warp', ''], ['zoom', 'Zoom', 'Z'], ['hand', 'Hand', 'H']];
 export const EXTRA_ACTIONS = {
   'play.toggle': { label: 'Play / pause', group: 'Playback', run: () => Play.toggle() },
   'frame.prev': { label: 'Previous frame', group: 'Playback', run: () => stepFrame(-1) }, 'frame.next': { label: 'Next frame', group: 'Playback', run: () => stepFrame(1) },
@@ -33,10 +33,10 @@ export const DEFAULT_KEYS = {
   'shape.cycle': ['Shift+U'], 'theme.darker': ['Shift+F1'], 'theme.lighter': ['Shift+F2'], 'view.mode': ['Tab'], 'anim.smooth': ['F9'], 'anim.rec': ['K'], 'help.keys': ['Shift+?'],
   'file.new': ['Ctrl+N'], 'file.open': ['Ctrl+O'], 'file.save': ['Ctrl+S'], 'file.saveAs': ['Ctrl+Shift+S'], 'file.close': ['Ctrl+W'], 'window.nextDoc': ['Ctrl+Tab'], 'window.prevDoc': ['Ctrl+Shift+Tab'], 'file.import': ['Ctrl+I'], 'file.seq': ['Ctrl+E'], 'file.sheet': ['Ctrl+Alt+S'],
   'edit.undo': ['Ctrl+Z'], 'edit.redo': ['Ctrl+Shift+Z', 'Ctrl+Y'], 'edit.copy': ['Ctrl+C'], 'edit.paste': ['Ctrl+V'], 'edit.delete': ['Delete', 'Backspace'], 'edit.allkeys': ['Ctrl+A'], 'layer.selectAll': ['Ctrl+Shift+A'],
-  'layer.dup': ['Ctrl+D'], 'layer.group': ['Alt+G'], 'layer.ungroup': ['Alt+Shift+G'], 'layer.up': ['Ctrl+]'], 'layer.down': ['Ctrl+['], 'comp.settings': ['Ctrl+K'],
-  'view.fit': ['Ctrl+0'], 'view.100': ['Ctrl+1'], 'view.zin': ['Ctrl+=', 'Ctrl++'], 'view.zout': ['Ctrl+-'], 'view.grid': ["Ctrl+'"], 'view.snap': ['Ctrl+;'], 'view.rulers': ['Ctrl+Alt+R'], 'view.onion': ['Alt+O'],
+  'layer.dup': ['Ctrl+D'], 'layer.group': ['Alt+G'], 'layer.ungroup': ['Alt+Shift+G'], 'layer.up': ['Ctrl+]'], 'layer.down': ['Ctrl+['], 'layer.startHere': ['['], 'layer.endHere': [']'], 'layer.trimIn': ['Alt+['], 'layer.trimOut': ['Alt+]'], 'comp.settings': ['Ctrl+K'],
+  'view.fit': ['Ctrl+0'], 'view.100': ['Ctrl+1'], 'view.zin': ['Ctrl+=', 'Ctrl++'], 'view.zout': ['Ctrl+-'], 'view.grid': ["Ctrl+'"], 'view.snap': ['Ctrl+;', '%'], 'view.rulers': ['Ctrl+Alt+R'], 'view.onion': ['Alt+O'],
 };
-for (const [id, , k] of TOOL_DEFS) DEFAULT_KEYS['tool.' + id] = [k];
+for (const [id, , k] of TOOL_DEFS) DEFAULT_KEYS['tool.' + id] = k ? [k] : [];
 export const KeyMap = {
   get(id) { const o = Prefs.keys && Prefs.keys[id]; return o !== undefined ? o : (DEFAULT_KEYS[id] || []); },
   label(id) { return this.get(id).map(c => c.replace(/Ctrl/g, MODK)).join(' / '); },

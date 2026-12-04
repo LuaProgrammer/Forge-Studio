@@ -1,5 +1,7 @@
 /* Colors and base rules. */
 *{box-sizing:border-box;margin:0;padding:0}
+/* Enabled options: a darker fill of the theme color inside a lighter outline of it. */
+:root{--on-fill:color-mix(in srgb,var(--accent) 42%,#000);--on-line:color-mix(in srgb,var(--accent) 68%,#fff);--on-text:#fff}
 :root{--accent:#7b61ff;--accent-hi:#6a4fef;--accent-soft:rgba(123,97,255,.28);--key:#c9c9c9;--key-sel:#ffcc33;--rec:#e5484d}
 /* Starting colors; ui/theme.ts writes the chosen theme's over these. */
 :root{--bg:#2b2b2b;--panel:#383838;--panel-hi:#434343;--input:#2a2a2a;--border:#232323;--line:#4a4a4a;--text:#e3e3e3;--dim:#a6a6a6;--paste:#282828;--hover:#4a4a4a;--row:#505050;--tool-on:#252525;--menu:#3e3e3e;--shadow:rgba(0,0,0,.5);--glow:rgba(255,255,255,.06);--text-hi:#fff}

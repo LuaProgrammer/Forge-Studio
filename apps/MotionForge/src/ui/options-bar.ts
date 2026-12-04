@@ -35,16 +35,12 @@ export function buildOptions() {
   const bgCol = P.bg || P._lastBg || C('#1e1e1e');
   const bgSw = h('div', { class: 'cswatch', title: P.bg ? 'Background color (exported)' : 'Background color — used when the checkerboard (transparency) is off' }, h('i', { style: `background:${css(bgCol)}` }));
   bgSw.onclick = () => pickColor(bgCol, c => { P._lastBg = c; if (P.bg) P.bg = c; UI.requestView(); bgSw.firstChild.style.background = css(c); }, () => commit('Background'));
-  const rec = h('div', { id: 'rec', class: S.rec ? 'on' : '', title: 'Auto-key (K): when on, every change creates a keyframe at the playhead' }, h('div', { class: 'dot' }), 'Auto-key');
-  rec.onclick = () => toggleRec();
   o.append(
     h('div', { class: 'ob' }, h('label', null, 'Name'), name), h('div', { class: 'ob-sep' }),
     h('div', { class: 'ob' }, h('label', null, 'Size'), w, lk, hh, pre), h('div', { class: 'ob-sep' }),
     h('div', { class: 'ob' }, fps, h('span', { class: 'unit' }, 'fps')), h('div', { class: 'ob-sep' }),
     h('div', { class: 'ob' }, h('label', null, 'Length'), dur, h('span', { class: 'unit' }, 's'), frl), h('div', { class: 'ob-sep' }),
-    h('div', { class: 'ob' }, h('label', null, 'Background'), bgSw),
-    h('div', { style: 'flex:1' }),
-    rec
+    h('div', { class: 'ob' }, h('label', null, 'Background'), bgSw)
   );
 }
-export function toggleRec() { S.rec = !S.rec; const r = $('#rec'); r && r.classList.toggle('on', S.rec); toast(S.rec ? 'Auto-key on: changes create keyframes' : 'Auto-key off'); }
+export function toggleRec() { S.rec = !S.rec; const r = $('#tl-autokey'); r && r.classList.toggle('on', S.rec); toast(S.rec ? 'Auto-key on: changes create keyframes' : 'Auto-key off'); }

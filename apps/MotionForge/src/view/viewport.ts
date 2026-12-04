@@ -1,10 +1,11 @@
+import { BOX_SHAPES, boxAspect } from '../core/geometry/live-shapes';
 import { RADIAL_KINDS, askShapeSize, pointsFor } from '../tools/shape-size';
 import { setValue } from '../anim/keyframes';
 import { Play } from '../anim/playback';
 import { Keys } from '../app/keymap';
 import { css } from '../core/color';
 import { V } from '../core/geometry/path';
-import { ancestorsOf, isGroup, kidsOf, selectTarget, stepInto } from '../core/groups';
+import { ancestorsOf, effAlive, isGroup, kidsOf, selectTarget, stepInto } from '../core/groups';
 import { commit } from '../core/history';
 import { addLayer, anchorWorld, removeLayer, selectLayer, selectMany, toggleSelect } from '../core/layer-ops';
 import { evalLayer, getProp, isAnimated } from '../core/model/interp';
@@ -15,7 +16,7 @@ import { $, clamp, cx, deep, fmtNum, mkCanvas } from '../core/util';
 import { NONE, solid } from '../demos/demos';
 import { centerPath } from '../io/svg-import';
 import { drawBackdrop } from '../render/backdrop';
-import { drawLayerContent, renderComp } from '../render/draw';
+import { drawLayerContent, renderComp, setSkipLayers } from '../render/draw';
 import { layerBounds, layerWorld, parentWorld } from '../render/geometry';
 import { hitLayer } from '../render/hit';
 import { Sheet } from '../sheet/sheet';
@@ -59,7 +60,7 @@ export const View = {
     this.c.addEventListener('pointermove', e => this.move(e));
     this.c.addEventListener('pointerup', e => this.up(e));
     this.c.addEventListener('pointercancel', e => this.up(e));
-    this.c.addEventListener('pointerleave', () => { this.mouse = null; this.hover = null; this.request(); });
+    this.c.addEventListener('pointerleave', () => { this.mouse = null; this.hover = null; Builder.hover = -1; this.request(); });
     this.c.addEventListener('dblclick', e => this.dbl(e));
     this.c.addEventListener('wheel', e => { e.preventDefault(); const r = this.c.getBoundingClientRect(); const f = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0018)); this.zoomAt(this.zoomClamp(S.zoom * f), e.clientX - r.left, e.clientY - r.top); }, { passive: false });
     this.c.addEventListener('contextmenu', e => this.ctxMenu(e));
@@ -86,8 +87,12 @@ export const View = {
     if (P.bg) { x.fillStyle = css(P.bg); x.fillRect(x0, y0, W, H); }
     try { Onion.draw(x); } catch (err) { console.error(err); }
     x.setTransform(d, 0, 0, d, 0, 0);
+    // While the shape builder is open its shapes are drawn as pieces and the rest of the composition fades.
+    setSkipLayers(Builder.hidden);
     try { renderComp(x, S.t, this.base(), { noBg: true }); } catch (err) { console.error(err); }
+    setSkipLayers(null);
     x.setTransform(d, 0, 0, d, 0, 0);
+    if (Builder.st) { x.fillStyle = cssVar('paste') || '#282828'; x.globalAlpha = 1 - clamp(Builder.opts.canvasOpacity, 0, 100) / 100; x.fillRect(0, 0, this.vw, this.vh); x.globalAlpha = 1; }
     if (Prefs.grid) Grid.draw(x, x0, y0, W, H);
     x.strokeStyle = 'rgba(0,0,0,.6)'; x.lineWidth = 1; x.strokeRect(Math.round(x0) - 0.5, Math.round(y0) - 0.5, Math.round(W) + 1, Math.round(H) + 1);
     Guides.draw(x);
@@ -116,7 +121,7 @@ export const View = {
     const hv = this.hover && !isSel(this.hover) ? layerById(this.hover) : null;
     if (hv && !this.drag && !editing) { const q = this.layerScreenQuad(hv, evalLayer(hv, S.t)); x.strokeStyle = acc; x.globalAlpha = .55; x.lineWidth = 1; x.beginPath(); q.forEach((p, i) => i ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1])); x.closePath(); x.stroke(); x.globalAlpha = 1; }
     // empty groups: show a small cross so they can be found
-    for (const L of P.layers) if (L.type === 'null' && L.visible && !kidsOf(L.id).length) { const ev = evalLayer(L, S.t), T = this.T(layerWorld(L, S.t, ev)), c = T(ev.anchor[0], ev.anchor[1]); x.strokeStyle = L.id === S.sel ? acc : 'rgba(200,200,200,.7)'; x.lineWidth = 1; x.strokeRect(c[0] - 8, c[1] - 8, 16, 16); x.beginPath(); x.moveTo(c[0] - 4, c[1]); x.lineTo(c[0] + 4, c[1]); x.moveTo(c[0], c[1] - 4); x.lineTo(c[0], c[1] + 4); x.stroke(); }
+    for (const L of P.layers) if (L.type === 'null' && L.visible && effAlive(L, S.t) && !kidsOf(L.id).length) { const ev = evalLayer(L, S.t), T = this.T(layerWorld(L, S.t, ev)), c = T(ev.anchor[0], ev.anchor[1]); x.strokeStyle = L.id === S.sel ? acc : 'rgba(200,200,200,.7)'; x.lineWidth = 1; x.strokeRect(c[0] - 8, c[1] - 8, 16, 16); x.beginPath(); x.moveTo(c[0] - 4, c[1]); x.lineTo(c[0] + 4, c[1]); x.moveTo(c[0], c[1] - 4); x.lineTo(c[0], c[1] + 4); x.stroke(); }
     const sels = selLayers();
     if (sels.length > 1 && !editing) {
       x.strokeStyle = acc; x.lineWidth = 1; x.globalAlpha = .55;
@@ -146,26 +151,13 @@ export const View = {
       }
       // anchor
       const a = this.T(M)(ev.anchor[0], ev.anchor[1]);
-      if (!nodeMode && S.tool !== 'gradient') {
+      if (!nodeMode && S.tool !== 'gradient' && !(S.tool === 'pen' && S.pen)) {
         x.strokeStyle = '#000'; x.lineWidth = 3; x.beginPath(); x.arc(a[0], a[1], 4, 0, 7); x.moveTo(a[0] - 8, a[1]); x.lineTo(a[0] + 8, a[1]); x.moveTo(a[0], a[1] - 8); x.lineTo(a[0], a[1] + 8); x.stroke();
         x.strokeStyle = '#fff'; x.lineWidth = 1; x.beginPath(); x.arc(a[0], a[1], 4, 0, 7); x.moveTo(a[0] - 8, a[1]); x.lineTo(a[0] + 8, a[1]); x.moveTo(a[0], a[1] - 8); x.lineTo(a[0], a[1] + 8); x.stroke();
       }
-      if ((nodeMode || (S.pen && S.pen.lid === L.id)) && L.type === 'path') Nodes.draw(x, L, ev, acc);
+      if (nodeMode && L.type === 'path') Nodes.draw(x, L, ev, acc);
     }
-    // pen rubber band + close indicator
-    if (S.pen && this.mouse && !this.drag) {
-      const PL = layerById(S.pen.lid);
-      if (PL) {
-        const ev = evalLayer(PL, S.t), sub = ev.path[S.pen.si], T = this.T(layerWorld(PL, S.t, ev));
-        if (sub && sub.p.length) {
-          const lv = sub.p[sub.p.length - 1], s = T(lv[0], lv[1]), m = this.mouse.snapped || [this.mouse.sx, this.mouse.sy];
-          x.strokeStyle = acc; x.setLineDash([4, 3]); x.beginPath(); x.moveTo(s[0], s[1]);
-          if (lv[4] || lv[5]) { const h1 = T(lv[0] + lv[4], lv[1] + lv[5]); x.quadraticCurveTo(h1[0], h1[1], m[0], m[1]); } else x.lineTo(m[0], m[1]);
-          x.stroke(); x.setLineDash([]);
-          if (this.mouse.closing) { const f = T(sub.p[0][0], sub.p[0][1]); x.strokeStyle = '#3fb950'; x.lineWidth = 2; x.beginPath(); x.arc(f[0], f[1], 9, 0, 7); x.stroke(); x.lineWidth = 1; }
-        }
-      }
-    }
+    this.drawPen(x, acc);
     if (this.drag && this.drag.type === 'shape') {
       const r = this.drag.rect; if (r && r.w > 0.5 && r.h > 0.5) { try { const G = this.shapeFromRect(r, S.shapeKind, this.drag.extra); x.save(); x.setTransform(this.base()); x.globalAlpha = 0.9; drawLayerContent(x, G, evalLayer(G, S.t), S.t); x.restore(); } catch (err) { } const a = this.c2s(r.x, r.y), b = this.c2s(r.x + r.w, r.y + r.h); x.strokeStyle = acc; x.setLineDash([4, 3]); x.strokeRect(a[0], a[1], b[0] - a[0], b[1] - a[1]); x.setLineDash([]); }
     }
@@ -274,10 +266,11 @@ export const View = {
         if (cur === 'default' && hv) cur = 'move';
       } else if (S.tool === 'node') cur = Nodes.cursor(p);
       else if (Tools[S.tool]) cur = Tools[S.tool].cursor(p);
+      if (S.tool === 'builder') Builder.move(e, p, false);
       else cur = S.tool === 'hand' || Keys.space ? 'grab' : 'crosshair';
       this.c.style.cursor = cur;
-      if (S.pen) { const c = this.penPoint(p, e); p.snapped = this.c2s(c[0], c[1]); p.closing = this.penCloseHit(p); this.request(); }
-      else if (['shape', 'line', 'pencil', 'pen', 'text'].includes(S.tool) && Prefs.snap) { this.hoverSnap = true; Snap.point(p.c, e); this.request(); } else if (this.hoverSnap) { this.hoverSnap = false; Snap.clear(); this.request(); }
+      if (S.pen) { const c = this.penPoint(p, e); p.snapped = this.c2s(c[0], c[1]); p.closing = this.penCloseHit(p); if (p.closing) { Snap.clear(); this.c.style.cursor = 'pointer'; } this.hoverSnap = true; this.request(); }
+      else if (['shape', 'line', 'pen', 'text'].includes(S.tool) && Prefs.snap) { this.hoverSnap = true; Snap.point(p.c, e); this.request(); } else if (this.hoverSnap) { this.hoverSnap = false; Snap.clear(); this.request(); }
       UI.status(p.c);
       return;
     }
@@ -321,7 +314,7 @@ export const View = {
         const lh = this.localHandles(D.b), h0 = lh[D.hi], o = e.altKey ? ev.anchor : lh[this.oppHandle(D.hi)];
         const pc = Snap.point(p.c, e, { skip: new Set([D.L.id]) }), mq = D.world0.inverse().transformPoint(new DOMPoint(pc[0], pc[1]));
         const [fx, fy] = this.scaleFactors(D.hi, [mq.x, mq.y], h0, o, e);
-        if (D.L.type === 'shape' && (D.L.kind === 'rect' || D.L.kind === 'ellipse') && !e.altKey) {
+        if (D.L.type === 'shape' && (D.L.kind === 'rect' || D.L.kind === 'ellipse' || BOX_SHAPES[D.L.kind]) && !e.altKey) {
           // shapes with a Size change their size instead of scaling, so strokes and corners stay crisp
           const sz = [Math.max(1, Math.round(Math.abs(ev.size[0] * fx) * 10) / 10), Math.max(1, Math.round(Math.abs(ev.size[1] * fy) * 10) / 10)], fxs = sz[0] / ev.size[0], fys = sz[1] / ev.size[1];
           const o2 = [o[0] * fxs, o[1] * fys], ev1 = Object.assign({}, ev, { size: sz }), M1 = layerWorld(D.L, S.t, ev1);
@@ -362,7 +355,7 @@ export const View = {
     else if (D.type === 'grotate') commit('Rotate'); else if (D.type === 'gscale') commit('Scale');
     else if (D.type === 'lmarquee') {
       const r = D.r; if (r && r.w > 3 && r.h > 3) {
-        const ids = P.layers.filter(L => L.visible && !L.locked && L.type !== 'null').filter(L => { const q = this.layerScreenQuad(L, evalLayer(L, S.t)), xs = q.map(p => p[0]), ys = q.map(p => p[1]); return Math.max(...xs) >= r.x && Math.min(...xs) <= r.x + r.w && Math.max(...ys) >= r.y && Math.min(...ys) <= r.y + r.h; }).map(L => L.id);
+        const ids = P.layers.filter(L => L.visible && !L.locked && L.type !== 'null' && effAlive(L, S.t)).filter(L => { const q = this.layerScreenQuad(L, evalLayer(L, S.t)), xs = q.map(p => p[0]), ys = q.map(p => p[1]); return Math.max(...xs) >= r.x && Math.min(...xs) <= r.x + r.w && Math.max(...ys) >= r.y && Math.min(...ys) <= r.y + r.h; }).map(L => L.id);
         if (ids.length) selectMany(ids, D.add);
       }
     }
@@ -418,7 +411,11 @@ export const View = {
       D.tip = () => `r ${Math.round(R)} · ${Math.round(rot)}°` + (points ? ` · ${points} ${kind === 'star' ? 'points' : 'sides'} (↑ ↓)` : '');
     } else {
       let w = c1[0] - cx0, hh = c1[1] - cy0, x0 = cx0, y0 = cy0;
-      if (m.ctrl) { const mx = Math.max(Math.abs(w), Math.abs(hh)); w = Math.sign(w || 1) * mx; hh = Math.sign(hh || 1) * mx; }
+      if (m.ctrl) {
+        // Ctrl keeps the shape's natural proportions (a square for rectangles and ellipses).
+        const a = BOX_SHAPES[kind] ? boxAspect(kind) : 1, mx = Math.max(Math.abs(w) / a, Math.abs(hh));
+        w = Math.sign(w || 1) * mx * a; hh = Math.sign(hh || 1) * mx;
+      }
       if (m.shift) { x0 -= w; y0 -= hh; w *= 2; hh *= 2; }
       D.rect = { x: Math.min(x0, x0 + w), y: Math.min(y0, y0 + hh), w: Math.abs(w), h: Math.abs(hh) }; D.extra = {};
       D.tip = () => `${Math.round(D.rect.w)} × ${Math.round(D.rect.h)}`;
@@ -433,7 +430,10 @@ export const View = {
     const L = newLayer('shape', { kind, name: SHAPE_KINDS[kind] + ' ' + (P.layers.filter(l => l.kind === kind).length + 1) });
     setStatic(L, 'position', [Math.round(r.x + r.w / 2), Math.round(r.y + r.h / 2)]);
     const R = Math.round(Math.max(r.w, r.h) / 2);
-    if (kind === 'rect' || kind === 'ellipse') setStatic(L, 'size', [Math.round(r.w), Math.round(r.h)]);
+    if (kind === 'rect' || kind === 'ellipse' || BOX_SHAPES[kind]) setStatic(L, 'size', [Math.round(r.w), Math.round(r.h)]);
+    // Corners the recipe rounds by default (a speech bubble's), sized to the shape.
+    const rd = BOX_SHAPES[kind]?.params.find((p) => p.key === 'round')?.def;
+    if (rd) setStatic(L, 'radius', Math.round(Math.min(r.w, r.h) * rd / 100));
     if (kind === 'polygon') setStatic(L, 'outer', R);
     if (kind === 'star') { setStatic(L, 'outer', R); setStatic(L, 'inner', Math.round(R * 0.5)); }
     if (kind === 'wave') { const amp = Math.max(2, Math.round(r.h * 0.08)); setStatic(L, 'width', Math.round(r.w)); setStatic(L, 'depth', Math.max(1, Math.round(r.h - amp))); setStatic(L, 'position', [Math.round(r.x + r.w / 2), Math.round(r.y + amp)]); setStatic(L, 'amplitude', amp); setStatic(L, 'wavelength', Math.max(10, Math.round(r.w / 3))); }
@@ -451,6 +451,39 @@ export const View = {
     setStatic(L, 'position', [Math.round(p.c[0]), Math.round(p.c[1])]); setStatic(L, 'fill', solid('#ffffff'));
     setStatic(L, 'fontSize', Math.max(8, Math.round(Math.min(P.w, P.h) / 6)));
     addLayer(L); TextEdit.start(L, true);
+  },
+  /**
+   * The pen's overlay, as in VectorForge: the path's outline, every node as a square (the first in the theme color),
+   * handle lines, and a dashed preview of the next segment from the last node to the pointer. Near the first node it
+   * lights up red: a click closes the path.
+   */
+  drawPen(x: CanvasRenderingContext2D, acc: string) {
+    const PL = S.pen && layerById(S.pen.lid); if (!PL) return;
+    const ev = evalLayer(PL, S.t), sub = ev.path[S.pen.si], T = this.T(layerWorld(PL, S.t, ev));
+    if (!sub || !sub.p.length) return;
+    const P = sub.p, near = !this.drag && this.mouse?.closing;
+    x.save(); x.lineWidth = 1; x.strokeStyle = acc;
+    x.beginPath(); const s0 = T(P[0][0], P[0][1]); x.moveTo(s0[0], s0[1]);
+    for (let i = 0; i < P.length - 1; i++) { const a = P[i], b = P[i + 1], c1 = T(a[0] + a[4], a[1] + a[5]), c2 = T(b[0] + b[2], b[1] + b[3]), e = T(b[0], b[1]); x.bezierCurveTo(c1[0], c1[1], c2[0], c2[1], e[0], e[1]); }
+    x.stroke();
+    if (this.mouse && !this.drag) {
+      const lv = P[P.length - 1], a = T(lv[0], lv[1]), c1 = T(lv[0] + lv[4], lv[1] + lv[5]);
+      const h = near ? s0 : this.mouse.snapped || [this.mouse.sx, this.mouse.sy];
+      x.setLineDash([4, 3]); x.beginPath(); x.moveTo(a[0], a[1]); x.bezierCurveTo(c1[0], c1[1], h[0], h[1], h[0], h[1]); x.stroke(); x.setLineDash([]);
+    }
+    P.forEach((v, i) => {
+      const p = T(v[0], v[1]);
+      if (v[2] || v[3] || v[4] || v[5]) for (const [hx, hy] of [[v[2], v[3]], [v[4], v[5]]]) {
+        if (!hx && !hy) continue; const q = T(v[0] + hx, v[1] + hy);
+        x.strokeStyle = acc; x.lineWidth = 1; x.beginPath(); x.moveTo(p[0], p[1]); x.lineTo(q[0], q[1]); x.stroke();
+        x.beginPath(); x.arc(q[0], q[1], 3, 0, Math.PI * 2); x.fillStyle = '#fff'; x.fill(); x.stroke();
+      }
+      const big = i === 0 && near, r = big ? 5.5 : 3.5;
+      x.fillStyle = big ? '#ff4f5e' : i === 0 ? acc : '#fff'; x.strokeStyle = big ? '#fff' : acc; x.lineWidth = 1;
+      x.fillRect(p[0] - r, p[1] - r, 2 * r, 2 * r); x.strokeRect(p[0] - r, p[1] - r, 2 * r, 2 * r);
+    });
+    if (near) Snap.pill(x, s0[0] + 70, s0[1] + 18, 'Click to close the path', 'rgba(30,30,30,.9)');
+    x.restore();
   },
   penExclude() { const s = new Set(); if (S.pen) { const L = layerById(S.pen.lid); if (L) { const sub = evalProp(L, 'path', S.t)[S.pen.si]; if (sub) s.add(L.id + ':' + S.pen.si + ':' + (sub.p.length - 1)); } } return s; },
   penCloseHit(p) {
@@ -487,7 +520,11 @@ export const View = {
   penPoint(p, e) {
     const L = S.pen && layerById(S.pen.lid);
     const sub = L && evalProp(L, 'path', S.t)[S.pen.si];
-    if (!(e.shiftKey || e.ctrlKey || e.metaKey) || !sub || !sub.p.length) return Snap.point(p.c, e, { exclude: this.penExclude() });
+    if (!(e.shiftKey || e.ctrlKey || e.metaKey) || !sub || !sub.p.length) {
+      // Construction guides run from the node the next one leaves from.
+      const n = sub?.p[sub.p.length - 1], f = n && layerWorld(L, S.t).transformPoint(new DOMPoint(n[0], n[1]));
+      return Snap.point(p.c, e, { exclude: this.penExclude(), from: f ? [f.x, f.y] : null });
+    }
     const last = sub.p[sub.p.length - 1], a = layerWorld(L, S.t).transformPoint(new DOMPoint(last[0], last[1]));
     const len = Math.hypot(p.c[0] - a.x, p.c[1] - a.y), ang = Math.round(Math.atan2(p.c[1] - a.y, p.c[0] - a.x) / (Math.PI / 4)) * Math.PI / 4;
     return [a.x + Math.cos(ang) * len, a.y + Math.sin(ang) * len];

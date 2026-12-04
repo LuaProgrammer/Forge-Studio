@@ -12,7 +12,7 @@ function serviceWorkerPlugin(): Plugin {
     apply: 'build',
     generateBundle(_opts, bundle) {
       const files = Object.keys(bundle).filter((f) => !f.endsWith('.map'));
-      const publicFiles = ['manifest.json', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png', 'icons/favicon.svg'];
+      const publicFiles = ['manifest.json', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png', 'icons/favicon.svg', 'icons/file-256.png'];
       const precache = ['./', ...new Set([...files, ...publicFiles])].map((f) => (f === './' ? f : `./${f}`));
       let h = 2166136261;
       for (const ch of precache.join('|')) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);

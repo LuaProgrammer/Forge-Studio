@@ -5,6 +5,8 @@ import { Importer } from '../io/importer';
 import { native } from '../io/neutralino';
 import { loadProjectCopy, openProjectObj } from '../io/persistence';
 import { loadRecentCopy, removeRecent, type RecentDoc } from '../io/recents';
+import { isModelFile } from '../model3d/load';
+import { siblingFiles } from '../model3d/siblings';
 import { confirmBox } from '../ui/components/dialog';
 import { toast } from '../ui/components/toast';
 
@@ -13,11 +15,20 @@ export async function openPath(file: File, path: string | null) {
   // Already open (a tab that's just behind the others): go to it instead of opening a second copy.
   const open = path ? Docs.findOpen({ path }) : -1;
   if (open >= 0) { Docs.reveal(open); toast(`${baseName(path!)} is already open`); return; }
-  await Importer.files([file], undefined, { path, asNew: true });
+  await Importer.files([file, ...await siblingFiles(file, path, [file])], undefined, { path, asNew: true });
 }
 
 export async function openFileDialog() {
-  for (const got of await openDialog('Open', KINDS.openable, true)) await openPath(got.file, got.path);
+  const picked = await openDialog('Open', KINDS.openable, true);
+  // A 3D model picked together with its textures opens as one thing.
+  const model = picked.find((p) => isModelFile(p.file.name));
+  if (model) {
+    const files = picked.map((p) => p.file);
+    files.push(...await siblingFiles(model.file, model.path, files));
+    await Importer.files(files, undefined, { asNew: true });
+    return;
+  }
+  for (const got of picked) await openPath(got.file, got.path);
 }
 
 /** From the Recent tab or File › Open Recent: its tab if it's open, else its file, else the copy kept with it. */

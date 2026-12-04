@@ -24,7 +24,7 @@
 .dtab.add{padding:0 10px;justify-content:center;cursor:pointer}
 .modeseg{display:flex;align-self:center;margin:0 8px;border:1px solid var(--line);border-radius:12px;overflow:hidden;flex:none}
 .modeseg .mtab{padding:3px 14px;border:none;font-size:11.5px}
-.modeseg .mtab.on{background:var(--accent);color:#fff;box-shadow:none}
+.modeseg .mtab.on{background:var(--on-fill);color:var(--on-text);box-shadow:inset 0 0 0 1px var(--on-line)}
 #tabs .hint{margin-left:0;padding:0 10px;flex:none}
 #nodebar{position:absolute;top:10px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:2px;background:var(--menu);border:1px solid var(--border);border-radius:6px;box-shadow:0 6px 20px var(--shadow);padding:4px 6px;z-index:15;white-space:nowrap}
 .nbtn{width:28px;height:26px;display:grid;place-items:center;border:1px solid transparent;border-radius:4px;background:none;color:var(--text);cursor:pointer}
@@ -33,7 +33,8 @@
 .nsep{width:1px;height:18px;background:var(--line);margin:0 4px}
 .linkbtn{width:20px;height:20px;display:grid;place-items:center;border-radius:3px;cursor:pointer;color:var(--dim);flex:none;opacity:.7}
 .linkbtn:hover{background:var(--hover);opacity:1}
-.linkbtn.on{color:var(--accent);opacity:1}
+.linkbtn{border:1px solid transparent}
+.linkbtn.on{background:var(--on-fill);border-color:var(--on-line);color:var(--on-text);opacity:1}
 input.inp.num{cursor:ew-resize}
 input.inp.num:focus{cursor:text}
 #canvastext{position:absolute;left:0;top:0;transform-origin:0 0;background:transparent;border:none;outline:1px dashed var(--accent);color:transparent;caret-color:var(--accent);resize:none;overflow:hidden;white-space:pre;padding:0;margin:0;z-index:12;user-select:text;-webkit-user-select:text}
@@ -89,7 +90,7 @@ body.picking #view,body.picking .trow.layer{cursor:copy!important}
 .chipgrp{display:inline-flex;align-items:center}
 .chip.split{border-radius:9px 0 0 9px;border-right-width:0}
 .chiparrow{height:17px;width:16px;display:grid;place-items:center;border:1px solid var(--line);border-radius:0 9px 9px 0;cursor:pointer;color:var(--dim)}
-.chip.on+.chiparrow{border-color:var(--accent);background:var(--accent-soft);color:var(--text)}
+.chip.on+.chiparrow{border-color:var(--on-line);background:var(--on-fill);color:var(--on-text)}
 .chiparrow:hover,.chiparrow.open{color:var(--text);background:var(--hover)}
 .spop{position:fixed;z-index:2400;width:292px;overflow:auto;background:var(--menu);border:1px solid var(--border);border-radius:6px;box-shadow:0 12px 34px var(--shadow);padding:8px 10px 6px;font-size:12px}
 .sphead{display:flex;align-items:center;gap:6px;padding:2px 0 6px;color:var(--text)}
@@ -134,3 +135,21 @@ kbd{display:inline-block;padding:0 5px;border:1px solid var(--line);border-botto
 .dlg .dt{display:flex;align-items:center;gap:12px;cursor:move;user-select:none}
 .dlg .dt-x{margin-left:auto;width:22px;height:22px;display:grid;place-items:center;border-radius:3px;color:var(--dim)}
 .dlg .dt-x:hover{background:var(--hover);color:var(--text)}
+
+/* Snapping options (VectorForge's list). */
+.snap-pop{display:flex;flex-direction:column;gap:1px}
+.snap-row{display:flex;align-items:center;gap:7px;padding:3px 4px;border-radius:3px;color:var(--text);cursor:pointer;min-height:21px}
+.snap-row:hover{background:var(--hover)}
+.snap-ic{display:inline-flex;color:var(--dim);flex:none}
+.snap-row.master{padding-bottom:6px;border-bottom:1px solid var(--line);margin-bottom:2px}
+.snap-row.master .snap-ic{color:var(--accent)}
+.snap-head{margin:6px 4px 1px;color:var(--dim);font-size:10.5px;text-transform:uppercase;letter-spacing:.05em}
+.snap-line{display:flex;align-items:center;gap:6px}
+.snap-line .snap-row{flex:1}
+.snap-sub{padding-left:28px;gap:8px}
+.snap-tol{flex:1;padding-left:4px;color:var(--dim)}
+.snap-hint{margin:6px 4px 0;color:var(--dim);font-size:11px}
+.flyout.shapes{display:flex;gap:4px;align-items:flex-start}
+.flyout.shapes .fi{white-space:nowrap;min-width:132px}
+.floatbar .btn.sm{display:inline-flex;align-items:center;gap:4px}
+.floatbar .btn.sm.on{background:var(--on-fill);border-color:var(--on-line);color:var(--on-text)}

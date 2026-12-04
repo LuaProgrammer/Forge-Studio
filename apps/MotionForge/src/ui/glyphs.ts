@@ -446,6 +446,8 @@ export const ICONS = {
   // Keyframes: solid diamond (a key here), ringed diamond (no key).
   mfKey: P_(pg(12, 2, 22, 12, 12, 22, 2, 12)),
   mfKeyOff: P_(pg(12, 2, 22, 12, 12, 22, 2, 12) + pg(12, 5.8, 5.8, 12, 12, 18.2, 18.2, 12), SOFT + EO),
+  // Auto-key: a keyframe inside a "records by itself" ring with its arrow head.
+  mfAutoKey: P_('M12 2.2a9.8 9.8 0 1 0 9.8 9.8h-2.4A7.4 7.4 0 1 1 12 4.6Z', SOFT) + P_(pg(13.2, 0.9, 19.4, 3.6, 13.8, 7.5)) + P_(pg(12, 7, 17, 12, 12, 17, 7, 12)),
   mfKeyPrev: P_(pg(14.5, 3.5, 17.5, 6.5, 12, 12, 17.5, 17.5, 14.5, 20.5, 6, 12)),
   mfKeyNext: P_(pg(9.5, 3.5, 18, 12, 9.5, 20.5, 6.5, 17.5, 12, 12, 6.5, 6.5)),
   mfZoomIn: P_(ci(10, 10, 7.5) + ci(10, 10, 5.3), EO + SOFT) + P_('M15.2 16.8l1.6-1.6 5.6 5.6a1.1 1.1 0 0 1-1.6 1.6Z') + P_(plusD(10, 10, 7, 1.8)),
@@ -453,6 +455,10 @@ export const ICONS = {
   mfFit: P_(rr(6.5, 6.5, 11, 11, 1.5), SOFT) + P_('M2.5 2.5h6.5v2.4H4.9V9H2.5ZM15 2.5h6.5V9h-2.4V4.9H15ZM2.5 15h2.4v4.1H9v2.4H2.5ZM19.1 15h2.4v6.5H15v-2.4h4.1Z'),
   // Film strip: solid sprocket rails, soft frame.
   mfFilm: P_(rr(2.5, 4, 19, 16, 2) + rr(7.5, 6, 9, 12, 0.5), SOFT + EO) + P_([6, 10.8, 15.6].map((y) => rr(3.8, y, 2.4, 2.4, 0.5) + rr(17.8, y, 2.4, 2.4, 0.5)).join('')),
+  // Perspective warp: a plane in perspective with its four corners.
+  mfPerspective: P_('M7 6.5h10l3 11H4Z', SOFT) + P_(rr(5, 4.5, 4, 4, 0.8) + rr(15, 4.5, 4, 4, 0.8) + rr(2, 15.5, 4, 4, 0.8) + rr(18, 15.5, 4, 4, 0.8)),
+  // 3D model: a cube, its lid and one side solid.
+  mfModel: P_('M12 2.2 20.8 7 12 11.8 3.2 7Z') + P_('M3.2 8.9 11 13.2v8.6l-7.8-4.3Z') + P_('M20.8 8.9 13 13.2v8.6l7.8-4.3Z', SOFT),
   // Particles: dots of several sizes.
   mfParticles: P_(ci(11, 13, 3.4)) + P_(ci(18.5, 6, 2.4) + ci(5, 6, 1.9)) + P_(ci(18, 18.5, 1.8) + ci(5.5, 19, 1.3) + ci(11.5, 4, 1.1) + ci(21, 12.5, 1), SOFT),
   // Effects: a sparkle.

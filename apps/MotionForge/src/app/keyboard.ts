@@ -1,4 +1,5 @@
 import { setTool } from '../core/layer-ops';
+import { Tools } from '../tools/canvas-tools';
 import { pointsFor, setPointsFor } from '../tools/shape-size';
 import { Play } from '../anim/playback';
 import { KeyMap, Keys, typing } from './keymap';
@@ -26,11 +27,12 @@ addEventListener('keydown', e => {
   if (k === ' ' && !mod) { e.preventDefault(); if (!Keys.space) { Keys.space = true; Keys.spaceUsed = false; } return; }
   if (S.mode === 'animate') {
     // context keys that always behave the same
-    if (Builder.st) { if (k === 'Enter') { e.preventDefault(); Builder.apply(); return; } if (k === 'Escape') { e.preventDefault(); Builder.cancel(); return; } }
+    if (Builder.st && Builder.key(e)) { e.preventDefault(); return; }
     // While dragging out a polygon or star, ↑ / ↓ change its sides or points.
     if (View.drag?.type === 'shape' && (k === 'ArrowUp' || k === 'ArrowDown') && pointsFor(S.shapeKind)) {
       e.preventDefault(); setPointsFor(S.shapeKind, pointsFor(S.shapeKind) + (k === 'ArrowUp' ? 1 : -1)); View.shapeDrag(View.drag); return;
     }
+    if (S.tool === 'gradient' && Tools.gradient.key(e)) { e.preventDefault(); return; }
     if (S.pen) {
       if (k === 'Backspace' || k === 'Delete') { e.preventDefault(); View.penBackspace(); return; }
       if (k === 'Escape' || k === 'Enter') { e.preventDefault(); View.finishPen(); if (k === 'Escape') setTool('select'); View.request(); UI.status(); return; }

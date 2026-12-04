@@ -1,7 +1,8 @@
 import { css } from '../core/color';
+import { renderModel } from '../model3d/render';
 import { cubicEase } from '../core/easing';
 import { flatten, pathTo2D, subsBounds, trimPolys } from '../core/geometry/path';
-import { groupOpacity } from '../core/groups';
+import { alive, effAlive, groupOpacity } from '../core/groups';
 import { evalLayer } from '../core/model/interp';
 import { Assets, P } from '../core/model/project';
 import { BLENDS } from '../core/model/schema';
@@ -20,9 +21,10 @@ export function drawLayerContent(ctx, L, ev, t, extra?: any, opMul = 1, raw = fa
   const op = raw ? 1 : clamp(ev.opacity, 0, 100) / 100 * opMul * (L.parent ? groupOpacity(L, t) : 1); if (op <= 0) return;
   ctx.save();
   if (!raw) { const Wm = layerWorld(L, t, ev); ctx.transform(...mArr(extra ? Wm.multiply(extra) : Wm)); }
-  if (!raw && warpOn(L, ev) && (L.type === 'text' || L.type === 'image')) { ctx.globalAlpha *= op; drawWarpedRaster(ctx, L, ev, t); ctx.restore(); return; }
-  if (L.type === 'particles') { ctx.globalAlpha *= op; drawParticles(ctx, L, ev, t); ctx.restore(); return; }
+  if (!raw && warpOn(L, ev) && (L.type === 'text' || L.type === 'image' || L.type === 'model')) { ctx.globalAlpha *= op; drawWarpedRaster(ctx, L, ev, t); ctx.restore(); return; }
+  if (L.type === 'particles') { ctx.globalAlpha *= op; drawParticles(ctx, L, ev, t - (L.shift || 0)); ctx.restore(); return; }
   ctx.globalAlpha *= op;
+  if (L.type === 'model') { drawModel(ctx, L, ev); ctx.restore(); return; }
   if (L.type === 'image') {
     const a = Assets[L.asset];
     if (a && a.img) ctx.drawImage(a.img, -a.w / 2, -a.h / 2, a.w, a.h);
@@ -44,6 +46,15 @@ export function drawLayerContent(ctx, L, ev, t, extra?: any, opMul = 1, raw = fa
   const subs = layerShape(L, ev);
   if (subs) drawShape(ctx, L, ev, subs);
   ctx.restore();
+}
+/** A 3D model layer: rendered at the size it will show on this canvas, then placed like a picture. */
+function drawModel(ctx, L, ev) {
+  const s = Math.max(1, ev.modelSize), m = ctx.getTransform();
+  const px = s * Math.max(Math.hypot(m.a, m.b), Math.hypot(m.c, m.d));
+  const model = Assets[L.asset]?.model;
+  const pic = model && renderModel(model.object, Math.ceil(px), { ...ev, look: L.look || 'original', flat: !!L.flat });
+  if (pic) { ctx.drawImage(pic, -s / 2, -s / 2, s, s); return; }
+  ctx.fillStyle = 'rgba(128,128,128,.4)'; ctx.fillRect(-s / 2, -s / 2, s, s);
 }
 /** Every fill and stroke of a text layer, as a function that paints one run of letters. */
 function textPaints(ctx, L, ev, b) {
@@ -161,9 +172,12 @@ export function drawArrows(ctx, L, ev, polys, style) {
 /* ---- groups: plain groups just draw their children in place; groups with a mask, effects or a blend mode are drawn offscreen first ---- */
 export let _rd = 0; export const _compG = new Set();
 export function needsComp(G) { return !!(G.matte || fxActive(G) || (G.blend && G.blend !== 'normal') || (G.warpOn && G.props.warp && (G.props.warp.v || []).length >= 8)); }
-export function drawKids(ctx, pid, t) { const ks = P.layers.filter(l => (l.parent || null) === pid); for (let i = ks.length - 1; i >= 0; i--) drawNode(ctx, ks[i], t); }
+/** Layers the next renders leave out (the shape builder draws them as pieces instead). */
+export let skipLayers: Set<string> | null = null;
+export function setSkipLayers(ids: Set<string> | null) { skipLayers = ids; }
+export function drawKids(ctx, pid, t) { const ks = P.layers.filter(l => (l.parent || null) === pid); for (let i = ks.length - 1; i >= 0; i--) if (!skipLayers?.has(ks[i].id)) drawNode(ctx, ks[i], t); }
 export function drawNode(ctx, L, t, force?: any) {
-  if (!force && !L.visible) return;
+  if (!force && (!L.visible || !alive(L, t))) return;
   if (L.type === 'null' && !needsComp(L)) { drawKids(ctx, L.id, t); return; }
   drawLayer(ctx, L, t);
 }
@@ -182,7 +196,8 @@ export function drawLayer(ctx, L, t, depth = 0) {
     ax.setTransform(base); drawBody(ax, L, ev, t);
     if (src) {
       const B = scratch('mB' + d, W, H), bx = cx(B); bx.setTransform(base);
-      if (src.type === 'null') drawBody(bx, src, evalLayer(src, t), t); else drawLayer(bx, src, t, depth + 1);
+      // A mask outside its life bar is empty (After Effects).
+      if (effAlive(src, t)) { if (src.type === 'null') drawBody(bx, src, evalLayer(src, t), t); else drawLayer(bx, src, t, depth + 1); }
       ax.setTransform(1, 0, 0, 1, 0, 0); ax.globalCompositeOperation = L.matteMode === 'inverted' ? 'destination-out' : 'destination-in'; ax.drawImage(B, 0, 0); ax.globalCompositeOperation = 'source-over';
     }
     const alpha = grp ? clamp(ev.opacity, 0, 100) / 100 * (L.parent ? groupOpacity(L, t) : 1) : 1;

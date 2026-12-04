@@ -65,9 +65,11 @@ export function setTool(t) {
   if (S.pen && t !== 'pen') View.finishPen();
   if (S.textEdit) TextEdit.finish();
   if (Pick.active) Pick.cancel();
-  if (Builder.st && t !== 'builder') Builder.end();
+  if (Builder.st && t !== 'builder') Builder.leave();
   if (t === 'gradient') Tools.gradient.showBar(); else Tools.gradient.hideBar();
   if (t === 'warp') Tools.warp.showBar(); else Tools.warp.hideBar();
+  if (t === 'envelope') Tools.envelope.showBar(); else Tools.envelope.hideBar();
+  if (t === 'pencil') Tools.pencil.showBar(); else Tools.pencil.hideBar();
   if (t === 'builder') { if (S.tool === 'node') { S.nodeEdit = null; NodeBar.hide(); } S.tool = 'builder'; UI.toolbar(); if (!Builder.start()) return; View.request(); return; }
   if (t === 'node') { const L = selLayer(); if (L && (L.type === 'path' || L.type === 'shape')) { enterNodeEdit(L); return; } S.nodeEdit = null; S.tool = 'node'; NodeBar.show(); UI.toolbar(); View.request(); toast('Click a path or shape to edit its nodes'); return; }
   if (S.tool === 'node') { S.nodeEdit = null; S.selVerts.clear(); NodeBar.hide(); }

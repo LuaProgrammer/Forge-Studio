@@ -27,7 +27,7 @@
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:3px;overflow:hidden;flex:none}
 .seg div{padding:2px 7px;cursor:pointer;color:var(--dim);font-size:11px}
 .seg div+div{border-left:1px solid var(--line)}
-.seg div.on{background:var(--accent);color:#fff}
+.seg div.on{background:var(--on-fill);color:var(--on-text);box-shadow:inset 0 0 0 1px var(--on-line)}
 .gbar{height:16px;border-radius:2px;border:1px solid var(--line);margin:4px 0 6px;position:relative}
 .gradbar{position:relative;margin:4px 6px 4px;padding-bottom:15px;cursor:copy}
 .gradbar .gbar{margin:0}

@@ -5,8 +5,9 @@ import { native } from './neutralino';
 export interface FileKind { name: string; ext: string[]; mime: string }
 export const KINDS = {
   project: { name: 'MotionForge project', ext: ['mfproj'], mime: 'application/json' },
-  openable: { name: 'MotionForge and VectorForge projects, SVGs and images', ext: ['mfproj', 'vforge', 'json', 'svg', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'], mime: 'application/octet-stream' },
-  importable: { name: 'Images, SVGs, VectorForge drawings and projects', ext: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg', 'vforge', 'mfproj', 'json'], mime: 'application/octet-stream' },
+  openable: { name: 'MotionForge and VectorForge projects, SVGs, images and 3D models', ext: ['mfproj', 'vforge', 'json', 'svg', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'glb', 'gltf', 'obj', 'fbx', 'mtl', 'bin', 'tga'], mime: 'application/octet-stream' },
+  importable: { name: 'Images, SVGs, VectorForge drawings, 3D models and projects', ext: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg', 'vforge', 'mfproj', 'json', 'glb', 'gltf', 'obj', 'fbx', 'mtl', 'bin', 'tga'], mime: 'application/octet-stream' },
+  models: { name: '3D models and their textures', ext: ['glb', 'gltf', 'obj', 'fbx', 'mtl', 'bin', 'png', 'jpg', 'jpeg', 'webp', 'tga', 'bmp'], mime: 'application/octet-stream' },
   images: { name: 'Images', ext: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'], mime: 'image/png' },
   pictures: { name: 'Images and SVGs', ext: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg'], mime: 'image/png' },
   fonts: { name: 'Fonts', ext: ['ttf', 'otf', 'woff'], mime: 'font/ttf' },
