@@ -238,7 +238,7 @@ function swatchBarPane(): HTMLElement[] {
 }
 
 function keyboardPane(keys: Keymap, onChange: () => void): HTMLElement[] {
-  const scheme = h('select', {}, h('option', { value: 'inkscape' }, 'Default (S select, N nodes, R rectangle)'), h('option', { value: 'illustrator' }, 'Alternative (V select, A nodes, M rectangle)'));
+  const scheme = h('select', {}, h('option', { value: 'inkscape' }, 'Inkscape (default)'), h('option', { value: 'illustrator' }, 'Adobe Illustrator'));
   scheme.value = PREFS.keyScheme;
   const search = h('input', { type: 'search', class: 'key-find', placeholder: 'Search commands or keys…' });
   search.onkeydown = (e) => e.stopPropagation();
@@ -395,6 +395,7 @@ function editingPane(onChange: () => void): HTMLElement[] {
   return [
     h('h3', {}, 'Editing'),
     h('div', { class: 'prow' }, h('label', {}, 'Arrow keys move by'), nudge, h('span', { class: 'pv' }, 'px (Shift ×10, Alt: 1 screen pixel)')),
+    (() => { const c = h('input', { type: 'checkbox' }); c.checked = !!PREFS.keepStrokeWidth; c.onchange = () => { setPrefs({ keepStrokeWidth: c.checked }); onChange(); }; return h('label', { class: 'check', title: 'On: new objects take the stroke width you last set, on a selected object or with nothing selected. Off (default): new objects get a 1 px stroke.' }, c, h('span', {}, 'Keep the stroke width when creating new objects')); })(),
     h('div', { class: 'prow' }, h('label', {}, 'Scrolling limit'), limit, h('span', { class: 'pv' }, 'from the page center; also the farthest zoom out (0: none)')),
     h('div', { class: 'prow' }, h('label', {}, 'Pixel grid'), h('div', { class: 'row' }, h('label', { class: 'check' }, pgOn, h('span', {}, 'Show from')), pgZoom, h('span', { class: 'pv' }, 'zoom'))),
     h('div', { class: 'prow' }, h('label', {}, 'Canvas edges'), new Dropdown({ options: [{ value: 'smooth', label: 'Smooth (CPU anti-aliasing, default)' }, { value: 'fast', label: 'Fast (GPU, can look jagged)' }], value: PREFS.canvasEdges ?? 'smooth', editable: false, cls: 'pf-edges', title: 'How the art on the canvas is drawn', onChange: (v) => { setPrefs({ canvasEdges: v === 'smooth' ? undefined : 'fast' }); onChange(); } }).el),

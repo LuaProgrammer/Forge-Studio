@@ -1,4 +1,5 @@
 import { NumberBox } from './components/numbox';
+import { rememberStrokeWidth } from './widgets';
 import type { PropKey } from './components/props';
 import type { Editor } from '../core/editor';
 import { paintOverflow, selectionBounds } from '../core/geometry/compute';
@@ -420,7 +421,7 @@ export class TaskBar {
         for (const t of texts()) s.update(t.id, { [k]: val } as Partial<VNode>);
         done(k === 'fontSize' ? 'Font size' : k === 'lineHeight' ? 'Line height' : 'Tracking');
       }
-      else { for (const x of sel) s.update(x, { style: { ...s.get(x)!.style, strokeWidth: Math.max(0, v) } }); done('Stroke width'); }
+      else { for (const x of sel) s.update(x, { style: { ...s.get(x)!.style, strokeWidth: Math.max(0, v) } }); rememberStrokeWidth(this.ed, v); done('Stroke width'); }
     };
     const short: Record<string, string> = { 'prop:x': 'X', 'prop:y': 'Y', 'prop:w': 'W', 'prop:h': 'H', 'prop:rot': '∠', 'prop:opacity': 'α', 'prop:stroke': '≡', 'prop:blur': 'Blur', 'prop:miter': 'Miter', 'prop:fontSize': 'Size', 'prop:lineHeight': '↕', 'prop:tracking': '↔' };
     const props: Record<string, PropKey> = { 'prop:x': 'x', 'prop:y': 'y', 'prop:w': 'w', 'prop:h': 'h', 'prop:rot': 'rotation', 'prop:opacity': 'opacity', 'prop:stroke': 'strokeWidth', 'prop:blur': 'blur' };

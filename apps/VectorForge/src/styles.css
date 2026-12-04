@@ -209,9 +209,6 @@ body.panel-dragging .dock-gap { height: 10px; }
 .qstrip { flex: none; width: 36px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 0; background: var(--win); border-left: 1px solid var(--line); overflow-y: auto; scrollbar-width: none; }
 .qstrip.drop-hot { box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-soft); }
 body.strip-near .qstrip[hidden], body.strip-near .bar-wrap.strip[hidden] { display: flex !important; }
-.qs-gap { display: block; flex: none; width: 30px; height: 28px; border-radius: var(--r); }
-.qstrip[data-mode="names"] .qs-gap { width: auto; }
-body.panel-dragging .qs-gap { box-shadow: inset 0 0 0 1px var(--line); }
 .qs-btn.qs-from { opacity: .3; }
 .qs-lifted { position: fixed; z-index: 1200; pointer-events: none; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 6px; background: var(--panel); color: var(--text-hi); border-radius: var(--r); box-shadow: 0 4px 12px var(--shadow); }
 .qs-lifted[hidden], .drag-ghost[hidden] { display: none; }
@@ -1538,11 +1535,10 @@ body.vf-home .swatchbar, body.vf-home .float-layer, body.vf-home .taskbar, body.
 .qs-arrow.flip svg { transform: scaleX(-1); }
 .qs-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; }
 .qs-grp { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 0; }
-.qs-grp + .qs-grp { border-top: 1px solid var(--line-2); }
 .qstrip[data-mode="names"] .qs-grp { align-items: stretch; padding: 4px 3px; }
 .qstrip[data-mode="names"] .qs-btn { width: auto; display: flex; align-items: center; justify-content: flex-start; gap: 8px; padding: 0 6px; }
 .qs-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
-.qstrip[data-mode="expanded"] .qs-grp { align-items: stretch; padding: 0; flex: 1 1 0; min-height: 60px; background: var(--panel); }
+.qstrip[data-mode="expanded"] .qs-grp { align-items: stretch; padding: 0; flex: 1 1 0; min-height: 150px; background: var(--panel); }
 .qstrip[data-mode="expanded"] .qs-grp + .qs-grp { border-top: 1px solid var(--line); }
 .qstrip[data-mode="expanded"] .qs-grp > header { display: flex; align-items: stretch; background: var(--win); border-bottom: 1px solid var(--line); flex: none; }
 .qstrip[data-mode="expanded"] .qs-grp > header .dock-tabs { flex: 1; min-width: 0; }
@@ -2174,7 +2170,8 @@ body.theme-light .ce-bi { color: #a16207; } body.theme-light .ce-br { color: #37
 /* Commands bar: a row of equal blocks (buttons, empty blocks, separators), the snapping controls at the far right */
 .cmdbar { position: relative; }
 .cmd-row { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 1px; height: 100%; }
-.cmd-gap { flex: none; width: 28px; height: 26px; }
+/* Empty blocks give way first when the bar gets narrower than it was arranged in. */
+.cmd-gap { flex: 0 1 28px; min-width: 0; height: 26px; }
 .cmd-special { flex: none; display: flex; align-items: center; }
 .cmd-spring { flex: 1 1 0; min-width: 0; align-self: stretch; }
 .cmdbar.arranging { box-shadow: inset 0 0 0 1px var(--accent); }
@@ -2182,7 +2179,9 @@ body.theme-light .ce-bi { color: #a16207; } body.theme-light .ce-br { color: #37
 .cmdbar.arranging .cmd-btn:not(.lifted), .cmdbar.arranging .cmd-special:not(.lifted) { animation: tb-wiggle .35s ease-in-out infinite alternate; }
 .cmdbar.arranging .cmd-special * { pointer-events: none; }
 .cmdbar.arranging .cmd-btn.lifted, .cmdbar.arranging .cmd-special.lifted { cursor: grabbing; animation: none; }
-.bar-wrap.commands .cmdbar { padding-right: calc(6px + var(--grip-w, 10px)); }
+/* The right end mirrors the left: as much room as the drag handle is wide. A margin, not padding, so it stays when
+   the row is fuller than the bar (a scrolling box drops its end padding then). */
+.bar-wrap.commands .cmdbar { margin-right: var(--grip-w, 10px); }
 .cmd-special .cb-snap { order: 0; margin-left: 0; padding-left: 0; gap: 1px; }
 /* Every control on the bar is a button's size: the magnet and its drop-down too. */
 .cmdbar .cb-snap .cb-magnet, .cmdbar .cb-snap .cb-snapdrop { width: 28px; height: 26px; padding: 0; border: 0; border-radius: var(--r); background: transparent; color: var(--text); display: grid; place-items: center; }

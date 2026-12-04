@@ -169,7 +169,9 @@ export class Editor {
    * are remembered: whatever else is set on it is dropped, so a new object never picks up a blur, an effect, a width…
    */
   get currentStyle(): Style { return this.forNew; }
-  set currentStyle(st: Style) { this.forNew = colorsOnly(st); }
+  set currentStyle(st: Style) { this.forNew = colorsOnly(st, this.keepStrokeWidth); }
+  /** New objects keep their stroke width too (a preference; off: 1 px). */
+  keepStrokeWidth = false;
   /** The boxes the gradients of `currentStyle` are laid in (a gradient picked with nothing selected: the usual 100 × 100). */
   currentBoxes: FitBoxes = { fill: DEFAULT_FIT_BOX, stroke: DEFAULT_FIT_BOX };
   /** Which of Fill/Stroke the swatches and color panels edit (Illustrator's front swatch). */

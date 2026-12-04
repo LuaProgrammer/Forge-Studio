@@ -106,6 +106,8 @@ export interface Prefs {
   statusHeight?: number;
   /** Command palette: most recently run commands first. */
   paletteRecent?: string[];
+  /** New objects take the stroke width last set, not 1 px (default off). */
+  keepStrokeWidth?: boolean;
   /** Show the Start screen when the app opens. */
   startScreen?: boolean;
   /** Only the document in front stays loaded; the other tabs are packed away until clicked (default on). */

@@ -26,27 +26,27 @@ let box = await (await page.$('canvas.vf-canvas')).boundingBox();
 
 check('Geometry engine badge says WASM', (await W(() => document.querySelector('.statusbar .badge')?.textContent)) === 'WASM');
 
-// ── Panel strip: groups, names, expanded ──
-check('Strip shows its groups', (await W(() => document.querySelectorAll('.qstrip .qs-grp').length)) === 3);
+// ── Panel strip: icons, names, expanded ──
+check('Strip lists its panels packed together', (await W(() => document.querySelectorAll('.qstrip .qs-btn').length === 4 && document.querySelectorAll('.qstrip .qs-grp').length === 1)));
 await W(() => window.vectorforge.host.setStrip({ stripMode: 'names', stripW: 150 }));
 await wait();
 check('Names mode shows the panel names', (await W(() => [...document.querySelectorAll('.qstrip .qs-name')].map((e) => e.textContent).join())).includes('Libraries'));
 await W(() => document.querySelector('.qs-arrow').click());
 await wait();
-check('The top arrow expands every group', (await W(() => document.querySelector('.qstrip').dataset.mode === 'expanded' && document.querySelectorAll('.qstrip .qs-grp > .dock-body > *').length === 3)));
+check('The top arrow expands every panel', (await W(() => document.querySelector('.qstrip').dataset.mode === 'expanded' && document.querySelectorAll('.qstrip .qs-grp > .dock-body > *').length === 4)));
 await shot('l0-strip-expanded');
 await W(() => document.querySelector('.qs-arrow').click());
 await wait();
 check('The arrow folds back to the mode it had', (await W(() => document.querySelector('.qstrip').dataset.mode)) === 'names');
 await W(() => window.vectorforge.host.setStrip({ stripMode: 'icons' }));
-// Drag Pathfinder far below the last button: like the Commands bar, it stays where dropped, with empty blocks.
+// Drag Pathfinder far below the last button: it goes to the end of the list, with no gap.
 const pf = await (await page.$('.qs-btn[data-panel="pathfinder"]')).boundingBox();
 const sb = await (await page.$('.qstrip .qs-body')).boundingBox();
 await page.mouse.move(pf.x + pf.width / 2, pf.y + pf.height / 2); await page.mouse.down();
 for (let i = 1; i <= 8; i++) await page.mouse.move(pf.x + pf.width / 2, pf.y + pf.height / 2 + (sb.y + sb.height - 20 - pf.y) * i / 8);
 await page.mouse.up(); await wait();
 const moved = await W(() => window.vectorforge.host.layout.strip);
-check('Dropped far below: it stays there, after empty blocks', moved.at(-1) === 'pathfinder' && moved.at(-2) === '_' && moved.slice(0, 3).join() === 'fillstroke,-,transformalign', JSON.stringify(moved));
+check('Dropped far below: it goes to the end, with no gaps', moved.join() === 'fillstroke,transformalign,library,pathfinder', JSON.stringify(moved));
 // Move the strip to the left window edge with its grip.
 const sg = await (await page.$('.bar-wrap.strip .bar-grip')).boundingBox();
 await page.mouse.move(sg.x + sg.width / 2, sg.y + 4); await page.mouse.down();

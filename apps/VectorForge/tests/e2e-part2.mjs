@@ -20,9 +20,9 @@ let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? 'PASS' : 'FAIL'} ${name} ${extra}`); };
 const L = () => W(() => JSON.parse(JSON.stringify(window.vectorforge.host.layout)));
 
-// ── Strip: closing every group in expanded mode doesn't break the panels; dropping onto the empty strip works
+// ── Strip: closing every panel in expanded mode doesn't break the panels; dropping onto the empty strip works
 await page.click('.qs-arrow'); await wait();
-for (let i = 0; i < 3; i++) { await W(() => document.querySelector('.qstrip .qs-grp .head-btns button:last-child')?.click()); await wait(); }
+for (let i = 0; i < 4; i++) { await W(() => document.querySelector('.qstrip .qs-grp .head-btns button:last-child')?.click()); await wait(); }
 check('Strip emptied without errors', (await L()).strip.length === 0 && errors.length === 0, errors.join(' | '));
 check('Docked panels still shown', await W(() => !!document.querySelector('.dock.right .dock-group .dock-body > *')));
 {

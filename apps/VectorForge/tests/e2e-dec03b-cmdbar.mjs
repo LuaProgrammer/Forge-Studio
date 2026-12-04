@@ -37,7 +37,9 @@ for (const Z of [1, 1.25]) {
 
   // 2. snapping controls start against the right edge
   const snap = await rect('.cmd-special');
-  check('snapping controls at the far right, with grip-wide padding', !!snap && bar.r - snap.r >= 15 * Z && bar.r - snap.r < 20 * Z, JSON.stringify({ r: snap?.r, bar: bar.r }));
+  const wrap = await rect('.bar-wrap.commands'), grip = await rect('.bar-wrap.commands .bar-grip'), first = await rect('.cmd-btn', 0);
+  // The right end mirrors the left: the handle's width plus the same inner space.
+  check('snapping controls at the far right, with as much room as the left end', !!snap && Math.abs((wrap.r - snap.r) - (first.x - wrap.x)) < 1.5 * Z && wrap.r - snap.r >= grip.w + 5 * Z, JSON.stringify({ right: wrap.r - snap?.r, left: first.x - wrap.x, grip: grip.w }));
 
   // editing starts with the Customize window (right-click the empty bar › Customize…)
   const lastBtn = await rect('.cmd-btn', (await W(() => document.querySelectorAll('.cmd-btn').length)) - 1);
@@ -80,7 +82,7 @@ for (const Z of [1, 1.25]) {
   check('snapping controls dropped just before a middle button', !!m2 && Math.abs(m2.x - mid.x) < 4 * Z, JSON.stringify({ m2: m2?.x, mid: mid.x }));
 
   // 6. on the last block of the bar: back against the right edge
-  await press(m2.x + 10, m2.y + 10); await page.mouse.move(bar.r - 70 * Z, m2.y + 10, { steps: 12 }); await wait(); await page.mouse.up(); await wait(300);
+  await press(m2.x + 10, m2.y + 10); await page.mouse.move(bar.r - 60 * Z, m2.y + 10, { steps: 12 }); await wait(); await page.mouse.up(); await wait(300);
   const back = await rect('.cmd-special');
   check('back against the right edge', !!back && bar.r - back.r < 70 * Z, JSON.stringify({ back: back?.r, bar: bar.r }));
 
@@ -88,8 +90,8 @@ for (const Z of [1, 1.25]) {
   check('still editing after the drags', await W(() => document.querySelector('.cmdbar').classList.contains('arranging')));
   await W(() => [...document.querySelectorAll('.cmdc-foot .btn.primary')].pop()?.click()); await wait(300);
   check('closing Customize ends editing', !(await W(() => document.querySelector('.cmdbar').classList.contains('arranging'))));
-  const bar2 = await rect('.cmdbar'), snap2 = await rect('.cmd-special');
-  check('after closing, snapping controls sit at the right edge with its padding', bar2.r - snap2.r >= 15 * Z && bar2.r - snap2.r < 20 * Z, JSON.stringify({ snap: snap2.r, bar: bar2.r }));
+  const bar2 = await rect('.bar-wrap.commands'), snap2 = await rect('.cmd-special');
+  check('after closing, snapping controls sit at the right edge with its padding', bar2.r - snap2.r >= 15 * Z && bar2.r - snap2.r < 18 * Z, JSON.stringify({ snap: snap2.r, bar: bar2.r }));
   const fixed = await order(), b5 = await rect('.cmd-btn', 5);
   await press(b5.x + 10, b5.y + 10); await page.mouse.move(b5.x + 150, b5.y + 12, { steps: 6 }); await page.mouse.up(); await wait(200);
   check('buttons fixed again after closing', JSON.stringify(await order()) === JSON.stringify(fixed));
@@ -103,6 +105,13 @@ for (const Z of [1, 1.25]) {
   check('snapping controls gone everywhere', (await W(() => document.querySelectorAll('.cb-snap, .cb-magnet').length)) === 0);
   console.log(errors.length ? errors.join('\n') : 'no page errors');
   if (errors.length) process.exitCode = 1;
+  // arranged with more empty blocks than the window now holds: the blocks give way, the right end keeps its room
+  await W(() => { const p = JSON.parse(localStorage.getItem('vf.prefs')); p.commandBar = ['file.new', ...Array(80).fill('_'), 'file.open', '>', 'view.snapControls']; localStorage.setItem('vf.prefs', JSON.stringify(p)); });
+  await page.reload({ waitUntil: 'networkidle0' });
+  await page.evaluate(() => { const a = window.vectorforge; if (a?.docs?.home) a.docs.switchTo(a.docs.index); });
+  await wait(500);
+  const room = await W(() => { const w = document.querySelector('.bar-wrap.commands').getBoundingClientRect(), last = Math.max(...[...document.querySelectorAll('.cmd-row > *')].map((e) => e.getBoundingClientRect().right)), g = document.querySelector('.bar-wrap.commands .bar-grip').getBoundingClientRect(); return { room: w.right - last, grip: g.width }; });
+  check('an overfull bar keeps the room at its right end', room.room >= room.grip + 5, JSON.stringify(room));
   await page.close();
 }
 await browser.close();

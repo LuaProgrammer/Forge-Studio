@@ -136,10 +136,16 @@ export function activeStyle(ed: Editor): Style {
 
 export function getPaint(ed: Editor, which = ed.paintTarget): Paint { return activeStyle(ed)[which]; }
 
+/** With “Keep the stroke width” on, the width last given to objects is also the one new objects start with. */
+export function rememberStrokeWidth(ed: Editor, width: number | undefined) {
+  if (ed.keepStrokeWidth && width !== undefined && width > 0) ed.currentStyle = { ...ed.currentStyle, strokeWidth: width };
+}
+
 export function setStyle(ed: Editor, patch: Partial<Style>, commit: string | false) {
   const targets = styleTargets(ed);
   if (targets.length) {
     for (const id of targets) ed.store.update(id, { style: patch }, true);
+    rememberStrokeWidth(ed, patch.strokeWidth);
     ed.store.emit('change');
     if (commit) ed.store.commit(commit);
   } else {
@@ -176,7 +182,7 @@ export function setPaint(ed: Editor, p: Paint, commit: string | false, which = e
 export function fillStrokeWidget(ed: Editor, size: 'big' | 'small' = 'big', onPick?: (which: 'fill' | 'stroke') => void): HTMLElement {
   const fill = h('button', { class: 'fs-fill', title: 'Fill (click to make active; double-click to pick a color)' });
   const stroke = h('button', { class: 'fs-stroke', title: 'Stroke (click to make active; double-click to pick a color)' }, h('span'));
-  const swap = h('button', { class: 'fs-swap', title: 'Swap fill and stroke' }, svgIcon(ICONS.swap, 11));
+  const swap = h('button', { class: 'fs-swap', title: 'Swap fill and stroke (Shift+X in the Illustrator keys)' }, svgIcon(ICONS.swap, 11));
   const def = h('button', { class: 'fs-default', title: 'Default fill and stroke' }, h('i'), h('b'));
   const wrap = h('div', { class: `fs-widget ${size}` }, stroke, fill, swap, def);
   const paint = () => {

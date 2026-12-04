@@ -4,7 +4,7 @@ import { held, modCombo, setBindingSource, toolKey } from '../src/core/bindings'
 import { colorsOnly, defaultStyle, solid } from '../src/core/model/factory';
 import { NumberBox } from '../src/ui/components/numbox';
 import { Slider } from '../src/ui/components/slider';
-import { liftFromStrip, placeOnStrip, tidyStrip } from '../src/ui/stripflow';
+import { placeOnStrip } from '../src/ui/stripflow';
 
 describe('modifier keys', () => {
   it('picks inside groups with Alt by default and follows a rebinding', () => {
@@ -60,22 +60,26 @@ describe('whole-number inputs', () => {
   });
 });
 
-describe('panel strip blocks', () => {
-  const strip = ['a', 'b', '-', 'c'];
-  it('leaves the old place empty', () => {
-    expect(placeOnStrip(strip, 'a', { kind: 'end', blocks: 0 })).toEqual(['_', 'b', '-', 'c', 'a']);
-    expect(placeOnStrip(strip, 'a', { kind: 'end', blocks: 2 })).toEqual(['_', 'b', '-', 'c', '_', '_', 'a']);
-    expect(liftFromStrip(strip, 'b')).toEqual(['a', '_', '-', 'c']);
-    expect(liftFromStrip(strip, 'c')).toEqual(['a', 'b']);
+describe('panel strip order', () => {
+  it('moves a button and closes up around it', () => {
+    expect(placeOnStrip(['a', 'b', 'c'], 'a', 3)).toEqual(['b', 'c', 'a']);
+    expect(placeOnStrip(['a', 'b', 'c'], 'c', 0)).toEqual(['c', 'a', 'b']);
+    expect(placeOnStrip(['a', 'b', 'c'], 'a', 2)).toEqual(['b', 'a', 'c']);
   });
-  it('fills an empty block, moves between buttons, and stays put beside itself', () => {
-    expect(placeOnStrip(['_', 'b', 'c'], 'c', { kind: 'gap', idx: 0 })).toEqual(['c', 'b']);
-    expect(placeOnStrip(['a', 'b', 'c'], 'c', { kind: 'side', idx: 0, after: false })).toEqual(['c', 'a', 'b']);
-    expect(placeOnStrip(['a', 'b', 'c'], 'a', { kind: 'side', idx: 1, after: false })).toEqual(['a', 'b', 'c']);
-    expect(placeOnStrip(['a', 'b', 'c'], 'b', { kind: 'side', idx: 0, after: true })).toEqual(['a', 'b', 'c']);
-    expect(placeOnStrip(['a', 'b'], 'x', { kind: 'side', idx: 0, after: true })).toEqual(['a', 'x', 'b']);
+  it('stays put just before or after itself', () => {
+    expect(placeOnStrip(['a', 'b', 'c'], 'b', 1)).toEqual(['a', 'b', 'c']);
+    expect(placeOnStrip(['a', 'b', 'c'], 'b', 2)).toEqual(['a', 'b', 'c']);
   });
-  it('drops doubled separators and trailing blocks', () => {
-    expect(tidyStrip(['-', 'a', '-', '-', 'b', '_', '-'])).toEqual(['a', '-', 'b']);
+  it('adds a new one where asked, never past the end', () => {
+    expect(placeOnStrip(['a', 'b'], 'x', 1)).toEqual(['a', 'x', 'b']);
+    expect(placeOnStrip(['a', 'b'], 'x', 9)).toEqual(['a', 'b', 'x']);
+  });
+});
+
+describe('keep the stroke width', () => {
+  it('is dropped by default and kept when asked', () => {
+    const st = defaultStyle({ fill: solid('#ff0000'), stroke: solid('#00ff00'), strokeWidth: 7, blur: 3 });
+    expect(colorsOnly(st).strokeWidth).toBe(1);
+    expect(colorsOnly(st, true)).toEqual(defaultStyle({ fill: solid('#ff0000'), stroke: solid('#00ff00'), strokeWidth: 7 }));
   });
 });

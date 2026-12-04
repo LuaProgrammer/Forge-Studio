@@ -340,7 +340,7 @@ export function shortcutsDialog(keys: Keymap) {
   }
   const line = (k: string, d: string) => h('div', { class: 'shortcut' }, h('span', {}, d), h('span', {}, h('kbd', {}, k)));
   const mods = MOD_ACTIONS.filter((m) => modCombo(m.id)).map((m) => line(`${modCombo(m.id)} + ${m.gesture}`, m.label));
-  modal('Keyboard shortcuts', h('div', { class: 'shortcuts' },
+  modal(`Keyboard shortcuts — ${PREFS.keyScheme === 'illustrator' ? 'Illustrator' : 'Inkscape'} keys`, h('div', { class: 'shortcuts' },
     ...[...groups].map(([cat, rows]) => h('div', { class: 'sc-group' }, h('h4', {}, cat), ...rows)),
     h('div', { class: 'sc-group' }, h('h4', {}, 'Modifier keys'), ...mods),
     h('div', { class: 'sc-group' }, h('h4', {}, 'Always the same'), ...FIXED_INPUTS.map(([k, d]) => line(k, d)))), { wide: true });

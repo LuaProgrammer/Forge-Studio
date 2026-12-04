@@ -24,7 +24,7 @@ import { expandBlend, rebuildBlend, releaseBlend } from '../../core/blend';
 import { applyLayout, LAYOUT_DEFAULT, layoutLua } from '../../core/autolayout';
 import { h, svgIcon } from '../dom';
 import { ICONS, type IconName } from '../icons';
-import { activeStyle, getOpacity, Panel, setOpacity, setStyle, styleTargets } from '../widgets';
+import { activeStyle, getOpacity, Panel, rememberStrokeWidth, setOpacity, setStyle, styleTargets } from '../widgets';
 import { transformBlock } from '../transformblock';
 import { pageChecks } from '../page-backdrop';
 
@@ -436,6 +436,7 @@ export class PropertiesPanel extends Panel {
       if (patch.join !== undefined) st.lineJoin = patch.join;
       if (patch.miter !== undefined) st.miterLimit = patch.miter;
       if (patch.under !== undefined) st.paintOrder = patch.under ? 'stroke' : undefined;
+      rememberStrokeWidth(this.ed, patch.width);
       this.editStyles((s0) => ({ ...pinned(s0), ...st }), label);
       return;
     }
@@ -705,10 +706,14 @@ export class PropertiesPanel extends Panel {
         d().checker ? this.btn('Reset', () => { delete s.doc.checker; s.emit('change'); this.commit('Checkerboard'); this.schedule(); }, 'small', 'Use the checkerboard from Preferences') : null),
       d().guides.length ? this.row(this.btn(`Clear ${d().guides.length} guide${d().guides.length > 1 ? 's' : ''}`, () => { s.doc.guides = []; s.emit('change'); this.commit('Clear guides'); this.schedule(); })) : this.hint('Drag from the rulers to add guides.'),
     );
-    // New objects take only these two colors (width, blur, effects and opacity are set on objects once they exist).
+    // New objects take only these two colors (blur, effects and opacity are set on objects once they exist), and the
+    // stroke width too when the preference says so.
+    const keep = this.ed.keepStrokeWidth;
     const paint = (which: 'fill' | 'stroke', label: string) => this.row(h('span', { class: 'row-label' }, label), this.color(editorPaintHost(this.ed, which), { cls: 'new-paint' }));
-    this.sub('Colors for new objects', paint('fill', 'Fill'), paint('stroke', 'Stroke'),
-      this.hint('New objects take only these colors. Select an object to give it a stroke width, blur, opacity or effects.'));
+    this.sub('New objects', paint('fill', 'Fill'), paint('stroke', 'Stroke'),
+      keep ? this.row(h('span', { class: 'row-label' }, 'Width'), this.num('', () => this.ed.currentStyle.strokeWidth, (v) => setStyle(this.ed, { strokeWidth: Math.max(0, v) }, false), { icon: 'stroke', min: 0, step: 0.5, suffix: 'px', title: 'Stroke width of new objects' })) : null,
+      this.hint(keep ? 'New objects take only these colors and this stroke width. Select an object to give it blur, opacity or effects.'
+        : 'New objects take only these colors. Select an object to give it a stroke width, blur, opacity or effects.'));
   }
 }
 

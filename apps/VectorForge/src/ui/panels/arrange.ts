@@ -18,8 +18,13 @@ export class StrokePanel extends Panel {
   constructor(ed: Editor) { super(ed, 'stroke'); this.rebuild(); }
   build() {
     const ed = this.ed, st = () => activeStyle(ed);
-    if (!styleTargets(ed).length) { this.el.append(this.hint('Select objects to set their stroke. New objects get a plain 1 px stroke in the stroke color.')); return; }
     const set = (p: Parameters<typeof setStyle>[1], f: boolean, l = 'Stroke') => setStyle(ed, p, f ? l : false);
+    const weight = () => this.row(this.num('Weight', () => st().strokeWidth, (v, f) => set({ strokeWidth: Math.max(0, v) }, f, 'Stroke weight'), { min: 0, step: 0.5, suffix: 'px' }));
+    if (!styleTargets(ed).length) {
+      if (ed.keepStrokeWidth) this.el.append(weight(), this.hint('New objects get this stroke width, in the stroke color. Select objects to set the rest of their stroke.'));
+      else this.el.append(this.hint('Select objects to set their stroke. New objects get a plain 1 px stroke in the stroke color.'));
+      return;
+    }
     const seg = <T extends string>(opts: [T, IconName | string, string][], get: () => T, put: (v: T) => void) => h('div', { class: 'seg' }, ...opts.map(([v, ic, title]) => {
       const b = h('button', { class: `icon-btn${get() === v ? ' active' : ''}`, title }, ic in ICONS ? svgIcon(ICONS[ic as IconName]) : ic);
       b.onclick = () => { put(v); this.schedule(); };
@@ -44,7 +49,7 @@ export class StrokePanel extends Panel {
     }
     // Rows that don't apply are left out (a null used to be appended as the text “null”).
     this.el.append(...([
-      this.row(this.num('Weight', () => st().strokeWidth, (v, f) => set({ strokeWidth: Math.max(0, v) }, f, 'Stroke weight'), { min: 0, step: 0.5, suffix: 'px' })),
+      weight(),
       this.row(h('span', { class: 'row-label' }, 'Cap'), seg([['butt', 'capButt', 'Butt cap'], ['round', 'capRound', 'Round cap'], ['square', 'capSquare', 'Projecting cap']], () => st().lineCap, (v) => set({ lineCap: v as CanvasLineCap }, true, 'Cap'))),
       this.row(h('span', { class: 'row-label' }, 'Align'), seg([['center', 'alignStrokeC', 'Align stroke to center'], ['inside', 'alignStrokeI', 'Align stroke to inside'], ['outside', 'alignStrokeO', 'Align stroke to outside']], () => st().strokeAlign ?? 'center', (v) => set({ strokeAlign: v as 'center' }, true, 'Stroke alignment'))),
       this.row(h('span', { class: 'row-label' }, 'Corner'), seg([['miter', 'joinMiter', 'Miter join'], ['round', 'joinRound', 'Round join'], ['bevel', 'joinBevel', 'Bevel join']], () => st().lineJoin, (v) => set({ lineJoin: v as CanvasLineJoin }, true, 'Join')),

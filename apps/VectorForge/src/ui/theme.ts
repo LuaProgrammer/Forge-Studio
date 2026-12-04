@@ -8,7 +8,7 @@ export interface Theme { id: string; name: string; light?: boolean; hue?: number
 
 export const THEMES: Theme[] = [
   { id: 'dark', name: 'Dark', lift: -0.125 },
-  { id: 'medium-dark', name: 'Medium Dark' },
+  { id: 'medium-dark', name: 'Medium Dark (Illustrator)' },
   { id: 'medium-light', name: 'Medium Light', light: true, lift: -0.02 },
   { id: 'light', name: 'Light', light: true, lift: 0.17 },
   { id: 'graphite', name: 'Graphite', lift: -0.07, hue: 220, sat: 0.04 },

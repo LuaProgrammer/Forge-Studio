@@ -142,25 +142,28 @@ const floating = (id) => W((i) => window.vectorforge.host.layout.floats.some((f)
 const card = () => W(() => [...document.querySelectorAll('body > *')].filter((e) => /Detach|Attach|Move on/.test(e.textContent) && e.textContent.length < 90).map((e) => e.textContent.trim()).join('|'));
 const stripLit = () => W(() => [...document.querySelectorAll('.qstrip, .qstrip .dock-groups, .qstrip .qs-group')].filter((e) => /\b(drop|over|hot|target|active)\b/.test(e.className)).length);
 const lib = await btn('library'), fs = await btn('fillstroke');
-// into the empty space below the last button: it stays pinned, leaving its old block empty
+// into the empty space below the last button: it stays pinned and moves to the end, leaving no gap
 await page.mouse.move(fs.x, fs.y); await page.mouse.down();
 await page.mouse.move(fs.x, lib.bottom + 80, { steps: 8 }); await wait();
 check('The whole strip is not highlighted', (await stripLit()) === 0 && (await page.$$('.qs-slot, .qs-side')).length >= 1);
 check('No new-column boxes while rearranging on the strip', (await targets()).newcol === 0, JSON.stringify(await targets()));
 await shot('strip-drag');
 await page.mouse.up(); await wait(300);
-check('Dropped on an empty block below: it stays there, its old block stays empty', /^_ .*library .*fillstroke$/.test(await shape()), await shape());
+const gaps = () => W(() => { const r = [...document.querySelectorAll('.qstrip .qs-btn')].map((e) => e.getBoundingClientRect()); return r.slice(1).map((x, i) => Math.round(x.top - r[i].bottom)); });
+check('Dropped below the last button: it moves to the end', (await shape()) === 'transformalign pathfinder library fillstroke', await shape());
+check('The buttons stay packed: no gaps', new Set(await gaps()).size === 1 && (await gaps())[0] <= 4, (await gaps()).join());
+check('No separators or empty blocks are drawn', await W(() => document.querySelectorAll('.qstrip .qs-gap').length === 0 && document.querySelectorAll('.qstrip .qs-grp').length === 1));
 await shot('strip-moved');
 // onto the side of another button
 let a = await btn('fillstroke'); const pf = await btn('pathfinder');
 await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(pf.x, pf.top + 3, { steps: 8 }); await wait();
 await page.mouse.up(); await wait(300);
 check('Dropped on a button edge: it goes beside it', /fillstroke pathfinder/.test(await shape()), await shape());
-// right-click: separators and empty blocks
+// right-click: no separators or empty blocks to add
 a = await btn('pathfinder');
 await page.mouse.click(a.x, a.y, { button: 'right' }); await wait();
 const menu = await W(() => [...document.querySelectorAll('.ctx-menu .menu-item')].map((e) => e.textContent.trim()).filter(Boolean));
-check('The button menu offers separators and empty blocks', menu.some((m) => /separator/i.test(m)) && menu.some((m) => /empty block/i.test(m)), menu.join(', '));
+check('The button menu has no separators or empty blocks', menu.length > 0 && !menu.some((m) => /separator|empty block/i.test(m)), menu.join(', '));
 await page.mouse.click(600, 600); await wait();
 // let go outside: detached, floating
 a = await btn('pathfinder');
@@ -182,5 +185,45 @@ if (head) {
   await page.mouse.up(); await wait(400);
   check('Let go: attached again', (await shape()).includes('pathfinder') && !(await floating('pathfinder')), await shape());
 }
+// ── Keep the stroke width ──
+await fresh();
+const width = () => W(() => { const s = window.vectorforge.store; return s.get(s.selection[0]).style.strokeWidth; });
+const setWeight = (v) => W((n) => { const i = [...document.querySelectorAll('.psec[data-sk="New objects"] .row')].find((r) => /Width/.test(r.textContent))?.querySelector('input'); if (!i) return false; i.focus(); i.value = n; i.dispatchEvent(new Event('change', { bubbles: true })); i.blur(); return true; }, v);
+await run('file.prefs');
+await W(() => [...document.querySelectorAll('.prefs-nav button')].find((x) => /^Editing|^Behaviou?r/.test(x.textContent.trim()))?.click()); await wait(300);
+const keepBox = () => W(() => { const l = [...document.querySelectorAll('.prefs label.check')].find((x) => /Keep the stroke width/.test(x.textContent)); if (!l) return null; l.scrollIntoView({ block: 'center' }); const c = l.querySelector('input'); const r = c.getBoundingClientRect(); return { on: c.checked, x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+const k = await keepBox();
+check('Preferences offers keeping the stroke width, off by default', !!k && !k.on, JSON.stringify(k));
+if (k) {
+  await shot('keep-width-pref');
+  await page.mouse.click(k.x, k.y); await wait(200);
+  await page.keyboard.press('Escape'); await wait(300);
+  check('With nothing selected there is a Width box', await setWeight('6'));
+  await wait(200);
+  await shot('keep-width-box');
+  await pick('rect'); await drag(S(200, 200), S(300, 300));
+  check('A new object takes that width', (await width()) === 6, String(await width()));
+  // A width given to a selected object in the Stroke panel is the one the next object takes.
+  const picked = await W(() => window.vectorforge.store.selection.slice());
+  await W(() => window.vectorforge.openPanel('stroke')); await wait(400);
+  await W((ids) => window.vectorforge.store.setSelection(ids), picked); await wait(300);
+  const weight = (v) => W((n) => { const i = [...document.querySelectorAll('input[aria-label="Weight"]')].find((e) => e.offsetParent !== null); if (!i) return false; if (n !== null) { i.focus(); i.value = n; i.dispatchEvent(new Event('change', { bubbles: true })); i.blur(); } return true; }, v);
+  check('The Stroke panel sets the weight of a selected object', await weight('9'));
+  await wait(200);
+  await W(() => window.vectorforge.store.setSelection([])); await wait(300);
+  check('With nothing selected the Stroke panel still has Weight', await weight(null));
+  await shot('keep-width-stroke-panel');
+  await W(() => window.vectorforge.host.close('fillstroke'));
+  await pick('rect'); await drag(S(200, 360), S(300, 440));
+  check('The next object takes the width last set', (await width()) === 9, String(await width()));
+  await W(() => window.vectorforge.keys.run('file.prefs')); await wait(300);
+  await W(() => [...document.querySelectorAll('.prefs-nav button')].find((x) => /^Editing|^Behaviou?r/.test(x.textContent.trim()))?.click()); await wait(300);
+  const k2 = await keepBox();
+  await page.mouse.click(k2.x, k2.y); await wait(200);
+  await page.keyboard.press('Escape'); await wait(300);
+  await W(() => window.vectorforge.store.setSelection([])); await pick('rect'); await drag(S(360, 200), S(460, 300));
+  check('Turned off again: 1 px', (await width()) === 1, String(await width()));
+}
+
 check('No page errors', errors.length === 0, errors.join('\n'));
 await browser.close();

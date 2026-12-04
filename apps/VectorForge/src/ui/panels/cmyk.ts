@@ -107,7 +107,7 @@ export class CmykPanel extends Panel {
       this.select('Profile', [['fogra39', 'Coated FOGRA39 (ICC)'], ['naive', 'Device formula (no profile)']], () => (PREFS.cmykProfile ?? 'fogra39') as 'fogra39' | 'naive', (v) => { setPrefs({ cmykProfile: v }); this.show(); }),
       this.check('Readout next to the pointer', () => !!PREFS.cmykTip, (v) => { setPrefs({ cmykTip: v }); if (!v) this.hideTip(); }, 'Show the four inks beside the pointer while it is over the canvas'),
       this.check('One decimal', () => !!PREFS.cmykDecimals, (v) => { setPrefs({ cmykDecimals: v }); this.show(); }),
-      this.hint('Reads the page as it is drawn, over the page color, and converts it with relative colorimetric intent and black point compensation.'),
+      this.hint('Reads the page as it is drawn, over the page color, and converts it with relative colorimetric intent and black point compensation — Acrobat’s and Illustrator’s defaults.'),
     );
     this.show();
   }

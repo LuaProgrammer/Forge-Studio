@@ -11,7 +11,7 @@ export const SAVE_FORMATS: SaveFormatInfo[] = [
   { id: 'svg', name: 'SVG (editable in VectorForge)', ext: ['svg'], mime: 'image/svg+xml', lossless: true },
   { id: 'svgz', name: 'Compressed SVG', ext: ['svgz'], mime: 'image/svg+xml', lossless: false },
   { id: 'pdf', name: 'PDF', ext: ['pdf'], mime: 'application/pdf', lossless: false },
-  { id: 'ai', name: 'AI (PDF-compatible)', ext: ['ai'], mime: 'application/illustrator', lossless: false },
+  { id: 'ai', name: 'Illustrator (PDF-compatible)', ext: ['ai'], mime: 'application/illustrator', lossless: false },
   { id: 'eps', name: 'EPS', ext: ['eps'], mime: 'application/postscript', lossless: false },
   { id: 'dxf', name: 'DXF (CAD)', ext: ['dxf'], mime: 'image/vnd.dxf', lossless: false },
   { id: 'emf', name: 'Enhanced Metafile', ext: ['emf'], mime: 'image/emf', lossless: false },
@@ -22,7 +22,7 @@ export const SAVE_FORMATS: SaveFormatInfo[] = [
   { id: 'bmp', name: 'BMP', ext: ['bmp'], mime: 'image/bmp', lossless: false },
   { id: 'tiff', name: 'TIFF', ext: ['tif', 'tiff'], mime: 'image/tiff', lossless: false },
   { id: 'ico', name: 'Windows icon', ext: ['ico'], mime: 'image/x-icon', lossless: false },
-  { id: 'psd', name: 'PSD', ext: ['psd'], mime: 'image/vnd.adobe.photoshop', lossless: false },
+  { id: 'psd', name: 'Photoshop', ext: ['psd'], mime: 'image/vnd.adobe.photoshop', lossless: false },
 ];
 
 /** The format a file name asks for (by its extension), or null. */

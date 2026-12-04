@@ -231,11 +231,14 @@ export class App {
     ed.visualBBox = PREFS.bbox !== 'geometric';
     ed.options.scaleStroke = PREFS.scaleStroke !== false;
     ed.options.scaleCorners = !!PREFS.scaleCorners;
+    ed.keepStrokeWidth = !!PREFS.keepStrokeWidth;
     loadSnapPrefs(ed);
     cmd.duplicateSettings.place = PREFS.duplicatePlace ?? 'top';
     Object.assign(ed.cues, PREFS.canvas ?? {});
     setLooks(PREFS.canvas?.looks);
     onPrefs((c) => { if (c.canvas) { setLooks(PREFS.canvas?.looks); ed.requestRender(); } });
+    // Turned off, new objects are back to 1 px at once; the panels with nothing selected are redrawn either way.
+    onPrefs((c) => { if (!('keepStrokeWidth' in c)) return; ed.keepStrokeWidth = !!c.keepStrokeWidth; ed.currentStyle = { ...ed.currentStyle }; ed.store.emit('selection'); });
     ed.grabPx = grabSensitivity(); ed.doubleClickMs = doubleClickMs();
     ed.unit = PREFS.unit ?? 'px';
     setRulersVisible(PREFS.rulers !== false);
@@ -362,7 +365,7 @@ export class App {
       A('file.exportPNG', 'Quick Export PNG (1×, 2×, 4×)', 'File', () => this.exportPNG([1, 2, 4], true, sel() ? cmd.topLevelSelection(s) : undefined)),
       A('file.exportSVG', 'Export SVG', 'File', () => this.exportSVG(sel() ? cmd.topLevelSelection(s) : undefined)),
       A('file.exportPDF', 'Export PDF…', 'File', () => void this.exportPDF(sel() ? cmd.topLevelSelection(s) : undefined)),
-      A('file.exportInkscape', 'Save as Editable SVG (lossless)', 'File', () => this.exportSVG(undefined, true)),
+      A('file.exportInkscape', 'Save as Inkscape SVG (lossless)', 'File', () => this.exportSVG(undefined, true)),
       A('file.download', 'Save a Copy…', 'File', () => void this.saveAs(true)),
       A('file.saveTemplate', 'Save as Default Template', 'File', () => {
         const { filePath: _f, snapshots: _s, ...d } = s.doc;
@@ -1001,7 +1004,7 @@ export class App {
     this.engineBadge.textContent = eng.name === 'wasm' ? 'WASM' : 'JS';
     this.engineBadge.classList.toggle('wasm', eng.name === 'wasm');
     this.engineBadge.title = eng.name === 'wasm' ? 'Rust/WASM geometry engine active' : 'JS geometry engine (run `npm run wasm` to build the Rust engine)';
-    this.store.emit('status', 'Ready — ? for the command palette');
+    this.store.emit('status', `Ready — ${PREFS.keyScheme === 'illustrator' ? 'Illustrator' : 'Inkscape'} keys · ? for the command palette`);
     if (PREFS.startScreen !== false) this.startScreen();
     this.editor.requestRender();
     void listRecents;
@@ -1441,7 +1444,7 @@ export class App {
   private async exportSVG(ids?: string[], embed = false) {
     const { exportSVG } = await import('../io/svg-export');
     const name = ids?.length === 1 ? this.store.get(ids[0])!.name : this.store.doc.name;
-    const path = await saveDialog(embed ? 'Save as Editable SVG' : 'Export SVG', `${safeName(name)}.svg`, exportSVG(this.store, { ids, embedProject: embed }), [{ name: 'SVG', ext: ['svg'], mime: 'image/svg+xml' }], (await this.exportFolder())?.path);
+    const path = await saveDialog(embed ? 'Save as Inkscape SVG' : 'Export SVG', `${safeName(name)}.svg`, exportSVG(this.store, { ids, embedProject: embed }), [{ name: 'SVG', ext: ['svg'], mime: 'image/svg+xml' }], (await this.exportFolder())?.path);
     if (path) { rememberRecent(path); notifySaved(`Exported ${baseName(path)}`, native() ? path : null); }
   }
   /** File › Export PDF: one page per artboard (the selection alone when objects are selected). */

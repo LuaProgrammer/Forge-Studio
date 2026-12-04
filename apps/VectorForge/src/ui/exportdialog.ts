@@ -43,7 +43,7 @@ export interface ExportSettings {
   /** Older saved settings (single row). */
   format?: ExportFormat; dpi?: number; scales?: number[];
 }
-const FORMATS: [ExportFormat, string][] = [['png', 'PNG (*.png)'], ['jpg', 'JPG (*.jpg)'], ['webp', 'WebP (*.webp)'], ['bmp', 'BMP (*.bmp)'], ['tiff', 'TIFF (*.tif)'], ['ico', 'Windows icon (*.ico)'], ['pdf', 'PDF (*.pdf)'], ['svg', 'Editable SVG (*.svg)'], ['plainsvg', 'Plain SVG (*.svg)'], ['svgz', 'Compressed SVG (*.svgz)']];
+const FORMATS: [ExportFormat, string][] = [['png', 'PNG (*.png)'], ['jpg', 'JPG (*.jpg)'], ['webp', 'WebP (*.webp)'], ['bmp', 'BMP (*.bmp)'], ['tiff', 'TIFF (*.tif)'], ['ico', 'Windows icon (*.ico)'], ['pdf', 'PDF (*.pdf)'], ['svg', 'Inkscape SVG (*.svg)'], ['plainsvg', 'Plain SVG (*.svg)'], ['svgz', 'Compressed SVG (*.svgz)']];
 const EXT: Record<ExportFormat, string> = { png: 'png', jpg: 'jpg', webp: 'webp', svg: 'svg', plainsvg: 'svg', pdf: 'pdf', svgz: 'svgz', bmp: 'bmp', tiff: 'tif', ico: 'ico' };
 const MIME: Record<ExportFormat, string> = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', svg: 'image/svg+xml', plainsvg: 'image/svg+xml', pdf: 'application/pdf', svgz: 'image/svg+xml', bmp: 'image/bmp', tiff: 'image/tiff', ico: 'image/x-icon' };
 /** Formats made of pixels (they have an image size and DPI). */
@@ -162,7 +162,7 @@ export function exportDialog(ed: Editor) {
       const pop = h('div', { class: 'cm xp-pop' });
       if (r.format === 'png') pop.append(check('Alpha edge bleed (Roblox: no dark halos)', () => st.bleed, (v) => { st.bleed = v; }));
       else if (r.format === 'jpg' || r.format === 'webp') pop.append(h('label', { class: 'xp-q' }, h('span', {}, 'Quality'), numIn(st.quality, (v) => { st.quality = Math.max(1, Math.min(100, v)); }, { w: '60px', integer: true }), h('span', {}, '%')));
-      else pop.append(h('p', { class: 'hint' }, r.format === 'svg' ? 'Editable SVG keeps everything editable when reopened in VectorForge.' : r.format === 'pdf' ? 'PDF: one page per artboard (or the area). Shapes, gradients and text (as outlines) stay vector; what PDF can’t draw the same way (patterns, blurs, masks) goes in as a sharp picture.' : r.format === 'svgz' ? 'Compressed SVG: plain SVG, gzipped.' : r.format === 'ico' ? 'Windows icon: the picture fitted into 16, 24, 32, 48, 64, 128 and 256 px squares.' : r.format === 'bmp' || r.format === 'tiff' ? 'Uncompressed, with transparency.' : 'Plain SVG: no editor data.'));
+      else pop.append(h('p', { class: 'hint' }, r.format === 'svg' ? 'Inkscape SVG keeps everything editable when reopened in VectorForge.' : r.format === 'pdf' ? 'PDF: one page per artboard (or the area). Shapes, gradients and text (as outlines) stay vector; what PDF can’t draw the same way (patterns, blurs, masks) goes in as a sharp picture.' : r.format === 'svgz' ? 'Compressed SVG: plain SVG, gzipped.' : r.format === 'ico' ? 'Windows icon: the picture fitted into 16, 24, 32, 48, 64, 128 and 256 px squares.' : r.format === 'bmp' || r.format === 'tiff' ? 'Uncompressed, with transparency.' : 'Plain SVG: no editor data.'));
       popAt(b, pop);
     };
     return b;
