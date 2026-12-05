@@ -9,6 +9,9 @@ import { Dropdown, type DropOption } from './components/dropdown';
 
 const primary = (css: string) => css.split(',')[0].trim().replace(/^["']|["']$/g, '');
 const RESCAN = '\u0000rescan';
+const SYSTEM = 'system-ui';
+/** The CSS for a picked family. System UI is a generic family, so it stays unquoted (quoted, it is not found). */
+export const fontCss = (family: string) => family === SYSTEM ? 'system-ui, sans-serif' : `"${family}", sans-serif`;
 
 /** A font family box. `get` / `set` use the bare family name's CSS (`"Name", sans-serif` is fine). */
 export function fontField(get: () => string, set: (family: string) => void, o: { title?: string; width?: number } = {}) {
@@ -20,10 +23,12 @@ export function fontField(get: () => string, set: (family: string) => void, o: {
     } });
   const fill = () => {
     const cur = primary(get());
-    const fams = all.map((f) => f.family);
-    const opts: DropOption[] = fams.map((f) => ({ value: f, label: f, font: `"${f}", sans-serif` }));
+    const fams = all.map((f) => f.family).filter((f) => f !== SYSTEM);
+    // System UI (the default for new text) first, then every installed font.
+    const opts: DropOption[] = [{ value: SYSTEM, label: 'System UI', font: fontCss(SYSTEM) },
+      ...fams.map((f) => ({ value: f, label: f, font: fontCss(f) }))];
     // A font the document uses but this computer doesn't have still shows (and stays picked).
-    if (cur && !fams.includes(cur)) opts.unshift({ value: cur, label: cur, note: 'missing', font: `"${cur}", sans-serif` });
+    if (cur && cur !== SYSTEM && !fams.includes(cur)) opts.unshift({ value: cur, label: cur, note: 'missing', font: fontCss(cur) });
     opts.push({ value: RESCAN, label: 'Read installed fonts again', icon: 'redo' });
     dd.setOptions(opts);
     dd.value = cur;

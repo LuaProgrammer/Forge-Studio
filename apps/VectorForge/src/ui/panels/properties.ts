@@ -17,7 +17,7 @@ import { slotName } from '../../core/paint/paintslot';
 import { cornerChoices, cornerIcon, customCornerDialog } from '../cornerdialog';
 import { contextMenu } from '../ctxmenu';
 import { colorHost, editorPaintHost, type PaintHost } from '../components/painthost';
-import { fontField } from '../fontpicker';
+import { fontField, fontCss } from '../fontpicker';
 import { RichText } from '../components/richtext';
 import { PairBox } from '../components/pairbox';
 import { expandBlend, rebuildBlend, releaseBlend } from '../../core/blend';
@@ -228,7 +228,7 @@ export class PropertiesPanel extends Panel {
       if (f) this.commit('Text color');
     }, { ed: this.ed }), { noOpacity: false, cls: 'rt-color' });
     rich.onSel(() => this.refresh());
-    const fam = fontField(() => get().fontFamily, (f) => set({ fontFamily: `"${f}", sans-serif` }, true));
+    const fam = fontField(() => get().fontFamily, (f) => set({ fontFamily: fontCss(f) }, true));
     this.bindings.push({ el: fam.dropdown.select, get: () => '', sync: fam.sync });
     this.sub('Character',
       rich.el,

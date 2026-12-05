@@ -11,7 +11,7 @@ export function uid(prefix = 'n'): string {
 let revCounter = 1;
 export const nextRev = () => ++revCounter;
 /** A new text object's character settings (Properties › Character resets to these). */
-export const TEXT_DEFAULTS = { fontSize: 32, fontFamily: 'Inter, system-ui, sans-serif', fontWeight: 600, fontStyle: 'normal' as const, align: 'start' as const, lineHeight: 1.2, letterSpacing: 0 };
+export const TEXT_DEFAULTS = { fontSize: 32, fontFamily: 'system-ui, sans-serif', fontWeight: 700, fontStyle: 'normal' as const, align: 'start' as const, lineHeight: 1.2, letterSpacing: 0 };
 export function syncRevCounter(doc: VDocument) {
   for (const n of Object.values(doc.nodes)) if (n.rev >= revCounter) revCounter = n.rev + 1;
 }
