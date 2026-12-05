@@ -3,11 +3,12 @@
 // properties: fill2, stroke2, strokeWidth2…
 import { deep } from '../util';
 import { ensurePaintDef, PD } from './schema';
+import type { PaintFx } from '../../vforge/core/paint/paintfx';
 
 export type PaintKind = 'fill' | 'stroke';
 export type StrokeAlign = 'center' | 'inside' | 'outside';
 /** An extra fill or stroke. Unset stroke settings follow the layer's own. */
-export interface ExtraPaint { id: number; hidden?: boolean; align?: StrokeAlign; cap?: string; join?: string; miter?: number; dash?: number[]; under?: boolean }
+export interface ExtraPaint { id: number; fx?: PaintFx[]; hidden?: boolean; align?: StrokeAlign; cap?: string; join?: string; miter?: number; dash?: number[]; under?: boolean }
 
 export const listKey = (kind: PaintKind) => (kind === 'fill' ? 'fills' : 'strokes');
 export const extras = (L: any, kind: PaintKind): ExtraPaint[] => L[listKey(kind)] || [];
@@ -46,12 +47,13 @@ export function movePaint(L: any, kind: PaintKind, id: number, d: number) {
   return true;
 }
 
-export interface Fill { paint: any; id?: number }
+/** A fill or stroke as drawn: its paint and its own effects (VectorForge's Appearance effects). */
+export interface Fill { paint: any; id?: number; fx?: PaintFx[] }
 export interface Stroke extends Fill { width: number; align: StrokeAlign; cap: CanvasLineCap; join: CanvasLineJoin; miter: number; dash: number[]; under: boolean }
 
 /** The visible fills at an evaluated moment, bottom first. */
 export function fillsOf(L: any, ev: any): Fill[] {
-  return [{ paint: ev.fill } as Fill, ...extras(L, 'fill').filter((x) => !x.hidden).map((x) => ({ paint: ev[paintProp('fill', x.id)], id: x.id }))]
+  return [{ paint: ev.fill, fx: L.fillFx } as Fill, ...extras(L, 'fill').filter((x) => !x.hidden).map((x) => ({ paint: ev[paintProp('fill', x.id)], id: x.id, fx: x.fx }))]
     .filter((f) => f.paint && f.paint.type !== 'none');
 }
 
@@ -61,11 +63,11 @@ export function strokesOf(L: any, ev: any): Stroke[] {
     align: (L.strokeAlign || 'center') as StrokeAlign, cap: (L.cap || 'round') as CanvasLineCap, join: (L.join || 'round') as CanvasLineJoin,
     miter: L.miter || 4, dash: (L.dash || []) as number[], under: L.strokeOver === false,
   };
-  const list: Stroke[] = [{ ...main, paint: ev.stroke, width: ev.strokeWidth }];
+  const list: Stroke[] = [{ ...main, paint: ev.stroke, width: ev.strokeWidth, fx: L.strokeFx }];
   for (const x of extras(L, 'stroke')) {
     if (x.hidden) continue;
     list.push({
-      id: x.id, paint: ev[paintProp('stroke', x.id)], width: ev[widthProp(x.id)],
+      id: x.id, fx: x.fx, paint: ev[paintProp('stroke', x.id)], width: ev[widthProp(x.id)],
       align: x.align ?? main.align, cap: (x.cap ?? main.cap) as CanvasLineCap, join: (x.join ?? main.join) as CanvasLineJoin,
       miter: x.miter ?? main.miter, dash: x.dash ?? main.dash, under: x.under ?? main.under,
     });
@@ -87,7 +89,7 @@ export function copyPaints(from: any, to: any, newKeyId: () => string) {
     to[k] = deep(from[k]);
     for (const x of from[k]) names.push(...(k === 'fills' ? [paintProp('fill', x.id)] : [paintProp('stroke', x.id), widthProp(x.id)]));
   }
-  for (const k of ['cap', 'join', 'miter', 'strokeAlign', 'dash', 'strokeOver']) if (from[k] !== undefined) to[k] = deep(from[k]);
+  for (const k of ['cap', 'join', 'miter', 'strokeAlign', 'dash', 'strokeOver', 'fillFx', 'strokeFx']) if (from[k] !== undefined) to[k] = deep(from[k]);
   for (const n of names) {
     if (!from.props[n]) continue;
     to.props[n] = deep(from.props[n]);

@@ -8,6 +8,7 @@ import { Assets, P } from '../core/model/project';
 import { KIND_PROPS } from '../core/model/schema';
 import { clamp, cx, deep, lerp, mkCanvas, uid } from '../core/util';
 import { warpMap, warpOn, warpSubs } from './warp';
+import { pathEffects, pathFxOn } from './vf-fx';
 import { S } from '../state/app-state';
 
 
@@ -86,10 +87,11 @@ export function boxCorners(L, ev) {
   const p = boxParams(L.kind, ev); p.round = 1;
   return BOX_SHAPES[L.kind].build(Math.max(0.01, ev.size[0]), Math.max(0.01, ev.size[1]), p).reduce((n, sp) => n + sp.nodes.filter((a) => a.r != null).length, 0);
 }
+/** The layer's outline: corners rounded, then its path effects. */
 export function layerShapeRaw(L, ev) {
-  if (L.type === 'path') return expandCorners(ev.path);
-  if (L.type !== 'shape') return null;
-  return expandCorners(shapeNodes(L, ev));
+  if (L.type !== 'path' && L.type !== 'shape') return null;
+  const subs = expandCorners(L.type === 'path' ? ev.path : shapeNodes(L, ev));
+  return subs && pathFxOn(L) ? pathEffects(subs, L.pathFx) : subs;
 }
 export function layerShape(L, ev) { const s = layerShapeRaw(L, ev); return s && warpOn(L, ev) ? warpSubs(s, subsBounds(s), ev.warp) : s; }
 /* turn a parametric shape into an editable path layer, baking keyframes */

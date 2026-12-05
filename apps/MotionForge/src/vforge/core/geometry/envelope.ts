@@ -95,18 +95,26 @@ export const boxToUnit = (box: Rect): Mat => { const bw = box.w || 1, bh = box.h
 /** Map path data (page coordinates) through the patch over `box`. */
 export function warpPathData(d: PathData, box: Rect, g: WarpGrid): PathData { return warpPath(d, boxToUnit(box), g); }
 
+/** A warped surface: where (u, v) lands, and ∂P/∂u, ∂P/∂v there. */
+export type Surface = (u: number, v: number) => { p: Vec; du: Vec; dv: Vec };
+
 /**
  * Map path data through the patch: `D` takes the path's points to the patch's u, v (0…1), `g` is the grid in the
  * path's own coordinates. Straight segments become curves and long ones are split so the outline follows the patch;
  * handles are mapped through the patch's Jacobian at their anchor, so smooth points stay smooth.
  */
 export function warpPath(d: PathData, D: Mat, g: WarpGrid): PathData {
+  return mapPath(d, D, (u, v) => ({ p: patchPoint(g, u, v), ...patchJacobian(g, u, v) }));
+}
+
+/** warpPath for any surface. `keepLines`: it maps straight lines to straight lines (perspective), so they stay lines. */
+export function mapPath(d: PathData, D: Mat, at: Surface, keepLines = false): PathData {
   const U = (p: Vec) => apply(D, p);
   return d.map((sp): SubPath => {
     const c: SubPath = { closed: sp.closed, nodes: sp.nodes.map((a) => ({ ...a })) };
     const n = c.nodes.length, segs = c.closed ? n : n - 1;
     // Straight segments become curves (handles at thirds) so they can bend.
-    for (let i = 0; i < segs; i++) {
+    for (let i = 0; i < segs && !keepLines; i++) {
       const a = c.nodes[i], b = c.nodes[(i + 1) % n];
       if (isLine(a, { x: a.ox, y: a.oy }, { x: b.ix, y: b.iy }, b)) {
         a.ox = a.x + (b.x - a.x) / 3; a.oy = a.y + (b.y - a.y) / 3; b.ix = b.x - (b.x - a.x) / 3; b.iy = b.y - (b.y - a.y) / 3;
@@ -115,6 +123,7 @@ export function warpPath(d: PathData, D: Mat, g: WarpGrid): PathData {
     // Long segments (relative to the box) are split so the outline follows the patch.
     for (let i = segs - 1; i >= 0; i--) {
       const a = c.nodes[i], b = c.nodes[(i + 1) % c.nodes.length];
+      if (keepLines && isLine(a, { x: a.ox, y: a.oy }, { x: b.ix, y: b.iy }, b)) continue;
       const us = [a, { x: a.ox, y: a.oy }, { x: b.ix, y: b.iy }, b].map(U);
       const span = Math.max(Math.max(...us.map((q) => q.x)) - Math.min(...us.map((q) => q.x)), Math.max(...us.map((q) => q.y)) - Math.min(...us.map((q) => q.y)));
       const pieces = Math.max(1, Math.min(8, Math.ceil(span * 4)));
@@ -123,7 +132,7 @@ export function warpPath(d: PathData, D: Mat, g: WarpGrid): PathData {
     return {
       closed: c.closed,
       nodes: c.nodes.map((a): Anchor => {
-        const q = U(a), p = patchPoint(g, q.x, q.y), J = patchJacobian(g, q.x, q.y);
+        const q = U(a), J = at(q.x, q.y), p = J.p;
         // The handle's offset in u, v (the linear part of D), then through the Jacobian.
         const h = (hx: number, hy: number): Vec => { const dx = hx - a.x, dy = hy - a.y, ux = D[0] * dx + D[2] * dy, uy = D[1] * dx + D[3] * dy; return { x: p.x + J.du.x * ux + J.dv.x * uy, y: p.y + J.du.y * ux + J.dv.y * uy }; };
         const i = h(a.ix, a.iy), o = h(a.ox, a.oy);

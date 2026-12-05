@@ -118,6 +118,8 @@ Object.assign(PD, {
   shOffset: { label: 'Shadow offset', type: 'vec2', def: [4, 6] },
   shBlur: { label: 'Shadow blur', type: 'num', def: 6, min: 0 },
   blurAmt: { label: 'Blur', type: 'num', def: 4, min: 0 },
+  blurAspect: { label: 'Vertical', type: 'num', def: 100, min: 0, max: 1000, unit: '%', tip: 'The vertical blur as a share of the horizontal one (100 % = even).' },
+  htRadius: { label: 'Dot size', type: 'num', def: 8, min: 1, max: 127, unit: 'px' },
   // repeater
   repCount: { label: 'Copies', type: 'num', def: 8, min: 1, max: 400, int: true },
   repOffset: { label: 'Spacing', type: 'vec2', def: [40, 0] },

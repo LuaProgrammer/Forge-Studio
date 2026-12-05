@@ -521,6 +521,31 @@ await shot('31-font-list');
 await page.keyboard.press('Escape');
 noNewErrors('fonts without errors', mark);
 
+// ───── VectorForge's effects ─────
+await fresh();
+mark = errors.length;
+const [fx_chooser] = await Promise.all([page.waitForFileChooser(), W(() => window.MF.runCmd('file.open'))]);
+await fx_chooser.accept([fileURLToPath(new URL('./fixtures/effects.vforge', import.meta.url))]); await wait(800);
+const fx_layer = () => W(() => { const L = window.MF.P.layers.find((l) => l.name === 'Target'); return { fx: L?.strokes?.[0]?.fx ?? [], fillFx: L?.fillFx ?? [], pathFx: L?.pathFx ?? [] }; });
+check('a .vforge brings each stroke’s effects', (await fx_layer()).fx[0]?.kind === 'offset' && (await fx_layer()).fx[0]?.distance === 60, JSON.stringify(await fx_layer()));
+// The offset stroke is a ring 60 px outside the circle (radius 200): green there, nothing between it and the black outline.
+const fx_pixel = (r) => W((radius) => { const M = window.MF, c = M.renderFrameCanvas(0), k = c.width / M.P.w; return [...c.getContext('2d').getImageData(Math.round(500 * k), Math.round((500 - radius) * k), 1, 1).data]; }, r);
+const fx_ring = await fx_pixel(280), fx_gap = await fx_pixel(240);
+check('the effect is drawn: the extra stroke lies on its offset outline', fx_ring[1] > 200 && fx_ring[0] < 60 && fx_gap[3] === 0, JSON.stringify([fx_ring, fx_gap]));
+await W(() => { const M = window.MF, L = M.P.layers.find((l) => l.name === 'Target'); M.S.sel = L.id; M.S.selSet = new Set([L.id]); M.UI.refreshAll(); }); await wait(300);
+const fx_pick = async (title, label) => {
+  await W((t) => { const box = document.querySelector(`#pane-props .dd[title^="${t}"], #pane-props [title^="${t}"]`); box.scrollIntoView({ block: 'center' }); (box.querySelector('.dd-arrow') ?? box).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); }, title); await wait(200);
+  await W((l) => [...document.querySelectorAll('.dd-list .dd-item')].find((b) => b.textContent === l).click(), label); await wait(300);
+};
+await fx_pick('An effect on this fill only', 'Roughen');
+check('an effect can be added to the fill', (await fx_layer()).fillFx[0]?.kind === 'roughen', JSON.stringify(await fx_layer()));
+await fx_pick('Add a path effect', 'Dashed Stroke');
+check('a path effect can be added', (await fx_layer()).pathFx.length === 1, JSON.stringify(await fx_layer()));
+await shot('32-effects');
+await W(() => window.MF.runCmd('edit.undo')); await W(() => window.MF.runCmd('edit.undo')); await wait(300);
+check('undo takes the added effects away', (await fx_layer()).fillFx.length === 0 && (await fx_layer()).pathFx.length === 0, JSON.stringify(await fx_layer()));
+noNewErrors('effects without errors', mark);
+
 await browser.close();
 console.log(failed ? `${failed} check(s) failed` : 'all checks passed');
 process.exit(failed ? 1 : 0);

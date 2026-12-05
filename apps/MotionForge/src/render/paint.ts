@@ -1,11 +1,13 @@
 import { css, hex2rgba } from '../core/color';
 import { clamp, cx, mkCanvas } from '../core/util';
 import { gradPoints } from './geometry';
+import { vfStyle } from './vf-fx';
 
 
 export function makePaint(ctx, paint, b) {
   if (!paint || paint.type === 'none') return null;
   if (paint.type === 'solid') return css(paint.color);
+  if (paint.type === 'vf') return vfStyle(ctx, paint, b);
   const stops = [...paint.stops].sort((a, b) => a[0] - b[0]);
   const { p0, p1 } = gradPoints(paint, b), vx = p1[0] - p0[0], vy = p1[1] - p0[1], r = Math.max(0.5, Math.hypot(vx, vy)), ang = Math.atan2(vy, vx);
   let g;
@@ -15,7 +17,11 @@ export function makePaint(ctx, paint, b) {
     const pat = ctx.createPattern(diamondTex(stops), 'no-repeat'), S2 = DIA / 2;
     pat.setTransform(new DOMMatrix().translateSelf(p0[0], p0[1]).rotateSelf(ang * 180 / Math.PI).scaleSelf(4 * r / DIA, 4 * r / DIA).translateSelf(-S2, -S2));
     return pat;
-  } else g = ctx.createRadialGradient(p0[0], p0[1], 0, p0[0], p0[1], r);
+  } else {
+    // An off-center focus (VectorForge's radial gradients), kept as an offset from the center.
+    const f = paint.f || [0, 0];
+    g = ctx.createRadialGradient(p0[0] + f[0], p0[1] + f[1], 0, p0[0], p0[1], r);
+  }
   for (const s of stops) g.addColorStop(clamp(s[0], 0, 1), css(s[1]));
   if (paint.type === 'angular' && stops.length) g.addColorStop(1, css(stops[stops.length - 1][1]));
   return g;

@@ -70,3 +70,6 @@
 .sprevbox{background:var(--input);border:1px solid var(--border);display:grid;place-items:center;border-radius:3px;padding:6px;height:170px}
 pre.code{background:var(--input);border:1px solid var(--border);border-radius:3px;padding:8px;font:11px/1.45 ui-monospace,Consolas,monospace;white-space:pre;overflow:auto;max-height:340px;user-select:text;-webkit-user-select:text}
 .seqlist{max-height:110px;overflow:auto;font-size:11px;color:var(--dim);border:1px solid var(--border);border-radius:3px;padding:4px 6px;background:var(--input)}
+.fxhead.off span{color:var(--dim)}
+.vfx-add{min-height:24px}
+.modrow .inp.num{flex:none}

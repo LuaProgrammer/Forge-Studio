@@ -9,7 +9,9 @@ import { listFiles, readText, removeFile, writeText, fileName } from './storage'
 
 /* ================= persistence ================= */
 export function packAssets(only) { const o: any = {}; for (const id in Assets) if (!only || only.has(id)) { const a = Assets[id]; o[id] = a.kind === 'model' ? { kind: 'model', name: a.name, data: a.data, files: a.files } : { name: a.name, data: a.data, w: a.w, h: a.h }; } return o; }
-export function layerAssets(L) { return [L.asset, L.pt && L.pt.asset, L.arrowStartImg, L.arrowEndImg].filter(Boolean); }
+/** The pictures that fills and strokes use (picture fills brought from VectorForge). */
+function paintAssets(L) { return Object.values<any>(L.props || {}).flatMap((p) => [p.v, ...(p.k || []).map((k) => k.v)]).filter((v) => v && v.type === 'vf' && v.vf?.type === 'image').map((v) => v.vf.asset); }
+export function layerAssets(L) { return [L.asset, L.pt && L.pt.asset, L.arrowStartImg, L.arrowEndImg, ...paintAssets(L)].filter(Boolean); }
 export function assetsOf(...projects) { const s = new Set(); for (const p of projects) for (const L of p.layers) for (const a of layerAssets(L)) s.add(a); return s; }
 /** The .mfproj file of a composition (the one in front unless given). */
 export function projectJSON(p = P, id = Docs.cur()?.uid) { return { format: 'motionforge', version: 1, uid: id, project: p, assets: packAssets(assetsOf(p)) }; }

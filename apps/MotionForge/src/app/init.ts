@@ -24,6 +24,7 @@ import { loadDemo } from '../demos/demos';
 import { Exporter } from '../io/exporter';
 import { FontList, FontSource } from '../io/fonts';
 import { Autosave, loadAssetsFrom, loadSession, normalizeProject } from '../io/persistence';
+import { onPaintReady } from '../vforge/core/renderer/paint';
 import { StartPage } from '../ui/home/start-page';
 import { renderFrameCanvas } from '../render/draw';
 import { gradPoints, layerBounds, layerWorld } from '../render/geometry';
@@ -88,6 +89,8 @@ export async function init() {
   addEventListener('beforeunload', () => { void Autosave.save(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') void Autosave.save(); });
   void openProjectsFromWindows();
+  // Patterns and picture fills load on their own time: draw again when one is ready.
+  onPaintReady(() => View.request());
   (window as any).MF = { get P() { return P; }, activateTool, Fit, Tools, shapeHandles, evalLayer, Builder, UI, normalize: normalizeProject, S, Sheet, Exporter, View, Timeline, renderFrameCanvas, loadDemo, setMode, Hist, setValue, evalProp, runCmd, Docs, Nodes, TextEdit, textToShapes, FontSource, enterNodeEdit, setParent, Prefs, gradPoints, layerBounds, layerWorld, KeyMap, warpMap, warpUnmap, Snap, Grid, Guides, alignLayers, applyPtPreset, addHelper, Pop, Tip, CMDS, panels, groupLayers, ungroupLayer, moveLayersTo, normalizeOrder, isGroup, Measure };
 }
 

@@ -1,23 +1,28 @@
-// How keyframes are drawn (Preferences › Editing › Keyframes): size, fill, selected fill, outline and shadow, in the
-// timeline and on the motion path. The default is a white keyframe with a black outline.
+// How keyframes are drawn (Preferences › Editing › Keyframes): size, ring and selected colors, center dot, outline and
+// shadow, in the timeline, on the motion path and on the easing curve's handles. The default is a white ring around a
+// black center, with a thin black outline, so it is easily seen on any background.
 import { Prefs } from '../../state/prefs';
 
-export interface KeyLook { size: number; fill: string; selected: string; outline: boolean; outlineColor: string; outlineWidth: number; shadow: boolean }
-export const KEY_LOOK: KeyLook = { size: 1, fill: '#ffffff', selected: '#ffcc33', outline: true, outlineColor: '#000000', outlineWidth: 1.25, shadow: false };
+export interface KeyLook { size: number; fill: string; selected: string; center: boolean; centerColor: string; centerSize: number; outline: boolean; outlineColor: string; outlineWidth: number; shadow: boolean }
+export const KEY_LOOK: KeyLook = { size: 1, fill: '#ffffff', selected: '#ffcc33', center: true, centerColor: '#000000', centerSize: 0.62, outline: true, outlineColor: '#000000', outlineWidth: 1, shadow: false };
 export const keyLook = (): KeyLook => ({ ...KEY_LOOK, ...(Prefs.keyLook ?? {}) });
 
-/** Linear: a diamond. Ease: a rounded diamond. Hold: a square. */
+/** Linear: a diamond. Ease: a circle. Hold (and the motion path's keys): a square. */
 export type KeyShape = 'linear' | 'ease' | 'hold' | 'square';
+
+function outlinePath(x: CanvasRenderingContext2D, X: number, Y: number, R: number, shape: KeyShape) {
+  x.beginPath();
+  if (shape === 'hold') x.rect(X - R * 0.85, Y - R * 0.85, R * 1.7, R * 1.7);
+  else if (shape === 'square') x.rect(X - R, Y - R, R * 2, R * 2);
+  else if (shape === 'ease') x.arc(X, Y, R, 0, Math.PI * 2);
+  else { x.moveTo(X, Y - R * 1.1); x.lineTo(X + R * 1.1, Y); x.lineTo(X, Y + R * 1.1); x.lineTo(X - R * 1.1, Y); x.closePath(); }
+}
 
 /** Draw one keyframe centred on (X, Y); `r` is its radius at 100 % size. */
 export function drawKey(x: CanvasRenderingContext2D, X: number, Y: number, r: number, shape: KeyShape, selected: boolean, look = keyLook()) {
   const R = r * look.size;
   x.save();
-  x.beginPath();
-  if (shape === 'hold') x.rect(X - R * 0.8, Y - R * 0.8, R * 1.6, R * 1.6);
-  else if (shape === 'square') x.rect(X - R, Y - R, R * 2, R * 2);
-  else if (shape === 'ease') { x.moveTo(X, Y - R); x.quadraticCurveTo(X + R, Y - R, X + R, Y); x.quadraticCurveTo(X + R, Y + R, X, Y + R); x.quadraticCurveTo(X - R, Y + R, X - R, Y); x.quadraticCurveTo(X - R, Y - R, X, Y - R); }
-  else { x.moveTo(X, Y - R); x.lineTo(X + R, Y); x.lineTo(X, Y + R); x.lineTo(X - R, Y); x.closePath(); }
+  outlinePath(x, X, Y, R, shape);
   x.lineJoin = 'round';
   if (look.shadow) { x.shadowColor = 'rgba(0,0,0,.6)'; x.shadowBlur = 4; x.shadowOffsetY = 1.5; }
   // The outline goes under the fill, so all of its width shows outside the shape.
@@ -27,5 +32,12 @@ export function drawKey(x: CanvasRenderingContext2D, X: number, Y: number, r: nu
   }
   x.fillStyle = selected ? look.selected : look.fill;
   x.fill();
+  if (look.center) {
+    // The center has the key's own shape, so linear, ease and hold stay easy to tell apart.
+    x.shadowColor = 'transparent';
+    outlinePath(x, X, Y, R * look.centerSize, shape);
+    x.fillStyle = look.centerColor;
+    x.fill();
+  }
   x.restore();
 }

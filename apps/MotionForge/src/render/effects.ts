@@ -1,6 +1,7 @@
 import { css } from '../core/color';
 import { clamp, cx, lerp, scratch } from '../core/util';
 import { drawLayerContent } from './draw';
+import { drawHalftone, hardMask, HALFTONE_DEFAULT } from '../vforge/core/paint/halftone';
 import { FX_DEFS, PT_PROPS, REP_PROPS, extraPropNames } from '../core/model/layer-extras';
 
 export { FX_DEFS, PT_PROPS, REP_PROPS, extraPropNames };
@@ -27,6 +28,42 @@ export function drawLayerBody(ctx, L, ev, t) {
   const order = L.rep.order === 'above' ? mats : [...mats].reverse();
   for (const [m, o] of order) drawLayerContent(ctx, L, ev, t, m, o);
 }
+/** A canvas filter for a blur of `x` by `y` pixels (an SVG filter when the two differ, as in VectorForge). */
+function blurFilter(x: number, y: number) {
+  if (Math.max(x, y) <= 0.05) return 'none';
+  if (Math.abs(x - y) < 0.05) return `blur(${x}px)`;
+  const id = `mfblur-${x.toFixed(1)}-${y.toFixed(1)}`.replace(/\./g, '_');
+  if (!document.getElementById(id)) {
+    let host: Element | null = document.getElementById('mf-filters');
+    if (!host) {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.id = 'mf-filters'; svg.setAttribute('width', '0'); svg.setAttribute('height', '0'); svg.style.position = 'absolute';
+      document.body.append(svg); host = svg;
+    }
+    if (host.childElementCount > 200) host.innerHTML = '';
+    host.insertAdjacentHTML('beforeend', `<filter id="${id}" color-interpolation-filters="sRGB" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="${x.toFixed(2)} ${y.toFixed(2)}"/></filter>`);
+  }
+  return `url(#${id})`;
+}
+/** The layer as printed dots, clipped to its own shape (VectorForge's Color Halftone). `R`: dot size in pixels. */
+function halftoned(A: HTMLCanvasElement, settings: any, R: number, depth: number) {
+  const ax = cx(A), W = A.width, H = A.height, all = ax.getImageData(0, 0, W, H).data;
+  let x0 = W, y0 = H, x1 = -1, y1 = -1;
+  for (let y = 0, i = 3; y < H; y++) for (let x = 0; x < W; x++, i += 4) if (all[i]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; y1 = y; }
+  if (x1 < 0) return A;
+  // The dot grid is centered on the picture, so keep the same margin on every side: the dots move with the layer.
+  const pad = Math.ceil(R * 2) + 2, w = x1 - x0 + 1 + pad * 2, h = y1 - y0 + 1 + pad * 2, bx = x0 - pad, by = y0 - pad;
+  const piece = scratch('htP' + depth, w, h), px = cx(piece);
+  px.drawImage(A, -bx, -by);
+  const data = px.getImageData(0, 0, w, h);
+  const dots = scratch('htD' + depth, w, h), dx = cx(dots);
+  drawHalftone(dx, data.data, w, h, { ...HALFTONE_DEFAULT, ...settings, radius: R }, R);
+  hardMask(data.data); px.putImageData(data, 0, 0);
+  dx.globalCompositeOperation = 'destination-in'; dx.drawImage(piece, 0, 0); dx.globalCompositeOperation = 'source-over';
+  const out = scratch('htO' + depth, W, H), ox = cx(out);
+  ox.drawImage(dots, bx, by);
+  return out;
+}
 /* ---- effects compositing: A holds the layer (already masked) in pixel space ---- */
 export function fxTint(name, src, color, W, H) {
   const c = scratch(name, W, H), x = cx(c); x.drawImage(src, 0, 0); x.globalCompositeOperation = 'source-in'; x.fillStyle = css([color[0], color[1], color[2], 1]); x.fillRect(0, 0, W, H); x.globalCompositeOperation = 'source-over'; return c;
@@ -34,10 +71,12 @@ export function fxTint(name, src, color, W, H) {
 export function compositeFx(ctx, A, L, ev, base, comp, depth, alpha = 1) {
   const W = A.width, H = A.height, k = Math.max(1e-6, Math.hypot(base.a, base.b)), on = n => L.fx[n] && !(L.fxOff && L.fxOff[n]);
   const C = scratch('fxC' + depth, W, H), c = cx(C);
+  // Halftone first: shadows, glows and blur then work on the dots.
+  if (on('halftone')) A = halftoned(A, L.halftone, Math.max(0.75, (ev.htRadius ?? 8) * k), depth);
   const blurred = (img, px, alpha, dx = 0, dy = 0, times = 1) => { c.save(); c.globalAlpha = alpha; c.filter = px > 0.05 ? `blur(${px}px)` : 'none'; for (let i = 0; i < times; i++) c.drawImage(img, dx, dy); c.restore(); };
   if (on('shadow')) { const T = fxTint('fxT' + depth, A, ev.shColor, W, H); const o = [ev.shOffset[0] * base.a + ev.shOffset[1] * base.c, ev.shOffset[0] * base.b + ev.shOffset[1] * base.d]; blurred(T, ev.shBlur * k / 2, clamp(ev.shColor[3], 0, 1), o[0], o[1]); }
   if (on('glow')) { const T = fxTint('fxT' + depth, A, ev.glowColor, W, H), st = Math.max(0, ev.glowStrength) / 100, full = Math.floor(st), rest = st - full; if (full) blurred(T, ev.glowSize * k / 2, clamp(ev.glowColor[3], 0, 1), 0, 0, full); if (rest > 0.01) blurred(T, ev.glowSize * k / 2, clamp(ev.glowColor[3], 0, 1) * rest); }
-  if (on('blur')) blurred(A, ev.blurAmt * k / 2, 1); else { c.drawImage(A, 0, 0); }
+  if (on('blur')) { const bx = ev.blurAmt * k / 2; c.save(); c.filter = blurFilter(bx, bx * (ev.blurAspect ?? 100) / 100); c.drawImage(A, 0, 0); c.restore(); } else { c.drawImage(A, 0, 0); }
   if (on('iglow')) {
     const I = scratch('fxI' + depth, W, H), ix = cx(I);
     ix.fillStyle = css([ev.iglowColor[0], ev.iglowColor[1], ev.iglowColor[2], 1]); ix.fillRect(0, 0, W, H); ix.globalCompositeOperation = 'destination-out'; ix.drawImage(A, 0, 0); ix.globalCompositeOperation = 'source-over';

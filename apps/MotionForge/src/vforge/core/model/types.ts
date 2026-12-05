@@ -29,8 +29,8 @@ export type Paint =
   | {
     type: 'linear'; x1: number; y1: number; x2: number; y2: number; stops: GradientStop[]; opacity?: number;
     /** More kinds, drawn by core/paint/gradx.ts (unset or 'linear': a plain linear gradient), and their settings. */
-    kind?: any;
-    pts?: any[]; layers?: any[];
+    kind?: import('../paint/gradx').GradKind;
+    pts?: import('../paint/gradx').GradPoint[]; layers?: import('../paint/gradx').GradLayer[];
     grain?: number; mid?: number; sharp?: number; ratio?: number; spread?: number; seed?: number; mirror?: boolean;
   }
   | { type: 'radial'; cx: number; cy: number; r: number; fx: number; fy: number; stops: GradientStop[]; opacity?: number }
@@ -110,7 +110,7 @@ export type BlendMode = 'normal' | 'multiply' | 'screen' | 'overlay' | 'darken' 
 export interface StrokePaint {
   paint: Paint; hidden?: boolean;
   /** Its own effects (Appearance: Offset Path, Transform…). */
-  fx?: any[];
+  fx?: import('../paint/paintfx').PaintFx[];
   /** An extra stroke's own settings (unset: the object's stroke settings). */
   width?: number; align?: 'center' | 'inside' | 'outside'; cap?: CanvasLineCap; join?: CanvasLineJoin; miter?: number;
   /** Drawn under the fill (Stroke order). */
@@ -124,8 +124,8 @@ export interface Style {
   /** More fills (Figma's): painted in order over `fill`; hidden ones are kept but not drawn. */
   fills?: FillPaint[];
   /** The main fill's and the main stroke's own effects (Appearance). */
-  fillFx?: any[];
-  strokeFx?: any[];
+  fillFx?: import('../paint/paintfx').PaintFx[];
+  strokeFx?: import('../paint/paintfx').PaintFx[];
   stroke: Paint;
   /**
    * More strokes (Figma's): painted in order over `stroke`, each with its own paint, sharing the stroke's weight,
@@ -155,7 +155,7 @@ export interface Style {
   /** Variable width (the Width tool, Illustrator's): points along the path (t 0…1 of its length) with the stroke's width there as a multiple of `strokeWidth`. */
   widthProfile?: WidthPoint[];
   /** Effect › Pixelate › Color Halftone (a raster effect drawn over the object's own pixels). */
-  halftone?: any & { on: boolean };
+  halftone?: import('../paint/halftone').Halftone & { on: boolean };
   /**
    * Only on a style handed to a new object (the Rectangle tool, Shape Builder…): the boxes its gradients were laid
    * in. When the object is done (or as it is drawn) its gradients are fitted to its own bounds and this is removed.
@@ -202,7 +202,7 @@ interface Base {
   /** Color tag (Layers panel), any CSS color. */
   tag?: string;
   /** Path Effects, applied in order to the node's outline (paths and shapes). */
-  effects?: any[];
+  effects?: import('../geometry/effects').PathEffect[];
   /** Made by a blend's steps (rebuilt from its ends), or a Symmetry copy of another object. */
   generated?: 'blend' | 'radial' | 'solid3d';
 }

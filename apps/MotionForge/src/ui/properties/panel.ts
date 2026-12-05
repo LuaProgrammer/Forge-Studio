@@ -27,6 +27,7 @@ import { TextEdit } from '../../tools/text-edit';
 import { textToShapesDialog } from '../../tools/text-shapes';
 import { ColorPop, pickColor } from '../components/color-popup';
 import { gradDragging, gradientBar } from '../components/gradient-bar';
+import { paintFxRows, pathFxSection, vfPaintBody, vfPaintName } from './vf-effects';
 import { addPaint, extras, movePaint, paintProp, parseDash, removePaint, widthProp } from '../../core/model/paints';
 import { dd } from '../components/dropdown-field';
 import { Menu } from '../components/menu';
@@ -83,6 +84,7 @@ export const Props = {
     if (models) pane.append(this.secModel(Ls));
     if (!multi && L0.type === 'particles') pane.append(this.secParticles(L0));
     if (all(l => l.type !== 'image' && l.type !== 'model' && l.type !== 'null' && l.type !== 'particles')) { pane.append(this.secPaint(Ls, 'fill', 'Fill')); pane.append(this.secStroke(Ls)); }
+    if (!multi && (L0.type === 'shape' || L0.type === 'path')) pane.append(pathFxSection(L0));
     pane.append(this.secEffects(Ls));
     pane.append(this.secHelpers(Ls));
     if (!multi && L0.type === 'null') pane.append(h('div', { class: 'empty' }, 'A group (folder). Moving, rotating, scaling or fading it changes everything inside. Drag layers onto it in the Layers panel to put them inside, or drag one layer onto another to make a new group (Alt+G groups the selection).'));
@@ -312,10 +314,10 @@ export const Props = {
     }
     kids.push(h('div', { class: 'prow' }, h('span'), h('div', { class: 'pl' }, ''), h('div', { class: 'pv' }, h('label', { class: 'chkl' }, over, 'Stroke above fill'))));
     if (isShape) kids.push(h('div', { class: 'unit', style: 'padding:8px 0 2px 40px' }, 'Trim paths — animate these for spinners & progress rings'), this.row(Ls, 'trimStart', 'Start'), this.row(Ls, 'trimEnd', 'End'), this.row(Ls, 'trimOffset', 'Offset'));
-    kids.push(...this.extraPaints(Ls, 'stroke'));
+    kids.push(...paintFxRows(Ls, 'stroke'), ...this.extraPaints(Ls, 'stroke'));
     return this.section('Stroke', 'stroke', kids, this.addPaintButton(Ls, 'stroke'));
   },
-  secPaint(Ls, name, title) { return this.section(title, name, [...this.paintRows(Ls, name), ...this.extraPaints(Ls, name)], this.addPaintButton(Ls, name)); },
+  secPaint(Ls, name, title) { return this.section(title, name, [...this.paintRows(Ls, name), ...paintFxRows(Ls, name), ...this.extraPaints(Ls, name)], this.addPaintButton(Ls, name)); },
   /** A number kept on the layer itself (not animated), shared by the selection. */
   fieldNum(Ls, key, def, label, o: any = {}) {
     const set = v => { for (const l of Ls) l[key] = v; View.request(); };
@@ -361,6 +363,7 @@ export const Props = {
           this.prow('Dashes', [this.dashInput(under.map((e, i) => e?.dash ?? Ls[i].dash ?? []), d => each(x.id, e => { e.dash = d; }))]),
           this.prow('Order', [dd([['', 'Same as main'], ['0', 'Above the fill'], ['1', 'Below the fill']], x.under == null ? '' : x.under ? '1' : '0', v => { each(x.id, e => { if (v === '') delete e.under; else e.under = v === '1'; }); redo('Stroke order'); })]));
       }
+      out.push(...paintFxRows(Ls, kind, x.id));
     }
     return out;
   },
@@ -374,7 +377,9 @@ export const Props = {
     const isGrad = t => ['linear', 'radial', 'angular', 'diamond'].includes(t);
     const rebuildBody = () => {
       const v = cur(); body.innerHTML = ''; head.innerHTML = '';
-      head.append(dd([['none', 'None'], ['solid', 'Solid color'], ['linear', 'Linear gradient'], ['radial', 'Radial gradient'], ['angular', 'Angular gradient'], ['diamond', 'Diamond gradient']], v.type, t => { const n = cur(); if (isGrad(t) && !isGrad(n.type)) { if (!n.stops || n.stops.length < 2) n.stops = [[0, n.color], [1, [0, 0, 0, 1]]]; else n.stops[0][1] = n.color.slice(); } n.type = t; live(n); done(); rebuildBody(); }));
+      // A fill of VectorForge's own kind (pattern, picture…) is listed while it is one; picking another kind replaces it.
+      const own = v.type === 'vf' ? [['vf', vfPaintName(v.vf)]] : [];
+      head.append(dd([['none', 'None'], ['solid', 'Solid color'], ['linear', 'Linear gradient'], ['radial', 'Radial gradient'], ['angular', 'Angular gradient'], ['diamond', 'Diamond gradient'], ...own], v.type, t => { const n = cur(); if (t === 'vf') return; if (n.type === 'vf') { delete n.vf; n.stops = [[0, n.color.slice()], [1, [0, 0, 0, 1]]]; } if (isGrad(t) && !isGrad(n.type)) { if (!n.stops || n.stops.length < 2) n.stops = [[0, n.color], [1, [0, 0, 0, 1]]]; else n.stops[0][1] = n.color.slice(); } n.type = t; live(n); done(); rebuildBody(); }));
       if (v.type === 'solid') {
         const sw = h('div', { class: 'cswatch' }, h('i', { style: `background:${css(v.color)}` }));
         sw.onclick = () => pickColor(cur().color, c => { const n = cur(); n.color = c; live(n); sw.firstChild.style.background = css(c); }, () => { done(); rebuildBody(); });
@@ -383,8 +388,9 @@ export const Props = {
         const al = numInput({ value: Math.round(v.color[3] * 100), min: 0, max: 100, width: 44, dec: 0, live: a => { const n = cur(); n.color[3] = a / 100; live(n); }, onChange: a => { const n = cur(); n.color[3] = a / 100; live(n); done(); rebuildBody(); } });
         body.append(h('div', { style: 'display:flex;gap:6px;align-items:center;margin:4px 0' }, sw, hex, al, h('span', { class: 'unit' }, '%')));
       }
-      if (v.type !== 'none') {
-        const pre = dd([['', 'Gradient presets…'], ...Object.keys(GRADIENT_PRESETS).map(k => [k, k])], '', k => { if (!k) return; const n = cur(); n.stops = presetStops(k); if (!isGrad(n.type)) { n.type = 'linear'; n.color = n.stops[0][1].slice(); } live(n); done(); rebuildBody(); }, { style: 'margin:2px 0 6px' });
+      if (v.type === 'vf') body.append(...vfPaintBody(v, (vf, finished) => { const n = cur(); n.vf = vf; live(n); if (finished) done(); }));
+      else if (v.type !== 'none') {
+        const pre = dd([['', 'Gradient presets…'], ...Object.keys(GRADIENT_PRESETS).map(k => [k, k])], '', k => { if (!k) return; const n = cur(); n.stops = presetStops(k); delete n.vf; if (!isGrad(n.type)) { n.type = 'linear'; n.color = n.stops[0][1].slice(); } live(n); done(); rebuildBody(); }, { style: 'margin:2px 0 6px' });
         body.append(pre);
       }
       if (isGrad(v.type)) {

@@ -14,6 +14,7 @@ import { FX_PRESETS, applyFxPreset } from './asset-pickers';
 import { Props } from './panel';
 import { MIXED } from './state';
 import { UI } from '../ui';
+import { halftoneRows } from './vf-effects';
 import { View } from '../../view/viewport';
 
 
@@ -44,6 +45,7 @@ export function setupEffectsSection() {
       if (!Ls.every(l => l.fx && l.fx[k])) continue;
       kids.push(head(d.label, d.tip, k, () => { for (const l of Ls) delete l.fx[k]; }));
       for (const n of d.props) kids.push(this.anyRow(Ls, n, PD[n].label.replace(/^(Glow|Inner glow|Shadow) /, '').replace(/^./, c => c.toUpperCase())));
+      if (k === 'halftone') kids.push(...halftoneRows(Ls));
     }
     if (Ls.every(l => l.rep && l.rep.on)) {
       const mode = L.rep.mode || 'linear';
@@ -54,7 +56,7 @@ export function setupEffectsSection() {
       kids.push(this.prow('Stacking', [this.fieldDDDeep(Ls, 'rep', 'order', [['below', 'Original on top'], ['above', 'Last copy on top']], 'Repeater order')]));
       kids.push(tipBox('Tip:', mode === 'radial' ? 'The ring is centered below the original by “Ring radius”. Animate Rotation on the layer, or set Last opacity to 0 for a fading spinner tail.' : 'Spacing is in the layer’s own direction — rotate the layer to angle the row. Animate Copies for a “filling up” effect.'));
     }
-    if (!kids.length) kids.push(h('div', { class: 'unit', style: 'padding:2px 0 4px 40px;line-height:1.45' }, 'Glow, inner glow, drop shadow, blur and the repeater. All their values can be keyframed.'));
+    if (!kids.length) kids.push(h('div', { class: 'unit', style: 'padding:2px 0 4px 40px;line-height:1.45' }, 'Glow, inner glow, drop shadow, blur, color halftone and the repeater. Their sizes and colors can be keyframed.'));
     return this.section('Effects', 'effects', kids, h('span', { class: 'act', style: 'display:flex;gap:4px' }, pre, add));
   };
   Props.fieldDDDeep = function (Ls, obj, key, opts, label) {

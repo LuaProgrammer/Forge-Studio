@@ -11,6 +11,7 @@ import { compositeFx, drawLayerBody, fxActive } from './effects';
 import { fillsOf, strokesOf } from '../core/model/paints';
 import { layerShape, layerWorld, srcBounds, textFont, textLayout } from './geometry';
 import { makePaint } from './paint';
+import { applyPaintPixels, paintAlpha, paintGeometryChanges, paintSubs } from './vf-fx';
 import { drawParticles } from './particles';
 import { drawWarpedRaster, warpFill, warpGradOn, warpOn, warpStroke } from './warp';
 
@@ -58,39 +59,56 @@ function drawModel(ctx, L, ev) {
 }
 /** Every fill and stroke of a text layer, as a function that paints one run of letters. */
 function textPaints(ctx, L, ev, b) {
-  const fills = fillsOf(L, ev).map(f => makePaint(ctx, f.paint, b)), strokes = strokesOf(L, ev).map(s => ({ s, style: makePaint(ctx, s.paint, b) }));
-  const line = ({ s, style }, text, x, y) => { if (!style) return; ctx.strokeStyle = style; ctx.lineWidth = s.width; ctx.lineJoin = s.join; ctx.miterLimit = s.miter; ctx.setLineDash(s.dash); ctx.lineDashOffset = -(ev.dashOffset || 0); ctx.strokeText(text, x, y); ctx.setLineDash([]); };
+  const fills = fillsOf(L, ev).map(f => ({ f, style: makePaint(ctx, f.paint, b) })), strokes = strokesOf(L, ev).map(s => ({ s, style: makePaint(ctx, s.paint, b) }));
+  // Each paint with its own opacity, blur and shadow. (Effects that reshape an outline need outlines, not letters.)
+  const withPaint = (p, run) => { ctx.save(); ctx.globalAlpha *= paintAlpha(p.paint); applyPaintPixels(ctx, p.fx); run(); ctx.restore(); };
+  const line = ({ s, style }, text, x, y) => { if (!style) return; withPaint(s, () => { ctx.strokeStyle = style; ctx.lineWidth = s.width; ctx.lineJoin = s.join; ctx.miterLimit = s.miter; ctx.setLineDash(s.dash); ctx.lineDashOffset = -(ev.dashOffset || 0); ctx.strokeText(text, x, y); }); };
   return (text: string, x: number, y: number) => {
     for (const st of strokes) if (st.s.under) line(st, text, x, y);
-    for (const f of fills) if (f) { ctx.fillStyle = f; ctx.fillText(text, x, y); }
+    for (const { f, style } of fills) if (style) withPaint(f, () => { ctx.fillStyle = style; ctx.fillText(text, x, y); });
     for (const st of strokes) if (!st.s.under) line(st, text, x, y);
   };
 }
-/** A shape or path: strokes set under the fill, the fills bottom first, then the other strokes. */
+/** A shape or path: strokes set under the fill, the fills bottom first, then the other strokes. A fill or stroke with
+    effects of its own (VectorForge's) is drawn on its own outline. */
 function drawShape(ctx, L, ev, subs) {
-  const P2 = pathTo2D(subs), closed = subs.filter(s => s.c), b = subsBounds(subs);
-  const closedPath = closed.length === subs.length ? P2 : pathTo2D(closed);
-  const fills = closed.length ? fillsOf(L, ev) : [], strokes = strokesOf(L, ev);
-  const warped = [...fills, ...strokes].some(x => warpGradOn(L, ev, x.paint)), sb = warped ? srcBounds(L, ev) : null;
+  const rule = L.fillRule === 'evenodd' ? 'evenodd' : 'nonzero', b = subsBounds(subs);
   const ts = clamp(ev.trimStart / 100, 0, 1), te = clamp(ev.trimEnd / 100, 0, 1), trimmed = Math.abs(ev.trimEnd - ev.trimStart) < 99.999;
-  const polys = trimmed ? trimPolys(flatten(subs), ts, te, ev.trimOffset / 360) : null;
-  let line = P2;
-  if (polys) { line = new Path2D(); for (const pl of polys) { line.moveTo(pl[0][0], pl[0][1]); for (let i = 1; i < pl.length; i++) line.lineTo(pl[i][0], pl[i][1]); } }
-  const drawStroke = (s) => {
+  const build = (list) => {
+    const P2 = pathTo2D(list), closed = list.filter(s => s.c);
+    const closedPath = closed.length === list.length ? P2 : pathTo2D(closed);
+    const polys = trimmed ? trimPolys(flatten(list), ts, te, ev.trimOffset / 360) : null;
+    let line = P2;
+    if (polys) { line = new Path2D(); for (const pl of polys) { line.moveTo(pl[0][0], pl[0][1]); for (let i = 1; i < pl.length; i++) line.lineTo(pl[i][0], pl[i][1]); } }
+    return { subs: list, closedPath, polys, line };
+  };
+  const own = build(subs), hasClosed = subs.some(s => s.c);
+  const shapeFor = (fx) => paintGeometryChanges(fx) ? build(paintSubs(subs, fx, rule === 'evenodd')) : own;
+  const fills = hasClosed ? fillsOf(L, ev) : [], strokes = strokesOf(L, ev);
+  const warped = [...fills, ...strokes].some(x => warpGradOn(L, ev, x.paint)), sb = warped ? srcBounds(L, ev) : null;
+  const drawStroke = (s, g) => {
     const style = makePaint(ctx, s.paint, b); if (!style) return;
     // Inside and outside strokes are twice as wide, kept to one side of the outline. Open lines stay centered.
-    const side = closed.length ? s.align : 'center';
+    const side = hasClosed ? s.align : 'center';
     const set = c => { c.lineWidth = side === 'center' ? s.width : s.width * 2; c.lineJoin = s.join; c.lineCap = s.cap; c.miterLimit = s.miter; c.setLineDash(s.dash); c.lineDashOffset = -(ev.dashOffset || 0); };
     ctx.save();
-    if (warpGradOn(L, ev, s.paint)) warpStroke(ctx, s.paint, sb, ev.warp, sx => { sx.strokeStyle = '#000'; set(sx); if (side !== 'center') clipSide(sx, closedPath, side); sx.stroke(line); });
-    else { if (side !== 'center') clipSide(ctx, closedPath, side); ctx.strokeStyle = style; set(ctx); ctx.stroke(line); }
+    ctx.globalAlpha *= paintAlpha(s.paint); applyPaintPixels(ctx, s.fx);
+    if (warpGradOn(L, ev, s.paint)) warpStroke(ctx, s.paint, sb, ev.warp, sx => { sx.strokeStyle = '#000'; set(sx); if (side !== 'center') clipSide(sx, g.closedPath, side); sx.stroke(g.line); });
+    else { if (side !== 'center') clipSide(ctx, g.closedPath, side); ctx.strokeStyle = style; set(ctx); ctx.stroke(g.line); }
     ctx.restore();
   };
-  const main = (s) => { drawStroke(s); if (!s.id && (L.arrowStart || L.arrowEnd)) drawArrows(ctx, L, ev, polys || flatten(subs.filter(s2 => !s2.c)).map(f => f.pts), makePaint(ctx, s.paint, b)); };
+  const main = (s) => {
+    const g = shapeFor(s.fx);
+    drawStroke(s, g);
+    if (!s.id && (L.arrowStart || L.arrowEnd)) drawArrows(ctx, L, ev, g.polys || flatten(g.subs.filter(s2 => !s2.c)).map(f => f.pts), makePaint(ctx, s.paint, b));
+  };
   for (const s of strokes) if (s.under) main(s);
   for (const f of fills) {
     const style = makePaint(ctx, f.paint, b); if (!style) continue;
-    if (warpGradOn(L, ev, f.paint)) warpFill(ctx, f.paint, sb, ev.warp, closedPath); else { ctx.fillStyle = style; ctx.fill(closedPath, L.fillRule === 'evenodd' ? 'evenodd' : 'nonzero'); }
+    const g = shapeFor(f.fx);
+    ctx.save(); ctx.globalAlpha *= paintAlpha(f.paint); applyPaintPixels(ctx, f.fx);
+    if (warpGradOn(L, ev, f.paint)) warpFill(ctx, f.paint, sb, ev.warp, g.closedPath); else { ctx.fillStyle = style; ctx.fill(g.closedPath, rule); }
+    ctx.restore();
   }
   for (const s of strokes) if (!s.under) main(s);
 }

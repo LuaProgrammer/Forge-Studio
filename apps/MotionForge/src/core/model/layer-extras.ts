@@ -5,7 +5,8 @@ export const FX_DEFS = {
   glow: { label: 'Outer glow', props: ['glowColor', 'glowSize', 'glowStrength'], tip: 'A soft colored halo around the layer — neon, energy, highlights.' },
   iglow: { label: 'Inner glow', props: ['iglowColor', 'iglowSize', 'iglowStrength'], tip: 'Light along the inside edges — makes shapes look lit or glassy.' },
   shadow: { label: 'Drop shadow', props: ['shColor', 'shOffset', 'shBlur'], tip: 'A blurred, offset copy behind the layer.' },
-  blur: { label: 'Blur', props: ['blurAmt'], tip: 'Blurs the whole layer (great for motion smears and soft fades).' },
+  blur: { label: 'Blur', props: ['blurAmt', 'blurAspect'], tip: 'Blurs the whole layer (great for motion smears and soft fades).' },
+  halftone: { label: 'Color halftone', props: ['htRadius'], tip: 'Redraws the layer as a grid of printed dots (VectorForge’s Color Halftone).' },
 };
 export const REP_PROPS = { linear: ['repCount', 'repOffset', 'repRot', 'repScale', 'repFade'], grid: ['repCount', 'repOffset', 'repRot', 'repScale', 'repFade'], radial: ['repCount', 'repRadius', 'repArc', 'repRot', 'repScale', 'repFade'] };
 export const PT_PROPS = ['ptSpeed', 'ptDir', 'ptSpread', 'ptGravity', 'ptLife', 'ptSize', 'ptSizeEnd', 'ptColor', 'ptColorEnd', 'ptSpin', 'ptEmit'];

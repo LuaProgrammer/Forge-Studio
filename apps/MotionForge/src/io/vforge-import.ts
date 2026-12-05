@@ -35,6 +35,12 @@ async function loadPictures(v: Converted) {
     setStatic(L, 'anchor', [anchor[0] / kx, anchor[1] / ky]);
     setStatic(L, 'scale', [scale[0] * kx, scale[1] * ky]);
   }
+  // Picture fills: the paint points at MotionForge's copy of its picture.
+  for (const f of v.fills) {
+    let id = ids.get(f.paint.vf.asset);
+    if (!id) { id = await addAsset(f.data, f.name) as string; ids.set(f.paint.vf.asset, id); }
+    f.paint.vf.asset = id;
+  }
 }
 
 async function read(file: File) {

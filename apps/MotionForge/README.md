@@ -54,7 +54,7 @@ npm run icons          # PNG and ICO icons from the SVGs in brand/
 | `src/ui/components/` | The shared inputs (number box, dropdown, menu, dialog, color popup, toast…). Every panel uses these. |
 | `src/ui/` | Menus, panels and docking, Properties, Easing, Timeline, dialogs, spelling, themes. |
 | `src/app/` | Startup, commands, menus, shortcuts. |
-| `src/vforge/` | Geometry code copied from VectorForge (corners, booleans, text outlines, `.vforge` model). |
+| `src/vforge/` | Code copied from VectorForge (corners, booleans, effects, fills, text outlines, `.vforge` model). |
 | `src/engine/` | The Rust engine's loader, its built WebAssembly (`pkg/`, committed) and the dictionary. |
 | `wasm-engine/` | Rust: spell checking, path booleans for the shape builder, ZIP writing. |
 | `native/` | Rust: `mf-native.exe`, the screen color picker and `.mfproj` file association. |
@@ -91,8 +91,9 @@ Home is `src/ui/home/`; documents are `src/core/documents.ts`; storage, recents 
 * The **player controls** sit in the middle. The **gear** beside them holds the composition (settings, size, frame rate,
   length, transparent background), loop playback, **auto-key** and the keyframe timing commands. Auto-key also has its
   own button (a keyframe, filled with the theme color while it is on; K).
-* **Keyframes** are white with a black outline. Their size, color, selected color, outline and shadow are set in
-  Preferences › Editing, and apply to the timeline and to the keyframes on the motion path.
+* **Keyframes** are a white ring around a black center, with a thin black outline: a circle for eased keys, a diamond
+  for linear ones, a square for holds. Their size, colors, center dot, outline and shadow are set in
+  Preferences › Editing, and apply to the timeline, the keyframes on the motion path and the easing curve's handles.
 * Every layer and group has a **life bar**, as in After Effects. Drag it to move the layer in time (its keyframes, and
   everything inside a group, go with it); drag either end to trim. `[` / `]` move the start / end to the playhead,
   Alt+[ / Alt+] trim to it.
@@ -210,10 +211,19 @@ The timeline keeps After Effects' keys ([ ], Home / End, F9 for smooth keys).
 * **Drop or File › Import** into a composition: one group named after the file, centered, with the drawing's groups, names
   and color tags inside. Shapes, paths, text, pictures, fills, strokes and clips stay editable.
 * **File › Open** (or a drop on Home): a new composition of the drawing's size, with its background and guides.
-* What MotionForge has no equivalent for is baked or simplified, and a message says what: booleans, effects and custom
-  corners become paths; variable-width strokes become filled outlines; pattern, picture and mesh fills become colors.
+* **Effects and filters** come across and stay editable, drawn by VectorForge's own code:
+  * each fill's and stroke's effects (Offset Path, Zig Zag, Warp, Roughen, Blur, Drop Shadow, Outer Glow and the rest):
+    **Effects** under that fill or stroke in Properties;
+  * path effects (Power Stroke, Dashes, Hatches, Sketch, Braid, Pattern Along Path and the rest): **Path effects**;
+  * layer blur (including a different vertical blur) and **color halftone**: **Effects**;
+  * pattern, picture (with its image adjustments), mesh and special gradient fills.
+  The same effects can be added to layers made in MotionForge, except Pattern Along Path, envelope and perspective.
+* What MotionForge has no equivalent for is baked or simplified, and a message says what: booleans and custom corners
+  become paths; variable-width strokes become filled outlines; clones and radial repeats become copies; luminance masks
+  become alpha masks; middle markers are dropped; text with path effects or effects that reshape it becomes outlines.
+* A composition imported by an older version doesn't gain the effects by itself: import the `.vforge` again.
 
-The outlines come from VectorForge's own geometry code, copied into `src/vforge/` (see its README). The converter is
+The outlines and effects come from VectorForge's own code, copied into `src/vforge/` (see its README). The converter is
 `src/io/vforge-convert.ts`.
 
 ## Project files in Explorer

@@ -174,7 +174,7 @@ export const GradientTool = {
     // Drag out a new gradient line.
     this.picked.clear();
     const pt = deep(G.paint);
-    if (!isGrad(pt)) { const c0 = pt.type === 'solid' ? pt.color.slice() : [255, 255, 255, 1]; pt.type = 'linear'; pt.stops = [[0, c0], [1, [0, 0, 0, 1]]]; }
+    if (!isGrad(pt)) { const c0 = pt.type === 'solid' || pt.type === 'vf' ? pt.color.slice() : [255, 255, 255, 1]; delete pt.vf; delete pt.f; pt.type = 'linear'; pt.stops = [[0, c0], [1, [0, 0, 0, 1]]]; }
     View.drag = { tool: 'gradient', L, which: G.which, part: 'new', paint0: pt, a: this.snapEnd(e, p, L, null) };
   },
   move(e: any, p: any, D: any) {
@@ -361,7 +361,7 @@ export const GradientTool = {
     const type = dd([...(grad ? [] : [['', 'Solid']]), ...TYPES], grad ? G.paint.type : '', (v: string) => {
       const L2 = selLayer(), G2 = L2 && this.geo(L2); if (!v || !G2) return;
       const pt = deep(G2.paint);
-      if (!isGrad(pt)) { const c = pt.type === 'solid' ? pt.color.slice() : [255, 255, 255, 1]; pt.stops = [[0, c], [1, [0, 0, 0, 1]]]; }
+      if (!isGrad(pt)) { const c = pt.type === 'solid' || pt.type === 'vf' ? pt.color.slice() : [255, 255, 255, 1]; delete pt.vf; delete pt.f; pt.stops = [[0, c], [1, [0, 0, 0, 1]]]; }
       pt.type = v; delete pt.p0; delete pt.p1;
       this.write(L2, G2.which, pt); commit('Gradient type'); Props.build(); ControlBar.rebuild(); View.request();
     }, { title: 'Gradient type', style: 'width:100px' });

@@ -1,7 +1,7 @@
 // A VectorForge drawing (.vforge) as MotionForge layers: groups, names, colors, fills, strokes, gradients, corners,
-// text and pictures. Outlines come from VectorForge's own geometry code (src/vforge), so shapes look the same.
-// What MotionForge has no equivalent for (pattern, picture and mesh fills, custom corners, effects) is baked or
-// simplified, and listed in `notes`.
+// text, pictures and effects. Outlines, effects and special fills come from VectorForge's own code (src/vforge), so
+// shapes look the same, and effects stay live. What MotionForge has no equivalent for (custom corners, width
+// profiles, clones) is baked or simplified, and listed in `notes`.
 import { cornerStyleIndex } from '../core/geometry/corners';
 import { hex2rgba } from '../core/color';
 import { addPaint, parseDash } from '../core/model/paints';
@@ -10,11 +10,16 @@ import { BLENDS, PD, layerPropNames } from '../core/model/schema';
 import { deep } from '../core/util';
 import { engine } from '../vforge/core/geometry/boolean';
 import { registerCorner } from '../vforge/core/geometry/corners';
-import { inkGeometry, nodeGeometry, radialInstances, textBaseline, textLayout, worldBounds } from '../vforge/core/geometry/compute';
+import { clearGeometryCache, inkGeometry, nodeGeometry, radialInstances, textBaseline, textLayout, worldBounds } from '../vforge/core/geometry/compute';
 import { fitRing } from '../vforge/core/geometry/fit';
 import { shownText } from '../vforge/core/geometry/richtext';
 import { widthOutline } from '../vforge/core/geometry/width';
+import { transformPath } from '../vforge/core/geometry/path';
+import { transformToMatrix } from '../vforge/core/math/matrix';
 import { Store } from '../vforge/core/model/store';
+import { isGradX } from '../vforge/core/paint/gradx';
+import { fxChangesGeometry } from '../vforge/core/paint/paintfx';
+import { paintColor } from '../vforge/core/renderer/paint';
 import type { PathData, Paint, VDocument, VNode } from '../vforge/core/model/types';
 
 export interface ImportedImage { layer: any; asset: string; data: string; name: string; w: number; h: number }
@@ -26,6 +31,8 @@ export interface Converted {
   layers: any[];
   /** Pictures to load: each layer's asset id and scale are set from the picture's own size once it is read. */
   images: ImportedImage[];
+  /** Picture fills: each one's `vf.asset` is replaced by MotionForge's asset id once the picture is read. */
+  fills: { paint: any; data: string; name: string }[];
   /** The drawing's bounds in document units, for centering it. */
   bounds: { x: number; y: number; w: number; h: number } | null;
   notes: string[];
@@ -49,46 +56,56 @@ const gray = [128, 128, 128, 1];
 const rgba = (hex: string, alpha = 1) => { const c = hex2rgba(hex, alpha); return [c[0], c[1], c[2], round(c[3] * (hex.replace('#', '').length === 8 ? alpha : 1))]; };
 
 export function convertVforge(doc: VDocument, fileName: string, o: ConvertOptions = {}): Converted {
+  // Node ids repeat between versions of a file: nothing cached from an earlier import may stand in for this one.
+  clearGeometryCache();
   // The drawing's own corner profiles, so custom corners come out as drawn.
   for (const [id, c] of Object.entries(doc.customCorners ?? {})) registerCorner(id, c);
   const store = new Store(doc);
   const notes = new Set<string>();
   const images: ImportedImage[] = [];
+  const fills: Converted['fills'] = [];
   const drop = o.baselineDrop ?? ((_font: string, size: number) => size * 0.3);
 
   /* ---------- paints ---------- */
+  /** A fill MotionForge has no kind of its own for: kept as VectorForge's paint and drawn by VectorForge's code. */
+  function ownPaint(p: Paint, off: number[]): any {
+    const vf: any = deep(p);
+    // Special gradients are placed in the object's own coordinates: move them with the layer's origin.
+    if (vf.type === 'linear') {
+      for (const g of [vf, ...(vf.layers ?? [])]) { g.x1 -= off[0]; g.x2 -= off[0]; g.y1 -= off[1]; g.y2 -= off[1]; }
+      for (const q of vf.pts ?? []) { q.x -= off[0]; q.y -= off[1]; }
+    }
+    const color = rgba(paintColor(p), 1);
+    const out = { ...deep(PD.fill.def), type: 'vf', vf, color, stops: [[0, color.slice()], [1, color.slice()]] };
+    if (vf.type === 'image') {
+      const data = doc.assets[vf.asset];
+      if (!data) { notes.add('A picture fill’s picture is missing from the file'); return { ...out, type: 'solid', color: gray.slice() }; }
+      fills.push({ paint: out, data, name: vf.name || 'Picture fill' });
+    }
+    return out;
+  }
   function paintOf(p: Paint | undefined, off: number[]): any {
     const base = deep(PD.fill.def);
     if (!p || p.type === 'none') return { ...base, type: 'none' };
     if (p.type === 'solid') return { ...base, type: 'solid', color: rgba(p.color, p.alpha ?? 1) };
-    if (p.type === 'linear' || p.type === 'radial') {
-      const k = p.opacity ?? 1;
-      const stops = (p.stops.length ? p.stops : [{ offset: 0, color: '#808080', alpha: 1 }]).map((s) => [s.offset, rgba(s.color, (s.alpha ?? 1) * k)]);
-      if (stops.length < 2) stops.push([1, (stops[0][1] as number[]).slice()]);
-      let type: string = p.type, p0: number[], p1: number[];
-      if (p.type === 'radial') {
-        p0 = [p.cx, p.cy]; p1 = [p.cx + p.r, p.cy];
-        if (Math.hypot(p.fx - p.cx, p.fy - p.cy) > 0.5) notes.add('A radial gradient’s off-center focus was centered');
-      } else {
-        p0 = [p.x1, p.y1]; p1 = [p.x2, p.y2];
-        const kind = p.kind ?? 'linear';
-        if (kind === 'conic') type = 'angular';
-        else if (kind === 'diamond') type = 'diamond';
-        else if (kind !== 'linear') notes.add(`A ${kind} gradient became a linear one`);
-      }
-      p0 = [round(p0[0] - off[0]), round(p0[1] - off[1])];
-      p1 = [round(p1[0] - off[0]), round(p1[1] - off[1])];
-      const angle = Math.round((Math.atan2(p1[0] - p0[0], -(p1[1] - p0[1])) * 180) / Math.PI);
-      return { type, color: (stops[0][1] as number[]).slice(), stops, angle: (angle + 360) % 360, p0, p1 };
+    if (p.type === 'pattern' || p.type === 'mesh' || p.type === 'image') return ownPaint(p, off);
+    // Linear and conic gradients are MotionForge's own (editable and animatable); the other kinds stay VectorForge's.
+    if (isGradX(p) && p.kind !== 'conic') return ownPaint(p, off);
+    const k = p.opacity ?? 1;
+    const stops = (p.stops.length ? p.stops : [{ offset: 0, color: '#808080', alpha: 1 }]).map((s) => [s.offset, rgba(s.color, (s.alpha ?? 1) * k)]);
+    if (stops.length < 2) stops.push([1, (stops[0][1] as number[]).slice()]);
+    let type: string = p.type, p0: number[], p1: number[], focus: number[] | null = null;
+    if (p.type === 'radial') {
+      p0 = [p.cx, p.cy]; p1 = [p.cx + p.r, p.cy];
+      if (Math.hypot(p.fx - p.cx, p.fy - p.cy) > 0.5) focus = [round(p.fx - p.cx), round(p.fy - p.cy)];
+    } else {
+      p0 = [p.x1, p.y1]; p1 = [p.x2, p.y2];
+      if (p.kind === 'conic') type = 'angular';
     }
-    if (p.type === 'pattern') { notes.add('Pattern fills became plain colors'); return { ...base, type: 'solid', color: p.preset ? rgba(p.preset.fg, p.opacity ?? 1) : gray.slice() }; }
-    if (p.type === 'mesh') {
-      notes.add('Mesh gradients became their average color');
-      const cs = p.colors.map((c, i) => rgba(c, p.alphas?.[i] ?? 1)), n = cs.length || 1;
-      return { ...base, type: 'solid', color: [0, 1, 2, 3].map((j) => round(cs.reduce((a, c) => a + c[j], 0) / n)) };
-    }
-    notes.add('Picture fills became gray');
-    return { ...base, type: 'solid', color: gray.slice() };
+    p0 = [round(p0[0] - off[0]), round(p0[1] - off[1])];
+    p1 = [round(p1[0] - off[0]), round(p1[1] - off[1])];
+    const angle = Math.round((Math.atan2(p1[0] - p0[0], -(p1[1] - p0[1])) * 180) / Math.PI);
+    return { type, color: (stops[0][1] as number[]).slice(), stops, angle: (angle + 360) % 360, p0, p1, ...(focus ? { f: focus } : {}) };
   }
 
   /** Every fill, stroke and stroke setting of a node's style onto a layer. `off`: where the layer's origin is. */
@@ -104,9 +121,13 @@ export function convertVforge(doc: VDocument, fileName: string, o: ConvertOption
     if (st.strokeAlign && st.strokeAlign !== 'center') L.strokeAlign = st.strokeAlign;
     L.strokeOver = st.paintOrder !== 'stroke';
     if (st.fillRule === 'evenodd') L.fillRule = 'evenodd';
+    // Each fill's and stroke's own effects (VectorForge's Appearance): live in MotionForge too.
+    if (st.fillFx?.length) L.fillFx = deep(st.fillFx);
+    if (st.strokeFx?.length) L.strokeFx = deep(st.strokeFx);
     for (const x of st.fills ?? []) {
       const added = addPaint(L, 'fill', paintOf(x.paint, off));
       if (x.hidden) added.hidden = true;
+      if (x.fx?.length) added.fx = deep(x.fx);
     }
     for (const x of st.strokes ?? []) {
       const added = addPaint(L, 'stroke', paintOf(x.paint, off), round(x.width ?? st.strokeWidth ?? 1));
@@ -116,8 +137,8 @@ export function convertVforge(doc: VDocument, fileName: string, o: ConvertOption
       if (x.join) added.join = x.join;
       if (x.miter) added.miter = x.miter;
       if (x.under !== undefined) added.under = x.under;
+      if (x.fx?.length) added.fx = deep(x.fx);
     }
-    if (st.fillFx?.length || st.strokeFx?.length) notes.add('Per-paint effects (Appearance) are not imported');
   }
 
   function applyMarkers(L: any, st: VNode['style']) {
@@ -136,7 +157,17 @@ export function convertVforge(doc: VDocument, fileName: string, o: ConvertOption
     if (st) {
       if (st.opacity != null && st.opacity < 1) setStatic(L, 'opacity', round(st.opacity * 100));
       if (st.blendMode && st.blendMode !== 'normal' && (BLENDS as any)[st.blendMode]) L.blend = st.blendMode;
-      if (st.blur > 0) { L.fx = { blur: true }; for (const name of layerPropNames(L)) if (!L.props[name]) L.props[name] = { v: deep(PD[name].def) }; setStatic(L, 'blurAmt', round(st.blur * 2)); }
+      const bx = st.blur ?? 0, by = st.blurY ?? bx, ht = st.halftone?.on ? st.halftone : null;
+      if (bx > 0 || by > 0 || ht) {
+        L.fx = { ...(bx > 0 || by > 0 ? { blur: true } : {}), ...(ht ? { halftone: true } : {}) };
+        for (const name of layerPropNames(L)) if (!L.props[name]) L.props[name] = { v: deep(PD[name].def) };
+        if (L.fx.blur) {
+          const x = Math.max(bx, 0.01);
+          setStatic(L, 'blurAmt', round(x * 2));
+          if (Math.abs(by - bx) > 1e-6) setStatic(L, 'blurAspect', round((by / x) * 100));
+        }
+        if (ht) { const { on: _on, radius, ...rest } = ht; L.halftone = deep(rest); setStatic(L, 'htRadius', round(radius)); }
+      }
     }
     return L;
   }
@@ -160,6 +191,33 @@ export function convertVforge(doc: VDocument, fileName: string, o: ConvertOption
   const customCorners = (d: PathData) => d.some((sp) => sp.nodes.some((a) => a.r && a.cs?.startsWith('custom')));
   const effectsOn = (n: VNode) => !!n.effects?.some((e) => e.on);
   const varied = (n: VNode) => !!n.style.widthProfile?.some((w) => Math.abs(w.w - 1) > 1e-3);
+  const reshapedPaint = (st: VNode['style']) => [st.fillFx, st.strokeFx, ...(st.fills ?? []).map((x) => x.fx), ...(st.strokes ?? []).map((x) => x.fx)].some((l) => fxChangesGeometry(l));
+
+  /** The outline a node has before its path effects (for text, its letters traced). */
+  function outlineBefore(n: VNode): PathData | null {
+    if (n.type === 'path' && !customCorners(n.d)) return n.d;
+    const without = new Store({ ...doc, nodes: { ...doc.nodes, [n.id]: { ...n, effects: undefined } as VNode } });
+    clearGeometryCache();
+    const d = inkGeometry(without, n.id);
+    clearGeometryCache();
+    return d;
+  }
+  /** The outline with the node's path effects, which stay live on the layer. Null when there is nothing to draw. */
+  function liveEffectLayer(n: VNode): any | null {
+    const d = outlineBefore(n);
+    if (!d?.length) return null;
+    const L = pathLayer(n, d);
+    L.pathFx = n.effects!.map((e) => {
+      // Pattern Along Path repeats another object's outline: it travels with the effect.
+      const src = e.kind === 'pattern' && e.source ? doc.nodes[e.source] : null;
+      const g = src ? nodeGeometry(store, src.id) : null;
+      const t = src?.transform;
+      const placed = g && t ? transformPath(g, transformToMatrix({ ...t, x: 0, y: 0 })) : null;
+      return { ...deep(e), ...(placed ? { srcPath: placed } : {}) };
+    });
+    if (n.type === 'boolean' || n.type === 'offset' || n.type === 'text') L.fillRule = 'evenodd';
+    return L;
+  }
 
   function pathLayer(n: VNode, d: PathData) {
     const L = base('path', n);
@@ -181,23 +239,29 @@ export function convertVforge(doc: VDocument, fileName: string, o: ConvertOption
     stroke.fillRule = 'nonzero';
     setStatic(stroke, 'fill', paintOf(n.style.stroke, [0, 0]));
     setStatic(stroke, 'stroke', paintOf(undefined, [0, 0]));
+    if (n.style.strokeFx?.length) stroke.fillFx = deep(n.style.strokeFx);
     if (n.style.fill.type === 'none' && !n.style.fills?.length) { place(stroke, n); return [stroke]; }
     // Fill underneath, the outline on top, moving together in one group.
     const group = base('null', n);
     place(group, n);
-    const fill = pathLayer({ ...n, name: `${n.name} fill`, style: { ...n.style, stroke: { type: 'none' }, strokes: [], opacity: 1, blendMode: 'normal', blur: 0 }, transform: { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1, pivotX: 0, pivotY: 0 }, visible: true, locked: false } as VNode, d);
+    const fill = pathLayer({ ...n, name: `${n.name} fill`, style: { ...n.style, stroke: { type: 'none' }, strokes: [], strokeFx: [], opacity: 1, blendMode: 'normal', blur: 0, blurY: 0, halftone: undefined }, transform: { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1, pivotX: 0, pivotY: 0 }, visible: true, locked: false } as VNode, d);
     const top = stroke;
     top.name = `${n.name} stroke`; top.visible = true; top.locked = false; top.blend = 'normal';
-    delete top.fx; setStatic(top, 'opacity', 100);
+    delete top.fx; delete top.halftone; setStatic(top, 'opacity', 100);
     top.parent = fill.parent = group.id;
     return [group, top, fill];
   }
 
   function textLayers(n: VNode & { type: 'text' }): any[] {
-    if (n.onPath || n.runs?.length || effectsOn(n) || varied(n)) {
+    if (effectsOn(n) && !varied(n)) {
+      const L = liveEffectLayer(n);
+      if (L) { notes.add('Text with effects became outlines (the effects stay editable)'); return [L]; }
+    }
+    // Effects that reshape a fill or stroke work on outlines, as they do in VectorForge.
+    if (n.onPath || n.runs?.length || effectsOn(n) || varied(n) || reshapedPaint(n.style)) {
       const d = inkGeometry(store, n.id);
       if (d?.length) {
-        notes.add('Text on a path, with mixed styles or with effects became outlines');
+        notes.add('Text on a path, with mixed styles or with reshaping effects became outlines');
         const L = pathLayer(n, d);
         L.fillRule = 'evenodd';
         return [L];
@@ -235,7 +299,7 @@ export function convertVforge(doc: VDocument, fileName: string, o: ConvertOption
           // The top object clips the others: MotionForge's mask.
           if (n.clip === 'mask') notes.add('Luminance masks became shape (alpha) masks');
           const top = kids[kids.length - 1];
-          const mask = convert(n.clip === 'clip' ? ({ ...top, style: { ...top.style, fill: { type: 'solid', color: '#ffffff', alpha: 1 }, fills: [], stroke: { type: 'none' }, strokes: [], opacity: 1, blur: 0, blendMode: 'normal' } } as VNode) : top, depth + 1);
+          const mask = convert(n.clip === 'clip' ? ({ ...top, style: { ...top.style, fill: { type: 'solid', color: '#ffffff', alpha: 1 }, fills: [], stroke: { type: 'none' }, strokes: [], opacity: 1, blur: 0, blurY: 0, halftone: undefined, fillFx: [], strokeFx: [], blendMode: 'normal' } } as VNode) : top, depth + 1);
           const inner = newLayer('null', { name: 'Clipped', parent: g.id, matte: mask[0].id, matteMode: 'alpha' });
           mask[0].parent = g.id; mask[0].visible = false;
           const rest = kids.slice(0, -1).reverse().flatMap((k) => adopt(convert(k, depth + 1), inner.id));
@@ -306,7 +370,7 @@ export function convertVforge(doc: VDocument, fileName: string, o: ConvertOption
           if (k === 'fill') { style.fill = n.style.fill; style.fills = n.style.fills; }
           else if (k === 'stroke') { style.stroke = n.style.stroke; style.strokes = n.style.strokes; style.strokeWidth = n.style.strokeWidth; }
           else if (k === 'opacity') style.opacity = n.style.opacity;
-          else style.blur = n.style.blur;
+          else { style.blur = n.style.blur; style.blurY = n.style.blurY; }
         }
         const made = convert({ ...orig, name: n.name, transform: n.transform, visible: n.visible, locked: n.locked, style, tag: n.tag ?? orig.tag } as VNode, depth + 1);
         notes.add('Clones became ordinary copies');
@@ -331,9 +395,12 @@ export function convertVforge(doc: VDocument, fileName: string, o: ConvertOption
       default: break;
     }
     // Everything else (booleans, offsets, arcs, wedges, effects, custom corners): the outline VectorForge draws.
+    if (effectsOn(n) && !varied(n)) {
+      const L = liveEffectLayer(n);
+      if (L) return [L];
+    }
     const d = nodeGeometry(store, n.id);
     if (!d?.length) { notes.add(`“${n.name}” has nothing to draw and was left out`); return []; }
-    if (effectsOn(n)) notes.add('Path effects were applied (baked into the outlines)');
     if (varied(n)) return widthLayers(n, d);
     const L = pathLayer(n, d);
     if (n.type === 'boolean' || n.type === 'offset') L.fillRule = 'evenodd';
@@ -364,6 +431,6 @@ export function convertVforge(doc: VDocument, fileName: string, o: ConvertOption
     w: Math.max(1, Math.round(doc.width)), h: Math.max(1, Math.round(doc.height)),
     background: bg && bg.alpha > 0 ? rgba(bg.color, bg.alpha) : null,
     guides: (doc.guides ?? []).map((g) => ({ a: g.axis, v: round(g.pos) })),
-    layers, images, bounds, notes: [...notes],
+    layers, images, fills, bounds, notes: [...notes],
   };
 }

@@ -16,8 +16,10 @@ export function interp(type, a, b, u) {
   if (type === 'color') return lerpColor(a, b, u);
   if (type === 'list') { if (!a || !b || a.length !== b.length) return u < 1 ? a : b; return a.map((x, i) => lerp(x, b[i], u)); }
   if (type === 'paint') {
-    if (a.type !== b.type) return u < 1 ? a : b;
+    // A VectorForge fill (pattern, picture, mesh…) has no in-between: it changes at the next key.
+    if (a.type !== b.type || a.type === 'vf') return u < 1 ? a : b;
     const o: any = { type: a.type, color: lerpColor(a.color, b.color, u), angle: lerp(a.angle, b.angle, u), stops: a.stops };
+    if (a.f || b.f) o.f = [lerp(a.f?.[0] ?? 0, b.f?.[0] ?? 0, u), lerp(a.f?.[1] ?? 0, b.f?.[1] ?? 0, u)];
     if (a.p0 && b.p0) { o.p0 = [lerp(a.p0[0], b.p0[0], u), lerp(a.p0[1], b.p0[1], u)]; o.p1 = [lerp(a.p1[0], b.p1[0], u), lerp(a.p1[1], b.p1[1], u)]; } else if (a.p0 || b.p0) { const q = u < 1 ? a : b; if (q.p0) { o.p0 = q.p0; o.p1 = q.p1; } }
     if (a.stops.length === b.stops.length) o.stops = a.stops.map((s, i) => [lerp(s[0], b.stops[i][0], u), lerpColor(s[1], b.stops[i][1], u)]);
     return o;

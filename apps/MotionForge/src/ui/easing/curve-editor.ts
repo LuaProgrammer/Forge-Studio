@@ -2,7 +2,7 @@ import { EASES, EASE_NAMES, cubicEase, easeName } from '../../core/easing';
 import { $$, clamp, cx, fmtNum, h } from '../../core/util';
 import { numInput } from '../components/number-input';
 import { cssVar } from '../theme';
-
+import { drawKey } from '../timeline/key-look';
 
 /* ================= curve (easing) editor ================= */
 export function presetIcon(e) {
@@ -22,11 +22,12 @@ export function CurveEditor(o) {
   const info = h('div', { class: 'unit', style: 'line-height:1.4' });
   el.append(presets, box, vals); if (prev) el.append(prev); el.append(info);
   const cur = () => o.get();
+  let dragI = -1;
   const geo = () => { const W = box.clientWidth, H = box.clientHeight, pad = 14, top = H * 0.2, bot = H * 0.2; return { W, H, X: v => pad + v * (W - 2 * pad), Y: v => H - bot - v * (H - top - bot), iX: x => (x - pad) / (W - 2 * pad), iY: y => (H - bot - y) / (H - top - bot) }; };
   function draw() {
     const e = cur(), d = devicePixelRatio || 1, W = box.clientWidth, H = box.clientHeight; if (!W) return;
     cv.width = W * d; cv.height = H * d; const x = cx(cv); x.setTransform(d, 0, 0, d, 0, 0);
-    const g = geo(), acc = cssVar('accent'), line = cssVar('line'), dim = cssVar('dim'), text = cssVar('text');
+    const g = geo(), line = cssVar('line'), dim = cssVar('dim'), text = cssVar('text');
     x.strokeStyle = line; x.lineWidth = 1; x.strokeRect(g.X(0), g.Y(1), g.X(1) - g.X(0), g.Y(0) - g.Y(1));
     x.setLineDash([2, 3]); x.beginPath(); for (const v of [0.25, 0.5, 0.75]) { x.moveTo(g.X(v), g.Y(0)); x.lineTo(g.X(v), g.Y(1)); x.moveTo(g.X(0), g.Y(v)); x.lineTo(g.X(1), g.Y(v)); } x.stroke(); x.setLineDash([]);
     x.fillStyle = dim; x.font = '10px system-ui'; x.fillText('time →', g.X(1) - 34, g.Y(0) + 12); x.save(); x.translate(g.X(0) - 4, g.Y(0.5) + 18); x.rotate(-Math.PI / 2); x.fillText('value →', 0, 0); x.restore();
@@ -35,10 +36,10 @@ export function CurveEditor(o) {
     const [a, b, c, dd] = e;
     x.strokeStyle = dim; x.lineWidth = 1; x.beginPath(); x.moveTo(g.X(0), g.Y(0)); x.lineTo(g.X(a), g.Y(b)); x.moveTo(g.X(1), g.Y(1)); x.lineTo(g.X(c), g.Y(dd)); x.stroke();
     x.strokeStyle = text; x.lineWidth = 2; x.beginPath(); x.moveTo(g.X(0), g.Y(0)); x.bezierCurveTo(g.X(a), g.Y(b), g.X(c), g.Y(dd), g.X(1), g.Y(1)); x.stroke();
-    for (const [px, py] of [[a, b], [c, dd]]) { x.fillStyle = acc; x.beginPath(); x.arc(g.X(px), g.Y(py), 5.5, 0, 7); x.fill(); x.strokeStyle = '#fff'; x.lineWidth = 1.5; x.stroke(); }
+    // The handles look like the keyframes (the one being dragged takes the selected color).
+    [[a, b], [c, dd]].forEach(([px, py], i) => drawKey(x, g.X(px), g.Y(py), 7, 'ease', dragI === i));
     x.fillStyle = text; for (const [px, py] of [[0, 0], [1, 1]]) { x.beginPath(); x.arc(g.X(px), g.Y(py), 3, 0, 7); x.fill(); }
   }
-  let dragI = -1;
   box.addEventListener('pointerdown', ev => {
     const e = cur(); if (!e) return; const r = box.getBoundingClientRect(), g = geo(), mx = ev.clientX - r.left, my = ev.clientY - r.top;
     const pts = e === 'hold' ? [[0.33, 0], [0.67, 1]] : [[e[0], e[1]], [e[2], e[3]]];
@@ -54,7 +55,7 @@ export function CurveEditor(o) {
     o.set(n, false); refresh();
   };
   box.addEventListener('pointermove', move);
-  box.addEventListener('pointerup', () => { if (dragI >= 0) { dragI = -1; o.set(cur(), true); } });
+  box.addEventListener('pointerup', () => { if (dragI >= 0) { dragI = -1; o.set(cur(), true); refresh(); } });
   function refresh() {
     const e = cur(), k = e ? easeName(e) : null;
     $$('.pset', presets).forEach(b => b.classList.toggle('on', b.dataset.k === k));
