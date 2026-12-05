@@ -6,6 +6,7 @@
 //   Panels: Fill and stroke (flat / linear / radial, dashes, caps, joins, opacity, blur, blend), Corners, Path
 //   (booleans, division, combine, outline stroke, offset, simplify, roughen…), Align and distribute, Repeat (radial,
 //   grid, mirror, wrap copies for seamless tiles, jitter), Objects (show / lock / rename / order).
+import { cssFamily } from '../core/fonts';
 import { h } from '../util';
 import { ROT_ZONE, ROT_CURSOR, showRotBadge, hideRotBadge, inRotZone, wrapDeg } from '../ui/rotbadge';
 import { boxDraggerSvg, type BoxPt } from '../ui/boxdrag';
@@ -468,7 +469,7 @@ export function openSvgEditor(o: SvgEditorOpts) {
   type SvgText = TextStyle & { size?: number; onPath?: string };
   const isRich = (e: Element | null | undefined): boolean => !!e && e.hasAttribute('data-sp-text');
   const textOf = (e: Element): SvgText => { try { return JSON.parse(e.getAttribute('data-sp-text') || ''); } catch { return newTextStyle(); } };
-  function newTextStyle(): SvgText { return { ...defaultText(), font: 'Arial', align: 'left', color: opt.fillOn ? opt.fill : '#ffffff', size: opt.textSize }; }
+  function newTextStyle(): SvgText { return { ...defaultText(), align: 'left', color: opt.fillOn ? opt.fill : '#ffffff', size: opt.textSize }; }
   let nextText: SvgText = newTextStyle();
   const measureCtx = document.createElement('canvas').getContext('2d')!;
   /** Write a rich text group's SVG from its style (its gradient, filter and arc path live in its own <defs>). */
@@ -492,7 +493,7 @@ export function openSvgEditor(o: SvgEditorOpts) {
     }
     const lines = text.split('\n'); const onPath = st.onPath && live.querySelector('#' + CSS.escape(st.onPath)) ? st.onPath : '';
     const arc = !onPath && Math.abs(st.arc) > 1 && lines.length === 1;
-    const T = S('text', { 'font-family': `'${st.font}', sans-serif`, 'font-size': px, 'font-weight': st.bold ? 700 : 400, 'font-style': st.italic ? 'italic' : 'normal', 'letter-spacing': fmt(ls), fill,
+    const T = S('text', { 'font-family': `${cssFamily(st.font, "'")}, sans-serif`, 'font-size': px, 'font-weight': st.bold ? 700 : 400, 'font-style': st.italic ? 'italic' : 'normal', 'letter-spacing': fmt(ls), fill,
       'text-anchor': onPath || arc ? 'middle' : st.align === 'left' ? 'start' : st.align === 'right' ? 'end' : 'middle' });
     if (ol > 0) for (const [k, v] of [['stroke', st.outlineColor], ['stroke-width', fmt(ol * 2)], ['paint-order', 'stroke'], ['stroke-linejoin', 'round']] as [string, string | number][]) T.setAttribute(k, String(v));
     const key = (i: number) => { const c = cs[i] || {}; return JSON.stringify([c.color, c.bold, c.italic, c.under]); };
@@ -501,7 +502,7 @@ export function openSvgEditor(o: SvgEditorOpts) {
       t.textContent = text.slice(k0, i); parent.append(t); k0 = i; } };
     if (onPath || arc) {
       let href = '#' + onPath;
-      if (arc) { measureCtx.font = `${st.italic ? 'italic ' : ''}${st.bold ? '700 ' : ''}${px}px '${st.font}', sans-serif`; const w = measureCtx.measureText(text).width + ls * text.length;
+      if (arc) { measureCtx.font = `${st.italic ? 'italic ' : ''}${st.bold ? '700 ' : ''}${px}px ${cssFamily(st.font)}, sans-serif`; const w = measureCtx.measureText(text).width + ls * text.length;
         const ang = (Math.abs(st.arc) * Math.PI) / 180; const R = w / ang; const t = Math.min(Math.PI * 0.999, ang / 2 + 0.6); const up = st.arc > 0;
         const P = (th: number) => `${fmt(R * Math.sin(th))} ${fmt(up ? R - R * Math.cos(th) : -(R - R * Math.cos(th)))}`;
         defs.append(S('path', { id: uid + 'a', d: `M${P(-t)} A${fmt(R)} ${fmt(R)} 0 ${2 * t > Math.PI ? 1 : 0} ${up ? 1 : 0} ${P(t)}` })); href = `#${uid}a`; }

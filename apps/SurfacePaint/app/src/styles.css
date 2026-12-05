@@ -2506,3 +2506,15 @@ body:has(.modal-back) .pk-pop, body:has(.modal-back) .gw, body:has(.modal-back) 
 .sve-padst { position: relative; width: 360px; height: 150px; }
 .sve-padst .sve-padcv { display: block; }
 .sve-padgiz { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+
+/* the font box and its searchable list (ui/fontfield.ts); above modals, so it works in the SVG editor too */
+.sl.select .font-box { text-align: left; color: var(--text-hi); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.font-pop { position: fixed; z-index: 1000; display: flex; flex-direction: column; gap: 6px; padding: 6px; box-sizing: border-box; background: var(--panel, #262626); border: 1px solid var(--line-2); border-radius: 4px; box-shadow: 0 10px 28px rgba(0, 0, 0, .55); }
+.font-q { flex: none; background: var(--field); border: 1px solid #101010; border-radius: 2px; color: var(--text-hi); font: 12px var(--f-ui); padding: 4px 6px; }
+.font-q:focus { border-color: var(--accent); outline: none; }
+.font-items { overflow-y: auto; min-height: 0; }
+.font-it { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; background: none; border: 0; border-radius: 2px; padding: 3px 8px; text-align: left; color: var(--text); font-size: 14px; }
+.font-it span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.font-it em { flex: none; font-size: 11px; color: #e0a040; }
+.font-it:hover, .font-it.on { background: var(--accent); color: #fff; }
+.font-none { padding: 6px 8px; color: var(--faint); font-size: 12px; }

@@ -98,7 +98,7 @@ export const SPLINE_NODES: GNodeDef[] = [
     }),
   gen('spltext', 'Text to Spline', 'Text in any font installed on this computer, as closed splines round each letter (and its holes): fill it, render its outline, scatter along it',
     [{ k: 'text', label: 'Text', kind: 'text', def: 'Text', title: 'Write \\n for a new line' } as PSpec,
-      sel('font', 'Font', 'sans-serif', ['sans-serif', 'serif', 'monospace', 'Arial', 'Arial Black', 'Verdana', 'Tahoma', 'Trebuchet MS', 'Georgia', 'Times New Roman', 'Courier New', 'Impact', 'Comic Sans MS', 'Segoe UI', 'Consolas', 'cursive', 'fantasy'].map((v) => ({ v, l: v }))),
+      sel('font', 'Font', 'system-ui', ['system-ui', 'sans-serif', 'serif', 'monospace', 'Arial', 'Arial Black', 'Verdana', 'Tahoma', 'Trebuchet MS', 'Georgia', 'Times New Roman', 'Courier New', 'Impact', 'Comic Sans MS', 'Segoe UI', 'Consolas', 'cursive', 'fantasy'].map((v) => ({ v, l: v === 'system-ui' ? 'System UI' : v }))),
       bool('bold', 'Bold', true), bool('italic', 'Italic', false), num('size', 'Size', 0.25, 0.02, 1), num('x', 'Position X', 0.5, 0, 1), num('y', 'Position Y', 0.5, 0, 1), sel('align', 'Align', 1, [{ v: 0, l: 'Left' }, { v: 1, l: 'Center' }, { v: 2, l: 'Right' }]),
       num('spacing', 'Letter spacing', 0, -0.2, 1), num('lineH', 'Line height', 1.1, 0.5, 3), num('rot', 'Rotation', 0, -180, 180), num('tol', 'Simplify', 1, 0.3, 6, { title: 'Fewer points (smoother, less exact)' }), num('smooth', 'Smoothness', 0.6, 0, 1), ...HT(), APPEND()],
     (p) => { const key = JSON.stringify([p.text, p.font, p.bold, p.italic, p.size, p.x, p.y, p.align, p.spacing, p.lineH, p.rot, p.tol, p.smooth, p.h, p.t]);

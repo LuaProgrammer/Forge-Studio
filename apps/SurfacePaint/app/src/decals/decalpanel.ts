@@ -12,7 +12,8 @@ import { decalChans, DECAL_CH, DECAL_STYLES, type ChanSrc, type DecalChan } from
 import { isDecalLayer } from './decals';
 import { DEC, DEC0, Decal, DecalSrc, DecalTile, TextStyle, defaultText, currentDecalHome, selectDecal, decalEdit, commitDecalEdit, deleteDecal, toggleDecalVisible, decalPicture, decalAspect, tileOf, angleOf, setAngle } from './decals';
 import { bakePaths } from '../paths/paths';
-import { BASE_FONTS, FONTS, loadFontList, ensureFont } from '../core/fonts';
+import { ensureFont, cssFamily } from '../core/fonts';
+import { fontField } from '../ui/fontfield';
 import { library } from '../io/library';
 import { api } from '../io/api';
 import { bus, h, esc } from '../util';
@@ -40,26 +41,12 @@ function edit(label: string, fn: (d: Decal | null) => void, rerender = false, ag
 }
 const srcOf = (): DecalSrc => (DEC.sel ? DEC.sel.src : DEC.def.src);
 
-function fontSelect(st: TextStyle, onPick: (f: string) => void) {
-  const sel = h('select.sel', { 'aria-label': 'Font' }) as HTMLSelectElement;
-  const fill = () => {
-    sel.innerHTML = '';
-    const g1 = h('optgroup', { label: 'Built in' }, ...BASE_FONTS.map((f) => h('option', { value: f, text: f, style: { fontFamily: `"${f}"` } })));
-    sel.appendChild(g1);
-    if (FONTS.families.length) sel.appendChild(h('optgroup', { label: `On this PC (${FONTS.families.length})` }, ...FONTS.families.map((f) => h('option', { value: f, text: f }))));
-    if (![...BASE_FONTS, ...FONTS.families].includes(st.font)) sel.appendChild(h('option', { value: st.font, text: st.font }));
-    sel.value = st.font;
-  };
-  fill(); if (!FONTS.loaded) loadFontList().then(fill);
-  sel.addEventListener('change', () => { ensureFont(sel.value).catch(() => {}); onPick(sel.value); });
-  return h('div.sl.select', {}, h('label.sl-lab', { text: 'Font' }), sel);
-}
 /** The text controls, shared by text decals and text on a path (text decals get the rich text box). */
 export function textControls(st: TextStyle, change: (label: string, fn: () => void) => void, path = false) {
   const ST0 = path ? S0.path.textStyle : defaultText();
   const rich = path ? null : richEditor(st, change);
   const ta = h('textarea.txt.decal-text', { rows: 1, 'aria-label': 'Text', spellcheck: 'false' }) as HTMLTextAreaElement;
-  ta.value = st.text; ta.style.fontFamily = `"${st.font}", sans-serif`;
+  ta.value = st.text; ta.style.fontFamily = `${cssFamily(st.font)}, sans-serif`;
   ta.addEventListener('keydown', (e) => e.stopPropagation());
   ta.addEventListener('input', () => change('text', () => { st.text = ta.value.replace(/\n/g, ' '); }));
   const pressed = (b: boolean) => String(b);
@@ -68,7 +55,7 @@ export function textControls(st: TextStyle, change: (label: string, fn: () => vo
   if (rich && colorEl) rich.onSel(() => colorEl.update?.());
   return [
     rich ? rich.el : ta,
-    fontSelect(st, (f) => change('font', () => { st.font = f; ta.style.fontFamily = `"${f}", sans-serif`; rich?.setFont(f); })),
+    fontField(() => st.font, (f) => { ensureFont(f).catch(() => {}); change('font', () => { st.font = f; ta.style.fontFamily = `${cssFamily(f)}, sans-serif`; rich?.setFont(f); }); }),
     h('div.row', {},
       ...(rich ? rich.tools : [
         h('button.btn.small' + (st.bold ? '.on' : ''), { type: 'button', 'aria-pressed': pressed(st.bold), html: '<b>B</b>', title: 'Bold', onclick: (e: MouseEvent) => { change('bold', () => { st.bold = !st.bold; }); (e.currentTarget as HTMLElement).setAttribute('aria-pressed', pressed(st.bold)); } }),

@@ -3,7 +3,13 @@
 import { api } from '../io/api';
 import { bus } from '../util';
 
-export const BASE_FONTS = ['Arial', 'Arial Black', 'Verdana', 'Tahoma', 'Trebuchet MS', 'Segoe UI', 'Georgia', 'Times New Roman', 'Courier New', 'Impact', 'Comic Sans MS', 'Source Sans 3', 'sans-serif', 'serif', 'monospace'];
+/** System UI: this computer's interface font, and what new text starts in. */
+export const SYSTEM_UI = 'system-ui';
+const GENERIC = new Set([SYSTEM_UI, 'sans-serif', 'serif', 'monospace', 'cursive', 'fantasy']);
+/** A family as CSS: names quoted, generic families not (a quoted "system-ui" or "serif" is not found). */
+export const cssFamily = (family: string, q = '"') => (GENERIC.has(family) ? family : `${q}${family.replace(/["'\\]/g, '')}${q}`);
+export const fontLabel = (family: string) => (family === SYSTEM_UI ? 'System UI' : family);
+export const BASE_FONTS = [SYSTEM_UI, 'Arial', 'Arial Black', 'Verdana', 'Tahoma', 'Trebuchet MS', 'Segoe UI', 'Georgia', 'Times New Roman', 'Courier New', 'Impact', 'Comic Sans MS', 'Source Sans 3', 'sans-serif', 'serif', 'monospace'];
 export interface SysFont { family: string; style: string; path: string }
 export const FONTS = { system: [] as SysFont[], families: [] as string[], loaded: false, error: '' };
 const ready = new Set<string>(BASE_FONTS);

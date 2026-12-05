@@ -2,6 +2,7 @@
 // or the UV square (2D); drag inside the frame to move, a corner or an edge handle to scale, or just outside a
 // corner to rotate. Shift: free proportions (corners) / keep them (edges) / straight moves (2D) / 15° steps
 // (rotation). Alt: scale around the center. With symmetry on, new decals get a mirrored copy on their own layer.
+import { cssFamily } from '../core/fonts';
 import { snapScreen, snap2D, localToScreen } from '../painting/snap';
 import * as THREE from 'three';
 import { S, activeLayer } from '../core/state';
@@ -307,7 +308,7 @@ export function editTextInPlace(d: Decal, x: number, y: number) {
   const before = st.text;
   const ta = document.createElement('textarea'); inPlace = ta;
   ta.className = 'decal-inplace'; ta.value = st.text; ta.rows = Math.max(1, st.text.split('\n').length); ta.spellcheck = false;
-  ta.style.left = Math.max(8, x - 110) + 'px'; ta.style.top = Math.max(8, y - 20) + 'px'; ta.style.fontFamily = `"${st.font}", sans-serif`;
+  ta.style.left = Math.max(8, x - 110) + 'px'; ta.style.top = Math.max(8, y - 20) + 'px'; ta.style.fontFamily = `${cssFamily(st.font)}, sans-serif`;
   document.body.appendChild(ta); ta.focus(); ta.select();
   const nameOf = (s: string) => (s.split('\n')[0] || 'Text').slice(0, 24);
   ta.addEventListener('input', () => { decalEdit(d, 'edit text'); st.text = ta.value; d.name = nameOf(ta.value); ta.rows = Math.max(1, ta.value.split('\n').length); bus.emit('decal-moved'); });

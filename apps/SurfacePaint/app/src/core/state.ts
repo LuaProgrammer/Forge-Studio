@@ -175,7 +175,7 @@ export const S = {
      *  stroke styles (dashes / dots, width profile, end caps) and the offset-copy distance (× size) */
     combine: 'add' as 'add' | 'subtract' | 'intersect' | 'exclude', feather: 0, expand: 0, invert: false,
     strokeStyle: 'solid' as 'solid' | 'dash' | 'dots', dashLen: 2, dashGap: 1, profile: 'none' as 'none' | 'bulge' | 'pinch' | 'wave', capStart: 'none' as PathCap, capEnd: 'none' as PathCap, offAmt: 1,
-    textOn: false, textStyle: { text: 'Text along a path', font: 'Arial Black', bold: false, italic: false, color: '#ffffff', outline: 0, outlineColor: '#000000', spacing: 0, lineHeight: 1, align: 'center', arc: 0, offset: 0, flip: false, size: 4, fit: true } as TextStyle },
+    textOn: false, textStyle: { text: 'Text along a path', font: 'system-ui', bold: true, italic: false, color: '#ffffff', outline: 0, outlineColor: '#000000', spacing: 0, lineHeight: 1, align: 'center', arc: 0, offset: 0, flip: false, size: 4, fit: true } as TextStyle },
   /** Select tool: how a selection is made, and the magic wand's tolerance (percent) and connected-only. */
   select: { mode: 'rect' as 'rect' | 'lasso' | 'island' | 'wand', tol: 15, contig: true },
   /** Gradient tool: the brush material (or mask value) fading out along a dragged line. */

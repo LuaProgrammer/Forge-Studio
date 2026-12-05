@@ -5,6 +5,7 @@
 // when the graph runs, through `deps` (engine nodes whose pictures `get` receives). Drawing nodes (Render, Fill,
 // Mapper, Scatter, Flow mapper, Bridge mapper, the preview) draw real geometry into the tile, 9 times over so lines
 // crossing an edge come back on the other side.
+import { cssFamily } from '../core/fonts';
 import * as THREE from 'three';
 import { renderer, makeRT, pass, readRT, type RT } from '../gl/gpu';
 import { passMat } from '../gl/shaders';
@@ -217,7 +218,7 @@ function dp(pts: number[][], tol: number): number[][] {
 export function textLoops(o: { text: string; font: string; bold?: boolean; italic?: boolean; size: number; x: number; y: number; align: number; spacing: number; lineH: number; rot: number; tol: number }): { x: number; y: number }[][] {
   const W = 1024; const c = document.createElement('canvas'); c.width = c.height = W; const ctx = c.getContext('2d', { willReadFrequently: true })!;
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, W); ctx.fillStyle = '#fff';
-  const px = Math.max(4, o.size * W); ctx.font = `${o.italic ? 'italic ' : ''}${o.bold ? 'bold ' : ''}${px}px ${o.font || 'sans-serif'}`;
+  const px = Math.max(4, o.size * W); ctx.font = `${o.italic ? 'italic ' : ''}${o.bold ? 'bold ' : ''}${px}px ${cssFamily(o.font || 'sans-serif')}`;
   try { (ctx as any).letterSpacing = o.spacing * px + 'px'; } catch { /* older engines */ }
   ctx.textAlign = (['left', 'center', 'right'] as const)[o.align] || 'center'; ctx.textBaseline = 'middle';
   ctx.translate(o.x * W, (1 - o.y) * W); ctx.rotate((-o.rot * Math.PI) / 180);

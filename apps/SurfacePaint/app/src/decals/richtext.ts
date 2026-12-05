@@ -1,6 +1,7 @@
 // The rich text box for text decals: type as usual, select some letters and give them their own color, bold, italic
 // or underline (with nothing selected the buttons change the whole text). The box shows the styles as they will
 // look; the decal's text stays plain (`st.text`) with the styles kept as character runs (`st.runs`).
+import { cssFamily } from '../core/fonts';
 import { h, esc } from '../util';
 import { type TextStyle, type CharStyle, charStyles, toRuns } from './decals';
 
@@ -9,7 +10,7 @@ export interface RichEditor { el: HTMLElement; tools: HTMLElement[]; applyColor:
 
 export function richEditor(st: TextStyle, change: Change): RichEditor {
   const ed = h('div.rt-edit', { contenteditable: 'true', spellcheck: 'false', role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Text' });
-  ed.style.fontFamily = `"${st.font}", sans-serif`;
+  ed.style.fontFamily = `${cssFamily(st.font)}, sans-serif`;
   let sel: [number, number] | null = null;   // the last selection inside the box (kept while a color picker is open)
   const selFns: (() => void)[] = [];
 
@@ -110,7 +111,7 @@ export function richEditor(st: TextStyle, change: Change): RichEditor {
     el: ed, tools: [bB, bI, bU],
     /** Color the selected letters (true), or report that nothing is selected (false: the caller colors the whole text). */
     applyColor: (c: string) => { if (!sel) return false; style('color', c, 'text color'); return true; },
-    setFont: (f: string) => { ed.style.fontFamily = `"${f}", sans-serif`; },
+    setFont: (f: string) => { ed.style.fontFamily = `${cssFamily(f)}, sans-serif`; },
     /** The color the picker shows: the selection's first letter, else the text's first letter. */
     colorNow: () => { const cs = charStyles(st); const i = sel ? sel[0] : 0; return cs[i]?.color ?? st.color; },
     onSel: (fn: () => void) => { selFns.push(fn); },

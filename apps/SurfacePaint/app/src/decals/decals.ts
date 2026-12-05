@@ -17,7 +17,7 @@ import { drawStrip } from '../paths/pathstrip';
 import { pushHistory, structEntry, beginGroup, endGroup } from '../core/history';
 import { bus, uid } from '../util';
 import { toast } from '../ui/toast';
-import { ensureFont, fontReady } from '../core/fonts';
+import { ensureFont, fontReady, cssFamily } from '../core/fonts';
 
 export interface TextStyle {
   text: string; font: string; bold: boolean; italic: boolean; color: string;
@@ -92,7 +92,7 @@ export interface DecalMap { url: string; rel?: string; name: string; embedKey?: 
 /** Channels a decal map can drive. */
 export const DECAL_MAP_CH: Ch[] = ['color', 'height', 'rough', 'metal', 'normal', 'emis', 'opacity'];
 
-export const defaultText = (): TextStyle => ({ text: 'Text', font: 'Arial Black', bold: false, italic: false, color: '#ffffff', outline: 0, outlineColor: '#000000', spacing: 0, lineHeight: 1.1, align: 'center', arc: 0 });
+export const defaultText = (): TextStyle => ({ text: 'Text', font: 'system-ui', bold: true, italic: false, color: '#ffffff', outline: 0, outlineColor: '#000000', spacing: 0, lineHeight: 1.1, align: 'center', arc: 0 });
 /** Settings the next decal starts from (edited in Properties when no decal is selected). */
 export const DEC = {
   def: {
@@ -133,7 +133,7 @@ export function toRuns(cs: CharStyle[]): TextRun[] {
  *  underline, outline, letter spacing, a gradient fill, a drop shadow and a glow. */
 export function textCanvas(st: TextStyle) {
   const px = 160;
-  const fontOf = (b: boolean, it: boolean) => `${it ? 'italic ' : ''}${b ? '700 ' : ''}${px}px "${st.font}", sans-serif`;
+  const fontOf = (b: boolean, it: boolean) => `${it ? 'italic ' : ''}${b ? '700 ' : ''}${px}px ${cssFamily(st.font)}, sans-serif`;
   const c = document.createElement('canvas'); let ctx = c.getContext('2d')!;
   const sp = `${st.spacing * px * 0.1}px`; const setSp = () => { (ctx as any).letterSpacing = sp; };
   const text = st.text || ' '; const cs = charStyles({ ...st, text });
