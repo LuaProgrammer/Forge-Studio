@@ -12,6 +12,7 @@
 //   • Delete removes the piece under the pointer; Ctrl+Z / Ctrl+Shift+Z step back and forth inside the build;
 //   • Enter, ✓ or switching to another tool applies; Esc cancels (a drag first, then the build).
 // Lines and outlines without a fill, text, images and groups don't take part.
+import { bar, ControlBar, type BarGroups } from '../ui/control-bar';
 import * as booleans from '../engine/boolean';
 import { setStatic, newLayer, P } from '../core/model/project';
 import { css, hex2rgba } from '../core/color';
@@ -28,7 +29,6 @@ import { layerShape, layerWorld } from '../render/geometry';
 import { S, layerById, selLayers } from '../state/app-state';
 import { Prefs, savePrefs } from '../state/prefs';
 import { pickColor } from '../ui/components/color-popup';
-import { makeFloatDraggable } from '../ui/components/float-drag';
 import { toast } from '../ui/components/toast';
 import { icon } from '../ui/icons';
 import { cssVar } from '../ui/theme';
@@ -75,7 +75,6 @@ function touches(a: number[], b: number[], pc: Piece) {
 
 export const Builder = {
   st: null as null | { ids: string[]; pieces: Piece[] },
-  bar: null as HTMLElement | null,
   undoStack: [] as Piece[][], redoStack: [] as Piece[][],
   task: null as Task | null,
   hover: -1,
@@ -341,32 +340,29 @@ export const Builder = {
   },
   /** Leaving the tool applies what was built. */
   leave() { if (this.changed) this.apply(true); else this.end(); },
-  end() { this.st = null; this.task = null; this.undoStack = []; this.redoStack = []; this.hover = -1; this.listen(false); if (this.bar) this.bar.remove(); this.bar = null; View.request(); },
+  end() { this.st = null; this.task = null; this.undoStack = []; this.redoStack = []; this.hover = -1; this.listen(false); ControlBar.rebuild(); View.request(); },
   cancel() { this.end(); setTool('select'); },
-  showBar() {
-    if (this.bar) this.bar.remove();
-    if (!this.st) return;
+  showBar() { ControlBar.rebuild(); },
+  barSig() { return this.st ? `${JSON.stringify(this.opts)}:${this.fill}:${this.undoStack.length}:${this.redoStack.length}` : ''; },
+  bar(): BarGroups {
+    if (!this.st) return [];
     const o = this.opts;
-    const toggle = (label: string, key: keyof BuilderOptions, title: string, after?: () => void) => h('button', { class: 'btn sm' + (o[key] ? ' on' : ''), title, onclick: () => { this.setOpts({ [key]: !this.opts[key] }); after?.(); } }, label);
-    const mode = (m: 'add' | 'remove', label: string, ic: string) => h('button', { class: 'btn sm' + (o.mode === m ? ' on' : ''), title: `${label}: what a plain drag does (Shift does the other)`, onclick: () => this.setOpts({ mode: m }) }, h('span', { html: icon(ic, 12) }), label);
-    const gap = h('input', { type: 'number', min: 0, max: 100, step: 1, value: o.gap, style: 'width:52px', title: this.changed ? 'The gap can only change before anything is built' : 'Close gaps up to this many px when finding the areas the shapes enclose', disabled: this.changed });
-    gap.onchange = () => { this.setOpts({ gap: Math.max(0, Number(gap.value) || 0) }); this.rebuild(); };
-    const swatch = h('button', { class: 'btn sm', title: 'The fill included pieces get · ← → step through the project swatches · right-click: from the shapes', onclick: () => { const start = this.fill ?? this.paintCss(this.st!.ids[0]); pickColor(start.slice(), (c: number[]) => { this.fill = c.slice(); View.request(); }, () => this.showBar()); } },
-      this.fill ? h('span', { style: `display:inline-block;width:12px;height:12px;border-radius:2px;background:${css(this.fill)}` }) : 'From shapes');
-    swatch.oncontextmenu = (e: Event) => { e.preventDefault(); this.fill = null; this.showBar(); View.request(); };
-    this.bar = h('div', { id: 'builderbar', class: 'floatbar' },
-      h('span', { class: 'nlab grip', title: 'Drag over pieces to merge · Shift: remove · Del removes the piece under the pointer · Ctrl+Z steps back · Enter applies · Esc cancels' }, '⋮⋮ Shape builder'),
-      mode('add', 'Add', 'plus'), mode('remove', 'Remove', 'minus'), h('span', { class: 'nsep' }),
-      h('span', { class: 'unit' }, 'Fill'), swatch,
-      toggle('Straight line', 'straight', 'A drag touches what the straight line from its start crosses'),
-      h('span', { class: 'unit' }, 'Gap'), gap,
-      toggle('Keep originals', 'keepOriginals', 'Keep the selected shapes; the built ones go on top'),
-      toggle('Keep untouched', 'keepUntouched', 'Also build the pieces you never touched'),
-      toggle('Group', 'group', 'Put the built shapes into one group'),
-      toggle('Chips', 'cursorSwatches', 'Show the fill and its neighbor swatches above the pointer'),
-      h('span', { class: 'nsep' }),
-      h('button', { class: 'btn sm', title: 'Cancel (Esc)', onclick: () => this.cancel() }, 'Cancel'),
-      h('button', { class: 'btn sm primary', title: 'Apply (Enter)', onclick: () => this.apply() }, '✓ Apply'));
-    $('#viewport').append(this.bar); makeFloatDraggable(this.bar, 'builderBarPos');
+    const toggle = (label: string, key: keyof BuilderOptions, title: string) => bar.btn(label, title, () => this.setOpts({ [key]: !this.opts[key] }), { on: !!o[key] });
+    const mode = (m: 'add' | 'remove', label: string, ic: string) => bar.act(ic, `${label}: what a plain drag does (Shift does the other)`, () => this.setOpts({ mode: m }), { on: o.mode === m });
+    const gap = bar.num({ title: this.changed ? 'The gap can only change before anything is built' : 'Close gaps up to this many px when finding the areas the shapes enclose', integer: true, min: 0, max: 100, width: 56, reset: 0, disabled: () => this.changed, get: () => this.opts.gap, set: (v, f) => { if (f && v !== this.opts.gap) { this.setOpts({ gap: v }); this.rebuild(); } } });
+    const swatch = h('button', { class: 'btn sm cb-btn', title: 'The fill included pieces get · ← → step through the project swatches · right-click: from the shapes', onclick: () => { const start = this.fill ?? this.paintCss(this.st!.ids[0]); pickColor(start.slice(), (c: number[]) => { this.fill = c.slice(); View.request(); }, () => ControlBar.rebuild()); } },
+      this.fill ? h('span', { class: 'cb-swatch', style: `background:${css(this.fill)}` }) : 'From shapes');
+    swatch.oncontextmenu = (e: Event) => { e.preventDefault(); this.fill = null; ControlBar.rebuild(); View.request(); };
+    return [
+      [mode('add', 'Add', 'plus'), mode('remove', 'Remove', 'minus')],
+      [bar.act('undo', 'Step back (Ctrl+Z)', () => { this.undo(); }, { disabled: !this.undoStack.length }), bar.act('redo', 'Step forward (Ctrl+Shift+Z)', () => { this.redo(); }, { disabled: !this.redoStack.length })],
+      [bar.word('Fill'), swatch, bar.word('Gap'), gap],
+      [toggle('Straight line', 'straight', 'A drag touches what the straight line from its start crosses'),
+        toggle('Chips', 'cursorSwatches', 'Show the fill and its neighbor swatches above the pointer'),
+        toggle('Keep originals', 'keepOriginals', 'Keep the selected shapes; the built ones go on top'),
+        toggle('Keep untouched', 'keepUntouched', 'Also build the pieces you never touched'),
+        toggle('Group', 'group', 'Put the built shapes into one group')],
+      [bar.btn('Cancel', 'Cancel (Esc)', () => this.cancel()), bar.btn('✓ Apply', 'Apply (Enter)', () => this.apply(), { primary: true })],
+    ];
   },
 };

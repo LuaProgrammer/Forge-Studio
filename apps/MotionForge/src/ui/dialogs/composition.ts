@@ -6,7 +6,7 @@ import { S, snapT } from '../../state/app-state';
 import { Dialog, frow } from '../components/dialog';
 import { numInput } from '../components/number-input';
 import { sizePair } from '../components/size-pair';
-import { presetMenu } from '../options-bar';
+import { presetMenu } from '../comp-actions';
 import { UI } from '../ui';
 
 

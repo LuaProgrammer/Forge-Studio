@@ -1,3 +1,4 @@
+import { scrollBar } from '../ui/components/scrollbar';
 import { BOX_SHAPES, boxAspect } from '../core/geometry/live-shapes';
 import { RADIAL_KINDS, askShapeSize, pointsFor } from '../tools/shape-size';
 import { setValue } from '../anim/keyframes';
@@ -12,12 +13,13 @@ import { evalLayer, getProp, isAnimated } from '../core/model/interp';
 import { evalProp } from '../core/model/motion';
 import { P, newLayer, setStatic } from '../core/model/project';
 import { SHAPE_KINDS } from '../core/model/schema';
-import { $, clamp, cx, deep, fmtNum, mkCanvas } from '../core/util';
+import { $, clamp, cx, deep, fmtNum, h, mkCanvas } from '../core/util';
+import { icon } from '../ui/icons';
 import { NONE, solid } from '../demos/demos';
 import { centerPath } from '../io/svg-import';
 import { drawBackdrop } from '../render/backdrop';
 import { drawLayerContent, renderComp, setSkipLayers } from '../render/draw';
-import { layerBounds, layerWorld, parentWorld } from '../render/geometry';
+import { layerBounds, layerShape, layerWorld, parentWorld } from '../render/geometry';
 import { hitLayer } from '../render/hit';
 import { Sheet } from '../sheet/sheet';
 import { S, frames, isSel, layerById, selLayer, selLayers, tf, topSelLayers } from '../state/app-state';
@@ -37,6 +39,11 @@ import { Grid } from './grid';
 import { Guides } from './guides';
 import { Onion } from './onion';
 import { shapeHandles } from './shape-handles';
+import { cornerDoubleTargets, cornerDragTo, cornerPress, cornerRelease, cornerSel, cornerTargets, cornerWidgets, cycleCornerStyle, drawCornerArc, drawWidgets, hitWidget, isDoubleClick, wkey } from './corner-widgets';
+import { beginTextWidth, drawTextWidth, hitTextWidth, moveTextWidth, pointText, releaseTextWidth, widthTarget } from '../tools/text-width';
+import { SAMPLE_TEXT } from '../tools/text-edit';
+import { drawArcKnots, dragArcKnot, hitArcKnot, isEllipse, pressArcKnot, releaseArcKnot } from './arc-knots';
+import { cornersDialog } from '../ui/dialogs/corners-dialog';
 import { Snap } from './snap';
 
 
@@ -64,6 +71,36 @@ export const View = {
     this.c.addEventListener('dblclick', e => this.dbl(e));
     this.c.addEventListener('wheel', e => this.wheel(e), { passive: false });
     this.c.addEventListener('contextmenu', e => this.ctxMenu(e));
+    this.initScrollbars();
+  },
+  /* ---------- scroll bars (VectorForge's canvas bars) ---------- */
+  sbars: null as null | { update: () => void }[],
+  initScrollbars() {
+    const part = (axis: 0 | 1) => scrollBar(axis ? 'v' : 'h', () => {
+      const e = this.scrollExtent(), v = e.view;
+      return axis ? { pos: v.y - e.y0, len: v.h, total: e.y1 - e.y0 } : { pos: v.x - e.x0, len: v.w, total: e.x1 - e.x0 };
+    }, d => { if (axis) S.panY -= d * S.zoom; else S.panX -= d * S.zoom; this.request(); }, () => 40 / S.zoom);
+    const h2 = part(0), v2 = part(1);
+    const corner = h('button', { class: 'cv-corner', tabindex: '-1', title: 'Fit the composition in the view', html: icon('fit', 10), onclick: () => this.fit() });
+    $('#viewport').append(h2.el, v2.el, corner);
+    this.sbars = [h2, v2];
+  },
+  /** What the bars span (composition units): the frame, the layers and what is in view, with half a view to spare. */
+  scrollExtent() {
+    const view = { x: -S.panX / S.zoom, y: -S.panY / S.zoom, w: this.vw / S.zoom, h: this.vh / S.zoom };
+    let x0 = Math.min(0, view.x), y0 = Math.min(0, view.y), x1 = Math.max(P.w, view.x + view.w), y1 = Math.max(P.h, view.y + view.h);
+    for (const L of P.layers) {
+      if (L.type === 'null' || !L.visible) continue;
+      try {
+        const ev = evalLayer(L, S.t), m = layerWorld(L, S.t, ev), b = layerBounds(L, ev);
+        for (const [px, py] of [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]]) {
+          const q = m.transformPoint(new DOMPoint(px, py));
+          if (!Number.isFinite(q.x + q.y)) continue;
+          x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y);
+        }
+      } catch { /* a layer with nothing to measure */ }
+    }
+    return { x0: x0 - view.w / 2, y0: y0 - view.h / 2, x1: x1 + view.w / 2, y1: y1 + view.h / 2, view };
   },
   /** As in VectorForge: the wheel scrolls, Ctrl+wheel (or a trackpad pinch) zooms, Shift+wheel scrolls sideways. */
   wheel(e: WheelEvent) {
@@ -92,6 +129,7 @@ export const View = {
   base() { const d = this.dpr; return new DOMMatrix([d * S.zoom, 0, 0, d * S.zoom, d * S.panX, d * S.panY]); },
   draw() {
     const x = this.x, d = this.dpr; if (!x || S.mode !== 'animate') return;
+    if (this.sbars) for (const b of this.sbars) b.update();
     x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
     x.fillStyle = cssVar('paste') || '#282828'; x.fillRect(0, 0, this.c.width, this.c.height);
     const [x0, y0] = this.c2s(0, 0), W = P.w * S.zoom, H = P.h * S.zoom;
@@ -140,7 +178,7 @@ export const View = {
       x.strokeStyle = acc; x.lineWidth = 1; x.globalAlpha = .55;
       for (const SL of sels) { const q = this.layerScreenQuad(SL, evalLayer(SL, S.t)); x.beginPath(); q.forEach((p, i) => i ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1])); x.closePath(); x.stroke(); }
       x.globalAlpha = 1; const b = this.groupBox();
-      if (b && S.tool === 'select') { const q = this.groupCorners(b); x.setLineDash([5, 3]); x.beginPath(); q.forEach((p, i) => i ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1])); x.closePath(); x.stroke(); x.setLineDash([]); this.drawHandles(x, q); const c = this.c2s(b.x + b.w / 2, b.y + b.h / 2); x.beginPath(); x.moveTo(c[0] - 5, c[1]); x.lineTo(c[0] + 5, c[1]); x.moveTo(c[0], c[1] - 5); x.lineTo(c[0], c[1] + 5); x.stroke(); }
+      if (b && S.tool === 'select') { const q = this.groupCorners(b); x.setLineDash([5, 3]); x.beginPath(); q.forEach((p, i) => i ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1])); x.closePath(); x.stroke(); x.setLineDash([]); if (this.rotating()) this.drawRotateHandles(x, q, acc); else this.drawHandles(x, q); const c = this.c2s(b.x + b.w / 2, b.y + b.h / 2); x.beginPath(); x.moveTo(c[0] - 5, c[1]); x.lineTo(c[0] + 5, c[1]); x.moveTo(c[0], c[1] - 5); x.lineTo(c[0], c[1] + 5); x.stroke(); }
     }
     const L = sels.length === 1 ? selLayer() : null;
     if (L && !editing) {
@@ -156,37 +194,133 @@ export const View = {
       if (!nodeMode && !(S.tool === 'pen' && S.pen)) {
         const q = this.layerScreenQuad(L, ev);
         x.strokeStyle = acc; x.lineWidth = 1; x.beginPath(); q.forEach((p, i) => i ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1])); x.closePath(); x.stroke();
-        if (S.tool === 'select' && L.type !== 'null') {
+        if (S.tool === 'select' && L.type !== 'null' && this.rotating()) this.drawRotateHandles(x, q, acc);
+        else if (S.tool === 'select' && L.type !== 'null') {
           this.drawHandles(x, q);
           const T = this.T(M);
-          for (const hd of shapeHandles(L, ev)) { const s = T(hd.pos[0], hd.pos[1]); x.fillStyle = hd.round ? '#fff' : acc; x.strokeStyle = hd.round ? acc : '#fff'; x.lineWidth = 1.5; x.beginPath(); if (hd.round) x.arc(s[0], s[1], 4.5, 0, 7); else { x.moveTo(s[0], s[1] - 5.5); x.lineTo(s[0] + 5.5, s[1]); x.lineTo(s[0], s[1] + 5.5); x.lineTo(s[0] - 5.5, s[1]); x.closePath(); } x.fill(); x.stroke(); }
+          for (const hd of shapeHandles(L, ev)) { const s = T(hd.pos[0], hd.pos[1]); x.fillStyle = acc; x.strokeStyle = '#fff'; x.lineWidth = 1.5; x.beginPath(); x.moveTo(s[0], s[1] - 5.5); x.lineTo(s[0] + 5.5, s[1]); x.lineTo(s[0], s[1] + 5.5); x.lineTo(s[0] - 5.5, s[1]); x.closePath(); x.fill(); x.stroke(); }
         }
       }
       // anchor
       const a = this.T(M)(ev.anchor[0], ev.anchor[1]);
-      if (!nodeMode && S.tool !== 'gradient' && !(S.tool === 'pen' && S.pen)) {
+      if (this.rotating()) this.drawRotationCenter(x, a, acc);
+      else if (!nodeMode && S.tool !== 'gradient' && !(S.tool === 'pen' && S.pen)) {
         x.strokeStyle = '#000'; x.lineWidth = 3; x.beginPath(); x.arc(a[0], a[1], 4, 0, 7); x.moveTo(a[0] - 8, a[1]); x.lineTo(a[0] + 8, a[1]); x.moveTo(a[0], a[1] - 8); x.lineTo(a[0], a[1] + 8); x.stroke();
         x.strokeStyle = '#fff'; x.lineWidth = 1; x.beginPath(); x.arc(a[0], a[1], 4, 0, 7); x.moveTo(a[0] - 8, a[1]); x.lineTo(a[0] + 8, a[1]); x.moveTo(a[0], a[1] - 8); x.lineTo(a[0], a[1] + 8); x.stroke();
       }
       if (nodeMode && L.type === 'path') Nodes.draw(x, L, ev, acc);
+      // A live shape being node-edited keeps its settings: show its outline, corner widgets and ellipse knots.
+      if (nodeMode && L.type === 'shape') {
+        const T = this.T(M);
+        x.strokeStyle = acc; x.lineWidth = 1.2;
+        for (const sp of layerShape(L, ev) || []) {
+          const p = sp.p, n = p.length; if (!n) continue;
+          x.beginPath(); const s0 = T(p[0][0], p[0][1]); x.moveTo(s0[0], s0[1]);
+          for (let i = 0; i < (sp.c ? n : n - 1); i++) { const a = p[i], b = p[(i + 1) % n], c1 = T(a[0] + a[4], a[1] + a[5]), c2 = T(b[0] + b[2], b[1] + b[3]), e = T(b[0], b[1]); x.bezierCurveTo(c1[0], c1[1], c2[0], c2[1], e[0], e[1]); }
+          if (sp.c) x.closePath(); x.stroke();
+        }
+      }
     }
+    const ws = this.widgets();
+    if (ws.length) { const d = this.drag?.type === 'corner' ? this.drag.cd : null; if (d?.moved) drawCornerArc(x, d.w, d.r); drawWidgets(x, ws, d?.moved ? d.w : null); }
+    const kl = this.knotLayer();
+    if (kl) drawArcKnots(x, kl, this.drag?.type === 'arc' ? this.drag.ad.which : this.knotHover);
     this.drawPen(x, acc);
     if (this.drag && this.drag.type === 'shape') {
       const r = this.drag.rect; if (r && r.w > 0.5 && r.h > 0.5) { try { const G = this.shapeFromRect(r, S.shapeKind, this.drag.extra); x.save(); x.setTransform(this.base()); x.globalAlpha = 0.9; drawLayerContent(x, G, evalLayer(G, S.t), S.t); x.restore(); } catch (err) { } const a = this.c2s(r.x, r.y), b = this.c2s(r.x + r.w, r.y + r.h); x.strokeStyle = acc; x.setLineDash([4, 3]); x.strokeRect(a[0], a[1], b[0] - a[0], b[1] - a[1]); x.setLineDash([]); }
     }
     if (this.drag && (this.drag.type === 'marquee' || this.drag.type === 'lmarquee') && this.drag.r) { const r = this.drag.r; x.fillStyle = 'rgba(123,97,255,.12)'; x.strokeStyle = acc; x.setLineDash([3, 3]); x.fillRect(r.x, r.y, r.w, r.h); x.strokeRect(r.x + .5, r.y + .5, r.w, r.h); x.setLineDash([]); }
+    if (this.drag?.type === 'textbox' && this.drag.boxed) { const a = this.c2s(this.drag.c0[0], this.drag.c0[1]), b = this.c2s(this.drag.c1[0], this.drag.c1[1]); x.strokeStyle = acc; x.lineWidth = 1; x.setLineDash([4, 3]); x.strokeRect(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])); x.setLineDash([]); }
+    drawTextWidth(x, this.drag?.type === 'textwidth' || (!!this.mouse && !!hitTextWidth(this.mouse.sx, this.mouse.sy)));
     Snap.drawInd(x);
     Measure.draw(x);
     if (Tools[S.tool] && Tools[S.tool].overlay && S.tool !== 'builder') Tools[S.tool].overlay(x, acc);
     // value tooltip while dragging a handle
     if (this.drag && this.drag.tip && this.mouse) { const t = this.drag.tip(); x.font = '11px system-ui'; const w = x.measureText(t).width + 12; x.fillStyle = 'rgba(0,0,0,.75)'; x.fillRect(this.mouse.sx + 14, this.mouse.sy + 14, w, 20); x.fillStyle = '#fff'; x.fillText(t, this.mouse.sx + 20, this.mouse.sy + 28); }
   },
+  /* ---------- live corners and ellipse knots (VectorForge's) ---------- */
+  knotHover: null as any,
+  /** The one selected layer the on-canvas editors work on. */
+  editLayer() { return !S.textEdit && !S.pen && selLayers().length === 1 ? selLayer() : null; },
+  /** Corner widgets: the Select tool on live shapes; the Node tool on the shape or path being edited. */
+  widgets() {
+    const L = this.editLayer();
+    if (!L) return [];
+    if (S.tool === 'select') return L.type === 'shape' && !this.rotating() ? cornerWidgets(L) : [];
+    if (S.tool !== 'node' || S.nodeEdit !== L.id) return [];
+    const all = cornerWidgets(L);
+    // A path with very many corners shows only those of the selected nodes.
+    return all.length > 80 && S.selVerts.size ? cornerWidgets(L, S.selVerts) : all;
+  },
+  /** Inkscape's ellipse knots show in the Ellipse tool and the Node tool, as in VectorForge. */
+  knotLayer() {
+    const L = this.editLayer();
+    if (!L || !isEllipse(L)) return null;
+    return (S.tool === 'shape' && S.shapeKind === 'ellipse') || (S.tool === 'node' && S.nodeEdit === L.id) ? L : null;
+  },
+  /** A press on a corner widget or an ellipse knot. True when it was one. */
+  liveDown(e, p) {
+    const kl = this.knotLayer(), knot = kl && hitArcKnot(kl, p.sx, p.sy);
+    if (knot) {
+      const ad = pressArcKnot(kl, knot, p.c, e.shiftKey);
+      if (ad) this.drag = { type: 'arc', ad, tip: () => this.drag?.text || '' }; else { UI.live(); this.request(); }
+      return true;
+    }
+    const all = this.widgets(), w = hitWidget(all, p.sx, p.sy);
+    if (!w) return false;
+    // Picked corners that are no longer on screen don't count.
+    const shown = new Set(all.map(wkey)); for (const k of cornerSel) if (!shown.has(k)) cornerSel.delete(k);
+    const L = selLayer();
+    if (e.ctrlKey || e.metaKey) { toast(`Corners: ${cycleCornerStyle(L, cornerTargets(all))} · Ctrl+click again for the next style`); UI.refreshAll(); this.request(); return true; }
+    if (isDoubleClick(w, p.sx, p.sy)) { cornersDialog(L, cornerDoubleTargets(w, all)); this.request(); return true; }
+    const cd = cornerPress(L, w, all, e.shiftKey);
+    if (cd) this.drag = { type: 'corner', cd, tip: () => `Radius: ${fmtNum(cd.r, 1)}` };
+    this.request();
+    return true;
+  },
+  /* ---------- Inkscape's two handle sets (VectorForge's Select tool) ---------- */
+  /** The selection whose handles are the rotate ones: clicking a selected layer again switches between the two. */
+  rotKey: '',
+  selKey() { return selLayers().map((l) => l.id).join(','); },
+  rotating() { return S.tool === 'select' && !!this.rotKey && this.rotKey === this.selKey(); },
+  /** A curved double arrow around a corner (`out`: the direction away from the center). */
+  rotateArrow(x, p, out: number, acc: string) {
+    const R = 8.5, w = 1.6, A = 0.85, cx = -R + 1.5;
+    x.save(); x.translate(p[0], p[1]); x.rotate(out); x.translate(5, 0);
+    x.beginPath(); x.arc(cx, 0, R + w, -A, A); x.arc(cx, 0, R - w, A, -A, true); x.closePath();
+    for (const sg of [-1, 1]) {
+      const a = A * sg, ex = cx + R * Math.cos(a), ey = R * Math.sin(a), tx = -Math.sin(a) * sg, ty = Math.cos(a) * sg, nx = Math.cos(a), ny = Math.sin(a);
+      x.moveTo(ex + tx * 5.5, ey + ty * 5.5); x.lineTo(ex + nx * 4.2 - tx * 0.5, ey + ny * 4.2 - ty * 0.5); x.lineTo(ex - nx * 4.2 - tx * 0.5, ey - ny * 4.2 - ty * 0.5); x.closePath();
+    }
+    x.strokeStyle = acc; x.lineWidth = 2; x.stroke(); x.fillStyle = '#fff'; x.fill();
+    x.restore();
+  },
+  drawRotateHandles(x, q, acc) {
+    const cx = (q[0][0] + q[2][0]) / 2, cy = (q[0][1] + q[2][1]) / 2;
+    for (const p of q) this.rotateArrow(x, p, Math.atan2(p[1] - cy, p[0] - cx), acc);
+  },
+  /** The rotation center (the layer's anchor): a ring with four ticks, drawn while the rotate handles show. */
+  drawRotationCenter(x, a, acc) {
+    x.save();
+    for (const [color, width] of [['#fff', 3.4], [acc, 1.4]] as const) {
+      x.strokeStyle = color; x.lineWidth = width;
+      x.beginPath(); x.arc(a[0], a[1], 4.6, 0, Math.PI * 2);
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { x.moveTo(a[0] + dx * 4.6, a[1] + dy * 4.6); x.lineTo(a[0] + dx * 9, a[1] + dy * 9); }
+      x.stroke();
+    }
+    x.restore();
+  },
   /* ---------- hit helpers ---------- */
   hitTransform(L, e) {
     const ev = evalLayer(L, S.t), q = this.layerScreenQuad(L, ev), M = layerWorld(L, S.t, ev), a = this.T(M)(ev.anchor[0], ev.anchor[1]);
     const T = this.T(M);
-    const hs = shapeHandles(L, ev); for (let i = 0; i < hs.length; i++) { const s = T(hs[i].pos[0], hs[i].pos[1]); if (Math.hypot(s[0] - e.sx, s[1] - e.sy) < 7) return { type: 'shapeHandle', h: hs[i], i }; }
-    const h8 = this.handles8(q); for (let i = 0; i < 8; i++) { const d = Math.hypot(h8[i][0] - e.sx, h8[i][1] - e.sy); if (d < 7) return { type: 'scale', i }; }
+    // The rotate handles: the corners turn the layer, the ◎ moves its center.
+    if (this.rotating()) {
+      if (Math.hypot(a[0] - e.sx, a[1] - e.sy) <= 9) return { type: 'pivot' };
+      for (let i = 0; i < 4; i++) if (Math.hypot(q[i][0] - e.sx, q[i][1] - e.sy) < 14) return { type: 'rotate', i };
+    }
+    const hs = this.rotating() ? [] : shapeHandles(L, ev); for (let i = 0; i < hs.length; i++) { const s = T(hs[i].pos[0], hs[i].pos[1]); if (Math.hypot(s[0] - e.sx, s[1] - e.sy) < 7) return { type: 'shapeHandle', h: hs[i], i }; }
+    const h8 = this.rotating() ? [] : this.handles8(q); for (let i = 0; i < h8.length; i++) { const d = Math.hypot(h8[i][0] - e.sx, h8[i][1] - e.sy); if (d < 7) return { type: 'scale', i }; }
     for (let i = 0; i < 4; i++) { const d = Math.hypot(q[i][0] - e.sx, q[i][1] - e.sy); const out = Math.hypot(q[i][0] - a[0], q[i][1] - a[1]) < Math.hypot(e.sx - a[0], e.sy - a[1]); if (d < 22 && out) return { type: 'rotate', i }; }
     return null;
   },
@@ -209,7 +343,8 @@ export const View = {
   groupCorners(b) { return [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]].map(p => this.c2s(p[0], p[1])); },
   hitGroup(e) {
     const b = this.groupBox(); if (!b) return null; const q = this.groupCorners(b), c = this.c2s(b.x + b.w / 2, b.y + b.h / 2);
-    const h8 = this.handles8(q); for (let i = 0; i < 8; i++) if (Math.hypot(h8[i][0] - e.sx, h8[i][1] - e.sy) < 7) return { type: 'scale', i };
+    if (this.rotating()) { for (let i = 0; i < 4; i++) if (Math.hypot(q[i][0] - e.sx, q[i][1] - e.sy) < 14) return { type: 'rotate', i }; }
+    const h8 = this.rotating() ? [] : this.handles8(q); for (let i = 0; i < h8.length; i++) if (Math.hypot(h8[i][0] - e.sx, h8[i][1] - e.sy) < 7) return { type: 'scale', i };
     for (let i = 0; i < 4; i++) { const d = Math.hypot(q[i][0] - e.sx, q[i][1] - e.sy), out = Math.hypot(q[i][0] - c[0], q[i][1] - c[1]) < Math.hypot(e.sx - c[0], e.sy - c[1]); if (d < 22 && out) return { type: 'rotate', i }; }
     return null;
   },
@@ -220,6 +355,17 @@ export const View = {
   /* ---------- pointer ---------- */
   down(e) {
     Menu.close();
+    // The text width handle works while typing too, without ending it.
+    if (e.button === 0 && !Keys.space) {
+      const p0 = this.evt(e), TL = hitTextWidth(p0.sx, p0.sy);
+      if (TL) {
+        e.preventDefault(); this.c.setPointerCapture(e.pointerId);
+        if (e.altKey && TL.boxWidth) { pointText(TL); TextEdit.position(); UI.live(); this.request(); return; }
+        const wd = beginTextWidth(TL);
+        this.drag = { type: 'textwidth', wd, tip: () => `${fmtNum(TL.boxWidth || 0, 0)} wide` };
+        return;
+      }
+    }
     if (S.textEdit) { TextEdit.finish(); }
     const ae = document.activeElement as HTMLElement | null; if (ae && ae !== document.body && ae.blur) ae.blur();
     const p = this.evt(e); this.c.setPointerCapture(e.pointerId);
@@ -230,6 +376,7 @@ export const View = {
     if (Pick.active) { const hit = hitLayer(p.c, S.t, this.hitCtx); if (hit) Pick.choose(hit); else toast('Click on a layer (or its row in the timeline)'); return; }
     if (Guides.down(e, p)) return;
     const tool = S.tool, L = selLayer();
+    if ((tool === 'select' || tool === 'node' || tool === 'shape') && this.liveDown(e, p)) return;
     if (Tools[tool]) return Tools[tool].down(e, p);
     if (tool === 'pen') return this.penDown(e, p);
     if (tool === 'node') return Nodes.down(e, p);
@@ -243,6 +390,7 @@ export const View = {
     } else if (L && !L.locked) {
       const hh = this.hitTransform(L, p);
       if (hh) {
+        if (hh.type === 'pivot') { Tools.anchor.start(L, e, p); return; }
         const ev = evalLayer(L, S.t);
         if (hh.type === 'shapeHandle') { this.drag = { type: 'shapeHandle', L, h: hh.h, tip: () => `${hh.h.label}${hh.h.round && Keys.alt ? ' (all corners)' : ''}: ${fmtNum(hh.h.get(), 1)}` }; return; }
         this.drag = { type: hh.type, L, c0: p.c, hi: hh.i, ev0: deep(ev), world0: layerWorld(L, S.t, ev), b: layerBounds(L, ev) }; return;
@@ -252,10 +400,12 @@ export const View = {
     const leaf = hitLayer(p.c, S.t, this.hitCtx);
     let hit = e.altKey && leaf ? leaf : selectTarget(leaf);
     if (hit) {
+      // A click (no drag) on what is already selected switches between the scale and the rotate handles.
+      const toggle = isSel(hit.id) && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey;
       if (e.shiftKey) { toggleSelect(hit.id); if (!isSel(hit.id)) return; }
       else if (!isSel(hit.id)) selectLayer(hit.id);
       else if (S.sel !== hit.id) { S.sel = hit.id; UI.refreshProps(); }
-      this.drag = { type: 'move', L: hit, c0: p.c, anchor0: anchorWorld(hit), items: this.moveItems(), moved: false };
+      this.drag = { type: 'move', L: hit, c0: p.c, anchor0: anchorWorld(hit), items: this.moveItems(), moved: false, toggle };
     } else {
       const add = e.shiftKey || e.ctrlKey || e.metaKey;
       if (!add) selectLayer(null);
@@ -275,7 +425,7 @@ export const View = {
         const L = selLayer(), many = selLayers().length > 1;
         const rc = i => i < 4 ? (i % 2 ? 'nesw-resize' : 'nwse-resize') : (i % 2 ? 'ew-resize' : 'ns-resize');
         if (many) { const gh = this.hitGroup(p); if (gh) cur = gh.type === 'scale' ? rc(gh.i) : 'alias'; }
-        else if (L) { const hh = this.hitTransform(L, p); if (hh) cur = hh.type === 'scale' ? rc(hh.i) : hh.type === 'rotate' ? 'alias' : 'pointer'; }
+        else if (L) { const hh = this.hitTransform(L, p); if (hh) cur = hh.type === 'scale' ? rc(hh.i) : hh.type === 'rotate' ? 'alias' : hh.type === 'pivot' ? 'move' : 'pointer'; }
         const hv = selectTarget(hitLayer(p.c, S.t, this.hitCtx)); const id = hv ? hv.id : null;
         if (id !== this.hover) { this.hover = id; this.request(); }
         if (cur === 'default' && hv) cur = 'move';
@@ -283,6 +433,10 @@ export const View = {
       else if (Tools[S.tool]) cur = Tools[S.tool].cursor(p);
       if (S.tool === 'builder') Builder.move(e, p, false);
       else cur = S.tool === 'hand' || Keys.space ? 'grab' : 'crosshair';
+      const kl = this.knotLayer(), knot = kl ? hitArcKnot(kl, p.sx, p.sy) : null;
+      if (knot !== this.knotHover) { this.knotHover = knot; this.request(); }
+      if (knot || ((S.tool === 'select' || S.tool === 'node') && hitWidget(this.widgets(), p.sx, p.sy))) cur = 'pointer';
+      if (widthTarget()) { if (hitTextWidth(p.sx, p.sy)) cur = 'ew-resize'; this.request(); }
       this.c.style.cursor = cur;
       if (S.pen) { const c = this.penPoint(p, e); p.snapped = this.c2s(c[0], c[1]); p.closing = this.penCloseHit(p); if (p.closing) { Snap.clear(); this.c.style.cursor = 'pointer'; } this.hoverSnap = true; this.request(); }
       else if (['shape', 'line', 'pen', 'text'].includes(S.tool) && Prefs.snap) { this.hoverSnap = true; Snap.point(p.c, e); this.request(); } else if (this.hoverSnap) { this.hoverSnap = false; Snap.clear(); this.request(); }
@@ -318,6 +472,10 @@ export const View = {
       UI.live(); return;
     }
     if (D.type === 'shapeHandle') { D.h.drag(this.toLocal(D.L, p.c), e); UI.live(); return; }
+    if (D.type === 'corner') { cornerDragTo(D.cd, p.c); UI.live(); return; }
+    if (D.type === 'textwidth') { moveTextWidth(D.wd, p.c, e.shiftKey); TextEdit.position(); UI.live(); return; }
+    if (D.type === 'textbox') { D.c1 = Snap.point(p.c, e); D.boxed = D.boxed || Math.hypot(p.sx - D.sx, p.sy - D.sy) > 6; this.request(); return; }
+    if (D.type === 'arc') { D.text = dragArcKnot(D.ad, p.c, { ctrl: e.ctrlKey || e.metaKey, alt: e.altKey }); UI.live(); return; }
     if (D.type === 'scale' || D.type === 'rotate') {
       const ev = D.ev0, aw = D.world0.transformPoint(new DOMPoint(ev.anchor[0], ev.anchor[1])), pos = [aw.x, aw.y];
       if (D.type === 'rotate') {
@@ -364,9 +522,18 @@ export const View = {
     if (D.tool) { Tools[D.tool].up(e, this.mouse || this.evt(e), D); UI.live(); this.request(); return; }
     if (D.type === 'guide') { Guides.up(D); return; }
     if (D.type === 'move' && D.moved) commit('Move');
+    else if (D.type === 'move' && D.toggle) this.rotKey = this.rotating() ? '' : this.selKey();
     else if (D.type === 'scale') commit('Scale');
     else if (D.type === 'rotate') commit('Rotate');
     else if (D.type === 'shapeHandle') commit(D.h.label);
+    else if (D.type === 'corner') cornerRelease(D.cd);
+    else if (D.type === 'textwidth') releaseTextWidth(D.wd);
+    else if (D.type === 'textbox') {
+      const { c0, c1, boxed } = D;
+      if (boxed) this.makeText([(c0[0] + c1[0]) / 2, (c0[1] + c1[1]) / 2], { w: Math.abs(c1[0] - c0[0]), h: Math.abs(c1[1] - c0[1]) });
+      else this.makeText(c0, null);
+    }
+    else if (D.type === 'arc') releaseArcKnot(D.ad);
     else if (D.type === 'grotate') commit('Rotate'); else if (D.type === 'gscale') commit('Scale');
     else if (D.type === 'lmarquee') {
       const r = D.r; if (r && r.w > 3 && r.h > 3) {
@@ -387,6 +554,9 @@ export const View = {
   },
   dbl(e) {
     const p = this.evt(e);
+    // A double-click on a corner widget or knot is theirs (the Corners window opens on the second press).
+    if (hitWidget(this.widgets(), p.sx, p.sy)) return;
+    const kl = this.knotLayer(); if (kl && hitArcKnot(kl, p.sx, p.sy)) return;
     if (S.tool === 'select') {
       const leaf = hitLayer(p.c, S.t, this.hitCtx), cur = selLayer();
       // double-click goes one level into a group
@@ -459,12 +629,25 @@ export const View = {
     if (kind === 'spiral') { setStatic(L, 'outer', R); setStatic(L, 'inner', 0); setStatic(L, 'fill', deep(NONE)); setStatic(L, 'stroke', solid('#ffffff')); setStatic(L, 'strokeWidth', Math.max(2, Math.round(R / 14))); }
     return L;
   },
-  textDown(p, forceNew) {
-    const hit = forceNew ? null : hitLayer(p.c, S.t, this.hitCtx);
+  /**
+   * The Type tool, as in VectorForge: click for point text (lines break where you press Enter), drag for a text box
+   * (lines also wrap at its width), click a text to edit it. New text says “Sample Text”, selected, so typing
+   * replaces it. `forceNew` (Layer › New › Text) puts one in the middle of the composition.
+   */
+  textDown(p, forceNew?: boolean) {
+    if (forceNew) { this.makeText(p.c, null, true); return; }
+    const hit = hitLayer(p.c, S.t, this.hitCtx);
     if (hit && hit.type === 'text') { selectLayer(hit.id); TextEdit.start(hit); return; }
-    const L = newLayer('text', { name: 'Text', text: '', font: 'system-ui, sans-serif', weight: 700, align: 'center' });
-    setStatic(L, 'position', [Math.round(p.c[0]), Math.round(p.c[1])]); setStatic(L, 'fill', solid('#ffffff'));
-    setStatic(L, 'fontSize', Math.max(8, Math.round(Math.min(P.w, P.h) / 6)));
+    const c0 = Snap.point(p.c, {});
+    this.drag = { type: 'textbox', c0, c1: c0, sx: p.sx, sy: p.sy, boxed: false, tip: () => this.drag?.boxed ? `${fmtNum(Math.abs(this.drag.c1[0] - c0[0]), 0)} wide` : '' };
+  },
+  makeText(c: number[], box: { w: number; h: number } | null, centered = false) {
+    const size = Math.max(8, Math.round(Math.min(P.w, P.h) / 8));
+    // Point text starts at the click (VectorForge); Layer › New › Text is centered.
+    const L = newLayer('text', { name: 'Text', text: SAMPLE_TEXT, font: 'system-ui, sans-serif', weight: 700, align: box || !centered ? 'left' : 'center', flow: 'down' });
+    if (box) { L.boxWidth = Math.round(Math.max(size, box.w)); L.boxHeight = Math.round(Math.max(size * 1.2, box.h)); }
+    setStatic(L, 'position', [Math.round(c[0] * 100) / 100, Math.round(c[1] * 100) / 100]); setStatic(L, 'fill', solid('#ffffff'));
+    setStatic(L, 'fontSize', size);
     addLayer(L); TextEdit.start(L, true);
   },
   /**

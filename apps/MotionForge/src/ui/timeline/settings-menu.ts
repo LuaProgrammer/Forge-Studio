@@ -6,7 +6,7 @@ import { RES_PRESETS } from '../../core/presets';
 import { snapT, S } from '../../state/app-state';
 import { Menu } from '../components/menu';
 import { promptBox } from '../components/dialog';
-import { setCompSize } from '../options-bar';
+import { setCompSize } from '../comp-actions';
 import { UI } from '../ui';
 import { Timeline } from './timeline';
 
@@ -26,6 +26,7 @@ export function timelineSettingsMenu(btn: HTMLElement) {
     { label: 'Size', sub: RES_PRESETS.map((p) => (p === '-' ? '-' : { label: `${p[0]} × ${p[1]}${p[2] ? '  · ' + p[2] : ''}`, checked: () => P.w === p[0] && P.h === p[1], run: () => setCompSize(p[0], p[1]) })) },
     { label: 'Frame rate', sub: FPS.map((v) => ({ label: v + ' fps', checked: () => P.fps === v, run: () => setFps(v) })) },
     { label: 'Length in frames…', run: () => void askLength() },
+    'comp.background',
     'comp.transparent',
     { header: 'Playback' },
     { label: 'Loop playback', checked: () => S.loop, run: () => { S.loop = !S.loop; Timeline.bar(); } },

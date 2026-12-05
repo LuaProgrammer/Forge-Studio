@@ -320,7 +320,11 @@ input.inp.num:hover { border-color: var(--vf-line-2); }
 input.inp.num:focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent-soft); }
 .dd { flex: none; max-width: 100%; min-width: 70px; }
 .prow .pv .dd { flex: 1; }
-::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-thumb { background: var(--line); border-radius: 5px; border: 2px solid var(--panel); }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-corner { background: transparent; }
+
+/* the font box and its list */
+.font-field { display: flex; align-items: center; gap: 3px; min-width: 0; flex: 1 1 0; }
+.font-reload { flex: none; }
+.font-reload.busy svg { animation: font-spin .8s linear infinite; }
+@keyframes font-spin { to { transform: rotate(360deg); } }
+.font-list { max-width: 340px; }
+.font-list .dd-font { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

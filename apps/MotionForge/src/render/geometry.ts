@@ -1,8 +1,9 @@
+import { cssFont } from '../core/css-font';
 import { cornerStyleIndex, expandCorners } from '../core/geometry/corners';
 import { V, subsBounds } from '../core/geometry/path';
 import { BOX_SHAPES, boxParams, roundable } from '../core/geometry/live-shapes';
-import { KAPPA, ellipsePath, polyPoints, starPoints, wavePath } from '../core/geometry/shape-gen';
-import { evalLayer } from '../core/model/interp';
+import { KAPPA, ellipseArc, ellipsePath, polyPoints, starPoints, wavePath } from '../core/geometry/shape-gen';
+import { evalLayer, isAnimated } from '../core/model/interp';
 import { Assets, P } from '../core/model/project';
 import { KIND_PROPS } from '../core/model/schema';
 import { clamp, cx, deep, lerp, mkCanvas, uid } from '../core/util';
@@ -36,12 +37,21 @@ export function cornerBase(L, ev, i) { return L.kind === 'rect' || roundable(L.k
 export function cornerRadius(L, ev, i) { const c = ev.cornerR; return c && c.length === cornerCount(L, ev) && c[i] != null ? c[i] : cornerBase(L, ev, i); }
 /* smooth path through points (Catmull-Rom → cubic) */
 export function catmull(pts) { const n = pts.length; return pts.map((q, i) => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)]; const tx = (b[0] - a[0]) / 6, ty = (b[1] - a[1]) / 6; return V(q[0], q[1], i ? -tx : 0, i ? -ty : 0, i < n - 1 ? tx : 0, i < n - 1 ? ty : 0); }); }
+/** The degrees an ellipse covers: 360 = whole. Equal angles are a whole ellipse, unless they are animated (then it is
+    the empty end of a sweep, such as a pie growing from nothing). */
+export function arcSweep(L, ev) {
+  const d = (ev.arcEnd || 0) - (ev.arcStart || 0);
+  if (Math.abs(d) < 1e-6) return isAnimated(L, 'arcStart') || isAnimated(L, 'arcEnd') ? 0 : 360;
+  const m = ((d % 360) + 360) % 360;
+  return m < 1e-6 || m > 360 - 1e-6 ? 360 : m;
+}
+/** Corner i's style (a number for v[7]): its own, else the layer's. */
+export function cornerStyleAt(L, i: number) { return cornerStyleIndex(L.cornerStyles?.[i] ?? L.cornerStyle); }
 export function shapeNodes(L, ev) {
-  const cs = cornerStyleIndex(L.cornerStyle);
-  const R = (pts, rf) => ({ c: true, p: pts.map((q, i) => { const v = V(q[0], q[1]); v[6] = rf(i); if (cs) v[7] = cs; return v; }) });
+  const R = (pts, rf) => ({ c: true, p: pts.map((q, i) => { const v = V(q[0], q[1]); v[6] = rf(i); const cs = cornerStyleAt(L, i); if (cs) v[7] = cs; return v; }) });
   switch (L.kind) {
     case 'rect': { const w = ev.size[0] / 2, hh = ev.size[1] / 2; return [R([[-w, -hh], [w, -hh], [w, hh], [-w, hh]], i => Math.max(0, Math.min(cornerRadius(L, ev, i), w, hh)))]; }
-    case 'ellipse': return [ellipsePath(ev.size[0], ev.size[1])];
+    case 'ellipse': { const sweep = arcSweep(L, ev); return [sweep === 360 ? ellipsePath(ev.size[0], ev.size[1]) : ellipseArc(ev.size[0], ev.size[1], ev.arcStart || 0, sweep, L.arcType || 'slice')]; }
     case 'polygon': return [R(polyPoints(Math.max(3, Math.round(ev.points)), ev.outer), i => cornerRadius(L, ev, i))];
     case 'star': return [R(starPoints(Math.max(3, Math.round(ev.points)), ev.outer, ev.inner), i => cornerRadius(L, ev, i))];
     case 'burst': { const n = Math.max(2, Math.round(ev.rays)), hw = clamp(ev.rayWidth, 1, 100) / 100 * Math.PI / n, out: any[] = []; for (let i = 0; i < n; i++) { const a = -Math.PI / 2 + i * 2 * Math.PI / n, P = (r, an) => V(Math.cos(an) * r, Math.sin(an) * r); const inr = ev.inner > 0.01 ? [P(ev.inner, a + hw), P(ev.inner, a - hw)] : [V(0, 0)], tip = L.rayTip || 'flat';
@@ -53,10 +63,10 @@ export function shapeNodes(L, ev) {
     case 'spiral': { const turns = Math.max(0.1, ev.turns), tot = turns * 2 * Math.PI, n = Math.max(8, Math.ceil(turns * 24)), pts: any[] = []; for (let i = 0; i <= n; i++) { const a = i / n * tot, r = lerp(ev.inner, ev.outer, i / n); pts.push([Math.cos(a - Math.PI / 2) * r, Math.sin(a - Math.PI / 2) * r]); } return [{ c: false, p: catmull(pts) }]; }
     case 'wave': return [wavePath(ev.width, ev.amplitude, ev.wavelength, ev.phase, ev.depth)];
   }
-  return BOX_SHAPES[L.kind] ? boxShapeNodes(L, ev, cs) : [];
+  return BOX_SHAPES[L.kind] ? boxShapeNodes(L, ev) : [];
 }
 /** A box shape's outline, centered on the layer's origin; its rounded corners take the layer's corner radii. */
-function boxShapeNodes(L, ev, cs: number) {
+function boxShapeNodes(L, ev) {
   const w = Math.max(0.01, ev.size[0]), hh = Math.max(0.01, ev.size[1]), p = boxParams(L.kind, ev);
   // The radius also marks which nodes are corners (they are the ones the recipe rounds).
   if ('round' in p) p.round = Math.max(0.001, p.round);
@@ -66,7 +76,7 @@ function boxShapeNodes(L, ev, cs: number) {
   return BOX_SHAPES[L.kind].build(w, hh, p).map((sp) => ({
     c: sp.closed, p: sp.nodes.map((a) => {
       const v = V(a.x - w / 2, a.y - hh / 2, a.ix - a.x, a.iy - a.y, a.ox - a.x, a.oy - a.y);
-      if (a.r != null) { const r = 'round' in p ? Math.max(0, own ? list[i] ?? ev.radius : ev.radius) : a.r; i++; if (r > 0.01) { v[6] = r; if (cs) v[7] = cs; } }
+      if (a.r != null) { const r = 'round' in p ? Math.max(0, own ? list[i] ?? ev.radius : ev.radius) : a.r, cs = cornerStyleAt(L, i); i++; if (r > 0.01) { v[6] = r; if (cs) v[7] = cs; } }
       return v;
     }),
   }));
@@ -95,13 +105,37 @@ export function shapeToPath(L) {
   return true;
 }
 export const measureCtx = cx(mkCanvas(4, 4));
-export function textFont(L, ev) { return `${L.italic ? 'italic ' : ''}${L.weight || 700} ${ev.fontSize}px ${L.font || 'system-ui, sans-serif'}`; }
+export function textFont(L, ev) { return `${L.italic ? 'italic ' : ''}${L.weight || 700} ${ev.fontSize}px ${cssFont(L.font)}`; }
+/** A text box wraps its words at its width, VectorForge's way: break at the space before the word that runs over
+    (a word wider than the box keeps its own line). measureCtx must already have the font. */
+function wrapWords(par: string, width: number): string[] {
+  const words = par.split(' '), out: string[] = [];
+  let line = words[0];
+  for (let i = 1; i < words.length; i++) {
+    const longer = line + ' ' + words[i];
+    if (words[i] && line.trim() && measureCtx.measureText(longer).width > width) { out.push(line); line = words[i]; }
+    else line = longer;
+  }
+  out.push(line);
+  return out;
+}
+/**
+ * Where a text's lines go, in layer space. A text box (`boxWidth`) is centered on the layer across, its top where the
+ * drawn box's was. Point text sits left of, on or right of the layer by its alignment; its block is centered up and
+ * down, except text made by the Type tool (`flow: 'down'`), whose first line stays put and the rest go below.
+ */
 export function textLayout(L, ev) {
   measureCtx.font = textFont(L, ev);
   try { measureCtx.letterSpacing = (ev.tracking || 0) + 'px'; } catch (e) { }
-  const lines = String(L.text ?? '').split('\n'), lh = ev.fontSize * (L.lineHeight || 1.2);
-  const ws = lines.map(s => measureCtx.measureText(s).width), W = Math.max(1, ...ws), H = lines.length * lh;
-  return { lines, ws, lh, W, H, x: L.align === 'left' ? 0 : L.align === 'right' ? -W : -W / 2, y: -H / 2 };
+  const box = L.boxWidth > 0 ? L.boxWidth : 0;
+  let lines = String(L.text ?? '').split('\n');
+  if (box) lines = lines.flatMap((s) => wrapWords(s, box));
+  const lh = ev.fontSize * (L.lineHeight || 1.2);
+  const ws = lines.map(s => measureCtx.measureText(s).width), W = box || Math.max(1, ...ws);
+  const x = box ? -W / 2 : L.align === 'left' ? 0 : L.align === 'right' ? -W : -W / 2;
+  const y = box ? -(L.boxHeight || lh) / 2 : L.flow === 'down' ? -lh / 2 : -lines.length * lh / 2;
+  const H = Math.max(lines.length * lh, box ? L.boxHeight || 0 : 0);
+  return { lines, ws, lh, W, H, x, y };
 }
 export function layerBounds(L, ev) {
   if (warpOn(L, ev) && (L.type === 'text' || L.type === 'image' || L.type === 'null' || L.type === 'model')) { const M = warpMap(rawBounds(L, ev), ev.warp), xs: any[] = [], ys: any[] = []; for (let k = 0; k <= 8; k++) for (const [u, v] of [[k / 8, 0], [k / 8, 1], [0, k / 8], [1, k / 8]]) { const rb = rawBounds(L, ev), q = M(rb.x + rb.w * u, rb.y + rb.h * v); xs.push(q[0]); ys.push(q[1]); } return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) }; }

@@ -1,3 +1,4 @@
+import { bar, ControlBar, pencilOptions, type BarGroups } from '../ui/control-bar';
 import { setValue } from '../anim/keyframes';
 import { Keys } from '../app/keymap';
 import { css, lerpColor } from '../core/color';
@@ -27,7 +28,6 @@ import { cutAtNode } from './path-ops';
 import { Builder } from './shape-builder';
 import { pickColor } from '../ui/components/color-popup';
 import { dd } from '../ui/components/dropdown-field';
-import { makeFloatDraggable } from '../ui/components/float-drag';
 import { toast } from '../ui/components/toast';
 import { Props } from '../ui/properties/panel';
 import { UI } from '../ui/ui';
@@ -53,6 +53,10 @@ export const Tools = {
       let L = selLayer(); const hit = hitLayer(p.c, S.t, View.hitCtx);
       if (!L || (hit && hit.id !== L.id && !hitTestLayer(L, p.c, S.t, View.hitCtx))) { if (hit) { selectLayer(hit.id); L = hit; } }
       if (!L) return toast('Select a layer first');
+      this.start(L, e, p);
+    },
+    /** Drag L's anchor from here (also the Select tool's rotation center). */
+    start(L, e, p) {
       View.drag = { tool: 'anchor', L, ev0: deep(evalLayer(L, S.t)), M0: layerWorld(L, S.t), props0: deep({ a: L.props.anchor, p: L.props.position }), tip: () => { const a = evalProp(L, 'anchor', S.t); return `Anchor ${fmtNum(a[0], 1)}, ${fmtNum(a[1], 1)}`; } };
       this.move(e, p, View.drag);
     },
@@ -84,7 +88,7 @@ export const Tools = {
   },
   /* ---- pencil (P): VectorForge's ---- */
   pencil: {
-    cursor: () => 'crosshair', bar: null as HTMLElement | null,
+    cursor: () => 'crosshair',
     down(e, p) { View.drag = { tool: 'pencil', pts: [p.c], spts: [[p.sx, p.sy]] }; },
     move(e, p, D) { const l = D.spts[D.spts.length - 1]; if (Math.hypot(p.sx - l[0], p.sy - l[1]) < 2) return; D.pts.push(p.c); D.spts.push([p.sx, p.sy]); View.request(); },
     up(e, p, D) {
@@ -112,16 +116,9 @@ export const Tools = {
       if (closes) { x.strokeStyle = '#fff'; x.lineWidth = 1; x.stroke(); }
       x.restore();
     },
-    showBar() {
-      this.hideBar();
-      const out = h('span', { class: 'unit', style: 'width:36px' }, pencilSmooth() + ' %');
-      const range = h('input', { type: 'range', min: 0, max: 100, step: 1, value: pencilSmooth(), style: 'width:140px' });
-      range.oninput = () => { Prefs.pencilSmoothness = Number(range.value); out.textContent = range.value + ' %'; };
-      range.onchange = () => { savePrefs(); range.blur(); };
-      this.bar = h('div', { id: 'pencilbar', class: 'floatbar' }, h('span', { class: 'nlab grip', title: 'Drag to move' }, '⋮⋮ Pencil'), h('span', { class: 'unit' }, 'Smoothness'), range, out);
-      $('#viewport').append(this.bar); makeFloatDraggable(this.bar, 'pencilBarPos');
-    },
-    hideBar() { if (this.bar) this.bar.remove(); this.bar = null; },
+    showBar() { ControlBar.rebuild(); },
+    bar(): BarGroups { return [pencilOptions()]; },
+    hideBar() { ControlBar.rebuild(); },
   },
   /* ---- line / arrow (\) ---- */
   line: {
@@ -215,7 +212,6 @@ export const Tools = {
   },
   /* ---- perspective warp / envelope (W) ---- */
   warp: {
-    bar: null,
     ok: L => L && WARP_TYPES.includes(L.type),
     box(L, ev) { return srcBounds(L, ev || evalLayer(L, S.t)); },
     pts(L) { const ev = evalLayer(L, S.t); return warpOn(L, ev) ? ev.warp.slice() : warpRect(this.box(L, ev), this.n(L)); },
@@ -274,17 +270,19 @@ export const Tools = {
       c.forEach((q, i) => { const corner = n === 2 || [0, n - 1, n * n - 1, n * (n - 1)].includes(i); x.fillStyle = corner ? acc : '#fff'; x.strokeStyle = corner ? '#fff' : acc; x.lineWidth = 2; const r = corner ? 6 : 5; x.fillRect(q[0] - r, q[1] - r, r * 2, r * 2); x.strokeRect(q[0] - r, q[1] - r, r * 2, r * 2); if (n === 2) { x.fillStyle = '#fff'; x.font = '600 9px system-ui'; x.fillText(names[i], q[0] + 9, q[1] - 7); } });
       x.restore();
     },
-    showBar() {
-      this.hideBar(); const L = selLayer();
+    showBar() { ControlBar.rebuild(); },
+    barSig() { const L = selLayer(); return L && this.ok(L) ? `${this.n(L)}:${L.warpMode ?? ''}` : ''; },
+    bar(): BarGroups {
+      const L = selLayer();
       const bez = L && L.warpOn && L.warpMode === 'bez';
-      const mode = dd([['persp', 'Perspective (4 corners)'], ['env3', 'Envelope 3 × 3'], ['env4', 'Envelope 4 × 4'], ...(bez ? [['bez', 'Envelope (Bézier)']] : [])], bez ? 'bez' : L && this.ok(L) ? (this.n(L) === 4 ? 'env4' : this.n(L) === 3 ? 'env3' : 'persp') : 'persp', v => { const L2 = selLayer(); if (this.ok(L2) && v !== 'bez') { this.setMode(L2, v); this.showBar(); } }, { style: 'width:170px', title: 'Perspective keeps straight lines straight. Envelope bends the layer through a grid of handles (barrels, flags, curved screens).' });
-      const reset = h('button', { class: 'btn sm', onclick: () => { const L2 = selLayer(); if (!this.ok(L2)) return; L2.warpOn = false; delete L2.props.warp; commit('Remove warp'); UI.refreshAll(); View.request(); } }, 'Reset');
-      const bake = h('button', { class: 'btn sm', title: 'Turn the warped result into a plain path (current frame) — handy for editing nodes afterwards', onclick: () => bakeWarp(selLayer()) }, 'Bake into path');
-      const done = h('button', { class: 'btn sm primary', onclick: () => setTool('select') }, 'Done');
-      this.bar = h('div', { id: 'warpbar', class: 'floatbar' }, h('span', { class: 'nlab grip', title: 'Drag to move' }, '⋮⋮ Warp'), mode, reset, bake, done, h('span', { class: 'unit' }, 'drag handles (they snap) · Shift locks an axis · drag inside to slide · double-click a handle to reset it'));
-      $('#viewport').append(this.bar); makeFloatDraggable(this.bar, 'warpBarPos');
+      const mode = dd([['persp', 'Perspective (4 corners)'], ['env3', 'Envelope 3 × 3'], ['env4', 'Envelope 4 × 4'], ...(bez ? [['bez', 'Envelope (Bézier)']] : [])], bez ? 'bez' : L && this.ok(L) ? (this.n(L) === 4 ? 'env4' : this.n(L) === 3 ? 'env3' : 'persp') : 'persp', v => { const L2 = selLayer(); if (this.ok(L2) && v !== 'bez') { this.setMode(L2, v); ControlBar.rebuild(); } }, { style: 'width:170px', title: 'Perspective keeps straight lines straight. Envelope bends the layer through a grid of handles (barrels, flags, curved screens).' });
+      return [[mode], [
+        bar.btn('Reset', 'Remove the warp', () => { const L2 = selLayer(); if (!this.ok(L2)) return; L2.warpOn = false; delete L2.props.warp; commit('Remove warp'); UI.refreshAll(); View.request(); }),
+        bar.btn('Bake into path', 'Turn the warped result into a plain path (current frame), handy for editing nodes afterwards', () => bakeWarp(selLayer())),
+        bar.btn('Done', 'Done', () => setTool('select'), { primary: true })],
+        [bar.word('Drag the handles', 'Drag handles (they snap) · Shift locks an axis · drag inside to slide · double-click a handle to reset it')]];
     },
-    hideBar() { if (this.bar) this.bar.remove(); this.bar = null; },
+    hideBar() { ControlBar.rebuild(); },
   },
   /* ---- envelope warp: tools/envelope-tool.ts ---- */
   envelope: EnvelopeTool,

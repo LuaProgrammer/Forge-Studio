@@ -19,6 +19,8 @@ import { Pick } from '../../tools/pick';
 import { dd } from '../components/dropdown-field';
 import { Menu } from '../components/menu';
 import { makeScrub } from '../components/scrub';
+import { NumberBox } from '../components/numbox';
+import { scrollBar } from '../components/scrollbar';
 import { toast } from '../components/toast';
 import { EaseUI } from '../easing/ease-panel';
 import { LAYER_ICON, icon } from '../icons';
@@ -27,7 +29,7 @@ import { cssVar } from '../theme';
 import { dragTip } from './drag-tip';
 import { drawKey, keyLook } from './key-look';
 import { timelineSettingsMenu } from './settings-menu';
-import { toggleRec } from '../options-bar';
+import { toggleRec } from '../comp-actions';
 import { UI } from '../ui';
 import { View } from '../../view/viewport';
 import { promptBox } from '../components/dialog';
@@ -38,6 +40,8 @@ const tip = (label: string, id: string) => { const k = KeyMap.label(id); return 
 
 /* ================= timeline ================= */
 export const ROW = 24, RULER = 24, PAD = 14;
+/** The scroll bars' thickness (--sb). */
+const SB = 14;
 export const Timeline = {
   c: null, x: null, rows: [], drag: null, scrollY: 0, rowEls: null, updaters: [],
   init() {
@@ -52,13 +56,27 @@ export const Timeline = {
       e.preventDefault();
       if (e.ctrlKey || e.metaKey) { const r = this.c.getBoundingClientRect(), mx = e.clientX - r.left, f0 = this.xToF(mx); this.setPPF(this.ppf() * Math.exp(-e.deltaY * 0.004)); S.tlScroll = Math.max(0, PAD + f0 * this.ppf() - mx); }
       else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) S.tlScroll = clamp(S.tlScroll + (e.deltaX || e.deltaY), 0, this.maxScroll());
-      else { this.scrollY = clamp(this.scrollY + e.deltaY, 0, Math.max(0, this.rows.length * ROW - ($('#tlrows').clientHeight || 0) + 4)); this.applyScrollY(); }
+      else { this.scrollY = clamp(this.scrollY + e.deltaY, 0, this.maxScrollY()); this.applyScrollY(); }
       this.draw();
     };
     this.c.addEventListener('wheel', wheel, { passive: false });
     $('#tlrows').addEventListener('wheel', wheel, { passive: false });
+    this.initScrollbars();
   },
-  resize() { const r = $('#tlright').getBoundingClientRect(), d = devicePixelRatio || 1; this.W = r.width; this.H = r.height; this.c.width = Math.max(1, r.width * d); this.c.height = Math.max(1, r.height * d); this.draw(); },
+  /* ---------- scroll bars: time across, layers down ---------- */
+  sbars: null as null | { update: () => void }[],
+  initScrollbars() {
+    const across = scrollBar('h', () => ({ pos: S.tlScroll, len: this.W || 0, total: (this.W || 0) + this.maxScroll() }),
+      d => { S.tlScroll = clamp(S.tlScroll + d, 0, this.maxScroll()); this.draw(); }, () => 40);
+    const down = scrollBar('v', () => ({ pos: this.scrollY, len: this.rowsH(), total: this.rowsH() + this.maxScrollY() }),
+      d => { this.scrollY = clamp(this.scrollY + d, 0, this.maxScrollY()); this.applyScrollY(); this.draw(); }, () => ROW);
+    const corner = h('button', { class: 'cv-corner', tabindex: '-1', title: 'Fit the whole timeline', html: icon('fit', 10), onclick: () => { S.tlZoom = null; S.tlScroll = 0; this.draw(); } });
+    $('#tlright').append(across.el, down.el, corner);
+    this.sbars = [across, down];
+  },
+  rowsH() { return $('#tlrows').clientHeight || 0; },
+  maxScrollY() { return Math.max(0, this.rows.length * ROW - this.rowsH() + 4); },
+  resize() { const r = $('#tlright').getBoundingClientRect(), d = devicePixelRatio || 1; this.W = Math.max(0, r.width - SB); this.H = Math.max(0, r.height - SB); this.c.width = Math.max(1, this.W * d); this.c.height = Math.max(1, this.H * d); this.draw(); },
   fitPPF() { return Math.max(0.5, ((this.W || 600) - PAD * 2) / frames()); },
   ppf() { return S.tlZoom || this.fitPPF(); },
   setPPF(v) { S.tlZoom = clamp(v, 0.3, 80); if (Math.abs(S.tlZoom - this.fitPPF()) < 0.01) S.tlZoom = null; S.tlScroll = clamp(S.tlScroll, 0, this.maxScroll()); this.draw(); },
@@ -77,7 +95,7 @@ export const Timeline = {
     if (!P.layers.length) inner.append(h('div', { class: 'tlempty' }, 'No layers yet. Use the tools on the left, File › Import, or a demo from the Properties panel.'));
     for (const r of this.rows) inner.append(r.kind === 'layer' ? this.layerRow(r.L, r.depth) : this.propRow(r.L, r.n, r.depth));
     host.append(inner);
-    this.scrollY = clamp(this.scrollY, 0, Math.max(0, this.rows.length * ROW - host.clientHeight + 4)); this.applyScrollY();
+    this.scrollY = clamp(this.scrollY, 0, this.maxScrollY()); this.applyScrollY();
     const head = $('#tlhead'); head.innerHTML = '';
     const add = h('div', { class: 'ibtn', title: 'New layer', html: icon('plus', 14), style: 'width:22px;height:20px' });
     add.onclick = e => { const r = add.getBoundingClientRect(); Menu.build(['new.rect', 'new.ellipse', 'new.polygon', 'new.star', 'new.burst', 'new.spiral', 'new.wave', 'new.text', 'new.path', '-', 'new.particles', 'new.null', 'file.import3d', '-', 'layer.group', '-', 'file.import'], r.left, r.bottom + 2); };
@@ -118,7 +136,7 @@ export const Timeline = {
         clear();
         const el = document.elementFromPoint(ev.clientX, ev.clientY), tr: any = el && el.closest('.trow.layer');
         if (tr && tr.dataset.id !== L.id) { const rr = tr.getBoundingClientRect(), u = (ev.clientY - rr.top) / rr.height, mode = u < 0.28 ? 'before' : u > 0.72 ? 'after' : 'into'; tr.classList.add(mode === 'before' ? 'dragover-top' : mode === 'after' ? 'dragover-bot' : 'dragover-in'); target = { id: tr.dataset.id, mode }; } else target = null;
-        const tl = $('#tlrows'), r0 = tl.getBoundingClientRect(); if (ev.clientY < r0.top + 16) { this.scrollY = Math.max(0, this.scrollY - 8); this.applyScrollY(); this.draw(); } else if (ev.clientY > r0.bottom - 16) { this.scrollY = Math.min(Math.max(0, this.rows.length * ROW - tl.clientHeight + 4), this.scrollY + 8); this.applyScrollY(); this.draw(); }
+        const tl = $('#tlrows'), r0 = tl.getBoundingClientRect(); if (ev.clientY < r0.top + 16) { this.scrollY = Math.max(0, this.scrollY - 8); this.applyScrollY(); this.draw(); } else if (ev.clientY > r0.bottom - 16) { this.scrollY = Math.min(this.maxScrollY(), this.scrollY + 8); this.applyScrollY(); this.draw(); }
         dragTip(ev, target ? (target.mode === 'into' ? (isGroup(layerById(target.id)) ? 'Put inside “' + layerById(target.id).name + '”' : 'Group with “' + layerById(target.id).name + '”') : target.mode === 'before' ? 'Move above' : 'Move below') : '');
       };
       const up = () => {
@@ -166,6 +184,9 @@ export const Timeline = {
     rec.id = 'tl-autokey';
     const gear = ib('settings', 'Composition and timeline settings', () => timelineSettingsMenu(gear));
     gear.id = 'tl-settings';
+    // Preview speed: ×1 plays at the composition's frame rate; the arrow inside the box goes back to it.
+    const speed = new NumberBox({ label: '×', title: 'Playback speed (preview only; exports keep the real speed)', get: () => S.speed, set: v => { S.speed = v; }, min: 0.1, max: 8, step: 0.05, decimals: 2, reset: 1, presets: [0.25, 0.5, 1, 1.5, 2, 4], cls: 'tl-speed', width: 86 });
+    speed.el.id = 'tl-speed';
     b.append(
       h('div', { class: 'tl-side' }, tc, tcs),
       h('div', { class: 'tl-mid' },
@@ -174,6 +195,7 @@ export const Timeline = {
         ib(S.playing ? 'pause' : 'play', tip('Play / pause', 'play.toggle'), () => Play.toggle()),
         ib('next', tip('Next frame', 'frame.next'), () => stepFrame(1)), ib('last', tip('Last frame', 'time.end'), () => setTime(P.duration)),
         ib('loop', 'Loop playback', () => { S.loop = !S.loop; this.bar(); }, S.loop),
+        speed.el,
         h('div', { class: 'ob-sep' }), gear),
       h('div', { class: 'tl-side end' },
         h('span', { class: 'unit', id: 'selinfo' }), ease, h('div', { class: 'ob-sep' }),
@@ -183,6 +205,7 @@ export const Timeline = {
   },
   /* ---------- canvas ---------- */
   draw() {
+    if (this.sbars) for (const b of this.sbars) b.update();
     const x = this.x; if (!x || !this.W) return; const d = devicePixelRatio || 1, W = this.W, H = this.H;
     x.setTransform(d, 0, 0, d, 0, 0);
     const col = { panel: cssVar('panel'), bg: cssVar('bg'), border: cssVar('border'), line: cssVar('line'), dim: cssVar('dim'), text: cssVar('text'), row: cssVar('row'), acc: cssVar('accent') };

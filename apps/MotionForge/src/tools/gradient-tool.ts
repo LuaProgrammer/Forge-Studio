@@ -2,6 +2,7 @@
 // gradient; drag the end handles, the stops (squares on a rail beside the line) or the line itself; double-click the
 // line for a new stop, a stop for its color; drag a stop away or press Delete to remove it; the arrow keys nudge it.
 // Shift+drag rubber-bands several handles and Shift+click adds one: they move together. Ends and stops snap.
+import { bar, ControlBar, type BarGroups } from '../ui/control-bar';
 import { setValue } from '../anim/keyframes';
 import { css, lerpColor } from '../core/color';
 import { commit } from '../core/history';
@@ -14,7 +15,6 @@ import { warpGradOn, warpMap, warpUnmap } from '../render/warp';
 import { S, selLayer, selLayers } from '../state/app-state';
 import { pickColor } from '../ui/components/color-popup';
 import { dd } from '../ui/components/dropdown-field';
-import { makeFloatDraggable } from '../ui/components/float-drag';
 import { toast } from '../ui/components/toast';
 import { icon } from '../ui/icons';
 import { Props } from '../ui/properties/panel';
@@ -69,7 +69,6 @@ export function stopAction(stops0: any[], sel: number, act: StopAction): { stops
 
 export const GradientTool = {
   which: 'fill' as 'fill' | 'stroke',
-  bar: null as HTMLElement | null,
   /** The picked stop. */
   stop: 0,
   /** Handles picked with Shift: 'a' / 'b' the ends, 's<i>' stops. */
@@ -320,8 +319,7 @@ export const GradientTool = {
   overlay(x: CanvasRenderingContext2D, acc: string) {
     const L = selLayer(); if (!L || selLayers().length > 1) return; const G = this.geo(L);
     // The bar follows the selection and the paint (its type and number of stops).
-    const sig = `${L.id}:${G?.which}:${G?.paint?.type}:${G?.paint?.stops?.length}`;
-    if (this.bar && this.bar.dataset.sig !== sig) { this.bar.dataset.sig = sig; queueMicrotask(() => this.refreshBar()); }
+    ControlBar.refresh();
     if (!G || !G.g) return;
     const { s0, s1 } = G;
     x.save();
@@ -351,32 +349,32 @@ export const GradientTool = {
     if (D?.tool === 'gradient' && D.part === 'marquee' && D.r) { x.fillStyle = 'rgba(123,97,255,.12)'; x.strokeStyle = acc; x.lineWidth = 1; x.setLineDash([3, 3]); x.fillRect(D.r.x, D.r.y, D.r.w, D.r.h); x.strokeRect(D.r.x + 0.5, D.r.y + 0.5, D.r.w, D.r.h); }
     x.restore();
   },
-  refreshBar() { if (this.bar) this.showBar(); },
+  /** Rebuild the tool's controls in the control bar (the selection, paint or picked stop changed). */
+  refreshBar() { ControlBar.rebuild(); },
+  showBar() { ControlBar.rebuild(); },
+  barSig() { const L = selLayer(), G = L && this.geo(L); return `${L?.id}:${G?.which}:${G?.paint?.type}:${G?.paint?.stops?.length}:${this.which}:${this.stop}`; },
   /** The control bar: which paint, the kind, and VectorForge's stop buttons. */
-  showBar() {
-    this.hideBar();
-    const L = selLayer(), G = L && this.geo(L), grad = !!G && isGrad(G.paint), n = grad ? G!.paint.stops.length : 0;
-    const which = dd([['fill', 'Fill'], ['stroke', 'Stroke']], G?.which ?? this.which, (v: any) => { this.which = v; this.showBar(); View.request(); }, { style: 'width:84px' });
-    const type = dd([...(grad ? [] : [['', 'Solid']]), ...TYPES], grad ? G!.paint.type : '', (v: string) => {
+  bar(): BarGroups {
+    const L = selLayer(), G = L && selLayers().length === 1 ? this.geo(L) : null, grad = !!G && isGrad(G.paint), n = grad ? G!.paint.stops.length : 0;
+    if (!G) return [[bar.word('Drag across a shape to set a gradient')]];
+    const which = dd([['fill', 'Fill'], ['stroke', 'Stroke']], G.which ?? this.which, (v: any) => { this.which = v; ControlBar.rebuild(); View.request(); }, { title: 'The paint the gradient tool edits', style: 'width:84px' });
+    const type = dd([...(grad ? [] : [['', 'Solid']]), ...TYPES], grad ? G.paint.type : '', (v: string) => {
       const L2 = selLayer(), G2 = L2 && this.geo(L2); if (!v || !G2) return;
       const pt = deep(G2.paint);
       if (!isGrad(pt)) { const c = pt.type === 'solid' ? pt.color.slice() : [255, 255, 255, 1]; pt.stops = [[0, c], [1, [0, 0, 0, 1]]]; }
       pt.type = v; delete pt.p0; delete pt.p1;
-      this.write(L2, G2.which, pt); commit('Gradient type'); Props.build(); this.showBar(); View.request();
-    }, { style: 'width:92px' });
-    const btn = (ic: string, title: string, a: StopAction, off: boolean) => h('button', { class: 'ibtn sm', title, disabled: off, html: icon(ic, 14), onclick: () => { this.act(a); this.showBar(); } });
-    this.bar = h('div', { id: 'gradbar', class: 'floatbar' },
-      h('span', { class: 'nlab grip', title: 'Drag across a shape to set a gradient · drag the line to move it · double-click the line to add a stop, a stop for its color · drag a stop away to remove it · Shift+drag picks several handles · Alt: no snapping' }, '⋮⋮ Gradient'),
-      which, type, h('span', { class: 'ob-sep', style: 'height:16px' }),
+      this.write(L2, G2.which, pt); commit('Gradient type'); Props.build(); ControlBar.rebuild(); View.request();
+    }, { title: 'Gradient type', style: 'width:100px' });
+    const btn = (ic: string, title: string, a: StopAction, off: boolean) => bar.act(ic, title, () => { this.act(a); ControlBar.rebuild(); }, { disabled: off });
+    return [[which, type], [
       btn('plus', 'Add a stop in the widest gap', 'add', !grad),
       btn('minus', 'Remove the picked stop (Del)', 'remove', !grad || n <= 2),
       btn('stopLeft', 'Move the picked stop’s color one place left', 'left', !grad),
       btn('stopRight', 'Move the picked stop’s color one place right', 'right', !grad),
       btn('reverse', 'Reverse the gradient’s direction', 'reverse', !grad),
       btn('distH', 'Distribute: spread the stops evenly along the line', 'distribute', !grad || n < 3),
-      btn('harmonize', 'Harmonize: blend the in-between stops’ colors evenly from the first to the last', 'harmonize', !grad || n < 3));
-    this.bar.dataset.sig = `${L?.id}:${G?.which}:${G?.paint?.type}:${G?.paint?.stops?.length}`;
-    $('#viewport').append(this.bar); makeFloatDraggable(this.bar, 'gradBarPos');
+      btn('harmonize', 'Harmonize: blend the in-between stops’ colors evenly from the first to the last', 'harmonize', !grad || n < 3)],
+      [bar.word('Drag across a shape · drag the line to move it', 'Double-click the line to add a stop, a stop for its color · drag a stop away to remove it · Shift+drag picks several handles · Alt: no snapping')]];
   },
-  hideBar() { if (this.bar) this.bar.remove(); this.bar = null; },
+  hideBar() { ControlBar.rebuild(); },
 };

@@ -1,0 +1,40 @@
+/* VectorForge's scroll bars: thick, dark, square, with arrow buttons. Native scrolling areas use the ::-webkit rules;
+   the canvas and the timeline pan instead, and use ui/components/scrollbar.ts (.cv-sb). */
+:root { --field-2: color-mix(in srgb, var(--text) 26%, var(--win)); --sb: 14px; }
+::-webkit-scrollbar { width: var(--sb); height: var(--sb); background: var(--win); }
+::-webkit-scrollbar-track { background: var(--win); }
+::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--field-2) 80%, #000); border: 2px solid var(--win); border-radius: 0; min-height: 24px; min-width: 24px; }
+::-webkit-scrollbar-thumb:hover { background: var(--hover); }
+::-webkit-scrollbar-thumb:active { background: var(--line); }
+::-webkit-scrollbar-corner { background: var(--win); }
+::-webkit-scrollbar-button:single-button { display: block; width: var(--sb); height: var(--sb); background: var(--win) no-repeat center / 8px 8px; }
+::-webkit-scrollbar-button:single-button:hover { background-color: var(--hover); }
+/* (Scrollbar buttons can't be turned with transform: each direction has its own picture.) */
+::-webkit-scrollbar-button:single-button:vertical:decrement, .cv-sb.v > .sb-dec { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Cpath d='M4 1.5 7.5 6.5h-7Z' fill='%23a0a0a0'/%3E%3C/svg%3E"); }
+::-webkit-scrollbar-button:single-button:vertical:increment, .cv-sb.v > .sb-inc { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Cpath d='M4 6.5 7.5 1.5h-7Z' fill='%23a0a0a0'/%3E%3C/svg%3E"); }
+::-webkit-scrollbar-button:single-button:horizontal:decrement, .cv-sb.h > .sb-dec { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Cpath d='M1.5 4 6.5 .5v7Z' fill='%23a0a0a0'/%3E%3C/svg%3E"); }
+::-webkit-scrollbar-button:single-button:horizontal:increment, .cv-sb.h > .sb-inc { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Cpath d='M6.5 4 1.5 .5v7Z' fill='%23a0a0a0'/%3E%3C/svg%3E"); }
+
+.cv-sb { position: absolute; display: flex; z-index: 4; background: var(--win); user-select: none; touch-action: none; }
+.cv-sb.h { left: 0; right: var(--sb); bottom: 0; height: var(--sb); }
+.cv-sb.v { top: 0; bottom: var(--sb); right: 0; width: var(--sb); flex-direction: column; }
+.cv-sb > button { flex: none; width: var(--sb); height: var(--sb); padding: 0; border: 0; border-radius: 0; background-color: var(--win); background-repeat: no-repeat; background-position: center; background-size: 8px 8px; }
+.cv-sb > button:hover { background-color: var(--hover); }
+.cv-sb > .sb-track { position: relative; flex: 1; min-width: 0; min-height: 0; }
+.cv-sb .sb-track > i { position: absolute; display: block; background: color-mix(in srgb, var(--field-2) 80%, #000); border: 2px solid var(--win); box-sizing: border-box; }
+.cv-sb.h .sb-track > i { top: 0; bottom: 0; }
+.cv-sb.v .sb-track > i { left: 0; right: 0; }
+.cv-sb .sb-track > i:hover { background: var(--hover); }
+.cv-sb.drag .sb-track > i { background: var(--line); }
+.cv-sb.full .sb-track > i { display: none; }
+/* The square where two scroll bars meet. */
+.cv-corner { position: absolute; z-index: 4; right: 0; bottom: 0; width: var(--sb); height: var(--sb); padding: 0; border: 0; border-radius: 0; display: flex; align-items: center; justify-content: center; background: var(--win); color: var(--muted); cursor: pointer; }
+.cv-corner:hover { background: var(--hover); color: var(--text); }
+button.cv-corner[hidden], .cv-sb[hidden] { display: none; }
+body.sheetmode #viewport > .cv-sb, body.sheetmode #viewport > .cv-corner { display: none; }
+
+/* The timeline: its canvas leaves room for the two bars, and the layer list lines up with it. */
+#tlright { background: var(--bg); }
+#tlcanvas { width: calc(100% - var(--sb)); height: calc(100% - var(--sb)); }
+#tlright > .cv-sb.v { top: 24px; }
+#tlrows { margin-bottom: var(--sb); }

@@ -11,14 +11,13 @@ import { checkerColors } from '../render/backdrop';
 import { Sheet } from '../sheet/sheet';
 import { S, fr, frames, isSel, selLayer } from '../state/app-state';
 import { Prefs } from '../state/prefs';
-import { NodeBar } from '../tools/node-bar';
 import { TextEdit } from '../tools/text-edit';
 import { Tip } from './components/tips';
 import { renderToolbox } from './toolbox';
 import { openStatusPop } from './dialogs/grid';
 import { EaseUI } from './easing/ease-panel';
 import { icon } from './icons';
-import { buildOptions } from './options-bar';
+import { ControlBar } from './control-bar';
 import { Props } from './properties/panel';
 import { Pop } from './status-popups';
 import { Timeline } from './timeline/timeline';
@@ -29,12 +28,12 @@ import { View } from '../view/viewport';
 /* ================= UI glue ================= */
 export const UI = {
   dirty: false, tlSig: '',
-  refreshAll() { if (S.fitPending) View.fit(); buildOptions(); this.toolbar(); Props.build(); Timeline.build(); Timeline.bar(); EaseUI.refresh(); View.request(); this.title(); this.status(); this.statusChips(); Docs.tabs(); if (S.tool === 'node' && !NodeBar.el) NodeBar.show(); if (S.tool !== 'node') NodeBar.hide(); if (S.mode === 'sheet') Sheet.panel(); },
+  refreshAll() { if (S.fitPending) View.fit(); this.toolbar(); Props.build(); Timeline.build(); Timeline.bar(); EaseUI.refresh(); View.request(); this.title(); this.status(); this.statusChips(); Docs.tabs(); ControlBar.refresh(); if (S.mode === 'sheet') Sheet.panel(); },
   refreshProps() { Props.build(); EaseUI.refresh(); },
   refreshTimeline() { Timeline.build(); },
   tlSignature() { return P.layers.map(L => L.id + (L.open ? '+' + animatedProps(L).join(',') : '') + L.visible + L.name + L.matte + L.parent + (L.collapsed ? 'c' : '') + isSel(L.id) + (L.id === S.sel)).join('|'); },
-  live() { const sg = this.tlSignature(); if (sg !== this.tlSig) { this.tlSig = sg; Timeline.build(); } else Timeline.draw(); View.request(); Props.update(); EaseUI.refresh(); NodeBar.update(); },
-  time() { const tc = $('#tc'), tcs = $('#tcs'); if (tc) tc.textContent = String(fr(S.t)).padStart(3, '0'); if (tcs) tcs.textContent = `${fmtNum(S.t, 2)}s / ${fmtNum(P.duration, 2)}s`; View.request(); Props.update(); Timeline.draw(); NodeBar.update(); },
+  live() { const sg = this.tlSignature(); if (sg !== this.tlSig) { this.tlSig = sg; Timeline.build(); } else Timeline.draw(); View.request(); Props.update(); EaseUI.refresh(); ControlBar.refresh(); },
+  time() { const tc = $('#tc'), tcs = $('#tcs'); if (tc) tc.textContent = String(fr(S.t)).padStart(3, '0'); if (tcs) tcs.textContent = `${fmtNum(S.t, 2)}s / ${fmtNum(P.duration, 2)}s`; View.request(); Props.update(); Timeline.draw(); ControlBar.refresh(); },
   requestView() { View.request(); },
   themeChanged() { View.request(); Timeline.draw(); EaseUI.refresh(); Sheet.draw(); },
   title() {
@@ -57,7 +56,7 @@ export const UI = {
     sw.onclick = () => runCmd('view.checkerColor');
     // data-sb: which toggle of the status bar's right-click menu hides it.
     const item = (k, ...els) => h('span', { class: 'sb-item', 'data-sb': k }, ...els);
-    host.append(item('transparent', chip(!P.bg, 'Transparent', 'Checkerboard on = transparent export. Off = solid background color (set in the top bar).', () => toggleTransparent(), ck), sw, h('span', { class: 'ob-sep', style: 'height:14px' })),
+    host.append(item('transparent', chip(!P.bg, 'Transparent', 'Checkerboard on = transparent export. Off = solid background color (Composition › Background color).', () => toggleTransparent(), ck), sw, h('span', { class: 'ob-sep', style: 'height:14px' })),
       item('grid', splitChip(Prefs.grid, 'Grid', 'gridI', { t: 'Grid', k: KeyMap.label('view.grid'), d: 'Show or hide the grid. The **▴ arrow** opens the grid settings: type, size, color.' }, () => runCmd('view.grid'), 'grid')),
       item('snap', splitChip(Prefs.snap, 'Snap', 'magnet', { t: 'Snapping', k: KeyMap.label('view.snap'), d: 'Things you drag stick to edges, centers, nodes, guides and the grid.', b: ['Hold **Alt** while dragging to ignore it', 'The **▴ arrow** picks what snaps and how strongly'] }, () => runCmd('view.snap'), 'snap')),
       item('rulers', splitChip(Prefs.rulers !== false, 'Rulers', 'ruler', { t: 'Rulers & guides', k: KeyMap.label('view.rulers'), d: 'Rulers on the canvas edges. **Drag out of a ruler** to make a guide; drag a guide back onto the ruler to delete it.' }, () => runCmd('view.rulers'))),

@@ -22,15 +22,11 @@
 .dtab .x{width:16px;height:16px;border-radius:2px;display:grid;place-items:center;opacity:.55}
 .dtab .x:hover{background:var(--hover);opacity:1}
 .dtab.add{padding:0 10px;justify-content:center;cursor:pointer}
-.modeseg{display:flex;align-self:center;margin:0 8px;border:1px solid var(--line);border-radius:12px;overflow:hidden;flex:none}
-.modeseg .mtab{padding:3px 14px;border:none;font-size:11.5px}
-.modeseg .mtab.on{background:var(--on-fill);color:var(--on-text);box-shadow:inset 0 0 0 1px var(--on-line)}
+.modeseg{display:flex;flex:none;gap:2px;margin:0 8px;padding:2px;background:var(--input);border:1px solid var(--border);border-radius:calc(var(--r) * 1.5)}
+.modeseg .mtab{height:28px;min-width:76px;justify-content:center;padding:0 16px;border:1px solid transparent;border-radius:var(--r);background:none;box-shadow:none;font:inherit;font-size:12px}
+.modeseg .mtab:hover:not(.on){background:var(--hover)}
+.modeseg .mtab.on{background:var(--on-fill);color:var(--on-text);border-color:var(--on-line);box-shadow:none}
 #tabs .hint{margin-left:0;padding:0 10px;flex:none}
-#nodebar{position:absolute;top:10px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:2px;background:var(--menu);border:1px solid var(--border);border-radius:6px;box-shadow:0 6px 20px var(--shadow);padding:4px 6px;z-index:15;white-space:nowrap}
-.nbtn{width:28px;height:26px;display:grid;place-items:center;border:1px solid transparent;border-radius:4px;background:none;color:var(--text);cursor:pointer}
-.nbtn:hover{background:var(--hover);border-color:var(--line)}
-.nlab{color:var(--dim);font-size:11px;padding:0 4px}
-.nsep{width:1px;height:18px;background:var(--line);margin:0 4px}
 .linkbtn{width:20px;height:20px;display:grid;place-items:center;border-radius:3px;cursor:pointer;color:var(--dim);flex:none;opacity:.7}
 .linkbtn:hover{background:var(--hover);opacity:1}
 .linkbtn{border:1px solid transparent}
@@ -69,9 +65,6 @@ input.inp.num:focus{cursor:text}
 .picktip{position:fixed;z-index:4000;pointer-events:none;background:var(--accent);color:#fff;padding:4px 10px;border-radius:10px;font-size:11px;box-shadow:0 3px 10px var(--shadow);white-space:nowrap}
 .picktip span{opacity:.75}
 body.picking #view,body.picking .trow.layer{cursor:copy!important}
-.floatbar{position:absolute;top:10px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;background:var(--menu);border:1px solid var(--border);border-radius:6px;box-shadow:0 6px 20px var(--shadow);padding:4px 8px;z-index:15;white-space:nowrap}
-#nodebar{gap:2px}
-.nlab.grip{cursor:move;user-select:none}
 .klist{max-height:56vh;overflow:auto;border:1px solid var(--border);border-radius:4px;background:var(--input)}
 .kgroup{padding:8px 10px 4px;color:var(--accent);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.4px;position:sticky;top:0;background:var(--input)}
 .krow{display:flex;align-items:center;gap:8px;padding:3px 10px;border-top:1px solid var(--border)}
@@ -149,5 +142,7 @@ kbd{display:inline-block;padding:0 5px;border:1px solid var(--line);border-botto
 .snap-sub{padding-left:28px;gap:8px}
 .snap-tol{flex:1;padding-left:4px;color:var(--dim)}
 .snap-hint{margin:6px 4px 0;color:var(--dim);font-size:11px}
-.floatbar .btn.sm{display:inline-flex;align-items:center;gap:4px}
-.floatbar .btn.sm.on{background:var(--on-fill);border-color:var(--on-line);color:var(--on-text)}
+
+/* The Corners window (VectorForge's): the style choices in a row. */
+.cd-styles { display: flex; gap: 4px; }
+.cd-styles .cb-act { width: 32px; height: 28px; }

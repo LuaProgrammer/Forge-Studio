@@ -3,6 +3,7 @@
 // points, or drag anywhere inside the grid to pull the surface there. The bar has the warp styles (Arc, Bulge, Flag,
 // Wave…) with a Bend amount and a direction. The warp is live: it is the layer's `warp` property, so it can be
 // keyframed like any other; Release removes it and Expand bakes it into the path.
+import { bar, ControlBar, type BarGroups } from '../ui/control-bar';
 import { setValue } from '../anim/keyframes';
 import { commit } from '../core/history';
 import { selectLayer, setTool } from '../core/layer-ops';
@@ -14,7 +15,6 @@ import { hitLayer } from '../render/hit';
 import { BEZ_LEN, bezGrid, bezPack, isBez, warpOn, WARP_TYPES, warpResample } from '../render/warp';
 import { S, selLayer, selLayers } from '../state/app-state';
 import { dd } from '../ui/components/dropdown-field';
-import { makeFloatDraggable } from '../ui/components/float-drag';
 import { toast } from '../ui/components/toast';
 import { Props } from '../ui/properties/panel';
 import { UI } from '../ui/ui';
@@ -29,7 +29,6 @@ const isCorner = (k: number) => k in CORNER_HANDLES;
 const isInner = (k: number) => k === 5 || k === 6 || k === 9 || k === 10;
 
 export const EnvelopeTool = {
-  bar: null as HTMLElement | null,
   style: 'custom' as WarpStyle,
   bend: 50,
   vertical: false,
@@ -176,23 +175,19 @@ export const EnvelopeTool = {
     }
     x.restore();
   },
-  showBar() {
-    this.hideBar();
+  showBar() { ControlBar.rebuild(); },
+  barSig() { const L = selLayer(); return `${this.style}:${this.vertical}:${!!L?.warpOn}`; },
+  bar(): BarGroups {
     const style = dd(WARP_STYLES, this.style, (v: WarpStyle) => this.setStyle(v), { style: 'width:110px', title: 'Warp style' });
-    const out = h('span', { class: 'unit', style: 'width:40px' }, this.bend + ' %');
-    const bend = h('input', { type: 'range', min: -100, max: 100, step: 1, value: this.bend, style: 'width:120px', title: 'Bend' });
-    bend.oninput = () => { this.bend = Number(bend.value); out.textContent = this.bend + ' %'; };
-    bend.onchange = () => { bend.blur(); if (this.style !== 'custom') this.setStyle(this.style, this.bend); };
-    const dir = (v: boolean, label: string) => h('button', { class: 'btn sm' + (this.vertical === v ? ' on' : ''), title: `Bend ${label.toLowerCase()}ly`, onclick: () => { this.vertical = v; if (this.style !== 'custom') this.setStyle(this.style, this.bend, v); else this.showBar(); } }, label);
     const L = selLayer(), on = this.ok(L) && L.warpOn;
-    this.bar = h('div', { id: 'envbar', class: 'floatbar' },
-      h('span', { class: 'nlab grip', title: 'Drag corners, handles or inner points, or inside the grid · Alt: a corner alone · double-click a point to reset it · keyframe the warp like any value' }, '⋮⋮ Envelope'),
-      style, h('span', { class: 'unit' }, 'Bend'), bend, out, dir(false, 'Horizontal'), dir(true, 'Vertical'), h('span', { class: 'nsep' }),
-      h('button', { class: 'btn sm', disabled: !on, title: 'Back to a flat grid', onclick: () => this.reset() }, 'Reset'),
-      h('button', { class: 'btn sm', disabled: !on, title: 'Remove the warp: the layer goes back to its own shape', onclick: () => this.release() }, 'Release'),
-      h('button', { class: 'btn sm', disabled: !on, title: 'Bake the warp into a plain path (shapes and paths, current frame)', onclick: () => { bakeWarp(selLayer()); this.showBar(); } }, 'Expand'),
-      h('button', { class: 'btn sm primary', onclick: () => setTool('select') }, 'Done'));
-    $('#viewport').append(this.bar); makeFloatDraggable(this.bar, 'envBarPos');
+    const bend = bar.num({ title: 'Bend', min: -100, max: 100, integer: true, suffix: '%', reset: 50, width: 80, get: () => this.bend, set: (v, f) => { this.bend = v; if (f && this.style !== 'custom') this.setStyle(this.style, v); } });
+    const dir = (v: boolean, label: string) => bar.btn(label, `Bend ${label.toLowerCase()}ly`, () => { this.vertical = v; if (this.style !== 'custom') this.setStyle(this.style, this.bend, v); else ControlBar.rebuild(); }, { on: this.vertical === v });
+    return [[bar.word('Style'), style, bar.word('Bend'), bend], [dir(false, 'Horizontal'), dir(true, 'Vertical')], [
+      bar.btn('Reset', 'Back to a flat grid', () => this.reset(), { disabled: !on }),
+      bar.btn('Release', 'Remove the warp: the layer goes back to its own shape', () => this.release(), { disabled: !on }),
+      bar.btn('Expand', 'Bake the warp into a plain path (shapes and paths, current frame)', () => { bakeWarp(selLayer()); ControlBar.rebuild(); }, { disabled: !on }),
+      bar.btn('Done', 'Done', () => setTool('select'), { primary: true })],
+      [bar.word('Drag corners, handles or points', 'Drag corners, handles or inner points, or inside the grid · Alt: a corner alone · double-click a point to reset it · keyframe the warp like any value')]];
   },
-  hideBar() { if (this.bar) this.bar.remove(); this.bar = null; },
+  hideBar() { ControlBar.rebuild(); },
 };

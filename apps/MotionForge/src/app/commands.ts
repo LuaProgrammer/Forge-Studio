@@ -35,7 +35,7 @@ import { newDialog } from '../ui/home/new-dialog';
 import { openStatusPop } from '../ui/dialogs/grid';
 import { keysDialog, prefsDialog } from '../ui/prefs/dialog';
 import { EaseUI } from '../ui/easing/ease-panel';
-import { setCompSize, toggleRec } from '../ui/options-bar';
+import { pickBackground, setCompSize, toggleRec } from '../ui/comp-actions';
 import { Retime, retimeKeys, setLife } from '../anim/timing';
 import { applyPtPreset } from '../ui/properties/section-particles';
 import { allThemes, cycleTheme, setTheme } from '../ui/theme';
@@ -74,6 +74,7 @@ export const CMDS = {
   'edit.prefs': { label: 'Preferences…', run: () => prefsDialog() },
   'comp.settings': { label: 'Composition settings…', key: MODK + '+K', run: () => compSettingsDialog() },
   'comp.size': { label: 'Size presets', sub: RES_PRESETS.map(p => p === '-' ? '-' : { label: `${p[0]} × ${p[1]}${p[2] ? '  · ' + p[2] : ''}`, checked: () => P.w === p[0] && P.h === p[1], run: () => setCompSize(p[0], p[1]) }) },
+  'comp.background': { label: 'Background color…', run: () => pickBackground() },
   'comp.transparent': { label: 'Transparent background (checkerboard)', checked: () => !P.bg, run: () => toggleTransparent() },
   'new.rect': newShapeCmd('rect'), 'new.ellipse': newShapeCmd('ellipse'), 'new.polygon': newShapeCmd('polygon'), 'new.star': newShapeCmd('star'), 'new.wave': newShapeCmd('wave'), 'new.burst': newShapeCmd('burst'), 'new.spiral': newShapeCmd('spiral'),
   ...Object.fromEntries(Object.keys(BOX_SHAPES).map((k) => ['new.' + k, newShapeCmd(k)])),

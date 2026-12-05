@@ -3,7 +3,24 @@
 #menubar{display:flex;align-items:center;background:var(--bg);border-bottom:1px solid var(--border);padding:0 6px;gap:1px;position:relative;z-index:50}
 #title{margin-left:auto;color:var(--dim);padding-right:8px;font-size:11px}
 /* settings bar */
-#options{display:flex;align-items:center;gap:10px;padding:0 10px;background:var(--panel);border-bottom:1px solid var(--border);white-space:nowrap;overflow:hidden;min-width:0}
+#options{display:flex;align-items:center;background:var(--panel);border-bottom:1px solid var(--border);white-space:nowrap;overflow:hidden;min-width:0}
+/* The control bar (VectorForge's): what's selected, the active tool's settings, in groups. */
+#cb{flex:1;min-width:0;height:100%;display:flex;align-items:center;gap:6px;padding:0 8px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+#cb::-webkit-scrollbar{display:none}
+.cb-label{min-width:74px;flex:none;font-weight:600;color:var(--text-hi)}
+.cb-group{display:flex;align-items:center;gap:4px;flex:none}
+.cb-sep{width:1px;height:20px;flex:none;background:var(--line)}
+.cb-word{color:var(--dim);flex:none;font-size:11.5px}
+.cb-act{width:26px;height:24px;flex:none;display:grid;place-items:center;padding:0;border:1px solid transparent;border-radius:var(--r);background:none;color:var(--text);cursor:pointer}
+.cb-act:hover:not(:disabled){background:var(--hover)}
+.cb-act.on{background:var(--on-fill);border-color:var(--on-line);color:var(--on-text)}
+.cb-act:disabled,.cb-btn:disabled{opacity:.35;cursor:default}
+.cb-btn{height:24px;flex:none;display:inline-flex;align-items:center;gap:4px}
+.cb-btn.on{background:var(--on-fill);border-color:var(--on-line);color:var(--on-text)}
+#cb .nb{flex:none;height:24px}
+#cb .dd{flex:none;height:24px}
+#cb input.inp.num{height:24px}
+.cb-swatch{display:inline-block;width:12px;height:12px;border-radius:2px;border:1px solid var(--line)}
 .ob-sep{width:1px;height:22px;background:var(--line);flex:none}
 .ob{display:flex;align-items:center;gap:5px;flex:none}
 .ob label,.lbl{color:var(--dim)}
@@ -59,3 +76,5 @@ body.sheetmode #sheetview{display:block}
 #status .sb-off{display:none}
 @keyframes sb-blink{0%,12%{box-shadow:0 0 0 2px var(--accent),inset 0 0 0 999px color-mix(in srgb,var(--accent) 55%,transparent)}100%{box-shadow:0 0 0 2px transparent,inset 0 0 0 999px transparent}}
 #status .sb-blink{animation:sb-blink 1.4s ease-out 1;border-radius:3px}
+#cb .font-field{flex:none;width:200px}
+#cb .font-field>.dd{flex:1 1 0}

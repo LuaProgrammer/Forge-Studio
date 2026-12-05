@@ -55,6 +55,8 @@ import { shapeHandles } from '../view/shape-handles';
 import { Snap } from '../view/snap';
 import { View } from '../view/viewport';
 import { closeToolbox } from '../ui/toolbox';
+import { ControlBar } from '../ui/control-bar';
+import { activateTool } from '../tools/tool-list';
 
 
 export async function init() {
@@ -64,7 +66,7 @@ export async function init() {
   buildPanels(buildShell());
   installAppShell(); initTooltips(); installSliderGlide();
   Object.assign(CMDS, panelCommands());
-  buildMenus(); initDrop(); buildStatusZoom();
+  buildMenus(); initDrop(); buildStatusZoom(); ControlBar.init();
   $$('.mtab').forEach(t => t.onclick = () => setMode(t.dataset.mode));
   View.init(); Timeline.init(); EaseUI.buildDock();
   initTheme();
@@ -86,7 +88,7 @@ export async function init() {
   addEventListener('beforeunload', () => { void Autosave.save(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') void Autosave.save(); });
   void openProjectsFromWindows();
-  (window as any).MF = { get P() { return P; }, Fit, Tools, shapeHandles, evalLayer, Builder, UI, normalize: normalizeProject, S, Sheet, Exporter, View, Timeline, renderFrameCanvas, loadDemo, setMode, Hist, setValue, evalProp, runCmd, Docs, Nodes, TextEdit, textToShapes, FontSource, enterNodeEdit, setParent, Prefs, gradPoints, layerBounds, layerWorld, KeyMap, warpMap, warpUnmap, Snap, Grid, Guides, alignLayers, applyPtPreset, addHelper, Pop, Tip, CMDS, panels, groupLayers, ungroupLayer, moveLayersTo, normalizeOrder, isGroup, Measure };
+  (window as any).MF = { get P() { return P; }, activateTool, Fit, Tools, shapeHandles, evalLayer, Builder, UI, normalize: normalizeProject, S, Sheet, Exporter, View, Timeline, renderFrameCanvas, loadDemo, setMode, Hist, setValue, evalProp, runCmd, Docs, Nodes, TextEdit, textToShapes, FontSource, enterNodeEdit, setParent, Prefs, gradPoints, layerBounds, layerWorld, KeyMap, warpMap, warpUnmap, Snap, Grid, Guides, alignLayers, applyPtPreset, addHelper, Pop, Tip, CMDS, panels, groupLayers, ungroupLayer, moveLayersTo, normalizeOrder, isGroup, Measure };
 }
 
 /** The tabs from last time. Nothing open (or nothing saved yet) means the app starts on Home. */

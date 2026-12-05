@@ -3,12 +3,11 @@
 // the same files. In a browser, Chromium's Local Font Access (asks once) is used.
 import * as opentype from 'opentype.js';
 import { h } from '../core/util';
-import { selLayer } from '../state/app-state';
 import { Dialog } from '../ui/components/dialog';
 import { toast } from '../ui/components/toast';
-import { Props } from '../ui/properties/panel';
 import { scanFontFolders, styleScore, type Face } from './font-files';
 import { KINDS, openFiles } from './files';
+import { primaryFamily } from '../core/css-font';
 import { native } from './neutralino';
 
 interface LocalFont { family: string; style: string; blob(): Promise<Blob> }
@@ -26,18 +25,42 @@ function scanFaces(): Promise<Face[]> {
 }
 
 /* ================= the font list ================= */
+/** The families every font picker offers, whatever is installed (System UI is the default for new text). */
+export const PRESET_FONTS = ['Arial', 'Comic Sans MS', 'Consolas', 'Courier New', 'Georgia', 'Impact', 'Segoe UI', 'Tahoma', 'Times New Roman', 'Trebuchet MS', 'Verdana'];
+export const SYSTEM_UI = 'system-ui, sans-serif';
+const KEY = 'mf.fonts.v1';
+const saved = (): string[] | null => { try { const l = JSON.parse(localStorage.getItem(KEY) ?? 'null'); return Array.isArray(l) && l.length ? l : null; } catch { return null; } };
+const listeners = new Set<() => void>();
+
+/**
+ * The installed fonts, read the way VectorForge reads them: the list kept from last time shows at once, every launch
+ * reads them again behind it (so a font installed since then appears), and the reload button reads them by hand.
+ */
 export const FontList = {
-  defaults: ['system-ui, sans-serif', 'Arial', 'Verdana', 'Tahoma', 'Trebuchet MS', 'Segoe UI', 'Georgia', 'Times New Roman', 'Courier New', 'Consolas', 'Impact', 'Comic Sans MS'],
-  families: null as string[] | null,
+  families: saved(),
   supported: () => !!native() || !!localFonts(),
+  /** Preset and installed families, by name (without System UI, which every picker lists first). */
+  all(): string[] { return [...new Set([...PRESET_FONTS, ...(this.families ?? [])])].sort((a, b) => a.localeCompare(b)); },
+  /** Called when a scan finds a different set of fonts. */
+  onChange(f: () => void) { listeners.add(f); return () => { listeners.delete(f); }; },
   async load() {
     const found = await scanFaces();
     const families = [...new Set(found.map((f) => f.family))].sort((a, b) => a.localeCompare(b));
     if (!families.length) return false;
+    const changed = families.join('|') !== (this.families ?? []).join('|');
     this.families = families;
+    try { localStorage.setItem(KEY, JSON.stringify(families)); } catch { /* full */ }
+    if (changed) listeners.forEach((f) => f());
     return true;
   },
-  /** At startup: the exe reads the fonts behind the scenes; a browser only if it already has permission. */
+  /** Read the installed fonts again now. Null when they can't be read here, else the families that are new. */
+  async reload(): Promise<{ count: number; added: string[] } | null> {
+    const before = new Set(this.families ?? []);
+    faces = null;
+    if (!this.supported() || !(await this.load())) return null;
+    return { count: this.families!.length, added: this.families!.filter((f) => !before.has(f)) };
+  },
+  /** At every launch: the exe reads the fonts behind the scenes; a browser only if it already has permission. */
   async init() {
     try {
       if (!native()) {
@@ -45,8 +68,8 @@ export const FontList = {
         const st = await navigator.permissions.query({ name: 'local-fonts' as PermissionName });
         if (st.state !== 'granted') return;
       }
-      if (await this.load() && selLayer()?.type === 'text') Props.build();
-    } catch { /* keep the built-in list */ }
+      await this.load();
+    } catch { /* keep the saved list */ }
   },
 };
 
@@ -55,7 +78,7 @@ type TextLike = { font?: string; weight?: number | string; italic?: boolean };
 export const FontSource = {
   cache: {} as Record<string, opentype.Font>,
   files: {} as Record<string, opentype.Font>,
-  family(L: TextLike) { return String(L.font || 'system-ui').split(',')[0].trim().replace(/^["']|["']$/g, ''); },
+  family(L: TextLike) { return primaryFamily(L.font); },
   async get(L: TextLike): Promise<opentype.Font | null> {
     const fam = this.family(L), key = `${fam}|${L.weight}|${!!L.italic}`;
     if (this.cache[key]) return this.cache[key];

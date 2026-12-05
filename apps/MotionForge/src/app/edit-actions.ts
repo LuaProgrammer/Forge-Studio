@@ -12,12 +12,11 @@ import { C } from '../demos/demos';
 import { S, layerById, selLayer, selLayers, topSelLayers } from '../state/app-state';
 import { NodeBar, deleteSelVerts } from '../tools/node-bar';
 import { toast } from '../ui/components/toast';
-import { buildOptions } from '../ui/options-bar';
 import { UI } from '../ui/ui';
 import { View } from '../view/viewport';
 
 
-export function toggleTransparent() { if (P.bg) { P._lastBg = P.bg; P.bg = null; } else P.bg = P._lastBg || C('#1e1e1e'); commit(P.bg ? 'Solid background' : 'Transparent background'); buildOptions(); UI.statusChips(); View.request(); toast(P.bg ? 'Solid background — exported with your background color' : 'Transparent background — exported with alpha'); }
+export function toggleTransparent() { if (P.bg) { P._lastBg = P.bg; P.bg = null; } else P.bg = P._lastBg || C('#1e1e1e'); commit(P.bg ? 'Solid background' : 'Transparent background'); UI.statusChips(); View.request(); toast(P.bg ? 'Solid background — exported with your background color' : 'Transparent background — exported with alpha'); }
 /* Ctrl+D: duplicate; if the last copies were moved / rotated / scaled, the new copies get the same change again */
 export let DupState: any = null;
 export function trOf(L) { return { p: evalProp(L, 'position', S.t).slice(), r: evalProp(L, 'rotation', S.t), s: evalProp(L, 'scale', S.t).slice() }; }

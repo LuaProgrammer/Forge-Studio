@@ -1,3 +1,4 @@
+import { ControlBar } from '../ui/control-bar';
 import { setValue } from '../anim/keyframes';
 import { segPoint, splitSeg } from '../core/geometry/path';
 import { commit } from '../core/history';
@@ -16,7 +17,9 @@ import { toast } from '../ui/components/toast';
 import { Props } from '../ui/properties/panel';
 import { UI } from '../ui/ui';
 import { Snap } from '../view/snap';
+import { selectLayer } from '../core/layer-ops';
 import { View, shiftAxis } from '../view/viewport';
+import { cornerSel, wkey } from '../view/corner-widgets';
 
 
 /* ================= node editor ================= */
@@ -39,28 +42,16 @@ export function nodeKey(L, e: KeyboardEvent) {
 export function enterNodeEdit(L) {
   if (!L) { toast('Select a path or shape first'); return; }
   if (L.type === 'text') { toast('Text has no nodes — use Layer › Text to shapes first'); return; }
-  if (L.type === 'shape') { const animated = (KIND_PROPS[L.kind] || []).some(n => isAnimated(L, n)); shapeToPath(L); commit('Convert to path'); toast(animated ? 'Converted to a path (shape keyframes baked into path keyframes) — Ctrl+Z to undo' : 'Converted to an editable path — Ctrl+Z to undo'); }
-  if (L.type !== 'path') { toast('Only paths and shapes have nodes'); return; }
-  S.sel = L.id; S.nodeEdit = L.id; S.selVerts.clear(); if (S.pen) View.finishPen();
-  S.tool = 'node'; UI.refreshAll(); NodeBar.show();
+  // As in VectorForge, a live shape stays a live shape: its corners and arc are edited in place (Object to Path for nodes).
+  if (L.type !== 'path' && L.type !== 'shape') { toast('Only paths and shapes have nodes'); return; }
+  S.sel = L.id; S.selSet = new Set([L.id]); S.nodeEdit = L.id; S.selVerts.clear(); cornerSel.clear(); if (S.pen) View.finishPen();
+  S.tool = 'node'; UI.refreshAll(); ControlBar.rebuild();
 }
-export function exitNodeEdit() { if (S.tool !== 'node') return; S.nodeEdit = null; S.selVerts.clear(); S.tool = 'select'; NodeBar.hide(); UI.toolbar(); Props.build(); View.request(); }
+export function exitNodeEdit() { if (S.tool !== 'node') return; S.nodeEdit = null; S.selVerts.clear(); S.tool = 'select'; ControlBar.rebuild(); UI.toolbar(); Props.build(); View.request(); }
 export const Nodes = {
   layer() { const L = layerById(S.nodeEdit); return L && L.type === 'path' ? L : null; },
   geo(L) { const ev = evalLayer(L, S.t), M = layerWorld(L, S.t, ev); return { ev, M, T: View.T(M), subs: ev.path || [] }; },
   showHandlesFor(si, vi, sub) { const n = sub.p.length; return S.selVerts.has(si + ':' + vi) || S.selVerts.has(si + ':' + ((vi + 1) % n)) || S.selVerts.has(si + ':' + ((vi - 1 + n) % n)); },
-  /* corner radius handle for a selected corner node: returns {pos(screen), dir, k} */
-  cornerInfo(sub, vi, T) {
-    const p = sub.p, n = p.length, v = p[vi]; if (!isCornerNode(sub, vi)) return null;
-    const A = p[(vi - 1 + n) % n], B = p[(vi + 1) % n];
-    const s = T(v[0], v[1]);
-    // Where the outline leaves the corner: along its own handle, or toward the neighbor's.
-    const sa = v[2] || v[3] ? T(v[0] + v[2], v[1] + v[3]) : T(A[0] + (A[4] || 0), A[1] + (A[5] || 0)), sb = v[4] || v[5] ? T(v[0] + v[4], v[1] + v[5]) : T(B[0] + (B[2] || 0), B[1] + (B[3] || 0));
-    let ax = sa[0] - s[0], ay = sa[1] - s[1], bx = sb[0] - s[0], by = sb[1] - s[1]; const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by); if (la < 1 || lb < 1) return null;
-    ax /= la; ay /= la; bx /= lb; by /= lb; let mx = ax + bx, my = ay + by; const ml = Math.hypot(mx, my); if (ml < 1e-3) return null; mx /= ml; my /= ml;
-    const theta = Math.acos(clamp(ax * bx + ay * by, -1, 1)), k = 1 / Math.sin(theta / 2) - 1;
-    return { s, dir: [mx, my], k, theta };
-  },
   draw(x, L, ev, acc) {
     const { T, subs, M } = this.geo(L), sc = Math.hypot(M.a, M.b) * S.zoom;
     x.strokeStyle = acc; x.lineWidth = 1.2;
@@ -79,14 +70,11 @@ export const Nodes = {
       const smooth = hasHandles(v);
       x.fillStyle = sel ? acc : '#fff'; x.strokeStyle = sel ? '#fff' : acc; x.lineWidth = 1.2;
       x.beginPath(); if (smooth) x.arc(s[0], s[1], 4, 0, 7); else { x.moveTo(s[0], s[1] - 5); x.lineTo(s[0] + 5, s[1]); x.lineTo(s[0], s[1] + 5); x.lineTo(s[0] - 5, s[1]); x.closePath(); } x.fill(); x.stroke();
-      if (sel && !inPen) { const ci = this.cornerInfo(sub, vi, T); if (ci) { const r = (v[6] || 0) * sc, dist = Math.max(r * ci.k, 14), hp = [ci.s[0] + ci.dir[0] * dist, ci.s[1] + ci.dir[1] * dist]; x.strokeStyle = '#ff4fa3'; x.setLineDash([2, 2]); x.beginPath(); x.moveTo(ci.s[0], ci.s[1]); x.lineTo(hp[0], hp[1]); x.stroke(); x.setLineDash([]); x.fillStyle = '#fff'; x.beginPath(); x.arc(hp[0], hp[1], 4, 0, 7); x.fill(); x.stroke(); } }
       if (vi === 0 && !sub.c && inPen && sub.p.length > 1) { x.strokeStyle = acc; x.beginPath(); x.arc(s[0], s[1], 8, 0, 7); x.stroke(); }
     }));
   },
   hit(L, e) {
     const { T, subs, M } = this.geo(L), sc = Math.hypot(M.a, M.b) * S.zoom;
-    // corner radius handles first
-    for (const key of S.selVerts) { const [si, vi] = key.split(':').map(Number), sub = subs[si]; if (!sub || !sub.p[vi]) continue; const ci = this.cornerInfo(sub, vi, T); if (!ci) continue; const r = (sub.p[vi][6] || 0) * sc, dist = Math.max(r * ci.k, 14), hp = [ci.s[0] + ci.dir[0] * dist, ci.s[1] + ci.dir[1] * dist]; if (Math.hypot(hp[0] - e.sx, hp[1] - e.sy) < 6) return { part: 'radius', si, vi, ci }; }
     for (let si = 0; si < subs.length; si++) for (let vi = 0; vi < subs[si].p.length; vi++) {
       const v = subs[si].p[vi]; if (!this.showHandlesFor(si, vi, subs[si])) continue;
       if (v[4] || v[5]) { const s = T(v[0] + v[4], v[1] + v[5]); if (Math.hypot(s[0] - e.sx, s[1] - e.sy) < 6) return { si, vi, part: 'out' }; }
@@ -97,10 +85,16 @@ export const Nodes = {
     subs.forEach((sub, si) => { const p = sub.p, n = p.length; for (let i = 0; i < (sub.c ? n : n - 1); i++) { const a = p[i], b = p[(i + 1) % n]; for (let k = 1; k < 40; k++) { const t = k / 40, pt = segPoint(a, b, t), s = T(pt[0], pt[1]), d = Math.hypot(s[0] - e.sx, s[1] - e.sy); if (d < 6 && (!best || d < best.d)) best = { part: 'seg', si, i, t, d }; } } });
     return best;
   },
-  cursor(p) { const L = this.layer(); if (!L) return 'default'; const h = this.hit(L, p); return !h ? 'crosshair' : h.part === 'seg' ? 'copy' : h.part === 'radius' ? 'ew-resize' : 'pointer'; },
+  cursor(p) { const L = this.layer(); if (!L) return 'default'; const h = this.hit(L, p); return !h ? 'crosshair' : h.part === 'seg' ? 'copy' : 'pointer'; },
   down(e, p) {
     const L = this.layer();
-    if (!L) { const hit = hitLayer(p.c, S.t, View.hitCtx); if (hit) enterNodeEdit(hit); return; }
+    // No path being edited (a live shape, or nothing): a click picks another layer, or lets go.
+    if (!L) {
+      const hit = hitLayer(p.c, S.t, View.hitCtx);
+      if (hit && hit.id !== S.nodeEdit && (hit.type === 'path' || hit.type === 'shape')) enterNodeEdit(hit);
+      else if (!hit) { S.nodeEdit = null; cornerSel.clear(); selectLayer(null); UI.live(); }
+      return;
+    }
     const hv = this.hit(L, p);
     if (!hv) {
       const other = hitLayer(p.c, S.t, View.hitCtx);
@@ -109,7 +103,6 @@ export const Nodes = {
       if (!e.shiftKey) S.selVerts.clear(); View.request(); NodeBar.update(); return;
     }
     const path0 = deep(evalProp(L, 'path', S.t));
-    if (hv.part === 'radius') { View.drag = { type: 'nradius', L, hv, path0, tip: () => 'Corner radius: ' + fmtNum(evalProp(L, 'path', S.t)[hv.si].p[hv.vi][6] || 0, 1) }; return; }
     if (hv.part === 'seg') {
       if (!e.shiftKey) S.selVerts.clear(); const n = path0[hv.si].p.length; S.selVerts.add(hv.si + ':' + hv.i); S.selVerts.add(hv.si + ':' + ((hv.i + 1) % n));
       View.drag = { type: 'nseg', L, hv, path0, c0: View.toLocal(L, p.c), moved: false }; View.request(); NodeBar.update(); return;
@@ -168,20 +161,19 @@ export const Nodes = {
       a[4] = h1[0] + off[0] * (1 - t) * c; a[5] = h1[1] + off[1] * (1 - t) * c; b[2] = h2[0] + off[0] * t * c; b[3] = h2[1] + off[1] * t * c;
       setValue(L, 'path', path); UI.live(); return true;
     }
-    if (D.type === 'nradius') {
-      const L = D.L, ci = D.hv.ci, M = layerWorld(L, S.t), sc = Math.hypot(M.a, M.b) * S.zoom;
-      const s = (p.sx - ci.s[0]) * ci.dir[0] + (p.sy - ci.s[1]) * ci.dir[1];
-      const r = Math.max(0, Math.round(s / Math.max(1e-6, ci.k) / sc * 10) / 10);
-      const path = deep(D.path0); for (const k of S.selVerts) { const [si, vi] = k.split(':').map(Number); const v = path[si] && path[si].p[vi]; if (v && isCornerNode(path[si], vi)) v[6] = r; }
-      setValue(L, 'path', path); UI.live(); NodeBar.update(); return true;
-    }
     return false;
   },
+  /** Selected nodes are the picked corners (VectorForge), so a corner widget drag rounds just those. */
+  pickCorners() {
+    const L = this.layer(); if (!L) return;
+    cornerSel.clear();
+    for (const k of S.selVerts) { const [si, vi] = k.split(':').map(Number); cornerSel.add(wkey({ id: L.id, sub: si, i: vi })); }
+  },
   up(e, D) {
-    if (D.type === 'marquee') { NodeBar.update(); View.request(); return; }
+    if (D.type === 'marquee') { this.pickCorners(); NodeBar.update(); View.request(); return; }
     if (D.type === 'nvert' && D.moved) commit('Move nodes');
     if (D.type === 'nseg' && D.moved) commit('Bend segment');
-    if (D.type === 'nradius') commit('Corner radius');
+    this.pickCorners();
     NodeBar.update(); Props.update();
   },
   dbl(e, p) {

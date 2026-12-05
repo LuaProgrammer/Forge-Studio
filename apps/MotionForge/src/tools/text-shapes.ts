@@ -7,6 +7,7 @@ import { TRANSFORM } from '../core/model/schema';
 import { deep, h, uid } from '../core/util';
 import { FontSource } from '../io/fonts';
 import { centerPath } from '../io/svg-import';
+import { textLayout } from '../render/geometry';
 import { S, selLayer } from '../state/app-state';
 import { TextEdit } from './text-edit';
 import { Dialog } from '../ui/components/dialog';
@@ -29,14 +30,14 @@ export async function textToShapes(L, mode = 'letters') {
   if (!L || L.type !== 'text') return toast('Select a text layer');
   if (TextEdit.ta) TextEdit.finish(true);
   const font = await FontSource.get(L); if (!font) return;
-  const ev = evalLayer(L, S.t), size = ev.fontSize, scale = size / font.unitsPerEm, lh = size * 1.2, track = ev.tracking || 0;
-  const lines = String(L.text || '').split('\n');
+  const ev = evalLayer(L, S.t), size = ev.fontSize, scale = size / font.unitsPerEm, track = ev.tracking || 0;
+  const tl = textLayout(L, ev), lines = tl.lines;
   const glyphLines = lines.map(s => { const gs = font.stringToGlyphs(s), xs: any[] = []; let x = 0; gs.forEach((g, i) => { xs.push(x); x += g.advanceWidth * scale + track; if (i < gs.length - 1) x += font.getKerningValue(g, gs[i + 1]) * scale; }); return { s, gs, xs, w: Math.max(0, x - (gs.length ? track : 0)) }; });
-  const W = Math.max(1, ...glyphLines.map(g => g.w)), H = lines.length * lh, x0 = L.align === 'left' ? 0 : L.align === 'right' ? -W : -W / 2, y0 = -H / 2;
+  const W = L.boxWidth || Math.max(1, ...glyphLines.map(g => g.w)), x0 = L.boxWidth || L.align === 'center' || !L.align ? -W / 2 : L.align === 'right' ? -W : 0, y0 = tl.y;
   const mid = (font.ascender + font.descender) / 2 * scale;
   const letters: any[] = [];
   glyphLines.forEach((gl, li) => {
-    const lx = L.align === 'left' ? x0 : L.align === 'right' ? x0 + W - gl.w : x0 + (W - gl.w) / 2, base = y0 + lh * (li + 0.5) + mid;
+    const lx = L.align === 'left' ? x0 : L.align === 'right' ? x0 + W - gl.w : x0 + (W - gl.w) / 2, base = y0 + tl.lh * (li + 0.5) + mid;
     const chars = [...gl.s];
     gl.gs.forEach((g, i) => { const subs = glyphCmdsToSubs(g.getPath(lx + gl.xs[i], base, size).commands); if (subs.length) letters.push({ ch: chars[i] || g.name || '?', subs }); });
   });

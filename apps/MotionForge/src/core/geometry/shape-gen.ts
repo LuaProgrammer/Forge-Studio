@@ -27,6 +27,18 @@ export function ellipsePath(w, hh) {
   const rx = w / 2, ry = hh / 2, kx = rx * KAPPA, ky = ry * KAPPA;
   return { c: true, p: [V(0, -ry, -kx, 0, kx, 0), V(rx, 0, 0, -ky, 0, ky), V(0, ry, kx, 0, -kx, 0), V(-rx, 0, 0, ky, 0, -ky)] };
 }
+/** A pie, open arc or chord of the ellipse: `start` in degrees clockwise from 3 o'clock, `sweep` onwards from it.
+    Always four curve segments, so an animated arc keeps its node count (path conversion and morphing stay smooth). */
+export function ellipseArc(w, hh, start, sweep, type: string) {
+  const rx = w / 2, ry = hh / 2, t0 = start * Math.PI / 180, dt = sweep * Math.PI / 180 / 4, k = 4 / 3 * Math.tan(dt / 4);
+  const p: any[] = [];
+  for (let i = 0; i <= 4; i++) {
+    const t = t0 + i * dt, dx = -rx * Math.sin(t) * k, dy = ry * Math.cos(t) * k;
+    p.push(V(rx * Math.cos(t), ry * Math.sin(t), i ? -dx : 0, i ? -dy : 0, i < 4 ? dx : 0, i < 4 ? dy : 0));
+  }
+  if (type === 'slice') p.unshift(V(0, 0));
+  return { c: type !== 'arc', p };
+}
 export function starPoints(n, R, r) { const pts: any[] = []; for (let i = 0; i < n * 2; i++) { const a = -Math.PI / 2 + i * Math.PI / n, rad = i % 2 ? r : R; pts.push([Math.cos(a) * rad, Math.sin(a) * rad]); } return pts; }
 export function polyPoints(n, R) { const pts: any[] = []; for (let i = 0; i < n; i++) { const a = -Math.PI / 2 + i * 2 * Math.PI / n; pts.push([Math.cos(a) * R, Math.sin(a) * R]); } return pts; }
 export function wavePath(w, amp, wl, phaseDeg, depth) {

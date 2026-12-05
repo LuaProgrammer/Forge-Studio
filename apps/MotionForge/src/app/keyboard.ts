@@ -15,6 +15,7 @@ import { ColorPop } from '../ui/components/color-popup';
 import { EaseUI } from '../ui/easing/ease-panel';
 import { UI } from '../ui/ui';
 import { View } from '../view/viewport';
+import { cornerSel } from '../view/corner-widgets';
 
 
 addEventListener('keydown', e => {
@@ -39,12 +40,13 @@ addEventListener('keydown', e => {
       if (k === 'Escape' || k === 'Enter') { e.preventDefault(); View.finishPen(); if (k === 'Escape') setTool('select'); View.request(); UI.status(); return; }
     }
     if (S.tool === 'node') {
-      if (k === 'Escape') { if (S.selVerts.size) { S.selVerts.clear(); View.request(); NodeBar.update(); } else exitNodeEdit(); return; }
+      if (k === 'Escape') { if (S.selVerts.size || cornerSel.size) { S.selVerts.clear(); cornerSel.clear(); View.request(); NodeBar.update(); } else exitNodeEdit(); return; }
       if (k === 'Enter') { exitNodeEdit(); return; }
       if (mod && k.toLowerCase() === 'a' && nodeL) { e.preventDefault(); Nodes.selectAll(nodeL); return; }
       if (nodeL && nodeKey(nodeL, e)) { e.preventDefault(); return; }
       if (nodeL && S.selVerts.size && k.startsWith('Arrow') && !mod) { e.preventDefault(); const st = e.altKey ? 1 / S.zoom : (Prefs.nudge || 2) * (e.shiftKey ? 10 : 1); Nodes.nudge(nodeL, k === 'ArrowLeft' ? -st : k === 'ArrowRight' ? st : 0, k === 'ArrowUp' ? -st : k === 'ArrowDown' ? st : 0); return; }
     }
+    if (k === 'Escape' && cornerSel.size && S.tool === 'select') { cornerSel.clear(); View.request(); return; }
     if (k === 'Escape') {
       // One thing at a time: the easing pop-over or the picked keyframes first, then the layer selection.
       const busy = !!EaseUI.pop || S.selKeys.size > 0;

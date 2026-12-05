@@ -18,7 +18,7 @@ export const Hist = {
     Autosave.queue(); UI.dirty = true; touch();
   },
   lastPen: null as any,
-  restore() { if (S.pen) this.lastPen = S.pen; const pen = S.pen || (S.tool === 'pen' ? this.lastPen : null); setProject(JSON.parse(this.stack[this.idx].s)); if (!layerById(S.sel)) S.sel = null; if (S.tool === 'node') { const NL = layerById(S.nodeEdit); if (!NL || NL.type !== 'path') { S.nodeEdit = null; S.tool = 'select'; } } S.selKeys.clear(); S.selVerts.clear();
+  restore() { if (S.pen) this.lastPen = S.pen; const pen = S.pen || (S.tool === 'pen' ? this.lastPen : null); setProject(JSON.parse(this.stack[this.idx].s)); if (!layerById(S.sel)) S.sel = null; if (S.tool === 'node') { const NL = layerById(S.nodeEdit); if (!NL || (NL.type !== 'path' && NL.type !== 'shape')) { S.nodeEdit = null; S.tool = 'select'; } } S.selKeys.clear(); S.selVerts.clear();
     // Undo while drawing with the pen takes the last node away and drawing goes on (VectorForge).
     const drawing = pen && S.tool === 'pen' ? layerById(pen.lid)?.props?.path?.v?.[pen.si] : null;
     S.pen = drawing && !drawing.c && drawing.p.length ? pen : null; Autosave.queue(); UI.refreshAll(); },

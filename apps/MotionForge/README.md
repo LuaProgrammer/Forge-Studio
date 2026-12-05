@@ -77,8 +77,17 @@ Home, tabs and recent files work as in VectorForge.
 
 Home is `src/ui/home/`; documents are `src/core/documents.ts`; storage, recents and saving are in `src/io/`.
 
+## The top bar and scrollbars
+
+* The **bar under the menus** holds the selected tool's own settings (what used to float over the canvas), and the
+  selection's: size, rotation, corners, ellipse arcs, text. With nothing selected it has a **Composition settings**
+  button. The **Animate / Sheet** switch is at its right end.
+* The canvas and the timeline have VectorForge's **scrollbars**, across and down.
+
 ## Timeline
 
+* The **×** box beside the player controls is the preview speed (×0.5 is half speed, ×2 double); the arrow in it goes
+  back to ×1. Exports are not affected.
 * The **player controls** sit in the middle. The **gear** beside them holds the composition (settings, size, frame rate,
   length, transparent background), loop playback, **auto-key** and the keyframe timing commands. Auto-key also has its
   own button (a keyframe, filled with the theme color while it is on; K).
@@ -108,11 +117,11 @@ Drawing and node editing work as in VectorForge.
   Rectangle (R), Ellipse (E), Polygon, Star (*), Spiral (I) and More shapes (U) share one button on the tool column.
 * **Select** is **S**.
 * **Shape builder** (X): drag across pieces to merge them, Shift+drag to remove, Delete removes the piece under the
-  pointer; the bar has the mode, straight lines, gap closing and where the fill comes from. Enter applies, Esc cancels.
+  pointer; the top bar has the mode, straight lines, gap closing and where the fill comes from. Enter applies, Esc cancels.
   It works on filled shapes and paths (not pictures, text or unfilled strokes).
 * **Gradient** (G): drag the ends, and the stops on the rail beside the line (drag one away to remove it); Shift picks
-  several. The bar has the type, reverse, distribute and the stop actions.
-* **Pencil** (P): freehand with a **Smoothness** setting (its floating bar, or Preferences).
+  several. The top bar has the type, reverse, distribute and the stop actions.
+* **Pencil** (P): freehand with a **Smoothness** setting (in the top bar, or Preferences).
 * **Shapes**: Ctrl = square or circle, Shift = from the center, Alt = no snapping; polygons and stars are drawn from the
   center, with ↑ / ↓ for sides or points. A click without dragging asks for the exact size.
 * **Pen** (B): Shift or Ctrl holds 45°, dragging on the first node shapes the closing curve, and Ctrl+Z takes back one node.
@@ -120,7 +129,23 @@ Drawing and node editing work as in VectorForge.
   curved; Shift+J / B join and break; Alt+J / B join with a segment or delete one; Insert adds nodes.
 * **Paint**: several fills and strokes per layer (each animatable), stroke position, caps, joins, miter limit and dashes,
   and a gradient bar for the stops.
-* **Corners**: round, inverted or chamfered, for all corners at once or one at a time.
+* **Corners** (VectorForge's live corners): rectangles, polygons, stars and paths show a round handle inside each corner
+  with Select or the Node tool. Drag one for all of them; click handles first to change only those. **Ctrl+click** goes
+  through round, inverted and chamfer; **double-click** opens the Corners window (style and exact radius). Each corner
+  can have its own radius and style.
+* **Ellipse arcs** (Inkscape's knots): with the Ellipse or Node tool, drag the start and end knots for a pie slice, open
+  arc or chord (chosen in the top bar; **Whole** closes it). Ctrl steps 15°, Alt keeps the gap, and the angles can be
+  keyframed. The square knots change the width and height.
+* The Node tool keeps shapes **live** (their corners and arcs stay editable). **Object to Path** in Properties turns one
+  into a path to edit its nodes.
+* **Rotate**: click a selected layer again with Select for rotate arrows; drag the center mark to move the anchor.
+* **Text** (T): click for point text, or drag a box whose lines wrap at its width. New text is **System UI Bold** and
+  starts as Sample Text, already selected. The handle at the right of selected text changes the width (Alt+click: point
+  text again). Ctrl+B / Ctrl+I while typing. The top bar and Properties have the font, weight, size, alignment and
+  tracking.
+* **Fonts**: the font box searches as you type and draws each name in its face: System UI, the preset fonts, then the
+  installed ones. Installed fonts are read again at every launch; the button beside the box reads them right away, and
+  a font a project uses but this PC lacks is marked *missing*. (In a browser they can be read only where it allows it.)
 * **Align**: to the selection, the canvas, all layers, or the first, last, biggest or smallest selected layer.
 
 ## Tool column
@@ -166,7 +191,7 @@ The timeline keeps After Effects' keys ([ ], Home / End, F9 for smooth keys).
 
 ## Warps
 
-* **Perspective warp** (W): drag four corners (or 3 × 3 / 4 × 4 handle grids from its bar).
+* **Perspective warp** (W): drag four corners (or 3 × 3 / 4 × 4 handle grids from the top bar).
 * **Envelope warp** (VectorForge's): a 4 × 4 Bézier grid. Drag corners (their handles follow; Alt: alone), handles,
   inner points, or inside the grid. Styles (Arc, Bulge, Flag, Wave…) with Bend and direction, Reset, Release, Expand.
 * Both are layer properties: keyframe them to animate the warp.

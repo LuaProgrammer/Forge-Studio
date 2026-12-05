@@ -12,8 +12,7 @@ export function buildShell(): Shell {
   const center = h('div', { class: 'center' },
     h('div', { id: 'tabs' },
       h('div', { id: 'doctabs' }),
-      h('div', { class: 'hint', id: 'tabhint' }),
-      h('div', { class: 'modeseg' }, h('div', { class: 'mtab on', 'data-mode': 'animate' }, 'Animate'), h('div', { class: 'mtab', 'data-mode': 'sheet' }, 'Sheet'))),
+      h('div', { class: 'hint', id: 'tabhint' })),
     h('div', { id: 'viewport' }, h('canvas', { id: 'view' }), h('canvas', { id: 'sheetview' }), h('div', { id: 'dropzone' }, 'Drop images, SVGs or a project file')),
     h('div', { id: 'status' },
       h('span', { id: 'st-zoom', 'data-sb': 'zoom' }, h('input', { class: 'inp', id: 'zoomin', title: 'Zoom' })),
@@ -22,7 +21,12 @@ export function buildShell(): Shell {
   const main = h('div', { class: 'main' }, toolbar, center);
   app.replaceChildren(
     h('div', { id: 'menubar' }, h('button', { class: 'mb-home', title: 'Home: new composition, open, recent files', html: icon('home', 14) }), h('div', { id: 'menus' }), h('div', { id: 'title' })),
-    h('div', { id: 'options' }),
+    // Row 2: the active tool's settings (the control bar, as in VectorForge), then the Animate / Sheet switch.
+    h('div', { id: 'options' },
+      h('div', { id: 'cb' }),
+      h('div', { class: 'modeseg', role: 'tablist', 'aria-label': 'Workspace' },
+        h('button', { class: 'mtab on', 'data-mode': 'animate', role: 'tab', title: 'Animate (Tab)' }, 'Animate'),
+        h('button', { class: 'mtab', 'data-mode': 'sheet', role: 'tab', title: 'Sprite sheet (Tab)' }, 'Sheet'))),
     main,
     h('div', { id: 'modal' }));
   document.documentElement.style.setProperty('--brand-a', BRAND.accentColor);

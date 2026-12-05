@@ -1,3 +1,4 @@
+import { ControlBar } from '../ui/control-bar';
 import { Play } from '../anim/playback';
 import { $, $$ } from '../core/util';
 import { Sheet } from './sheet';
@@ -16,5 +17,5 @@ export function setMode(m) {
   panels.switchWorkspace(m);
   $('#tabhint').textContent = m === 'sheet' ? 'Build the sprite sheet from your animation, then export' : '';
   if (m === 'sheet') { Sheet.resize(); Sheet.panel(); } else { View.resize(); Timeline.resize(); }
-  UI.status();
+  UI.status(); ControlBar.rebuild();
 }

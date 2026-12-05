@@ -1,3 +1,4 @@
+import { ControlBar } from '../control-bar';
 import { setValue } from '../../anim/keyframes';
 import { setTime } from '../../anim/playback';
 import { runCmd } from '../../app/commands';
@@ -9,9 +10,10 @@ import { isAnimated } from '../../core/model/interp';
 import { MOD_DEFS, evalProp } from '../../core/model/motion';
 import { Assets, P } from '../../core/model/project';
 import { BOX_SHAPES, roundable } from '../../core/geometry/live-shapes';
-import { BLENDS, KIND_PROPS, PD, SHAPE_KINDS, TEXT_ANIM, TRANSFORM, layerPropNames } from '../../core/model/schema';
+import { ARC_TYPES, BLENDS, KIND_PROPS, PD, SHAPE_KINDS, TEXT_ANIM, TRANSFORM, layerPropNames } from '../../core/model/schema';
 import { $, deep, fmtNum, h, store } from '../../core/util';
-import { FontList } from '../../io/fonts';
+import { SYSTEM_UI } from '../../io/fonts';
+import { fontField } from '../components/font-field';
 import { Importer } from '../../io/importer';
 import { ARROW_TYPES, arrowType } from '../../render/draw';
 import { GRADIENT_PRESETS, presetStops } from '../../render/paint';
@@ -44,14 +46,15 @@ import { UI } from '../ui';
 import { View } from '../../view/viewport';
 import { KINDS } from '../../io/files';
 import { importFiles } from '../../app/import-files';
-import { promptBox } from '../components/dialog';
 
 
+const CORNER_HINT = 'Drag a ○ corner widget to round every corner. Click one to pick it (Shift adds), Ctrl+click changes its style, double-click opens the Corners window.';
 export const Props = {
   updaters: [], pane: null,
   // filled in by the section modules (setup functions called from main.ts)
   alignBar: null as any, colorRow: null as any, anyRow: null as any, secEffects: null as any, fieldDDDeep: null as any, secHelpers: null as any, secParticles: null as any,
   build() {
+    ControlBar.refresh();
     const pane = this.pane = $('#pane-props'); pane.innerHTML = ''; this.updaters = [];
     const L0 = selLayer(); if (!L0) { pane.append(this.emptyState()); return; }
     const Ls = [L0, ...selLayers().filter(l => l !== L0)], multi = Ls.length > 1, all = f => Ls.every(f);
@@ -85,7 +88,7 @@ export const Props = {
     if (!multi && L0.type === 'null') pane.append(h('div', { class: 'empty' }, 'A group (folder). Moving, rotating, scaling or fading it changes everything inside. Drag layers onto it in the Layers panel to put them inside, or drag one layer onto another to make a new group (Alt+G groups the selection).'));
     this.update();
   },
-  update() { for (const f of this.updaters) try { f(); } catch (e) { console.error(e); } },
+  update() { ControlBar.refresh(); for (const f of this.updaters) try { f(); } catch (e) { console.error(e); } },
   emptyState() {
     return h('div', null,
       this.section('Composition', 'comp', [
@@ -207,8 +210,9 @@ export const Props = {
     const kind = this.fieldDD(Ls, 'kind', Object.entries(SHAPE_KINDS), 'Shape type', () => { for (const l of Ls) for (const n of layerPropNames(l)) if (!l.props[n]) l.props[n] = { v: deep(PD[n].def) }; UI.refreshAll(); });
     const rows = [this.prow('Type', [kind]), ...KIND_PROPS[L.kind].filter(n => !PD[n].hidden && !['radius', 'roundness', 'iroundness'].includes(n)).map(n => { const r = this.row(Ls, n); if (PD[n].tip) r.title = PD[n].tip; return r; })];
     if (L.kind === 'burst') rows.push(this.prow('Ray tips', [this.fieldDD(Ls, 'rayTip', [['flat', 'Flat'], ['round', 'Rounded'], ['point', 'Pointed']], 'Ray tips')]));
-    if (Ls.length === 1) rows.push(h('div', { style: 'padding:6px 0 0 40px;display:flex;gap:6px;align-items:center;flex-wrap:wrap' }, h('button', { class: 'btn sm', onclick: () => enterNodeEdit(L) }, 'Edit nodes (N)'), h('span', { class: 'unit' }, 'converts to a path')));
-    rows.push(h('div', { class: 'unit', style: 'padding:6px 0 0 40px;line-height:1.4' }, BOX_SHAPES[L.kind] ? (roundable(L.kind) ? 'Drag a ○ corner handle to round that corner · Alt+drag rounds all corners.' : 'Every setting here can be keyframed.') : L.kind === 'wave' ? 'Drag the ◆ handles on the canvas. Keyframe Phase 0 → 360° (×N) for a seamless loop, and Position Y to fill or drain.' : ['rect', 'polygon', 'star'].includes(L.kind) ? 'Drag a ○ corner handle to round that corner · Alt+drag rounds all corners · ◆ handles change size.' : 'Drag the ◆ handles on the canvas.'));
+    if (L.kind === 'ellipse') rows.push(this.prow('Arc type', [dd(Object.entries(ARC_TYPES), L.arcType || 'slice', (v) => { for (const l of Ls) l.arcType = v; commit('Arc type'); UI.live(); View.request(); }, {})]));
+    if (Ls.length === 1) rows.push(h('div', { style: 'padding:6px 0 0 40px;display:flex;gap:6px;align-items:center;flex-wrap:wrap' }, h('button', { class: 'btn sm', onclick: () => runCmd('layer.toPath'), title: 'Make the outline editable node by node (the shape’s keyframes become path keyframes)' }, 'Object to Path')));
+    rows.push(h('div', { class: 'unit', style: 'padding:6px 0 0 40px;line-height:1.4' }, BOX_SHAPES[L.kind] ? (roundable(L.kind) ? CORNER_HINT : 'Every setting here can be keyframed.') : L.kind === 'wave' ? 'Drag the ◆ handles on the canvas. Keyframe Phase 0 → 360° (×N) for a seamless loop, and Position Y to fill or drain.' : ['rect', 'polygon', 'star'].includes(L.kind) ? CORNER_HINT + (L.kind === 'rect' ? '' : ' ◆ handles change size.') : L.kind === 'ellipse' ? 'With the Ellipse or Node tool: drag the round knots for a pie or arc, the square ones for the radii.' : 'Drag the ◆ handles on the canvas.'));
     return this.section(SHAPE_KINDS[L.kind] + (Ls.length > 1 ? ` (${Ls.length})` : ''), 'shape', rows);
   },
   secPath(L) {
@@ -227,17 +231,15 @@ export const Props = {
       this.updaters.push(() => { if (document.activeElement !== ta && ta.value !== L.text) ta.value = L.text; });
       kids.push(h('div', { style: 'padding:2px 0 6px' }, ta), h('div', { style: 'display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap' }, h('button', { class: 'btn sm', onclick: () => TextEdit.start(L) }, 'Edit on canvas'), h('button', { class: 'btn sm primary', onclick: () => textToShapesDialog(L) }, 'Text to shapes…')));
     }
-    const pc = FontList.families && FontList.families.length ? FontList.families : null;
-    const fonts = pc ? ['system-ui, sans-serif', ...pc] : FontList.defaults;
-    const fopts = fonts.map(f => [f, f === 'system-ui, sans-serif' ? 'System UI' : f.split(',')[0]]); for (const l of Ls) if (l.font && !fonts.includes(l.font)) fopts.unshift([l.font, l.font.split(',')[0]]);
-    if (!pc && FontList.supported()) fopts.push(['__pcfonts', '⟳ Use fonts installed on my PC…']); fopts.push(['__custom', 'Type a font name…']);
-    const fmixed = new Set(Ls.map(l => l.font)).size > 1;
-    const use = v => { for (const l of Ls) l.font = v; commit('Font'); Props.build(); View.request(); };
-    const fsel = dd(fmixed ? [[MIXED, '— mixed —'], ...fopts] : fopts, fmixed ? MIXED : L.font, v => { if (v === MIXED) return; if (v === '__pcfonts') { FontList.load().then(ok => { toast(ok ? `${FontList.families.length} fonts found on this PC` : 'Could not read your fonts — using the built-in list'); Props.build(); }); return; } if (v === '__custom') { promptBox('Font', 'Family name', L.font).then(name => { if (name?.trim()) use(name.trim()); else Props.build(); }); return; } use(v); });
+    const fam = fontField({
+      get: () => (new Set(Ls.map(l => l.font || SYSTEM_UI)).size > 1 ? null : L.font || SYSTEM_UI),
+      set: (v) => { for (const l of Ls) l.font = v; commit('Font'); UI.live(); View.request(); },
+    });
+    this.updaters.push(() => fam.sync());
     const wsel = this.fieldDD(Ls, 'weight', [300, 400, 500, 600, 700, 800, 900].map(w => [w, { 300: 'Light', 400: 'Regular', 500: 'Medium', 600: 'Semibold', 700: 'Bold', 800: 'Extra bold', 900: 'Black' }[w]]), 'Font weight', () => { for (const l of Ls) l.weight = +l.weight; View.request(); Props.build(); });
     const ital = h('input', { type: 'checkbox', checked: !!L.italic }); ital.onchange = () => { for (const l of Ls) l.italic = ital.checked; commit('Italic'); View.request(); };
     const al = this.fieldDD(Ls, 'align', [['left', 'Left'], ['center', 'Center'], ['right', 'Right']], 'Align');
-    kids.push(this.prow('Font', [fsel]), this.prow('Weight', [wsel, h('label', { class: 'chkl' }, ital, 'Italic')]), this.prow('Align', [al]), this.row(Ls, 'fontSize'), this.row(Ls, 'tracking'));
+    kids.push(this.prow('Font', [fam.el]), this.prow('Weight', [wsel, h('label', { class: 'chkl' }, ital, 'Italic')]), this.prow('Align', [al]), this.row(Ls, 'fontSize'), this.row(Ls, 'tracking'));
     const out = [this.section('Text', 'text', kids)];
     if (!multi) out.push(this.secTextAnim(L));
     return h('div', null, out);

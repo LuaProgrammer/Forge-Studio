@@ -207,10 +207,13 @@ export function convertVforge(doc: VDocument, fileName: string, o: ConvertOption
       text: shownText(n), font: n.fontFamily, weight: n.fontWeight, italic: n.fontStyle === 'italic',
       align: n.align === 'middle' ? 'center' : n.align === 'end' ? 'right' : 'left', lineHeight: n.lineHeight,
     });
+    // A text box stays one: its own words (not VectorForge's wrapped lines), wrapped by the same rule.
+    if (n.boxWidth) { L.text = n.text; L.boxWidth = round(n.boxWidth); }
     const tl = textLayout(n), lh = n.fontSize * n.lineHeight, H = tl.lines.length * lh;
     // MotionForge centers the block on the layer vertically and draws each line on its middle line.
     const font = `${n.fontStyle === 'italic' ? 'italic ' : ''}${n.fontWeight} ${n.fontSize}px ${n.fontFamily}`;
-    const offX = n.align === 'middle' ? tl.width / 2 : n.align === 'end' ? tl.width : 0;
+    const offX = n.boxWidth || n.align === 'middle' ? tl.width / 2 : n.align === 'end' ? tl.width : 0;
+    if (n.boxWidth) L.boxHeight = round(H);
     const offY = textBaseline(n, 0) - (-H / 2 + lh / 2 + drop(font, n.fontSize));
     const off = [offX, offY];
     place(L, n, off);
@@ -243,7 +246,7 @@ export function convertVforge(doc: VDocument, fileName: string, o: ConvertOption
       case 'rect': {
         const styles = [0, 1, 2, 3].map((i) => n.cornerStyles?.[i] ?? n.cornerStyle ?? 'round');
         const rounded = n.radius.some((r) => r > 0);
-        const plain = !effectsOn(n) && !varied(n) && (!rounded || (new Set(styles).size === 1 && !styles[0].startsWith('custom')));
+        const plain = !effectsOn(n) && !varied(n) && (!rounded || !styles.some((c) => c.startsWith('custom')));
         if (!plain) break;
         const L = base('shape', n, { kind: 'rect' });
         const off = [n.w / 2, n.h / 2];
@@ -251,16 +254,21 @@ export function convertVforge(doc: VDocument, fileName: string, o: ConvertOption
         setStatic(L, 'size', [round(n.w), round(n.h)]);
         setStatic(L, 'radius', round(n.radius[0]));
         if (new Set(n.radius).size > 1) setStatic(L, 'cornerR', n.radius.map(round));
-        if (rounded && styles[0] !== 'round') L.cornerStyle = styles[0];
+        if (rounded && new Set(styles).size > 1) L.cornerStyles = styles;
+        else if (rounded && styles[0] !== 'round') L.cornerStyle = styles[0];
         applyStyle(L, n.style, off);
         return [L];
       }
       case 'ellipse': {
-        if (n.start !== undefined || effectsOn(n) || varied(n)) break;
+        if (effectsOn(n) || varied(n)) break;
         const L = base('shape', n, { kind: 'ellipse' });
         const off = [n.w / 2, n.h / 2];
         place(L, n, off);
         setStatic(L, 'size', [round(n.w), round(n.h)]);
+        if (n.start !== undefined && n.end !== undefined) {
+          setStatic(L, 'arcStart', round(n.start)); setStatic(L, 'arcEnd', round(n.end));
+          if (n.arc && n.arc !== 'slice') L.arcType = n.arc;
+        }
         applyStyle(L, n.style, off);
         return [L];
       }

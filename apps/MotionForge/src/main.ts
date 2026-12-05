@@ -12,6 +12,7 @@ import './styles/components.css';
 import './styles/layout.css';
 import './styles/shell.css';
 import './styles/toolbox.css';
+import './styles/scrollbars.css';
 import './styles/panels.css';
 import './styles/timeline.css';
 import './styles/overlays.css';

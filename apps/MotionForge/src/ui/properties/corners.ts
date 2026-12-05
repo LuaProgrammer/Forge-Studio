@@ -10,7 +10,7 @@ import { deep, h } from '../../core/util';
 import { roundable } from '../../core/geometry/live-shapes';
 import { cornerCount, cornerRadius } from '../../render/geometry';
 import { S } from '../../state/app-state';
-import { setCornerRadius } from '../../view/shape-handles';
+import { setCornerRadius } from '../../view/corner-widgets';
 import { View } from '../../view/viewport';
 import { dd } from '../components/dropdown-field';
 import { numInput } from '../components/number-input';
@@ -78,10 +78,10 @@ function grid(items: { name: string; tip: string; get: () => number; set: (v: nu
 function shapeCorners(Ls) {
   const L = Ls[0];
   const rows: any[] = baseOf(L.kind)!.map(([n, label]) => Props.row(Ls, n, label));
-  const styles = new Set(Ls.map((l) => l.cornerStyle || 'round')), mixed = styles.size > 1;
+  const styles = new Set(Ls.flatMap((l) => l.cornerStyles?.length ? l.cornerStyles : [l.cornerStyle || 'round'])), mixed = styles.size > 1;
   rows.push(Props.prow('Style', [dd([...(mixed ? [[MIXED, '— mixed —']] : []), ...CORNER_STYLES.map((s, i) => [s, CORNER_LABELS[i]])], mixed ? MIXED : [...styles][0], (v) => {
     if (v === MIXED) return;
-    for (const l of Ls) { if (v === 'round') delete l.cornerStyle; else l.cornerStyle = v; }
+    for (const l of Ls) { delete l.cornerStyles; if (v === 'round') delete l.cornerStyle; else l.cornerStyle = v; }
     commit('Corner style'); View.request();
   }, {})]));
   if (Ls.length === 1) {

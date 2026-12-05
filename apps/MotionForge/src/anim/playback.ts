@@ -15,7 +15,7 @@ export const Play = {
     if (!S.playing) return;
     const dt = Math.min(0.25, (ts - this.last) / 1000); this.last = ts;
     // advance in whole frames so playback looks like the exported frames
-    this.acc = (this.acc || 0) + dt; const fd = 1 / P.fps;
+    this.acc = (this.acc || 0) + dt * S.speed; const fd = 1 / P.fps;
     if (this.acc >= fd) {
       const n = Math.floor(this.acc / fd); this.acc -= n * fd;
       let f = fr(S.t) + n; const F = frames();

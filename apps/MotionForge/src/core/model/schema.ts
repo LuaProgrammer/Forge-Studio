@@ -15,6 +15,8 @@ export const PD = {
   cornerR: { label: 'Corners', type: 'list', def: [], hidden: true },
   rays: { label: 'Rays', type: 'num', def: 12, min: 2, max: 180, int: true },
   rayWidth: { label: 'Ray width', type: 'num', def: 50, min: 1, max: 100, unit: '%' },
+  arcStart: { label: 'Arc start', type: 'num', def: 0, unit: '°', tip: 'Where a pie or arc begins, clockwise from 3 o’clock. Equal to the end: a whole ellipse' },
+  arcEnd: { label: 'Arc end', type: 'num', def: 0, unit: '°', tip: 'Where a pie or arc ends, clockwise from 3 o’clock' },
   turns: { label: 'Turns', type: 'num', def: 3, min: 0.1, max: 40 },
   outer: { label: 'Outer radius', type: 'num', def: 50, min: 0 },
   inner: { label: 'Inner radius', type: 'num', def: 25, min: 0 },
@@ -43,9 +45,11 @@ export const PD = {
   taRot: { label: 'Char rotation', type: 'num', def: 0, unit: '°' },
   tracking: { label: 'Tracking', type: 'num', def: 0 },
 };
+/** How an ellipse that is not whole closes: as VectorForge (and Inkscape). */
+export const ARC_TYPES: Record<string, string> = { slice: 'Slice (pie)', arc: 'Open arc', chord: 'Chord' };
 export const SHAPE_KINDS: Record<string, string> = { rect: 'Rectangle', ellipse: 'Ellipse', polygon: 'Polygon', star: 'Star', burst: 'Burst', spiral: 'Spiral', wave: 'Wave' };
 export const KIND_PROPS: Record<string, string[]> = {
-  rect: ['size', 'radius', 'cornerR'], ellipse: ['size'], polygon: ['points', 'outer', 'roundness', 'cornerR'], star: ['points', 'outer', 'inner', 'roundness', 'iroundness', 'cornerR'],
+  rect: ['size', 'radius', 'cornerR'], ellipse: ['size', 'arcStart', 'arcEnd'], polygon: ['points', 'outer', 'roundness', 'cornerR'], star: ['points', 'outer', 'inner', 'roundness', 'iroundness', 'cornerR'],
   burst: ['rays', 'inner', 'outer', 'rayWidth'], spiral: ['turns', 'inner', 'outer'],
   wave: ['width', 'amplitude', 'wavelength', 'phase', 'depth'], path: ['path'], text: ['fontSize', 'tracking'], image: [], null: [],
   model: ['rotX', 'rotY', 'modelSize', 'fov', 'lightYaw', 'lightPitch', 'light', 'ambient', 'lightColor', 'clayColor'],
