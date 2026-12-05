@@ -149,7 +149,5 @@ kbd{display:inline-block;padding:0 5px;border:1px solid var(--line);border-botto
 .snap-sub{padding-left:28px;gap:8px}
 .snap-tol{flex:1;padding-left:4px;color:var(--dim)}
 .snap-hint{margin:6px 4px 0;color:var(--dim);font-size:11px}
-.flyout.shapes{display:flex;gap:4px;align-items:flex-start}
-.flyout.shapes .fi{white-space:nowrap;min-width:132px}
 .floatbar .btn.sm{display:inline-flex;align-items:center;gap:4px}
 .floatbar .btn.sm.on{background:var(--on-fill);border-color:var(--on-line);color:var(--on-text)}

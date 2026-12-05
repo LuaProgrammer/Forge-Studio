@@ -17,7 +17,7 @@ export function shortcutsPane() {
     const q = search.value.trim().toLowerCase(), acts = KeyMap.actions(), groups: any = {};
     for (const id in acts) { const a = acts[id], keys = KeyMap.label(id).toLowerCase(), ks = KeyMap.get(id).join(' ').toLowerCase(); if (q && !a.label.toLowerCase().includes(q) && !keys.includes(q) && !ks.includes(q) && !id.includes(q)) continue; (groups[a.group] = groups[a.group] || []).push(id); }
     list.innerHTML = '';
-    const order = ['Tools', 'Playback', 'File', 'Edit', 'Composition', 'Layer', 'Animation', 'View', 'Help', 'Other'];
+    const order = ['Tools', 'Playback', 'File', 'Edit', 'Composition', 'Layer', 'Animation', 'View', 'Window', 'Help', 'Other'];
     for (const g of order) {
       if (!groups[g]) continue; list.append(h('div', { class: 'kgroup' }, g));
       for (const id of groups[g]) {
@@ -53,6 +53,6 @@ export function shortcutsPane() {
     Prefs.keys = {}; savePrefs(); buildMenus(); UI.toolbar(); render();
   } }, 'Reset all');
   wrap.append(h('div', { style: 'display:flex;gap:6px;margin-bottom:8px' }, search, byKey, resetAll), list,
-    h('div', { class: 'unit', style: 'margin-top:8px;line-height:1.45' }, 'Fixed keys: Space (hold) pans · Enter / Esc finish the pen, node editor, shape builder and text · Backspace removes the last pen node · arrows nudge selected nodes · Alt+drag a corner rounds all corners · hold ' + MODK + ' to bypass snapping.'));
+    h('div', { class: 'unit', style: 'margin-top:8px;line-height:1.45' }, 'Fixed keys: Space (hold) pans · Enter / Esc finish the pen, node editor, shape builder and text · Esc deselects · Backspace removes the last pen node · in the node editor and Gradient tool the arrows move the picked nodes or stops · while dragging: ' + MODK + ' constrains (15° steps, proportions, one axis), Shift works from the center, Alt turns snapping off.'));
   render(); wrap._stop = stopCap; return wrap;
 }

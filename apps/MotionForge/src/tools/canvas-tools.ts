@@ -33,6 +33,7 @@ import { Props } from '../ui/properties/panel';
 import { UI } from '../ui/ui';
 import { Snap } from '../view/snap';
 import { View, shiftAxis } from '../view/viewport';
+import { drawKey, keyLook } from '../ui/timeline/key-look';
 
 
 /** The pencil's Smoothness setting, 0–100 %. */
@@ -81,7 +82,7 @@ export const Tools = {
     },
     overlay(x, acc) { const D = View.drag; if (D && D.tool === 'zoom' && D.r) { x.strokeStyle = acc; x.setLineDash([4, 3]); x.strokeRect(D.r.x + .5, D.r.y + .5, D.r.w, D.r.h); x.setLineDash([]); } },
   },
-  /* ---- pencil (B): VectorForge's ---- */
+  /* ---- pencil (P): VectorForge's ---- */
   pencil: {
     cursor: () => 'crosshair', bar: null as HTMLElement | null,
     down(e, p) { View.drag = { tool: 'pencil', pts: [p.c], spts: [[p.sx, p.sy]] }; },
@@ -122,7 +123,7 @@ export const Tools = {
     },
     hideBar() { if (this.bar) this.bar.remove(); this.bar = null; },
   },
-  /* ---- line / arrow (L) ---- */
+  /* ---- line / arrow (\) ---- */
   line: {
     cursor: () => 'crosshair',
     down(e, p) { const c = e.altKey ? p.c : Snap.point(p.c, e); View.drag = { tool: 'line', a: c, b: c, tip: () => { const D = View.drag; return `${fmtNum(Math.hypot(D.b[0] - D.a[0], D.b[1] - D.a[1]), 0)} px · ${fmtNum(Math.atan2(D.b[1] - D.a[1], D.b[0] - D.a[0]) * 180 / Math.PI, 0)}°`; } }; },
@@ -166,7 +167,7 @@ export const Tools = {
     },
     overlay(x) { const h0 = this.hover; if (!h0) return; x.strokeStyle = '#ff4fa3'; x.lineWidth = 2; x.beginPath(); x.moveTo(h0.s[0] - 6, h0.s[1] - 6); x.lineTo(h0.s[0] + 6, h0.s[1] + 6); x.moveTo(h0.s[0] + 6, h0.s[1] - 6); x.lineTo(h0.s[0] - 6, h0.s[1] + 6); x.stroke(); x.lineWidth = 1; },
   },
-  /* ---- motion path (G) ---- */
+  /* ---- motion path (Shift+G) ---- */
   motion: {
     layer() { const L = selLayer(); return L && isAnimated(L, 'position') ? L : null; },
     cursor(p) { const L = this.layer(); return L && this.hit(L, p) ? 'pointer' : 'default'; },
@@ -176,7 +177,7 @@ export const Tools = {
       return out;
     },
     hit(L, p) {
-      for (const it of this.items(L)) { for (const part of ['to', 'ti']) if (it[part] && Math.hypot(it[part][0] - p.sx, it[part][1] - p.sy) < 6) return { it, part }; if (Math.hypot(it.s[0] - p.sx, it.s[1] - p.sy) < 7) return { it, part: 'key' }; }
+      for (const it of this.items(L)) { for (const part of ['to', 'ti']) if (it[part] && Math.hypot(it[part][0] - p.sx, it[part][1] - p.sy) < 6) return { it, part }; if (Math.hypot(it.s[0] - p.sx, it.s[1] - p.sy) < Math.max(7, 4.5 * keyLook().size + 2)) return { it, part: 'key' }; }
       return null;
     },
     down(e, p) {
@@ -207,7 +208,8 @@ export const Tools = {
       const L = this.layer(); if (!L) return;
       for (const it of this.items(L)) {
         for (const part of ['to', 'ti']) if (it[part]) { x.strokeStyle = acc; x.beginPath(); x.moveTo(it.s[0], it.s[1]); x.lineTo(it[part][0], it[part][1]); x.stroke(); x.fillStyle = '#fff'; x.beginPath(); x.arc(it[part][0], it[part][1], 3.5, 0, 7); x.fill(); x.stroke(); }
-        const on = Math.abs(it.k.t - S.t) < EPS(); x.fillStyle = on ? acc : '#fff'; x.strokeStyle = acc; x.fillRect(it.s[0] - 4.5, it.s[1] - 4.5, 9, 9); x.strokeRect(it.s[0] - 4.5, it.s[1] - 4.5, 9, 9);
+        // The keyframe at the playhead shows in the selected color.
+        drawKey(x, it.s[0], it.s[1], 4.5, 'square', Math.abs(it.k.t - S.t) < EPS());
       }
     },
   },
@@ -286,7 +288,7 @@ export const Tools = {
   },
   /* ---- envelope warp: tools/envelope-tool.ts ---- */
   envelope: EnvelopeTool,
-  /* ---- gradient (D): tools/gradient-tool.ts ---- */
+  /* ---- gradient (G): tools/gradient-tool.ts ---- */
   gradient: GradientTool,
   /* ---- shape builder (X) ---- */
   builder: {

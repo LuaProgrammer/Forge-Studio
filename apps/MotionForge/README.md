@@ -82,6 +82,8 @@ Home is `src/ui/home/`; documents are `src/core/documents.ts`; storage, recents 
 * The **player controls** sit in the middle. The **gear** beside them holds the composition (settings, size, frame rate,
   length, transparent background), loop playback, **auto-key** and the keyframe timing commands. Auto-key also has its
   own button (a keyframe, filled with the theme color while it is on; K).
+* **Keyframes** are white with a black outline. Their size, color, selected color, outline and shadow are set in
+  Preferences › Editing, and apply to the timeline and to the keyframes on the motion path.
 * Every layer and group has a **life bar**, as in After Effects. Drag it to move the layer in time (its keyframes, and
   everything inside a group, go with it); drag either end to trim. `[` / `]` move the start / end to the playhead,
   Alt+[ / Alt+] trim to it.
@@ -103,22 +105,64 @@ Drawing and node editing work as in VectorForge.
 * **More shapes**: besides rectangle, ellipse, polygon, star, burst, spiral and wave: triangle, arrow, cross, heart,
   ring, crescent, gear, speech bubble, parallelogram, trapezoid, chevron, check mark, frame, squircle, droplet, cloud,
   lightning, shield, flower and map pin, each with its own adjustable (and animatable) settings. Shift+U cycles them.
+  Rectangle (R), Ellipse (E), Polygon, Star (*), Spiral (I) and More shapes (U) share one button on the tool column.
 * **Select** is **S**.
 * **Shape builder** (X): drag across pieces to merge them, Shift+drag to remove, Delete removes the piece under the
   pointer; the bar has the mode, straight lines, gap closing and where the fill comes from. Enter applies, Esc cancels.
   It works on filled shapes and paths (not pictures, text or unfilled strokes).
-* **Gradient** (D): drag the ends, and the stops on the rail beside the line (drag one away to remove it); Shift picks
+* **Gradient** (G): drag the ends, and the stops on the rail beside the line (drag one away to remove it); Shift picks
   several. The bar has the type, reverse, distribute and the stop actions.
-* **Pencil** (B): freehand with a **Smoothness** setting (its floating bar, or Preferences).
+* **Pencil** (P): freehand with a **Smoothness** setting (its floating bar, or Preferences).
 * **Shapes**: Ctrl = square or circle, Shift = from the center, Alt = no snapping; polygons and stars are drawn from the
   center, with ↑ / ↓ for sides or points. A click without dragging asks for the exact size.
-* **Pen**: Shift or Ctrl holds 45°, dragging on the first node shapes the closing curve, and Ctrl+Z takes back one node.
+* **Pen** (B): Shift or Ctrl holds 45°, dragging on the first node shapes the closing curve, and Ctrl+Z takes back one node.
 * **Nodes**: Shift+C / S / Y / A make nodes sharp, smooth, symmetric or auto; Shift+L / U make segments straight or
   curved; Shift+J / B join and break; Alt+J / B join with a segment or delete one; Insert adds nodes.
 * **Paint**: several fills and strokes per layer (each animatable), stroke position, caps, joins, miter limit and dashes,
   and a gradient bar for the stops.
 * **Corners**: round, inverted or chamfered, for all corners at once or one at a time.
 * **Align**: to the selection, the canvas, all layers, or the first, last, biggest or smallest selected layer.
+
+## Tool column
+
+The toolbar editor is VectorForge's.
+
+* A button with a small arrow holds several tools: hold it or right-click to see them, Alt+click to cycle.
+* **•••** (All Tools) lists every tool. While it is open, drag to arrange: between buttons moves a tool, onto another
+  tool joins their button, onto the list takes it off the column, and from the list onto the column puts it back.
+* The button above the column switches between 1, 2 and 3 columns.
+
+## Keyboard and mouse
+
+The defaults follow VectorForge (its Inkscape scheme) wherever it has the same command. Change any of them in
+Preferences › Keyboard (Shift+? opens it). Keys you had already changed there are kept.
+
+| Tools | |
+|---|---|
+| S Select · N Nodes · Y Anchor | B Pen · P Pencil · \\ Line |
+| R Rectangle · E Ellipse · * Star · I Spiral · U More shapes | T Text · G Gradient · C Scissors |
+| X Shape builder · W Perspective warp · Shift+G Motion path | Z Zoom · H Hand (or hold Space) |
+
+| Action | Keys |
+|---|---|
+| Play / pause | Space |
+| Frame back / forward (×10 with Shift) | , and . |
+| Previous / next keyframe | Ctrl+, and Ctrl+. |
+| First / last frame | Home / End |
+| Move / trim a layer to the playhead | [ ] / Alt+[ Alt+] |
+| Nudge the selection (×10 Shift, one screen pixel Alt) | arrow keys |
+| Select all layers / all keyframes | Ctrl+A / Ctrl+Alt+A |
+| Next / previous layer | Tab / Shift+Tab |
+| Group / ungroup | Ctrl+G / Ctrl+Shift+G or Ctrl+U |
+| Raise / lower a layer | PageUp / PageDown |
+| Fit / 100 % / zoom | 5 / 1 / + − |
+| Animate ↔ Sheet | Ctrl+Alt+M |
+
+Mouse: the wheel scrolls (Shift: sideways) and Ctrl+wheel zooms, or the wheel zooms if set so in Preferences › Editing.
+While dragging, Ctrl constrains (one axis, proportions, 15° turns), Shift works from the center, Alt turns snapping
+off. Shift+click adds to the selection; Alt+click selects a layer inside a group.
+
+The timeline keeps After Effects' keys ([ ], Home / End, F9 for smooth keys).
 
 ## Warps
 
@@ -156,7 +200,7 @@ If you had already done that, the exe gives them the icon the next time it start
 
 Properties, Easing and Sprite sheet dock left or right; the Timeline docks above or below the canvas. Panels can be
 grouped as tabs, stacked in up to three columns, collapsed to a column of icons, or floated. Animate and Sheet each
-remember their own arrangement. Window › Reset panel layout puts everything back. The tool column is fixed.
+remember their own arrangement. Window › Reset panel layout puts everything back. The tool column stays where it is.
 
 ## Preferences
 

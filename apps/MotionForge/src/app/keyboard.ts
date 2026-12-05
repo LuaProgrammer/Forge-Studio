@@ -1,4 +1,4 @@
-import { setTool } from '../core/layer-ops';
+import { selectLayer, setTool } from '../core/layer-ops';
 import { Tools } from '../tools/canvas-tools';
 import { pointsFor, setPointsFor } from '../tools/shape-size';
 import { Play } from '../anim/playback';
@@ -6,6 +6,7 @@ import { KeyMap, Keys, typing } from './keymap';
 import { Docs } from '../core/documents';
 import { $ } from '../core/util';
 import { S, selLayer } from '../state/app-state';
+import { Prefs } from '../state/prefs';
 import { NodeBar } from '../tools/node-bar';
 import { Nodes, exitNodeEdit, nodeKey } from '../tools/node-editor';
 import { Builder } from '../tools/shape-builder';
@@ -42,9 +43,15 @@ addEventListener('keydown', e => {
       if (k === 'Enter') { exitNodeEdit(); return; }
       if (mod && k.toLowerCase() === 'a' && nodeL) { e.preventDefault(); Nodes.selectAll(nodeL); return; }
       if (nodeL && nodeKey(nodeL, e)) { e.preventDefault(); return; }
-      if (nodeL && S.selVerts.size && k.startsWith('Arrow') && !mod) { e.preventDefault(); const st = e.shiftKey ? 10 : 1; Nodes.nudge(nodeL, k === 'ArrowLeft' ? -st : k === 'ArrowRight' ? st : 0, k === 'ArrowUp' ? -st : k === 'ArrowDown' ? st : 0); return; }
+      if (nodeL && S.selVerts.size && k.startsWith('Arrow') && !mod) { e.preventDefault(); const st = e.altKey ? 1 / S.zoom : (Prefs.nudge || 2) * (e.shiftKey ? 10 : 1); Nodes.nudge(nodeL, k === 'ArrowLeft' ? -st : k === 'ArrowRight' ? st : 0, k === 'ArrowUp' ? -st : k === 'ArrowDown' ? st : 0); return; }
     }
-    if (k === 'Escape') { EaseUI.closePopover(); S.selKeys.clear(); UI.live(); return; }
+    if (k === 'Escape') {
+      // One thing at a time: the easing pop-over or the picked keyframes first, then the layer selection.
+      const busy = !!EaseUI.pop || S.selKeys.size > 0;
+      EaseUI.closePopover(); S.selKeys.clear();
+      if (!busy && S.sel) selectLayer(null);
+      UI.live(); return;
+    }
     if (k === 'Enter' && !mod) { const L = selLayer(); if (L && L.type === 'text') TextEdit.start(L); return; }
   }
   if (KeyMap.run(e)) return;

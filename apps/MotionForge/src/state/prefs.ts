@@ -14,6 +14,12 @@ const DEFAULTS = {
   compPresets: [] as { name: string; w: number; h: number; fps?: number; duration?: number }[],
   recentSizes: [] as { w: number; h: number; fps: number; duration: number }[],
   homePanel: null as null | { x: number; y: number; w: number; h: number },
+  /** The tool column (ui/toolbox.ts): its buttons (null: the default), tools taken off it, columns, All Tools' spot. */
+  toolLayout: null as null | string[][], toolHidden: [] as string[], toolCols: 1, allToolsPos: null as null | { x: number; y: number },
+  /** Arrow keys move the selection by this much (px), and what the mouse wheel does on the canvas. */
+  nudge: 2, wheel: 'scroll' as 'scroll' | 'zoom',
+  /** How keyframes look (ui/timeline/key-look.ts); null: white with a black outline. */
+  keyLook: null as null | Partial<import('../ui/timeline/key-look').KeyLook>,
   dockW: 300, tlH: 250, defaultEase: 'smooth', checker: [58, 58, 58, 1], snap: true, snapNodes: true, snapGrid: true, grid: false, gridSize: 16, lockComp: true,
 };
 export type Prefs = typeof DEFAULTS & Record<string, any>;

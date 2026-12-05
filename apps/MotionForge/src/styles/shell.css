@@ -35,13 +35,6 @@ input[type=range]{accent-color:var(--accent)}
 /* The selected tool: a 20 % black square, its icon in the theme color. */
 .tool.on,.tool.on:hover{background:rgba(0,0,0,.2);color:var(--accent)}
 .tool.on svg{color:var(--accent)}
-.tool.grp::after{content:"";position:absolute;right:2px;bottom:2px;border:2px solid transparent;border-right-color:var(--dim);border-bottom-color:var(--dim)}
-.tsep{width:24px;height:1px;background:var(--line);margin:4px 0;flex:none}
-.flyout{position:fixed;background:var(--menu);border:1px solid var(--border);box-shadow:0 6px 20px var(--shadow);padding:3px 0;z-index:900;min-width:190px;border-radius:3px}
-.flyout .fi{display:flex;align-items:center;gap:8px;padding:4px 12px 4px 8px;cursor:default}
-.flyout .fi:hover{background:var(--accent);color:#fff}
-.flyout .fi .k{margin-left:auto;opacity:.7}
-.flyout .fi .mk{width:8px}
 /* center */
 #tabs{height:28px;display:flex;background:var(--bg);border-bottom:1px solid var(--border);flex:none;align-items:stretch}
 .mtab{display:flex;align-items:center;gap:7px;padding:0 16px;border-right:1px solid var(--border);color:var(--dim);cursor:pointer;white-space:nowrap}

@@ -3,6 +3,7 @@ import { barLayers, lifeIn, lifeOut, lifeSnapshot, moveLives, trimLives } from '
 import { stepFrame } from '../../anim/navigation';
 import { Play, setTime } from '../../anim/playback';
 import { runCmd } from '../../app/commands';
+import { KeyMap } from '../../app/keymap';
 import { rgba2hex } from '../../core/color';
 import { EASES, EASE_NAMES, easeName } from '../../core/easing';
 import { ancestorsOf, descendantsOf, effVisible, isGroup, kidsOf, moveLayersTo } from '../../core/groups';
@@ -24,12 +25,16 @@ import { LAYER_ICON, icon } from '../icons';
 import { KdPaint, fmtProp, keyState, setKeyState } from '../properties/state';
 import { cssVar } from '../theme';
 import { dragTip } from './drag-tip';
+import { drawKey, keyLook } from './key-look';
 import { timelineSettingsMenu } from './settings-menu';
 import { toggleRec } from '../options-bar';
 import { UI } from '../ui';
 import { View } from '../../view/viewport';
 import { promptBox } from '../components/dialog';
 
+
+/** A button's tip with its shortcut. */
+const tip = (label: string, id: string) => { const k = KeyMap.label(id); return k ? `${label} (${k})` : label; };
 
 /* ================= timeline ================= */
 export const ROW = 24, RULER = 24, PAD = 14;
@@ -157,7 +162,7 @@ export const Timeline = {
     makeScrub(tc, { get: () => fr(S.t), set: v => setTime(tf(Math.round(v))), step: 0.25 });
     tc.addEventListener('dblclick', async () => { const v = await promptBox('Go to frame', 'Frame', String(fr(S.t))); if (v != null && v.trim() !== '' && !isNaN(+v)) setTime(tf(+v)); });
     const ease = dd([['', 'Apply easing…'], ...Object.keys(EASES).map(k => [k, EASE_NAMES[k]])], '', k => { if (!k) return; if (!S.selKeys.size) { toast('Select keyframes first'); } else { EaseUI.set(EASES[k] === 'hold' ? 'hold' : EASES[k].slice(), true); EaseUI.refresh(); } ease.value = ''; }, { title: 'Easing for selected keyframes (double-click a keyframe for the curve editor)' });
-    const rec = ib('autokey', 'Auto-key (K): when on, every change creates a keyframe at the playhead', () => { toggleRec(); }, S.rec);
+    const rec = ib('autokey', tip('Auto-key', 'anim.rec') + ': when on, every change creates a keyframe at the playhead', () => { toggleRec(); }, S.rec);
     rec.id = 'tl-autokey';
     const gear = ib('settings', 'Composition and timeline settings', () => timelineSettingsMenu(gear));
     gear.id = 'tl-settings';
@@ -165,9 +170,9 @@ export const Timeline = {
       h('div', { class: 'tl-side' }, tc, tcs),
       h('div', { class: 'tl-mid' },
         rec, h('div', { class: 'ob-sep' }),
-        ib('first', 'First frame (Home)', () => setTime(0)), ib('prev', 'Previous frame (←)', () => stepFrame(-1)),
-        ib(S.playing ? 'pause' : 'play', 'Play / pause (Space)', () => Play.toggle()),
-        ib('next', 'Next frame (→)', () => stepFrame(1)), ib('last', 'Last frame (End)', () => setTime(P.duration)),
+        ib('first', tip('First frame', 'time.start'), () => setTime(0)), ib('prev', tip('Previous frame', 'frame.prev'), () => stepFrame(-1)),
+        ib(S.playing ? 'pause' : 'play', tip('Play / pause', 'play.toggle'), () => Play.toggle()),
+        ib('next', tip('Next frame', 'frame.next'), () => stepFrame(1)), ib('last', tip('Last frame', 'time.end'), () => setTime(P.duration)),
         ib('loop', 'Loop playback', () => { S.loop = !S.loop; this.bar(); }, S.loop),
         h('div', { class: 'ob-sep' }), gear),
       h('div', { class: 'tl-side end' },
@@ -180,7 +185,7 @@ export const Timeline = {
   draw() {
     const x = this.x; if (!x || !this.W) return; const d = devicePixelRatio || 1, W = this.W, H = this.H;
     x.setTransform(d, 0, 0, d, 0, 0);
-    const col = { panel: cssVar('panel'), bg: cssVar('bg'), border: cssVar('border'), line: cssVar('line'), dim: cssVar('dim'), text: cssVar('text'), row: cssVar('row'), acc: cssVar('accent'), key: cssVar('key'), sel: cssVar('key-sel') };
+    const col = { panel: cssVar('panel'), bg: cssVar('bg'), border: cssVar('border'), line: cssVar('line'), dim: cssVar('dim'), text: cssVar('text'), row: cssVar('row'), acc: cssVar('accent') };
     x.fillStyle = col.panel; x.fillRect(0, 0, W, H);
     const F = frames(), ppf = this.ppf(), endX = this.fx(F);
     // rows
@@ -191,11 +196,11 @@ export const Timeline = {
       if (r.kind === 'layer') {
         this.lifeBar(x, r.L, y, col);
         const times = allKeyTimes(r.L);
-        for (const t of times) { const sel = this.layerTimeSelected(r.L, t); this.diamond(x, this.tx(t), y + ROW / 2 - 1, 4, sel ? col.sel : col.key, 'linear'); }
+        for (const t of times) { const sel = this.layerTimeSelected(r.L, t); drawKey(x, this.tx(t), y + ROW / 2 - 1, 4, 'linear', sel); }
       } else {
         const p = r.L.props[r.n]; if (!p || !p.k) return; const ks = p.k, cy = y + ROW / 2 - 1;
         for (let k = 0; k < ks.length - 1; k++) { const a = this.tx(ks[k].t), b = this.tx(ks[k + 1].t); x.strokeStyle = col.line; x.lineWidth = 2; if (ks[k].e === 'hold') x.setLineDash([3, 3]); x.beginPath(); x.moveTo(a, cy); x.lineTo(b, cy); x.stroke(); x.setLineDash([]); }
-        for (const k of ks) { const sel = S.selKeys.has(keyRef(r.L, r.n, k)); this.diamond(x, this.tx(k.t), cy, 5.5, sel ? col.sel : col.key, k.e === 'hold' ? 'hold' : easeName(k.e) === 'linear' ? 'linear' : 'ease'); }
+        for (const k of ks) { const sel = S.selKeys.has(keyRef(r.L, r.n, k)); drawKey(x, this.tx(k.t), cy, 5.5, k.e === 'hold' ? 'hold' : easeName(k.e) === 'linear' ? 'linear' : 'ease', sel); }
       }
     });
     // out-of-range shade
@@ -245,19 +250,12 @@ export const Timeline = {
     if (mx >= b - grip && mx <= b + 8) return { L: r.L, part: 'out', outer: mx > b + 2 };
     return mx > a && mx < b ? { L: r.L, part: 'body', outer: false } : null;
   },
-  diamond(x, X, Y, r, color, kind) {
-    x.fillStyle = color; x.strokeStyle = 'rgba(0,0,0,.55)'; x.lineWidth = 1; x.beginPath();
-    if (kind === 'hold') x.rect(X - r * .8, Y - r * .8, r * 1.6, r * 1.6);
-    else if (kind === 'ease') { x.moveTo(X, Y - r); x.quadraticCurveTo(X + r, Y - r, X + r, Y); x.quadraticCurveTo(X + r, Y + r, X, Y + r); x.quadraticCurveTo(X - r, Y + r, X - r, Y); x.quadraticCurveTo(X - r, Y - r, X, Y - r); }
-    else { x.moveTo(X, Y - r); x.lineTo(X + r, Y); x.lineTo(X, Y + r); x.lineTo(X - r, Y); x.closePath(); }
-    x.fill(); x.stroke();
-  },
   layerTimeSelected(L, t) { let any = false, all = true; for (const n in L.props) { const p = L.props[n]; if (!p.k) continue; for (const k of p.k) if (Math.abs(k.t - t) < 1e-6) { any = true; if (!S.selKeys.has(keyRef(L, n, k))) all = false; } } return any && all; },
   rowAt(y) { const i = Math.floor((y - RULER + this.scrollY) / ROW); return y >= RULER ? this.rows[i] || null : null; },
   keysAt(mx, my) {
     const r = this.rowAt(my); if (!r) return null;
-    if (r.kind === 'prop') { const p = r.L.props[r.n]; if (!p.k) return null; let best: any = null, bd = 7; for (const k of p.k) { const d = Math.abs(this.tx(k.t) - mx); if (d < bd) { bd = d; best = k; } } return best ? { row: r, list: [{ L: r.L, n: r.n, k: best }] } : null; }
-    let bt: any = null, bd = 6; for (const t of allKeyTimes(r.L)) { const d = Math.abs(this.tx(t) - mx); if (d < bd) { bd = d; bt = t; } }
+    if (r.kind === 'prop') { const p = r.L.props[r.n]; if (!p.k) return null; let best: any = null, bd = Math.max(7, 5.5 * keyLook().size + 1.5); for (const k of p.k) { const d = Math.abs(this.tx(k.t) - mx); if (d < bd) { bd = d; best = k; } } return best ? { row: r, list: [{ L: r.L, n: r.n, k: best }] } : null; }
+    let bt: any = null, bd = Math.max(6, 4 * keyLook().size + 1.5); for (const t of allKeyTimes(r.L)) { const d = Math.abs(this.tx(t) - mx); if (d < bd) { bd = d; bt = t; } }
     if (bt == null) return null;
     const list: any[] = []; for (const n in r.L.props) { const p = r.L.props[n]; if (p.k) for (const k of p.k) if (Math.abs(k.t - bt) < 1e-6) list.push({ L: r.L, n, k }); }
     return { row: r, list };

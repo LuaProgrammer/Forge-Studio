@@ -2,7 +2,7 @@ import { animatedProps, keyRef, selKeysList, setValue } from '../anim/keyframes'
 import { Builder } from '../tools/shape-builder';
 import { BOX_SHAPES } from '../core/geometry/live-shapes';
 import { shapeIcon } from '../ui/icons';
-import { doCopy, doDelete, doPaste, dupRepeat, toggleTransparent } from './edit-actions';
+import { doCopy, doCut, doDelete, doPaste, dupRepeat, toggleTransparent } from './edit-actions';
 import { Docs } from '../core/documents';
 import { EASES } from '../core/easing';
 import { groupLayers, isGroup, moveAmongSiblings, moveLayersTo, ungroupLayer } from '../core/groups';
@@ -66,6 +66,7 @@ export const CMDS = {
   'window.prevDoc': { label: 'Previous document', run: () => Docs.next(-1), enabled: () => Docs.list.length > 1 },
   'edit.undo': { label: 'Undo', key: MODK + '+Z', run: () => { if (!Builder.undo()) Hist.undo(); }, enabled: () => Hist.idx > 0 || !!Builder.st },
   'edit.redo': { label: 'Redo', key: MODK + '+Shift+Z', run: () => { if (!Builder.redo()) Hist.redo(); }, enabled: () => Hist.idx < Hist.stack.length - 1 || !!Builder.st },
+  'edit.cut': { label: 'Cut', key: MODK + '+X', run: () => doCut() },
   'edit.copy': { label: 'Copy', key: MODK + '+C', run: () => doCopy() },
   'edit.paste': { label: 'Paste', key: MODK + '+V', run: () => doPaste() },
   'edit.delete': { label: 'Delete', key: 'Del', run: () => doDelete() },

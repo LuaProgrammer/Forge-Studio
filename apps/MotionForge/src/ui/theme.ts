@@ -83,7 +83,6 @@ export function themeVars(t: Theme, brightness = 0): Record<string, string> {
   out['--shadow'] = t.light ? 'rgba(0,0,0,.2)' : 'rgba(0,0,0,.5)';
   out['--glow'] = t.light ? 'rgba(0,0,0,.07)' : 'rgba(255,255,255,.06)';
   out['--text-hi'] = t.light ? '#000000' : '#ffffff';
-  out['--key'] = t.light ? '#555555' : '#c9c9c9';
   return out;
 }
 

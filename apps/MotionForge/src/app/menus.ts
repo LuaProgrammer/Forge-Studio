@@ -13,7 +13,7 @@ type Entry = string | { label: string; sub: Entry[] };
 
 export const MENUS: [string, Entry[]][] = [
   ['File', ['file.new', 'file.open', 'file.recent', 'file.home', 'file.close', '-', 'file.save', 'file.saveAs', 'file.saveCopy', '-', 'file.import', 'file.import3d', '-', 'file.seq', 'file.frame', 'file.sheet', '-', 'file.demos']],
-  ['Edit', ['edit.undo', 'edit.redo', '-', 'edit.copy', 'edit.paste', 'edit.delete', '-', 'edit.allkeys', '-', 'edit.prefs']],
+  ['Edit', ['edit.undo', 'edit.redo', '-', 'edit.cut', 'edit.copy', 'edit.paste', 'edit.delete', '-', 'edit.allkeys', '-', 'edit.prefs']],
   ['Composition', ['comp.settings', 'comp.size', '-', 'comp.transparent', 'view.checkerColor']],
   ['Layer', [{ label: 'New', sub: ['new.rect', 'new.ellipse', 'new.polygon', 'new.star', 'new.burst', 'new.spiral', 'new.wave', { label: 'More shapes', sub: Object.keys(BOX_SHAPES).map((k) => 'new.' + k) }, '-', 'new.text', 'new.path', '-', 'new.particles', 'new.null'] }, '-', 'node.edit', 'layer.toPath', 'text.outline', '-', 'layer.dup', 'layer.del', '-', 'layer.up', 'layer.down', '-', 'layer.group', 'layer.ungroup', 'layer.unparent', '-', 'layer.center', 'layer.centerComp']],
   ['Animation', ['anim.rec', '-', 'anim.smooth', 'anim.linear', 'anim.hold', '-', 'anim.even', 'anim.spread', 'anim.stretch', 'anim.reverse', 'anim.loopEnd', '-', 'layer.startHere', 'layer.endHere', 'layer.trimIn', 'layer.trimOut', 'layer.fullLength']],

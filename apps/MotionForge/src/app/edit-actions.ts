@@ -7,6 +7,7 @@ import { duplicateLayer, selectMany } from '../core/layer-ops';
 import { evalProp } from '../core/model/motion';
 import { P } from '../core/model/project';
 import { deep, fmtNum, uid } from '../core/util';
+import { Prefs } from '../state/prefs';
 import { C } from '../demos/demos';
 import { S, layerById, selLayer, selLayers, topSelLayers } from '../state/app-state';
 import { NodeBar, deleteSelVerts } from '../tools/node-bar';
@@ -52,4 +53,24 @@ export function doDelete() {
   if (S.tool === 'node' && L && L.type === 'path') { if (S.selVerts.size) { deleteSelVerts(L); commit('Delete nodes'); UI.live(); NodeBar.update(); } return; }
   if (S.selKeys.size) { deleteSelKeys(); commit('Delete keyframes'); UI.refreshAll(); return; }
   if (L) runCmd('layer.del');
+}
+/** Ctrl+X: copy the selected keyframes or layers, then remove them. */
+export function doCut() {
+  if (S.mode !== 'animate' || S.tool === 'node') return;
+  if (!S.selKeys.size && !selLayers().length) return;
+  doCopy();
+  doDelete();
+}
+/** Arrow keys: move the selected layers on the canvas by the nudge distance (×10) or by one screen pixel. */
+export function nudge(dx: number, dy: number, by: 1 | 10 | 'pixel' = 1) {
+  if (S.mode !== 'animate') return;
+  const ls = topSelLayers().filter((l) => !l.locked);
+  if (!ls.length) return;
+  const dist = by === 'pixel' ? 1 / S.zoom : (Prefs.nudge || 2) * by;
+  for (const L of ls) {
+    const pos = evalProp(L, 'position', S.t), d = View.toParentDelta(L, [dx * dist, dy * dist]);
+    setValue(L, 'position', [Math.round((pos[0] + d[0]) * 100) / 100, Math.round((pos[1] + d[1]) * 100) / 100]);
+  }
+  commit('Nudge');
+  UI.live();
 }

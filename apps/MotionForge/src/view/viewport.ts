@@ -41,11 +41,11 @@ import { Snap } from './snap';
 
 
 /* ================= viewport ================= */
-/* Shift-drag axis lock: follows the axis the pointer moved along most recently (like Inkscape) */
+/* Ctrl-drag axis lock: follows the axis the pointer moved along most recently (like Inkscape) */
 export function shiftAxis(D, e, p) {
   const last = D._lp || [p.sx, p.sy]; D._lp = [p.sx, p.sy];
   const r = D._rv || [0, 0]; D._rv = [r[0] * 0.75 + (p.sx - last[0]), r[1] * 0.75 + (p.sy - last[1])];
-  if (!e.shiftKey) { D._ax = null; return null; }
+  if (!(e.ctrlKey || e.metaKey)) { D._ax = null; return null; }
   const ax = Math.abs(D._rv[0]), ay = Math.abs(D._rv[1]);
   if (Math.hypot(ax, ay) > 3 && (!D._ax || (D._ax === 'x' ? ay > ax * 2 : ax > ay * 2))) D._ax = ax >= ay ? 'x' : 'y';
   return D._ax || 'x';
@@ -62,8 +62,21 @@ export const View = {
     this.c.addEventListener('pointercancel', e => this.up(e));
     this.c.addEventListener('pointerleave', () => { this.mouse = null; this.hover = null; Builder.hover = -1; this.request(); });
     this.c.addEventListener('dblclick', e => this.dbl(e));
-    this.c.addEventListener('wheel', e => { e.preventDefault(); const r = this.c.getBoundingClientRect(); const f = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0018)); this.zoomAt(this.zoomClamp(S.zoom * f), e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+    this.c.addEventListener('wheel', e => this.wheel(e), { passive: false });
     this.c.addEventListener('contextmenu', e => this.ctxMenu(e));
+  },
+  /** As in VectorForge: the wheel scrolls, Ctrl+wheel (or a trackpad pinch) zooms, Shift+wheel scrolls sideways. */
+  wheel(e: WheelEvent) {
+    e.preventDefault();
+    const r = this.c.getBoundingClientRect(), mult = e.deltaMode === 1 ? 16 : 1;
+    if (e.ctrlKey || e.metaKey || (Prefs.wheel === 'zoom' && !e.shiftKey)) {
+      const f = Math.exp(-e.deltaY * mult * (e.ctrlKey ? 0.0025 : 0.0018));
+      this.zoomAt(this.zoomClamp(S.zoom * f), e.clientX - r.left, e.clientY - r.top);
+      return;
+    }
+    if (e.shiftKey && !e.deltaX) S.panX -= e.deltaY * mult;
+    else { S.panX -= e.deltaX * mult; S.panY -= e.deltaY * mult; }
+    this.request();
   },
   resize() { const r = $('#viewport').getBoundingClientRect(); this.dpr = devicePixelRatio || 1; this.vw = r.width; this.vh = r.height; this.c.width = Math.max(1, r.width * this.dpr); this.c.height = Math.max(1, r.height * this.dpr); if (S.fitPending) this.fit(); this.draw(); Sheet.resize && Sheet.resize(); },
   zoomClamp: z => clamp(z, 0.05, 32),
@@ -185,7 +198,7 @@ export const View = {
   drawHandles(x, q) { for (const p of this.handles8(q)) { x.fillStyle = '#fff'; x.fillRect(p[0] - 3.5, p[1] - 3.5, 7, 7); x.strokeRect(p[0] - 3.5, p[1] - 3.5, 7, 7); } },
   scaleFactors(i, m, h, o, e) {
     const ax = this.axisOf(i); let fx = ax[0] && Math.abs(h[0] - o[0]) > 1e-6 ? (m[0] - o[0]) / (h[0] - o[0]) : 1, fy = ax[1] && Math.abs(h[1] - o[1]) > 1e-6 ? (m[1] - o[1]) / (h[1] - o[1]) : 1;
-    if (e.shiftKey) { if (i < 4) { const f = Math.abs(fx) > Math.abs(fy) ? fx : fy; fx = fy = f; } else if (ax[0]) fy = Math.abs(fx); else fx = Math.abs(fy); }
+    if (e.ctrlKey || e.metaKey) { if (i < 4) { const f = Math.abs(fx) > Math.abs(fy) ? fx : fy; fx = fy = f; } else if (ax[0]) fy = Math.abs(fx); else fx = Math.abs(fy); }
     return [fx, fy];
   },
   groupBox() {
@@ -235,9 +248,11 @@ export const View = {
         this.drag = { type: hh.type, L, c0: p.c, hi: hh.i, ev0: deep(ev), world0: layerWorld(L, S.t, ev), b: layerBounds(L, ev) }; return;
       }
     }
-    let hit = selectTarget(hitLayer(p.c, S.t, this.hitCtx));
+    // Alt+click goes straight to an item inside a group.
+    const leaf = hitLayer(p.c, S.t, this.hitCtx);
+    let hit = e.altKey && leaf ? leaf : selectTarget(leaf);
     if (hit) {
-      if (e.shiftKey || e.ctrlKey || e.metaKey) { toggleSelect(hit.id); if (!isSel(hit.id)) return; }
+      if (e.shiftKey) { toggleSelect(hit.id); if (!isSel(hit.id)) return; }
       else if (!isSel(hit.id)) selectLayer(hit.id);
       else if (S.sel !== hit.id) { S.sel = hit.id; UI.refreshProps(); }
       this.drag = { type: 'move', L: hit, c0: p.c, anchor0: anchorWorld(hit), items: this.moveItems(), moved: false };
@@ -290,12 +305,12 @@ export const View = {
     if (D.type === 'grotate' || D.type === 'gscale') {
       const pv = D.pivot;
       if (D.type === 'grotate') {
-        let ang = (Math.atan2(p.c[1] - pv[1], p.c[0] - pv[0]) - Math.atan2(D.c0[1] - pv[1], D.c0[0] - pv[0])) * 180 / Math.PI; if (e.shiftKey) ang = Math.round(ang / 15) * 15;
+        let ang = (Math.atan2(p.c[1] - pv[1], p.c[0] - pv[0]) - Math.atan2(D.c0[1] - pv[1], D.c0[0] - pv[0])) * 180 / Math.PI; if (e.ctrlKey || e.metaKey) ang = Math.round(ang / 15) * 15;
         const r = ang * Math.PI / 180, cs = Math.cos(r), sn = Math.sin(r);
         for (const it of D.items) { const dx = it.aw0[0] - pv[0], dy = it.aw0[1] - pv[1], nw = [pv[0] + dx * cs - dy * sn, pv[1] + dx * sn + dy * cs], d = this.toParentDelta(it.L, [nw[0] - it.aw0[0], nw[1] - it.aw0[1]]); setValue(it.L, 'position', [Math.round((it.pos0[0] + d[0]) * 100) / 100, Math.round((it.pos0[1] + d[1]) * 100) / 100]); setValue(it.L, 'rotation', Math.round((it.rot0 + ang) * 100) / 100); }
         D.tip = () => `${fmtNum(ang, 1)}°`;
       } else {
-        const lh = this.localHandles(D.box), h0 = lh[D.hi], o = e.altKey ? pv : lh[this.oppHandle(D.hi)];
+        const lh = this.localHandles(D.box), h0 = lh[D.hi], o = e.shiftKey ? pv : lh[this.oppHandle(D.hi)];
         const [fx, fy] = this.scaleFactors(D.hi, p.c, h0, o, e);
         for (const it of D.items) { const nw = [o[0] + (it.aw0[0] - o[0]) * fx, o[1] + (it.aw0[1] - o[1]) * fy], d = this.toParentDelta(it.L, [nw[0] - it.aw0[0], nw[1] - it.aw0[1]]); setValue(it.L, 'position', [Math.round((it.pos0[0] + d[0]) * 100) / 100, Math.round((it.pos0[1] + d[1]) * 100) / 100]); setValue(it.L, 'scale', [Math.round(it.scale0[0] * fx * 10) / 10, Math.round(it.scale0[1] * fy * 10) / 10]); }
         D.tip = () => `${fmtNum(fx * 100, 1)}% × ${fmtNum(fy * 100, 1)}%`;
@@ -307,14 +322,14 @@ export const View = {
       const ev = D.ev0, aw = D.world0.transformPoint(new DOMPoint(ev.anchor[0], ev.anchor[1])), pos = [aw.x, aw.y];
       if (D.type === 'rotate') {
         const a0 = Math.atan2(D.c0[1] - pos[1], D.c0[0] - pos[0]), a1 = Math.atan2(p.c[1] - pos[1], p.c[0] - pos[0]);
-        let r = ev.rotation + (a1 - a0) * 180 / Math.PI; if (e.shiftKey) r = Math.round(r / 15) * 15;
+        let r = ev.rotation + (a1 - a0) * 180 / Math.PI; if (e.ctrlKey || e.metaKey) r = Math.round(r / 15) * 15;
         setValue(D.L, 'rotation', Math.round(r * 100) / 100); D.tip = () => `${fmtNum(evalProp(D.L, 'rotation', S.t), 1)}°`;
       } else {
-        // resize: opposite handle stays put (Alt = from the anchor); free by default, Shift/Ctrl keeps the ratio
-        const lh = this.localHandles(D.b), h0 = lh[D.hi], o = e.altKey ? ev.anchor : lh[this.oppHandle(D.hi)];
+        // resize: opposite handle stays put (Shift: from the center); free by default, Ctrl keeps the ratio
+        const lh = this.localHandles(D.b), h0 = lh[D.hi], o = e.shiftKey ? [D.b.x + D.b.w / 2, D.b.y + D.b.h / 2] : lh[this.oppHandle(D.hi)];
         const pc = Snap.point(p.c, e, { skip: new Set([D.L.id]) }), mq = D.world0.inverse().transformPoint(new DOMPoint(pc[0], pc[1]));
         const [fx, fy] = this.scaleFactors(D.hi, [mq.x, mq.y], h0, o, e);
-        if (D.L.type === 'shape' && (D.L.kind === 'rect' || D.L.kind === 'ellipse' || BOX_SHAPES[D.L.kind]) && !e.altKey) {
+        if (D.L.type === 'shape' && (D.L.kind === 'rect' || D.L.kind === 'ellipse' || BOX_SHAPES[D.L.kind])) {
           // shapes with a Size change their size instead of scaling, so strokes and corners stay crisp
           const sz = [Math.max(1, Math.round(Math.abs(ev.size[0] * fx) * 10) / 10), Math.max(1, Math.round(Math.abs(ev.size[1] * fy) * 10) / 10)], fxs = sz[0] / ev.size[0], fys = sz[1] / ev.size[1];
           const o2 = [o[0] * fxs, o[1] * fys], ev1 = Object.assign({}, ev, { size: sz }), M1 = layerWorld(D.L, S.t, ev1);

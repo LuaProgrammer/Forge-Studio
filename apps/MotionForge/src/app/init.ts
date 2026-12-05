@@ -54,6 +54,7 @@ import { Guides } from '../view/guides';
 import { shapeHandles } from '../view/shape-handles';
 import { Snap } from '../view/snap';
 import { View } from '../view/viewport';
+import { closeToolbox } from '../ui/toolbox';
 
 
 export async function init() {
@@ -68,6 +69,7 @@ export async function init() {
   View.init(); Timeline.init(); EaseUI.buildDock();
   initTheme();
   Docs.onHome = (shown) => {
+    if (shown) closeToolbox();
     document.body.classList.toggle('mf-home', shown);
     document.querySelector('.mb-home')?.classList.toggle('active', shown);
     if (shown) StartPage.show(); else StartPage.hide();

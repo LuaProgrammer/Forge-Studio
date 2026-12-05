@@ -37,7 +37,7 @@ const shot = (n) => page.screenshot({ path: `${out}${n}.png` });
 const noNewErrors = (name, from) => check(name, errors.length === from, errors.slice(from).join('\n').slice(0, 900));
 const closeAll = async () => {
   for (let i = 0; i < 3; i++) await page.keyboard.press('Escape');
-  await W(() => { document.querySelectorAll('#modal .dt-x, .dlg .dt-x').forEach((b) => b.click()); document.querySelectorAll('.flyout').forEach((f) => f.remove()); });
+  await W(() => { document.querySelectorAll('#modal .dt-x, .dlg .dt-x').forEach((b) => b.click()); document.querySelectorAll('.tx-fly, .tx-drawer, .cm').forEach((f) => f.remove()); });
   await wait(30);
 };
 
@@ -117,24 +117,24 @@ const frags = await W(() => window.MF.Builder.st?.pieces?.length ?? 0);
 check('shape builder splits overlaps into regions', frags >= 2, `${frags} regions`);
 await shot('02-builder');
 await page.keyboard.press('Enter'); await wait(250);
-await closeAll(); await page.keyboard.press('v'); await wait();
+await closeAll(); await page.keyboard.press('s'); await wait();
 noNewErrors('shape builder', mark);
 
 mark = errors.length;
-await page.keyboard.press('p'); await click([40, -100]); await click([130, -90]); await click([90, -20]); await page.keyboard.press('Enter'); await wait();
+await page.keyboard.press('b'); await click([40, -100]); await click([130, -90]); await click([90, -20]); await page.keyboard.press('Enter'); await wait();
 check('pen tool', (await layers()).some((l) => l.startsWith('path')), `${await toolIs()} ${await layers()}`);
 const before = (await layers()).length;
-await page.keyboard.press('b'); await drag([30, 40], [150, 110]);
+await page.keyboard.press('p'); await drag([30, 40], [150, 110]);
 check('pencil tool', (await layers()).length === before + 1, `${await toolIs()}`);
 await page.keyboard.press('n'); await wait();
-await page.keyboard.press('v'); await wait();
+await page.keyboard.press('s'); await wait();
 noNewErrors('path tools', mark);
 
 mark = errors.length;
 await page.keyboard.press('t'); await click([-100, 90]); await page.keyboard.type('Helo wrld'); await wait(200);
 check('text typed on the canvas', await W(() => window.MF.P.layers.some((l) => l.type === 'text')));
 await shot('03-text');
-await closeAll(); await page.keyboard.press('v'); await wait();
+await closeAll(); await page.keyboard.press('s'); await wait();
 noNewErrors('text tool', mark);
 
 // ───── spell check menu on a name field ─────
@@ -169,14 +169,91 @@ check('browser shortcuts blocked', !blocked.open.length, blocked.open.join(','))
 check('no browser context menu', !blocked.nativeMenu);
 check('no page zoom', !blocked.zoom);
 
-// ───── the shape tool's flyout ─────
+// ───── the tool column and its editor (VectorForge's) ─────
 mark = errors.length;
-await page.keyboard.press('v');
-await page.click('#toolbar .tool.grp', { button: 'right' }); await wait();
-check('shape flyout opens', !!(await page.$('.flyout')));
+const key = async (...ks) => { await W(() => document.activeElement?.blur?.()); for (const k of ks.slice(0, -1)) await page.keyboard.down(k); await page.keyboard.press(ks.at(-1)); for (const k of ks.slice(0, -1).reverse()) await page.keyboard.up(k); await wait(60); };
+const state = () => W(() => `${window.MF.S.tool}:${window.MF.S.shapeKind}`);
+await key('s');
+const shapeButton = '#toolbar .tool-btn[data-tool="rect"], #toolbar .tool-btn[data-tool="ellipse"], #toolbar .tool-btn[data-tool="star"], #toolbar .tool-btn[data-tool="shape"], #toolbar .tool-btn[data-tool="spiral"], #toolbar .tool-btn[data-tool="polygon"]';
+await page.click(shapeButton, { button: 'right' }); await wait();
+check('a grouped button opens its tools', (await W(() => document.querySelectorAll('.tx-fly .tx-fly-item').length)) === 6);
 await page.mouse.click(...at(200, 150)); await wait();
-check('and closes on a click elsewhere', !(await page.$('.flyout')));
-noNewErrors('flyout', mark);
+check('and closes on a click elsewhere', !(await page.$('.tx-fly')));
+for (const [k, want] of [['r', 'shape:rect'], ['e', 'shape:ellipse'], ['i', 'shape:spiral'], ['b', 'pen'], ['p', 'pencil'], ['g', 'gradient'], ['n', 'node'], ['z', 'zoom'], ['t', 'text'], ['s', 'select']]) {
+  await key(k);
+  check(`key ${k} picks ${want}`, (await state()).startsWith(want), await state());
+}
+await page.click('#toolbar .tx-all'); await wait();
+check('All Tools lists every tool', (await W(() => document.querySelectorAll('.tx-drawer .tx-tool').length)) === 21);
+const box = async (q) => (await page.$(q)).boundingBox();
+const dragEl = async (from, to) => { const a = await box(from), b = await box(to); await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2); await page.mouse.down(); await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 10 }); await page.mouse.up(); await wait(); };
+await dragEl('#toolbar .tool-btn[data-tool="anchor"]', '.tx-drawer-head span');
+check('dragging a tool onto All Tools takes it off', !(await page.$('#toolbar [data-tool="anchor"]')));
+await dragEl('.tx-drawer [data-tool="anchor"]', '#toolbar .tool-btn[data-tool="pen"]');
+check('and back onto a button joins it', (await W(() => window.MF.Prefs.toolLayout.some((g) => g.includes('pen') && g.includes('anchor')))));
+await shot('04b-all-tools');
+await W(() => [...document.querySelectorAll('.tx-drawer button')].find((b) => b.textContent === 'Reset').click()); await wait();
+check('Reset puts the column back', !!(await page.$('#toolbar .tool-btn[data-tool="anchor"]')));
+await key('Escape');
+check('Escape closes All Tools', !(await page.$('.tx-drawer')));
+await page.click('#toolbar .tx-cols'); await wait();
+check('the column widens to two', await W(() => document.querySelector('#toolbar').dataset.cols === '2' && document.querySelector('#toolbar').getBoundingClientRect().width > 60));
+await shot('04c-two-columns');
+await page.click('#toolbar .tx-cols'); await page.click('#toolbar .tx-cols'); await wait();
+noNewErrors('tool column', mark);
+
+// ───── VectorForge keys and mouse ─────
+mark = errors.length;
+await W(() => { const M = window.MF; M.Docs.open(M.normalize({ w: 640, h: 360, name: 'Keys', layers: [] }), {}); M.runCmd('new.rect'); M.runCmd('new.ellipse'); });
+await wait(300);
+const sel = () => W(() => { const L = window.MF.P.layers.find((l) => l.id === window.MF.S.sel); return L ? { kind: L.kind, pos: window.MF.evalProp(L, 'position', window.MF.S.t), rot: window.MF.evalProp(L, 'rotation', window.MF.S.t) } : null; });
+const p0 = await sel();
+await key('ArrowRight'); await key('Shift', 'ArrowDown');
+const p1 = await sel();
+check('arrows nudge (Shift ×10)', p1.pos[0] === p0.pos[0] + 2 && p1.pos[1] === p0.pos[1] + 20, `${p0.pos} → ${p1.pos}`);
+await key('.'); await key('.'); await key(',');
+check(', and . step frames', await W(() => Math.round(window.MF.S.t * window.MF.P.fps) === 1));
+await key('Home');
+await key('Control', 'a');
+check('Ctrl+A selects every layer', await W(() => window.MF.S.selSet.size === 2));
+await key('Control', 'g');
+check('Ctrl+G groups', await W(() => window.MF.P.layers.length === 3));
+await key('Control', 'Shift', 'G');
+check('Ctrl+Shift+G ungroups', await W(() => window.MF.P.layers.length === 2), `${await W(() => window.MF.P.layers.length)}`);
+await key('Escape');
+check('Escape deselects', (await sel()) === null);
+await key('Tab');
+check('Tab selects a layer', (await sel()) !== null);
+await key('Control', 'x');
+check('Ctrl+X cuts', await W(() => window.MF.P.layers.length === 1));
+await key('Control', 'v');
+check('and Ctrl+V pastes', await W(() => window.MF.P.layers.length === 2));
+const view = () => W(() => ({ z: window.MF.S.zoom, x: window.MF.S.panX, y: window.MF.S.panY }));
+const v0 = await view();
+await page.mouse.move(...at(0, 0)); await page.mouse.wheel({ deltaY: 100 }); await wait();
+const v1 = await view();
+check('the wheel scrolls', v1.z === v0.z && v1.y < v0.y, JSON.stringify([v0, v1]));
+await page.keyboard.down('Control'); await page.mouse.wheel({ deltaY: -100 }); await page.keyboard.up('Control'); await wait();
+check('Ctrl+wheel zooms', (await view()).z > v1.z);
+noNewErrors('keys and mouse', mark);
+
+// ───── keyframe look ─────
+mark = errors.length;
+await W(() => { const M = window.MF; M.loadDemo('spinner'); M.S.sel = M.P.layers[0].id; for (const L of M.P.layers) L.open = true; M.UI.refreshAll(); });
+await wait(500);
+const whites = () => W(() => { const c = document.querySelector('#tlcanvas'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0, red = 0; for (let i = 0; i < d.length; i += 4) { if (d[i] > 250 && d[i + 1] > 250 && d[i + 2] > 250) n++; if (d[i] > 250 && d[i + 1] < 5 && d[i + 2] < 5) red++; } return { n, red }; });
+check('keyframes are white by default', (await whites()).n > 40, JSON.stringify(await whites()));
+await shot('04d-keyframes');
+await W(() => { window.MF.Prefs.keyLook = { fill: '#ff0000', size: 1.8 }; window.MF.Timeline.draw(); });
+check('and follow the preference', (await whites()).red > 100, JSON.stringify(await whites()));
+await W(() => { window.MF.Prefs.keyLook = null; window.MF.Timeline.draw(); window.MF.runCmd('edit.prefs'); });
+await wait(300);
+await W(() => [...document.querySelectorAll('.prefs-nav button')].find((b) => b.textContent === 'Editing').click()); await wait(200);
+await W(() => document.querySelector('.kf-preview').scrollIntoView()); await wait(200);
+check('Preferences has the keyframe settings', await W(() => /Keyframe size/.test(document.querySelector('.prefs-pane').textContent) && !!document.querySelector('.kf-preview')));
+await shot('04e-keyframe-prefs');
+await closeAll();
+noNewErrors('keyframe look', mark);
 
 // ───── sprite sheet and exports (ZIP comes from the engine) ─────
 mark = errors.length;

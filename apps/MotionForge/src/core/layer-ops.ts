@@ -61,6 +61,13 @@ export function setParent(L, pid) {
   const ms = v => [Math.round(v[0] * sx * 100) / 100, Math.round(v[1] * sy * 100) / 100]; ps.v = ms(ps.v); if (ps.k) ps.k.forEach(k => k.v = ms(k.v));
   L.parent = pid || null; return true;
 }
+/** Tab / Shift+Tab: the next or previous layer in the list that can be selected. */
+export function selectStep(step: 1 | -1) {
+  const list = P.layers.filter((l) => l.visible && !l.locked);
+  if (!list.length) return;
+  const i = list.findIndex((l) => l.id === S.sel);
+  selectLayer(list[i < 0 ? (step > 0 ? 0 : list.length - 1) : (i + step + list.length) % list.length].id);
+}
 export function setTool(t) {
   if (S.pen && t !== 'pen') View.finishPen();
   if (S.textEdit) TextEdit.finish();
