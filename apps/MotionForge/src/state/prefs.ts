@@ -9,6 +9,8 @@ const DEFAULTS = {
   prefsTab: 'interface',
   /** Show the Home page when the app starts (the tabs from last time stay open behind it). */
   startScreen: true,
+  /** Saved .mfproj files carry the fonts their texts use. */
+  embedFonts: true,
   /** The last composition made, saved presets, recently made sizes and where the Home panel was left. */
   lastComp: null as null | { w: number; h: number; fps: number; duration: number; bg: string | null },
   compPresets: [] as { name: string; w: number; h: number; fps?: number; duration?: number }[],

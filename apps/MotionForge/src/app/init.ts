@@ -23,7 +23,8 @@ import { $$, clamp } from '../core/util';
 import { loadDemo } from '../demos/demos';
 import { Exporter } from '../io/exporter';
 import { FontList, FontSource } from '../io/fonts';
-import { Autosave, loadAssetsFrom, loadSession, normalizeProject } from '../io/persistence';
+import { Autosave, loadAssetsFrom, loadSession, normalizeProject, openProjectObj, projectJSON } from '../io/persistence';
+import { loadFonts } from '../io/project-fonts';
 import { onPaintReady } from '../vforge/core/renderer/paint';
 import { StartPage } from '../ui/home/start-page';
 import { renderFrameCanvas } from '../render/draw';
@@ -91,7 +92,7 @@ export async function init() {
   void openProjectsFromWindows();
   // Patterns and picture fills load on their own time: draw again when one is ready.
   onPaintReady(() => View.request());
-  (window as any).MF = { get P() { return P; }, activateTool, Fit, Tools, shapeHandles, evalLayer, Builder, UI, normalize: normalizeProject, S, Sheet, Exporter, View, Timeline, renderFrameCanvas, loadDemo, setMode, Hist, setValue, evalProp, runCmd, Docs, Nodes, TextEdit, textToShapes, FontSource, enterNodeEdit, setParent, Prefs, gradPoints, layerBounds, layerWorld, KeyMap, warpMap, warpUnmap, Snap, Grid, Guides, alignLayers, applyPtPreset, addHelper, Pop, Tip, CMDS, panels, groupLayers, ungroupLayer, moveLayersTo, normalizeOrder, isGroup, Measure };
+  (window as any).MF = { get P() { return P; }, activateTool, Fit, Tools, shapeHandles, evalLayer, Builder, UI, normalize: normalizeProject, S, Sheet, Exporter, View, Timeline, renderFrameCanvas, loadDemo, setMode, Hist, setValue, evalProp, runCmd, Docs, Nodes, TextEdit, textToShapes, FontSource, FontList, openProjectObj, projectJSON, enterNodeEdit, setParent, Prefs, gradPoints, layerBounds, layerWorld, KeyMap, warpMap, warpUnmap, Snap, Grid, Guides, alignLayers, applyPtPreset, addHelper, Pop, Tip, CMDS, panels, groupLayers, ungroupLayer, moveLayersTo, normalizeOrder, isGroup, Measure };
 }
 
 /** The tabs from last time. Nothing open (or nothing saved yet) means the app starts on Home. */
@@ -101,6 +102,7 @@ async function restoreSession() {
   if (session?.docs.length) {
     try {
       await loadAssetsFrom(session.assets);
+      await loadFonts(session.fonts);
       Docs.list = session.docs.map((d) => Object.assign(Docs.make(normalizeProject(d.project), { uid: d.uid, fileName: d.fileName, filePath: d.filePath }), { savedSig: d.savedSig || null }));
       Docs.active = clamp(session.active || 0, 0, Docs.list.length - 1);
       Docs.load(Docs.list[Docs.active]); Hist.reset();

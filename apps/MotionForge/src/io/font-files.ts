@@ -1,7 +1,7 @@
 // Reading the Windows font folders (MotionForge.exe): each file's family and style come from its `name` table, so no
 // font has to be loaded until its outlines are wanted. Nothing here touches the page, so it is tested on its own.
 
-export interface Face { family: string; style: string; load(): Promise<ArrayBuffer> }
+export interface Face { family: string; style: string; /** One file with every weight (it has an `fvar` table). */ variable?: boolean; load(): Promise<ArrayBuffer> }
 /** The parts of Neutralino this needs. */
 export interface FontHost {
   os: { getEnv(name: string): Promise<string> };
@@ -38,6 +38,13 @@ export function readNames(name: DataView): [string, string] | null {
   return fam ? [fam, (out.get(17) ?? out.get(2) ?? 'Regular').trim()] : null;
 }
 
+/** Where a table's record is in a font's table directory (`dir` starts at the directory), or null. */
+export function tableAt(dir: DataView, tag: string): number | null {
+  const want = [...tag].reduce((n, c) => n * 256 + c.charCodeAt(0), 0);
+  for (let i = 0, num = u16(dir, 4); i < num; i++) if (u32(dir, 12 + i * 16) === want) return 12 + i * 16;
+  return null;
+}
+
 /** Every face in the system's and the user's font folders. */
 export async function scanFontFolders(n: FontHost): Promise<Face[]> {
   const win = (await n.os.getEnv('WINDIR').catch(() => '')) || 'C:\\Windows';
@@ -57,13 +64,10 @@ export async function scanFontFolders(n: FontHost): Promise<Face[]> {
         const offs = collection ? Array.from({ length: Math.min(u32(head, 8), 64) }, (_, i) => u32(head, 12 + i * 4)) : [0];
         for (const off of offs) {
           const hd = off ? await read(off, 4096) : head;
-          for (let i = 0, num = u16(hd, 4); i < num; i++) {
-            const rec = 12 + i * 16;
-            if (u32(hd, rec) !== 0x6e616d65) continue; // 'name'
-            const names = readNames(await read(u32(hd, rec + 8), Math.min(u32(hd, rec + 12), 256 * 1024)));
-            if (names) faces.push({ family: names[0], style: names[1], load: collection ? () => Promise.reject(new Error('font collection')) : () => n.filesystem.readBinaryFile(path) });
-            break;
-          }
+          const rec = tableAt(hd, 'name');
+          if (rec == null) continue;
+          const names = readNames(await read(u32(hd, rec + 8), Math.min(u32(hd, rec + 12), 256 * 1024)));
+          if (names) faces.push({ family: names[0], style: names[1], ...(tableAt(hd, 'fvar') != null ? { variable: true } : {}), load: collection ? () => Promise.reject(new Error('font collection')) : () => n.filesystem.readBinaryFile(path) });
         }
       } catch { /* unreadable font file */ }
     }
@@ -74,11 +78,16 @@ export async function scanFontFolders(n: FontHost): Promise<Face[]> {
 /* ---- which face is closest to the layer's weight and slant ---- */
 const STYLE_ORDER = ['thin', 'extralight', 'light', 'regular', 'medium', 'semibold', 'bold', 'extrabold', 'black'];
 const WEIGHT_NAMES: Record<number, string> = { 100: 'thin', 200: 'extralight', 300: 'light', 400: 'regular', 500: 'medium', 600: 'semibold', 700: 'bold', 800: 'extrabold', 900: 'black' };
+const bareStyle = (style: string) => (style.toLowerCase().replace(/[\s-]+/g, '').replace(/italic|oblique/g, '') || 'regular').replace(/^(normal|book|roman)$/, 'regular').replace('demibold', 'semibold').replace('ultrabold', 'extrabold').replace('ultralight', 'extralight').replace('heavy', 'black');
+export const isSlanted = (style: string) => /italic|oblique/i.test(style);
+/** The weight a style name stands for (null: a name that isn't a plain weight, like "Condensed"). */
+export function styleWeight(style: string): number | null {
+  const at = STYLE_ORDER.indexOf(bareStyle(style));
+  return at < 0 ? null : (at + 1) * 100;
+}
 /** How far a face's style is from what's wanted (0 = exactly). */
 export function styleScore(style: string, weight: number, italic: boolean) {
-  const s = style.toLowerCase().replace(/[\s-]+/g, '');
-  const slanted = s.includes('italic') || s.includes('oblique');
-  const bare = (s.replace(/italic|oblique/g, '') || 'regular').replace(/^(normal|book|roman)$/, 'regular').replace('demibold', 'semibold').replace('ultrabold', 'extrabold').replace('heavy', 'black');
-  const at = STYLE_ORDER.indexOf(bare), want = STYLE_ORDER.indexOf(WEIGHT_NAMES[Math.round(weight / 100) * 100] ?? 'regular');
+  const slanted = isSlanted(style);
+  const at = STYLE_ORDER.indexOf(bareStyle(style)), want = STYLE_ORDER.indexOf(WEIGHT_NAMES[Math.round(weight / 100) * 100] ?? 'regular');
   return (slanted === italic ? 0 : 50) + (at < 0 ? 20 : Math.abs(at - want) * 3);
 }

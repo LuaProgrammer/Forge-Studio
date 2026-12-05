@@ -2,7 +2,7 @@
 // and the blocked browser features.
 // Usage: npm run build && npm run preview, then: npm run smoke [url]   (CHROME=/path/to/chrome)
 import puppeteer from 'puppeteer-core';
-import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const url = process.argv[2] ?? 'http://localhost:4173/';
@@ -457,7 +457,7 @@ await W(() => { const M = window.MF; M.P.layers.length = 0; M.P.w = 400; M.P.h =
 const compAt = async (cx, cy) => { const o = await W(() => { const r = window.MF.View.c.getBoundingClientRect(); return [r.left, r.top]; }); const p = await W((a, b) => window.MF.View.c2s(a, b), cx, cy); return [o[0] + p[0], o[1] + p[1]]; };
 const tt_textLayers = () => W(() => window.MF.P.layers.filter((l) => l.type === 'text').map((l) => ({ text: l.text, box: l.boxWidth || 0, align: l.align, x: window.MF.evalProp(l, 'position', 0)[0], lines: window.MF.layerBounds(l, window.MF.evalLayer(l, 0)).h })));
 await page.mouse.click(...(await compAt(40, 80))); await wait(250);
-check('a click makes point text with “Sample Text” selected', await W(() => { const ta = document.querySelector('#canvastext'); return !!ta && ta.value === 'Sample Text' && ta.selectionStart === 0 && ta.selectionEnd === ta.value.length; }));
+check('a click makes point text with “Sample Text” selected', await W(() => { const ta = document.querySelector('#canvastext'); return !!ta && ta.textContent === 'Sample Text' && getSelection().toString() === 'Sample Text'; }));
 await page.keyboard.type('Point'); await page.keyboard.press('Escape'); await wait(250);
 let tt_tx = await tt_textLayers();
 check('typing replaces it; point text starts at the click', tt_tx.length === 1 && tt_tx[0].text === 'Point' && !tt_tx[0].box && tt_tx[0].align === 'left' && Math.abs(tt_tx[0].x - 40) <= 6, JSON.stringify(tt_tx));
@@ -545,6 +545,122 @@ await shot('32-effects');
 await W(() => window.MF.runCmd('edit.undo')); await W(() => window.MF.runCmd('edit.undo')); await wait(300);
 check('undo takes the added effects away', (await fx_layer()).fillFx.length === 0 && (await fx_layer()).pathFx.length === 0, JSON.stringify(await fx_layer()));
 noNewErrors('effects without errors', mark);
+
+// ───── the timeline: keys before bars, and nothing leaves the composition ─────
+await fresh();
+mark = errors.length;
+await W(() => { const M = window.MF; M.loadDemo('star'); }); await wait(500);
+await W(() => { const M = window.MF; M.P.layers.length = 0; M.runCmd('new.rect'); const L = M.P.layers[0], D = M.P.duration; L.props.position.k = [{ id: 'ka', t: 0, v: [0.2, 0.5], e: [0, 0, 1, 1] }, { id: 'kb', t: D / 2, v: [0.8, 0.5], e: [0, 0, 1, 1] }]; L.open = false; M.UI.refreshAll(); }); await wait(300);
+/** Screen position on the timeline of a time, on row `row`. */
+const tl_at = (t, row = 0) => W((time, i) => { const T = window.MF.Timeline, r = T.c.getBoundingClientRect(); return [r.left + T.tx(time), r.top + 24 + i * 24 + 11]; }, t, row);
+const tl_state = () => W(() => { const M = window.MF, L = M.P.layers[0]; return { D: M.P.duration, in: L.in ?? 0, out: L.out ?? M.P.duration, keys: L.props.position.k.map((k) => k.t), cursor: M.Timeline.c.style.cursor, tip: document.querySelector('#dragtip')?.textContent ?? '' }; });
+const tl_drag = async (from, dx) => { await page.mouse.move(...from); await page.mouse.down(); await page.mouse.move(from[0] + dx, from[1], { steps: 8 }); await page.mouse.up(); await wait(200); };
+let tl_p = await tl_at((await tl_state()).D / 2);
+await page.mouse.move(tl_p[0] + 8, tl_p[1] + 6); await wait(150);
+let tl_s = await tl_state();
+check('near a key on a layer’s bar the pointer takes the key and says which', tl_s.cursor === 'pointer' && /^Frame \d+ · Position/.test(tl_s.tip), JSON.stringify(tl_s));
+await shot('33-key-hover');
+await tl_drag([tl_p[0] + 8, tl_p[1] + 6], 60);
+tl_s = await tl_state();
+check('dragging there moves the key, not the layer', tl_s.keys[1] > tl_s.D / 2 && tl_s.in === 0 && tl_s.out === tl_s.D, JSON.stringify(tl_s));
+await tl_drag(await tl_at(tl_s.keys[1]), 3000);
+tl_s = await tl_state();
+check('a key stops at the end of the timeline', Math.abs(tl_s.keys[1] - tl_s.D) < 1e-6, JSON.stringify(tl_s));
+await tl_drag(await tl_at(tl_s.keys[1]), -3000);
+tl_s = await tl_state();
+check('and at its start', tl_s.keys.every((k) => k >= 0), JSON.stringify(tl_s));
+await W(() => { const M = window.MF, L = M.P.layers[0], D = M.P.duration; L.props.position.k = [{ id: 'kc', t: D * 0.3, v: [0.2, 0.5], e: [0, 0, 1, 1] }]; M.UI.refreshAll(); }); await wait(200);
+await tl_drag(await tl_at((await tl_state()).D * 0.7), 200);
+tl_s = await tl_state();
+check('a bar as long as the timeline can’t be dragged out of it', tl_s.in === 0 && tl_s.out === tl_s.D && Math.abs(tl_s.keys[0] - tl_s.D * 0.3) < 1e-6, JSON.stringify(tl_s));
+const tl_end = await tl_at(tl_s.D);
+await tl_drag([tl_end[0] - 2, tl_end[1]], -200);
+tl_s = await tl_state();
+check('its end can be trimmed', tl_s.out < tl_s.D, JSON.stringify(tl_s));
+const tl_len = tl_s.out - tl_s.in;
+await tl_drag(await tl_at(tl_s.out * 0.8), 3000);
+tl_s = await tl_state();
+check('a trimmed bar moves, and stops at the end with its length kept', Math.abs(tl_s.out - tl_s.D) < 1e-6 && Math.abs(tl_s.out - tl_s.in - tl_len) < 1e-6 && tl_s.keys[0] <= tl_s.D, JSON.stringify(tl_s));
+await tl_drag(await tl_at(tl_s.in + tl_len * 0.8), -3000);
+tl_s = await tl_state();
+check('and at the start', tl_s.in === 0 && Math.abs(tl_s.out - tl_len) < 1e-6 && tl_s.keys[0] >= 0, JSON.stringify(tl_s));
+noNewErrors('the timeline limits without errors', mark);
+
+// ───── dragging the pink box over the sprite sheet ─────
+await fresh();
+mark = errors.length;
+await W(() => { window.MF.loadDemo('spinner'); }); await wait(500);
+await W(() => window.MF.setMode('sheet')); await wait(900);
+const sh_cell = (i) => W((n) => { const S = window.MF.Sheet, p = S.plan, g = S.geo, r = document.querySelector('#sheetview').getBoundingClientRect(); return [r.left + g.ox + ((n % p.cols) + 0.5) * p.cellW * g.z, r.top + g.oy + (Math.floor(n / p.cols) + 0.5) * p.cellH * g.z]; }, i);
+const sh_now = () => W(() => ({ cell: window.MF.Sheet.pvCell, frame: Math.round(window.MF.S.t * window.MF.P.fps), playing: window.MF.Sheet.pv.playing }));
+await page.mouse.move(...(await sh_cell(2))); await page.mouse.down();
+await page.mouse.move(...(await sh_cell(9)), { steps: 12 }); await wait(150);
+const sh_mid = await sh_now();
+await page.mouse.move(5, 890, { steps: 4 }); await wait(150);
+const sh_out = await sh_now();
+await page.mouse.up(); await wait(150);
+check('the frame box follows a drag across the sheet', sh_mid.cell === 9 && sh_mid.frame === 9 && !sh_mid.playing, JSON.stringify(sh_mid));
+check('past the sheet’s edge it keeps to the nearest cell', sh_out.cell === (await W(() => (window.MF.Sheet.plan.rows - 1) * window.MF.Sheet.plan.cols)), JSON.stringify(sh_out));
+await shot('34-sheet-drag');
+noNewErrors('the sheet drag without errors', mark);
+
+// ───── styled letters, kerning, line spacing, real weights and fonts inside the project ─────
+await fresh();
+await W(() => { window.MF.loadDemo('star'); }); await wait(500);
+mark = errors.length;
+await W(() => { const M = window.MF; M.P.layers.length = 0; M.P.w = 640; M.P.h = 360; M.UI.refreshAll(); M.View.fit(); M.activateTool('text'); }); await wait(200);
+await page.mouse.click(...(await compAt(60, 120))); await wait(300);
+await page.keyboard.type('AVATAR wave'); await wait(150);
+const ty_select = (a, b) => W((from, to) => {
+  const el = document.querySelector('#canvastext'); el.focus();
+  const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), r = document.createRange(); let n, at = 0, started = false;
+  while ((n = walk.nextNode())) { const len = n.nodeValue.length; if (!started && from <= at + len) { r.setStart(n, from - at); started = true; } if (started && to <= at + len) { r.setEnd(n, to - at); break; } at += len; }
+  getSelection().removeAllRanges(); getSelection().addRange(r);
+}, a, b);
+const ty_layer = () => W(() => { const M = window.MF, L = M.P.layers[0]; return { text: L.text, runs: L.runs ?? [], kerns: L.kerns ?? {}, weight: L.weight, font: L.font, w: M.layerBounds(L, M.evalLayer(L, 0)).w }; });
+const ty_chord = async (mod, key) => { await page.keyboard.down(mod); await page.keyboard.press(key); await page.keyboard.up(mod); await wait(120); };
+await ty_select(7, 11); await wait(120);
+await ty_chord('Control', 'KeyU'); await ty_chord('Control', 'KeyI');
+let ty = await ty_layer();
+check('Ctrl+U and Ctrl+I style only the selected letters', ty.runs.length === 1 && ty.runs[0].s === 7 && ty.runs[0].e === 11 && ty.runs[0].under && ty.runs[0].italic && ty.weight === 700, JSON.stringify(ty));
+await page.click('#cb [aria-label="Letter color"]'); await wait(250);
+await W(() => { const hex = [...document.querySelectorAll('.cpop input')].at(-1); hex.value = '#ffcc00'; hex.dispatchEvent(new Event('change')); }); await wait(100);
+await page.click('.cpop .btn.primary'); await wait(250);
+ty = await ty_layer();
+check('the letter color goes to the selected letters, and typing goes on', ty.runs[0]?.color === '#ffcc00' && (await W(() => document.activeElement?.id === 'canvastext')), JSON.stringify(ty));
+await ty_select(1, 1); await wait(100);
+const ty_wide = ty.w;
+for (let i = 0; i < 3; i++) await ty_chord('Alt', 'ArrowLeft');
+ty = await ty_layer();
+check('Alt+← tightens the two letters at the caret', ty.kerns[1] === -60 && ty.w < ty_wide, JSON.stringify([ty.kerns, ty_wide, ty.w]));
+await ty_select(0, 0); await page.keyboard.type('X'); await wait(150);
+ty = await ty_layer();
+check('styles and kerning stay on their letters when text is typed before them', ty.text === 'XAVATAR wave' && ty.kerns[2] === -60 && ty.runs[0].s === 8, JSON.stringify(ty));
+await shot('35-styled');
+await page.keyboard.press('Escape'); await wait(250);
+// The yellow letters are on the canvas.
+check('the colored letters are drawn in their color', await W(() => { const c = window.MF.renderFrameCanvas(0), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 240 && d[i + 1] > 180 && d[i + 1] < 230 && d[i + 2] < 40 && d[i + 3] > 240) n++; return n > 50; }));
+await W(() => { const M = window.MF; M.activateTool('select'); M.S.sel = M.P.layers[0].id; M.UI.refreshAll(); }); await wait(300);
+const ty_box = (await ty_layer());
+const ty_spacing = await W(() => { const row = [...document.querySelectorAll('#pane-props .prow')].find((r) => r.querySelector('.pl')?.textContent === 'Line spacing'); return !!row && row.querySelector('input').value; });
+check('Properties has the text box and line spacing', ty_spacing === '120' && (await W(() => document.querySelector('#textedit')?.textContent === 'XAVATAR wave')), JSON.stringify([ty_spacing, ty_box.text]));
+// A font that comes inside a project file and isn't installed here.
+const ty_font = readFileSync('/usr/share/fonts/truetype/adf/GilliusADF-Bold.otf').toString('base64');
+await W(async (data) => {
+  const M = window.MF, project = JSON.parse(JSON.stringify(M.P));
+  project.layers[0].font = 'MF Test Face'; project.layers[0].weight = 700; delete project.layers[0].runs; delete project.layers[0].kerns;
+  await M.openProjectObj({ format: 'motionforge', version: 1, project, assets: {}, fonts: [{ family: 'MF Test Face', style: 'Bold', data }] });
+}, ty_font); await wait(500);
+const ty_emb = await W(() => {
+  const M = window.MF, faces = [...document.fonts].filter((f) => f.family.replace(/"/g, '') === 'MF Test Face');
+  return { loaded: faces.length === 1 && faces[0].status === 'loaded', listed: M.FontList.all().includes('MF Test Face'), weights: M.FontList.weightsOf('MF Test Face'), saved: M.projectJSON(M.P, 'x', true).fonts?.map((f) => `${f.family} ${f.style}`) };
+});
+check('a font saved in the project loads, is listed with its own weight only, and is saved again', ty_emb.loaded && ty_emb.listed && ty_emb.weights?.join() === '700' && ty_emb.saved?.join() === 'MF Test Face Bold', JSON.stringify(ty_emb));
+await W(() => { const M = window.MF; M.S.sel = M.P.layers[0].id; M.UI.refreshAll(); }); await wait(300);
+check('the weight list offers what the font has', await W(() => { const row = [...document.querySelectorAll('#pane-props .prow')].find((r) => r.querySelector('.pl')?.textContent === 'Weight'); const box = row.querySelector('.dd'); box.scrollIntoView({ block: 'center' }); (box.querySelector('.dd-arrow') ?? box).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); return new Promise((res) => setTimeout(() => res([...document.querySelectorAll('.dd-list .dd-item')].map((b) => b.textContent).join()), 200)); }).then((t) => t === 'Bold'));
+await page.keyboard.press('Escape');
+await shot('36-embedded-font');
+noNewErrors('typography without errors', mark);
 
 await browser.close();
 console.log(failed ? `${failed} check(s) failed` : 'all checks passed');

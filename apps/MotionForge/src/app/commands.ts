@@ -144,6 +144,8 @@ function retime(mode: Retime) {
   toast(`${mode === 'even' ? 'Evened out' : mode === 'spread' ? 'Spread' : 'Stretched'} ${n} keyframe times`);
 }
 function life(what: Parameters<typeof setLife>[0]) {
-  if (!setLife(what)) return toast('Select a layer first');
+  const { count, stopped } = setLife(what);
+  if (!count) return toast('Select a layer first');
+  if (stopped) toast('Stopped at the end of the timeline — trim the layer first to move it further');
   commit('Layer timing'); UI.refreshAll();
 }

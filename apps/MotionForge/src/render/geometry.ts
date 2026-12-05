@@ -1,4 +1,6 @@
 import { cssFont } from '../core/css-font';
+import { isStyled, letterWeight, type CharStyle } from '../core/text';
+import { charStyles, sameStyle } from '../vforge/core/geometry/richtext';
 import { cornerStyleIndex, expandCorners } from '../core/geometry/corners';
 import { V, subsBounds } from '../core/geometry/path';
 import { BOX_SHAPES, boxParams, roundable } from '../core/geometry/live-shapes';
@@ -107,37 +109,71 @@ export function shapeToPath(L) {
   return true;
 }
 export const measureCtx = cx(mkCanvas(4, 4));
-export function textFont(L, ev) { return `${L.italic ? 'italic ' : ''}${L.weight || 700} ${ev.fontSize}px ${cssFont(L.font)}`; }
-/** A text box wraps its words at its width, VectorForge's way: break at the space before the word that runs over
-    (a word wider than the box keeps its own line). measureCtx must already have the font. */
-function wrapWords(par: string, width: number): string[] {
-  const words = par.split(' '), out: string[] = [];
-  let line = words[0];
-  for (let i = 1; i < words.length; i++) {
-    const longer = line + ' ' + words[i];
-    if (words[i] && line.trim() && measureCtx.measureText(longer).width > width) { out.push(line); line = words[i]; }
-    else line = longer;
+/** The canvas font of a text layer, or of letters with a style of their own (`cs`). */
+export function textFont(L, ev, cs?: CharStyle) {
+  const base = L.weight || 700, italic = cs?.italic ?? !!L.italic;
+  return `${italic ? 'italic ' : ''}${cs ? letterWeight(base, cs) : base} ${ev.fontSize}px ${cssFont(L.font)}`;
+}
+function measure(L, ev, text: string, cs?: CharStyle) {
+  measureCtx.font = textFont(L, ev, cs);
+  try { measureCtx.letterSpacing = (ev.tracking || 0) + 'px'; } catch (e) { }
+  return measureCtx.measureText(text).width;
+}
+/** The pieces of text[a, b): letters of one style with no kerning inside, each with its place along the line. */
+export function textPieces(L, ev, a: number, b: number) {
+  const text = String(L.text ?? ''), cs = charStyles(text, L.runs);
+  const pieces: { text: string; at: number; x: number; w: number; cs: CharStyle }[] = [];
+  let x = 0;
+  for (let i = a; i < b;) {
+    let j = i + 1;
+    while (j < b && sameStyle(cs[j], cs[i]) && !L.kerns?.[j]) j++;
+    if (i > a) {
+      x += ((L.kerns?.[i] || 0) / 1000) * ev.fontSize;
+      // Splitting between two letters of one face must not lose the font's own kerning of that pair.
+      const pair = text.slice(i - 1, i + 1);
+      if (textFont(L, ev, cs[i]) === textFont(L, ev, cs[i - 1]) && !/[\uD800-\uDFFF]/.test(pair)) x += measure(L, ev, pair, cs[i]) - measure(L, ev, pair[0], cs[i]) - measure(L, ev, pair[1], cs[i]);
+    }
+    const s = text.slice(i, j), w = measure(L, ev, s, cs[i]);
+    pieces.push({ text: s, at: i, x, w, cs: cs[i] });
+    x += w; i = j;
   }
-  out.push(line);
+  return { pieces, width: x };
+}
+/** A text box wraps its words at its width, VectorForge's way: break at the space before the word that runs over
+    (a word wider than the box keeps its own line). Works in character offsets, so letter styles stay on their letters. */
+function wrapWords(text: string, start: number, par: string, width: number, widthOf: (a: number, b: number) => number): [number, number][] {
+  const words = par.split(' '), out: [number, number][] = [];
+  let a = start, end = start + words[0].length;
+  for (let i = 1; i < words.length; i++) {
+    const longer = end + 1 + words[i].length;
+    if (words[i] && text.slice(a, end).trim() && widthOf(a, longer) > width) { out.push([a, end]); a = end + 1; end = a + words[i].length; }
+    else end = longer;
+  }
+  out.push([a, end]);
   return out;
 }
 /**
  * Where a text's lines go, in layer space. A text box (`boxWidth`) is centered on the layer across, its top where the
  * drawn box's was. Point text sits left of, on or right of the layer by its alignment; its block is centered up and
  * down, except text made by the Type tool (`flow: 'down'`), whose first line stays put and the rest go below.
+ * `starts` is where each line begins in the text; `styled`: some letters have their own style or kerning.
  */
 export function textLayout(L, ev) {
-  measureCtx.font = textFont(L, ev);
-  try { measureCtx.letterSpacing = (ev.tracking || 0) + 'px'; } catch (e) { }
-  const box = L.boxWidth > 0 ? L.boxWidth : 0;
-  let lines = String(L.text ?? '').split('\n');
-  if (box) lines = lines.flatMap((s) => wrapWords(s, box));
+  const text = String(L.text ?? ''), styled = isStyled(L), box = L.boxWidth > 0 ? L.boxWidth : 0;
+  const widthOf = (a: number, b: number) => (styled ? textPieces(L, ev, a, b).width : measure(L, ev, text.slice(a, b)));
+  const spans: [number, number][] = [];
+  let at = 0;
+  for (const par of text.split('\n')) {
+    if (box) spans.push(...wrapWords(text, at, par, box, widthOf)); else spans.push([at, at + par.length]);
+    at += par.length + 1;
+  }
+  const lines = spans.map(([a, b]) => text.slice(a, b)), starts = spans.map(([a]) => a);
   const lh = ev.fontSize * (L.lineHeight || 1.2);
-  const ws = lines.map(s => measureCtx.measureText(s).width), W = box || Math.max(1, ...ws);
+  const ws = spans.map(([a, b]) => widthOf(a, b)), W = box || Math.max(1, ...ws);
   const x = box ? -W / 2 : L.align === 'left' ? 0 : L.align === 'right' ? -W : -W / 2;
   const y = box ? -(L.boxHeight || lh) / 2 : L.flow === 'down' ? -lh / 2 : -lines.length * lh / 2;
   const H = Math.max(lines.length * lh, box ? L.boxHeight || 0 : 0);
-  return { lines, ws, lh, W, H, x, y };
+  return { lines, starts, styled, ws, lh, W, H, x, y };
 }
 export function layerBounds(L, ev) {
   if (warpOn(L, ev) && (L.type === 'text' || L.type === 'image' || L.type === 'null' || L.type === 'model')) { const M = warpMap(rawBounds(L, ev), ev.warp), xs: any[] = [], ys: any[] = []; for (let k = 0; k <= 8; k++) for (const [u, v] of [[k / 8, 0], [k / 8, 1], [0, k / 8], [1, k / 8]]) { const rb = rawBounds(L, ev), q = M(rb.x + rb.w * u, rb.y + rb.h * v); xs.push(q[0]); ys.push(q[1]); } return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) }; }

@@ -12,7 +12,7 @@ import { Assets, P } from '../../core/model/project';
 import { BOX_SHAPES, roundable } from '../../core/geometry/live-shapes';
 import { ARC_TYPES, BLENDS, KIND_PROPS, PD, SHAPE_KINDS, TEXT_ANIM, TRANSFORM, layerPropNames } from '../../core/model/schema';
 import { $, deep, fmtNum, h, store } from '../../core/util';
-import { SYSTEM_UI } from '../../io/fonts';
+import { SYSTEM_UI, FontList } from '../../io/fonts';
 import { fontField } from '../components/font-field';
 import { Importer } from '../../io/importer';
 import { ARROW_TYPES, arrowType } from '../../render/draw';
@@ -23,7 +23,10 @@ import { Prefs, savePrefs } from '../../state/prefs';
 import { bakeWarp } from '../../tools/bake-warp';
 import { enterNodeEdit } from '../../tools/node-editor';
 import { Pick } from '../../tools/pick';
-import { TextEdit } from '../../tools/text-edit';
+import { TextEdit, richOptions } from '../../tools/text-edit';
+import { setLayerText } from '../../core/text';
+import { RichText } from '../components/richtext';
+import { LetterStyle } from '../text-style';
 import { textToShapesDialog } from '../../tools/text-shapes';
 import { ColorPop, pickColor } from '../components/color-popup';
 import { gradDragging, gradientBar } from '../components/gradient-bar';
@@ -228,20 +231,30 @@ export const Props = {
   secText(Ls) {
     const L = Ls[0], multi = Ls.length > 1, kids: any[] = [];
     if (!multi) {
-      const ta = h('textarea', { class: 'inp', rows: 2, style: 'width:100%', id: 'textedit', spellcheck: 'true' }); ta.value = L.text;
-      ta.oninput = () => { L.text = ta.value; View.request(); }; ta.onchange = () => { commit('Edit text'); UI.refreshTimeline(); };
-      this.updaters.push(() => { if (document.activeElement !== ta && ta.value !== L.text) ta.value = L.text; });
-      kids.push(h('div', { style: 'padding:2px 0 6px' }, ta), h('div', { style: 'display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap' }, h('button', { class: 'btn sm', onclick: () => TextEdit.start(L) }, 'Edit on canvas'), h('button', { class: 'btn sm primary', onclick: () => textToShapesDialog(L) }, 'Text to shapes…')));
+      // The same rich text box as on the canvas: select letters here and style them.
+      const rich = new RichText({
+        ...richOptions(() => L.id), id: 'textedit', key: L.id, placeholder: 'Text',
+        set: (v, final) => { const l = layerById(L.id); if (!l) return; setLayerText(l, v.text, v.runs ?? null); View.request(); if (final) { commit('Edit text'); UI.refreshTimeline(); } },
+        onKey: (e) => { if (e.key !== 'Escape') return false; e.preventDefault(); rich.el.blur(); return true; },
+      });
+      LetterStyle.panel = { id: L.id, rich };
+      rich.onSel(() => this.update());
+      const seen = () => JSON.stringify([L.text, L.runs, L.weight, L.italic, L.props.fill.v]);
+      let last = seen();
+      this.updaters.push(() => { const l = layerById(L.id); if (!l) return; const now = seen(); if (now !== last) { last = now; if (document.activeElement !== rich.el) rich.refresh(); } });
+      kids.push(h('div', { style: 'padding:2px 0 6px' }, rich.el), h('div', { style: 'display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap' }, h('button', { class: 'btn sm', onclick: () => TextEdit.start(L) }, 'Edit on canvas'), h('button', { class: 'btn sm primary', onclick: () => textToShapesDialog(L) }, 'Text to shapes…')));
     }
     const fam = fontField({
       get: () => (new Set(Ls.map(l => l.font || SYSTEM_UI)).size > 1 ? null : L.font || SYSTEM_UI),
-      set: (v) => { for (const l of Ls) l.font = v; commit('Font'); UI.live(); View.request(); },
+      set: (v) => { for (const l of Ls) { l.font = v; FontList.fitWeight(l); } commit('Font'); UI.refreshProps(); UI.live(); TextEdit.position(); View.request(); },
     });
     this.updaters.push(() => fam.sync());
-    const wsel = this.fieldDD(Ls, 'weight', [300, 400, 500, 600, 700, 800, 900].map(w => [w, { 300: 'Light', 400: 'Regular', 500: 'Medium', 600: 'Semibold', 700: 'Bold', 800: 'Extra bold', 900: 'Black' }[w]]), 'Font weight', () => { for (const l of Ls) l.weight = +l.weight; View.request(); Props.build(); });
-    const ital = h('input', { type: 'checkbox', checked: !!L.italic }); ital.onchange = () => { for (const l of Ls) l.italic = ital.checked; commit('Italic'); View.request(); };
+    const wsel = this.fieldDD(Ls, 'weight', FontList.weightChoices(Ls), 'Font weight', () => { for (const l of Ls) l.weight = +l.weight; View.request(); Props.build(); });
+    const letters = LetterStyle.controls(Ls, 'ibtn');
+    this.updaters.push(letters.sync);
     const al = this.fieldDD(Ls, 'align', [['left', 'Left'], ['center', 'Center'], ['right', 'Right']], 'Align');
-    kids.push(this.prow('Font', [fam.el]), this.prow('Weight', [wsel, h('label', { class: 'chkl' }, ital, 'Italic')]), this.prow('Align', [al]), this.row(Ls, 'fontSize'), this.row(Ls, 'tracking'));
+    kids.push(this.prow('Font', [fam.el]), this.prow('Weight', [wsel]), this.prow('Style', letters.els), this.prow('Align', [al]), this.row(Ls, 'fontSize'), this.row(Ls, 'tracking'),
+      this.prow('Line spacing', [numInput({ value: Math.round((L.lineHeight || 1.2) * 100), min: 50, max: 500, step: 1, dec: 0, width: 56, live: (v) => { for (const l of Ls) l.lineHeight = v / 100; TextEdit.position(); View.request(); }, onChange: (v) => { for (const l of Ls) l.lineHeight = v / 100; commit('Line spacing'); TextEdit.position(); View.request(); ControlBar.refresh(); } }), h('span', { class: 'unit' }, '%')]));
     const out = [this.section('Text', 'text', kids)];
     if (!multi) out.push(this.secTextAnim(L));
     return h('div', null, out);

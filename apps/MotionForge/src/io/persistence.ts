@@ -4,6 +4,7 @@ import { Assets, P, newProject } from '../core/model/project';
 import { PD, layerPropNames } from '../core/model/schema';
 import { deep, store, uid } from '../core/util';
 import { toast } from '../ui/components/toast';
+import { loadFonts, packFonts, type ProjectFont } from './project-fonts';
 import { listFiles, readText, removeFile, writeText, fileName } from './storage';
 
 
@@ -13,13 +14,16 @@ export function packAssets(only) { const o: any = {}; for (const id in Assets) i
 function paintAssets(L) { return Object.values<any>(L.props || {}).flatMap((p) => [p.v, ...(p.k || []).map((k) => k.v)]).filter((v) => v && v.type === 'vf' && v.vf?.type === 'image').map((v) => v.vf.asset); }
 export function layerAssets(L) { return [L.asset, L.pt && L.pt.asset, L.arrowStartImg, L.arrowEndImg, ...paintAssets(L)].filter(Boolean); }
 export function assetsOf(...projects) { const s = new Set(); for (const p of projects) for (const L of p.layers) for (const a of layerAssets(L)) s.add(a); return s; }
-/** The .mfproj file of a composition (the one in front unless given). */
-export function projectJSON(p = P, id = Docs.cur()?.uid) { return { format: 'motionforge', version: 1, uid: id, project: p, assets: packAssets(assetsOf(p)) }; }
+/** The .mfproj file of a composition (the one in front unless given). `forFile`: it may go to another computer. */
+export function projectJSON(p = P, id = Docs.cur()?.uid, forFile = false) {
+  const fonts = packFonts(p.layers, forFile);
+  return { format: 'motionforge', version: 1, uid: id, project: p, assets: packAssets(assetsOf(p)), ...(fonts.length ? { fonts } : {}) };
+}
 
 /* ----- the tabs, kept so a restart brings them back ----- */
 const SESSION = 'session.json';
 export interface SessionDoc { uid: string; project: any; savedSig: string | null; fileName: string | null; filePath: string | null }
-export interface Session { active: number; docs: SessionDoc[]; assets: Record<string, any> }
+export interface Session { active: number; docs: SessionDoc[]; assets: Record<string, any>; fonts?: ProjectFont[] }
 
 export const Autosave = {
   timer: 0, warned: false, writing: Promise.resolve() as Promise<unknown>,
@@ -31,7 +35,7 @@ export const Autosave = {
     if (!this.ready) return this.writing;
     Docs.stash();
     const docs: SessionDoc[] = Docs.list.map((d) => ({ uid: d.uid, project: d.P, savedSig: d.savedSig, fileName: d.fileName, filePath: d.filePath }));
-    const data: Session = { active: Docs.active, docs, assets: packAssets(assetsOf(...Docs.list.map((d) => d.P))) };
+    const data: Session = { active: Docs.active, docs, assets: packAssets(assetsOf(...Docs.list.map((d) => d.P))), fonts: packFonts(Docs.list.flatMap((d) => d.P.layers), false) };
     const text = JSON.stringify(data);
     // One write at a time, in order.
     this.writing = this.writing.then(async () => {
@@ -95,6 +99,7 @@ export async function openProjectObj(o, from: OpenInfo = {}) {
   const open = Docs.findOpen({ path: from.path, uid: from.path ? undefined : o.uid });
   if (open >= 0) { Docs.reveal(open); toast(`${from.name || o.project.name} is already open`); return; }
   await loadAssetsFrom(o.assets);
+  await loadFonts(o.fonts);
   // A copy of a file that is open under the same id gets its own.
   const id = o.uid && Docs.findOpen({ uid: o.uid }) < 0 ? o.uid : undefined;
   Docs.open(normalizeProject(o.project), { uid: id, fileName: from.name || null, filePath: from.path || null, saved: true });

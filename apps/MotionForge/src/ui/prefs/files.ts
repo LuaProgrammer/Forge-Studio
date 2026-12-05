@@ -12,6 +12,7 @@ export function filesPane(): HTMLElement[] {
   const out: HTMLElement[] = [
     heading('Files'),
     check('Show the Home page when MotionForge starts', () => Prefs.startScreen, (v) => setPrefs({ startScreen: v }), 'Your open tabs are kept either way'),
+    check('Save fonts inside project files', () => Prefs.embedFonts, (v) => setPrefs({ embedFonts: v }), 'A .mfproj then looks the same on a computer without your fonts. Only share fonts whose license allows it.'),
     row('Recent files', h('button', { class: 'btn sm', onclick: () => void clearRecents().then(() => toast('Recent files cleared')) }, 'Clear recent files')),
   ];
   // The exe only: double-clicking a project in Explorer opens it here.

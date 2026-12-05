@@ -6,6 +6,8 @@ import { P, newLayer } from '../core/model/project';
 import { TRANSFORM } from '../core/model/schema';
 import { deep, h, uid } from '../core/util';
 import { FontSource } from '../io/fonts';
+import { letterWeight, type CharStyle } from '../core/text';
+import { charStyles } from '../vforge/core/geometry/richtext';
 import { centerPath } from '../io/svg-import';
 import { textLayout } from '../render/geometry';
 import { S, selLayer } from '../state/app-state';
@@ -30,18 +32,46 @@ export async function textToShapes(L, mode = 'letters') {
   if (!L || L.type !== 'text') return toast('Select a text layer');
   if (TextEdit.ta) TextEdit.finish(true);
   const font = await FontSource.get(L); if (!font) return;
-  const ev = evalLayer(L, S.t), size = ev.fontSize, scale = size / font.unitsPerEm, track = ev.tracking || 0;
-  const tl = textLayout(L, ev), lines = tl.lines;
-  const glyphLines = lines.map(s => { const gs = font.stringToGlyphs(s), xs: any[] = []; let x = 0; gs.forEach((g, i) => { xs.push(x); x += g.advanceWidth * scale + track; if (i < gs.length - 1) x += font.getKerningValue(g, gs[i + 1]) * scale; }); return { s, gs, xs, w: Math.max(0, x - (gs.length ? track : 0)) }; });
+  const ev = evalLayer(L, S.t), size = ev.fontSize, track = ev.tracking || 0;
+  const tl = textLayout(L, ev), styles = charStyles(String(L.text ?? ''), L.runs), base0 = L.weight || 700;
+  // Letters made bold or italic take their outlines from that face.
+  const faces = new Map<string, typeof font>([[`${base0}|${!!L.italic}`, font]]);
+  const faceOf = (cs: CharStyle) => `${letterWeight(base0, cs)}|${cs.italic ?? !!L.italic}`;
+  for (const cs of styles) {
+    const key = faceOf(cs);
+    if (!faces.has(key)) faces.set(key, (await FontSource.get({ font: L.font, weight: letterWeight(base0, cs), italic: cs.italic ?? !!L.italic })) ?? font);
+  }
+  const glyphLines = tl.lines.map((line, li) => {
+    // Runs of one face, so the font's own pair kerning applies within each.
+    const start = tl.starts[li], glyphs: { g: any; x: number; ch: string; scale: number }[] = [];
+    let x = 0, last: { g: any; f: typeof font } | null = null;
+    for (let i = 0; i < line.length;) {
+      const key = faceOf(styles[start + i]);
+      let j = i + 1;
+      while (j < line.length && faceOf(styles[start + j]) === key && !L.kerns?.[start + j]) j++;
+      if (i) x += ((L.kerns?.[start + i] || 0) / 1000) * size;
+      const f = faces.get(key)!, scale = size / f.unitsPerEm, chars = [...line.slice(i, j)], gs = f.stringToGlyphs(line.slice(i, j));
+      // The split between two runs of one face keeps the font's own kerning of that pair.
+      if (last?.f === f && gs.length) x += f.getKerningValue(last.g, gs[0]) * scale;
+      if (gs.length) last = { g: gs[gs.length - 1], f };
+      gs.forEach((g, k) => {
+        glyphs.push({ g, x, ch: chars[k] || g.name || '?', scale });
+        x += g.advanceWidth! * scale + track;
+        if (k < gs.length - 1) x += f.getKerningValue(g, gs[k + 1]) * scale;
+      });
+      i = j;
+    }
+    return { glyphs, w: Math.max(0, x - (glyphs.length ? track : 0)) };
+  });
   const W = L.boxWidth || Math.max(1, ...glyphLines.map(g => g.w)), x0 = L.boxWidth || L.align === 'center' || !L.align ? -W / 2 : L.align === 'right' ? -W : 0, y0 = tl.y;
-  const mid = (font.ascender + font.descender) / 2 * scale;
+  const mid = (font.ascender + font.descender) / 2 * (size / font.unitsPerEm);
   const letters: any[] = [];
   glyphLines.forEach((gl, li) => {
     const lx = L.align === 'left' ? x0 : L.align === 'right' ? x0 + W - gl.w : x0 + (W - gl.w) / 2, base = y0 + tl.lh * (li + 0.5) + mid;
-    const chars = [...gl.s];
-    gl.gs.forEach((g, i) => { const subs = glyphCmdsToSubs(g.getPath(lx + gl.xs[i], base, size).commands); if (subs.length) letters.push({ ch: chars[i] || g.name || '?', subs }); });
+    for (const { g, x, ch } of gl.glyphs) { const subs = glyphCmdsToSubs(g.getPath(lx + x, base, size).commands); if (subs.length) letters.push({ ch, subs }); }
   });
   if (!letters.length) return toast('Nothing to convert');
+  const lost = L.runs?.some((r) => r.color || r.under);
   const idx = P.layers.indexOf(L);
   const grp = newLayer('null', { name: (L.name || 'Text') + ' shapes', parent: L.parent });
   for (const n of TRANSFORM) grp.props[n] = deep(L.props[n]);
@@ -57,7 +87,7 @@ export async function textToShapes(L, mode = 'letters') {
   L.visible = false;
   P.layers.splice(idx, 0, grp, ...made);
   S.sel = made[0].id; commit('Text to shapes'); UI.refreshAll();
-  toast(mode === 'single' ? 'Converted to one shape layer' : `Converted to ${made.length} letter layers (parented to “${grp.name}”) — original text hidden`, 3200);
+  toast((mode === 'single' ? 'Converted to one shape layer' : `Converted to ${made.length} letter layers (parented to “${grp.name}”) — original text hidden`) + (lost ? '. Letter colors and underlines don’t carry over to shapes' : ''), 3200);
 }
 export function textToShapesDialog(L?: any) {
   L = L || selLayer(); if (!L || L.type !== 'text') return toast('Select a text layer');

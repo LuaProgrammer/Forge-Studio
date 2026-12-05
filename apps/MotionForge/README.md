@@ -97,6 +97,10 @@ Home is `src/ui/home/`; documents are `src/core/documents.ts`; storage, recents 
 * Every layer and group has a **life bar**, as in After Effects. Drag it to move the layer in time (its keyframes, and
   everything inside a group, go with it); drag either end to trim. `[` / `]` move the start / end to the playhead,
   Alt+[ / Alt+] trim to it.
+* **Nothing leaves the timeline**: bars and keyframes stop at the first and last frame when dragged. A bar as long as
+  the whole timeline has no room to move until you trim one of its ends.
+* **Keyframes win over bars**: near a keyframe, a click or drag takes the keyframe. The one under the pointer grows,
+  gets a halo and says its frame.
 * **Even out keyframes** gives equal gaps between the first and last key. **Spread keyframes across the composition**
   does the same from the first frame to the end. **Stretch keyframes** fills the composition but keeps the rhythm. They
   act on the selected keys, else the selected layers, else everything: handy after changing the length.
@@ -142,8 +146,16 @@ Drawing and node editing work as in VectorForge.
 * **Rotate**: click a selected layer again with Select for rotate arrows; drag the center mark to move the anchor.
 * **Text** (T): click for point text, or drag a box whose lines wrap at its width. New text is **System UI Bold** and
   starts as Sample Text, already selected. The handle at the right of selected text changes the width (Alt+click: point
-  text again). Ctrl+B / Ctrl+I while typing. The top bar and Properties have the font, weight, size, alignment and
-  tracking.
+  text again). The top bar and Properties have the font, weight, size, alignment and tracking; Properties also has
+  **Line spacing** and the text box itself.
+* **Styling letters**, as in VectorForge: select some, on the canvas or in the Properties box, then Ctrl+B / I / U or
+  the **B I U** and letter color buttons. With nothing selected they change the whole text.
+* **Kerning**: while typing on the canvas, Alt+← / → closes or opens the gap between the two letters at the caret (or
+  every gap in the selection). Add Ctrl for five times the step.
+* The weight list offers the weights the font really has (where the installed fonts can be read).
+* **Fonts travel with the project**: a saved `.mfproj` carries the fonts its texts use (not the ones every Windows PC
+  has; 8 MB at most), so it looks the same elsewhere. Switch it off in Preferences › Files. Only share a font whose
+  license allows it. Font collections (`.ttc`) can't be carried.
 * **Fonts**: the font box searches as you type and draws each name in its face: System UI, the preset fonts, then the
   installed ones. Installed fonts are read again at every launch; the button beside the box reads them right away, and
   a font a project uses but this PC lacks is marked *missing*. (In a browser they can be read only where it allows it.)
@@ -220,11 +232,16 @@ The timeline keeps After Effects' keys ([ ], Home / End, F9 for smooth keys).
   The same effects can be added to layers made in MotionForge, except Pattern Along Path, envelope and perspective.
 * What MotionForge has no equivalent for is baked or simplified, and a message says what: booleans and custom corners
   become paths; variable-width strokes become filled outlines; clones and radial repeats become copies; luminance masks
-  become alpha masks; middle markers are dropped; text with path effects or effects that reshape it becomes outlines.
+  become alpha masks; middle markers are dropped; text on a path or with effects that reshape it becomes outlines. Letters with their own color, bold, italic or
+  underline stay live text.
 * A composition imported by an older version doesn't gain the effects by itself: import the `.vforge` again.
 
 The outlines and effects come from VectorForge's own code, copied into `src/vforge/` (see its README). The converter is
 `src/io/vforge-convert.ts`.
+
+## Sheet mode
+
+Click a cell of the sheet, or drag the pink frame box across it, to see that frame on the canvas.
 
 ## Project files in Explorer
 

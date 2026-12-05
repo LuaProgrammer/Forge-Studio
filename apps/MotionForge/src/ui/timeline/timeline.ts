@@ -1,5 +1,5 @@
 import { allKeyTimes, animatedProps, clearAnim, deleteSelKeys, forSelKeys, keyRef, toggleKey } from '../../anim/keyframes';
-import { barLayers, lifeIn, lifeOut, lifeSnapshot, moveLives, trimLives } from '../../anim/timing';
+import { barLayers, keyMoveRange, lifeIn, lifeOut, lifeSnapshot, moveLives, trimLives } from '../../anim/timing';
 import { stepFrame } from '../../anim/navigation';
 import { Play, setTime } from '../../anim/playback';
 import { runCmd } from '../../app/commands';
@@ -27,7 +27,7 @@ import { LAYER_ICON, icon } from '../icons';
 import { KdPaint, fmtProp, keyState, setKeyState } from '../properties/state';
 import { cssVar } from '../theme';
 import { dragTip } from './drag-tip';
-import { drawKey, keyLook } from './key-look';
+import { drawKey, keyLook, type KeyShape } from './key-look';
 import { timelineSettingsMenu } from './settings-menu';
 import { toggleRec } from '../comp-actions';
 import { UI } from '../ui';
@@ -39,17 +39,20 @@ import { promptBox } from '../components/dialog';
 const tip = (label: string, id: string) => { const k = KeyMap.label(id); return k ? `${label} (${k})` : label; };
 
 /* ================= timeline ================= */
-export const ROW = 24, RULER = 24, PAD = 14;
+export const ROW = 24, RULER = 24, PAD = 18;
+/** Keyframe radii on a layer's row and on a property's row, and the least distance a press reaches them from. */
+const LAYER_KEY = 5, PROP_KEY = 6, KEY_REACH = 10;
 /** The scroll bars' thickness (--sb). */
 const SB = 14;
 export const Timeline = {
-  c: null, x: null, rows: [], drag: null, scrollY: 0, rowEls: null, updaters: [],
+  c: null, x: null, rows: [], drag: null, hover: '', scrollY: 0, rowEls: null, updaters: [],
   init() {
     this.c = $('#tlcanvas'); this.x = cx(this.c);
     new ResizeObserver(() => this.resize()).observe($('#tlright'));
     this.c.addEventListener('pointerdown', e => this.down(e));
     this.c.addEventListener('pointermove', e => this.move(e));
     this.c.addEventListener('pointerup', e => this.up(e));
+    this.c.addEventListener('pointerleave', () => this.setHover(null));
     this.c.addEventListener('dblclick', e => this.dbl(e));
     this.c.addEventListener('contextmenu', e => this.ctx(e));
     const wheel = e => {
@@ -219,11 +222,11 @@ export const Timeline = {
       if (r.kind === 'layer') {
         this.lifeBar(x, r.L, y, col);
         const times = allKeyTimes(r.L);
-        for (const t of times) { const sel = this.layerTimeSelected(r.L, t); drawKey(x, this.tx(t), y + ROW / 2 - 1, 4.5, 'linear', sel); }
+        for (const t of times) { const sel = this.layerTimeSelected(r.L, t); this.key(x, this.tx(t), y + ROW / 2 - 1, LAYER_KEY, 'linear', sel, `layer|${r.L.id}||${t}`); }
       } else {
         const p = r.L.props[r.n]; if (!p || !p.k) return; const ks = p.k, cy = y + ROW / 2 - 1;
         for (let k = 0; k < ks.length - 1; k++) { const a = this.tx(ks[k].t), b = this.tx(ks[k + 1].t); x.strokeStyle = col.line; x.lineWidth = 2; if (ks[k].e === 'hold') x.setLineDash([3, 3]); x.beginPath(); x.moveTo(a, cy); x.lineTo(b, cy); x.stroke(); x.setLineDash([]); }
-        for (const k of ks) { const sel = S.selKeys.has(keyRef(r.L, r.n, k)); drawKey(x, this.tx(k.t), cy, 6, k.e === 'hold' ? 'hold' : easeName(k.e) === 'linear' ? 'linear' : 'ease', sel); }
+        for (const k of ks) { const sel = S.selKeys.has(keyRef(r.L, r.n, k)); this.key(x, this.tx(k.t), cy, PROP_KEY, k.e === 'hold' ? 'hold' : easeName(k.e) === 'linear' ? 'linear' : 'ease', sel, `prop|${r.L.id}|${r.n}|${k.t}`); }
       }
     });
     // out-of-range shade
@@ -249,6 +252,12 @@ export const Timeline = {
     this.update();
     const n = S.selKeys.size, si = $('#selinfo'); if (si) si.textContent = n ? `${n} keyframe${n > 1 ? 's' : ''} selected` : '';
   },
+  /** One keyframe; the one under the pointer is drawn bigger, on a halo. */
+  key(x, X, Y, r, shape: KeyShape, selected: boolean, id: string) {
+    const hot = id === this.hover;
+    if (hot) { x.fillStyle = 'rgba(255,255,255,.3)'; x.beginPath(); x.arc(X, Y, r * keyLook().size + 5, 0, Math.PI * 2); x.fill(); }
+    drawKey(x, X, Y, hot ? r * 1.25 : r, shape, selected);
+  },
   /** A layer's life bar: solid in its color tag (groups: a blue-gray) or the theme color; the ends are grips. */
   lifeBar(x, L, y, col) {
     const a = this.tx(lifeIn(L)), b = this.tx(lifeOut(L)), w = Math.max(2, b - a), hh = ROW - 8, Y = y + 3, sel = isSel(L.id);
@@ -265,23 +274,44 @@ export const Timeline = {
     x.strokeStyle = sel ? 'rgba(255,255,255,.85)' : 'rgba(0,0,0,.45)'; x.lineWidth = 1;
     x.beginPath(); x.roundRect(a + 0.5, Y + 0.5, w - 1, hh - 1, 3); x.stroke();
   },
-  /** The part of a life bar under the pointer. `outer`: past the end of the bar, where trimming wins over keyframes. */
-  barAt(mx, my): { L: any; part: 'in' | 'out' | 'body'; outer: boolean } | null {
+  /**
+   * The part of a life bar under the pointer. Keyframes are always asked first (`keysAt`), so the trim grips reach
+   * past the bar's ends: a key sitting on an end never covers all of its grip.
+   */
+  barAt(mx, my): { L: any; part: 'in' | 'out' | 'body' } | null {
     const r = this.rowAt(my); if (!r || r.kind !== 'layer' || r.L.locked) return null;
     const a = this.tx(lifeIn(r.L)), b = this.tx(lifeOut(r.L)), grip = Math.min(6, Math.max(2, (b - a) / 3));
-    if (mx >= a - 8 && mx <= a + grip) return { L: r.L, part: 'in', outer: mx < a - 2 };
-    if (mx >= b - grip && mx <= b + 8) return { L: r.L, part: 'out', outer: mx > b + 2 };
-    return mx > a && mx < b ? { L: r.L, part: 'body', outer: false } : null;
+    if (mx >= a - PAD && mx <= a + grip) return { L: r.L, part: 'in' };
+    if (mx >= b - grip && mx <= b + PAD) return { L: r.L, part: 'out' };
+    return mx > a && mx < b ? { L: r.L, part: 'body' } : null;
   },
   layerTimeSelected(L, t) { let any = false, all = true; for (const n in L.props) { const p = L.props[n]; if (!p.k) continue; for (const k of p.k) if (Math.abs(k.t - t) < 1e-6) { any = true; if (!S.selKeys.has(keyRef(L, n, k))) all = false; } } return any && all; },
   rowAt(y) { const i = Math.floor((y - RULER + this.scrollY) / ROW); return y >= RULER ? this.rows[i] || null : null; },
-  keysAt(mx, my) {
+  /** How far (across) from a keyframe's middle a press still takes it; wider than the key, so it is easy to catch. */
+  keyReach(prop: boolean) { return Math.max(KEY_REACH, (prop ? PROP_KEY : LAYER_KEY) * keyLook().size + 4); },
+  /** The keyframes under the pointer: the nearest one in reach (on a layer's row, every key at that time). */
+  keysAt(mx, my): { row: any; t: number; list: { L: any; n: string; k: any }[] } | null {
     const r = this.rowAt(my); if (!r) return null;
-    if (r.kind === 'prop') { const p = r.L.props[r.n]; if (!p.k) return null; let best: any = null, bd = Math.max(7, 6 * keyLook().size + 1.5); for (const k of p.k) { const d = Math.abs(this.tx(k.t) - mx); if (d < bd) { bd = d; best = k; } } return best ? { row: r, list: [{ L: r.L, n: r.n, k: best }] } : null; }
-    let bt: any = null, bd = Math.max(6, 4.5 * keyLook().size + 1.5); for (const t of allKeyTimes(r.L)) { const d = Math.abs(this.tx(t) - mx); if (d < bd) { bd = d; bt = t; } }
+    let bd = this.keyReach(r.kind === 'prop');
+    if (r.kind === 'prop') {
+      const p = r.L.props[r.n]; if (!p.k) return null;
+      let best: any = null; for (const k of p.k) { const d = Math.abs(this.tx(k.t) - mx); if (d <= bd) { bd = d; best = k; } }
+      return best ? { row: r, t: best.t, list: [{ L: r.L, n: r.n, k: best }] } : null;
+    }
+    let bt: any = null; for (const t of allKeyTimes(r.L)) { const d = Math.abs(this.tx(t) - mx); if (d <= bd) { bd = d; bt = t; } }
     if (bt == null) return null;
     const list: any[] = []; for (const n in r.L.props) { const p = r.L.props[n]; if (p.k) for (const k of p.k) if (Math.abs(k.t - bt) < 1e-6) list.push({ L: r.L, n, k }); }
-    return { row: r, list };
+    return { row: r, t: bt, list };
+  },
+  /** Light up the keyframe under the pointer and say which it is, so it is clear what a press will take. */
+  setHover(hit: ReturnType<typeof Timeline.keysAt> | null, e?: PointerEvent) {
+    const key = hit ? `${hit.row.kind}|${hit.row.L.id}|${hit.row.n ?? ''}|${hit.t}` : '';
+    if (hit && e) {
+      const names = [...new Set(hit.list.map((o) => PD[o.n].label))];
+      dragTip(e, `Frame ${fr(hit.t)} · ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` +${names.length - 3}` : ''}`);
+    } else if (this.hover) dragTip(null);
+    if (key === this.hover) return;
+    this.hover = key; this.draw();
   },
   pos(e) { const r = this.c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; },
   down(e) {
@@ -290,8 +320,9 @@ export const Timeline = {
     if (e.button !== 0) return;
     EaseUI.closePopover();
     if (my < RULER) { if (S.playing) Play.stop(); this.drag = { type: 'scrub' }; setTime(tf(Math.round(this.xToF(mx)))); return; }
-    const bar = this.barAt(mx, my);
-    const hit = bar?.outer ? null : this.keysAt(mx, my);
+    // A keyframe under the pointer always wins over the life bar behind it.
+    const hit = this.keysAt(mx, my), bar = hit ? null : this.barAt(mx, my);
+    this.setHover(null);
     if (hit) {
       const refs = hit.list.map(o => keyRef(o.L, o.n, o.k)), allSel = refs.every(r => S.selKeys.has(r));
       if (e.shiftKey || e.ctrlKey || e.metaKey) { if (allSel) refs.forEach(r => S.selKeys.delete(r)); else refs.forEach(r => S.selKeys.add(r)); }
@@ -316,7 +347,8 @@ export const Timeline = {
   move(e) {
     const D = this.drag;
     if (!D) {
-      const [mx, my] = this.pos(e), bar = this.barAt(mx, my), key = !bar?.outer && this.keysAt(mx, my);
+      const [mx, my] = this.pos(e), key = my < RULER ? null : this.keysAt(mx, my), bar = key ? null : this.barAt(mx, my);
+      this.setHover(key, e);
       this.c.style.cursor = my < RULER ? 'ew-resize' : key ? 'pointer' : !bar ? 'default' : bar.part === 'body' ? 'grab' : 'ew-resize';
       return;
     }
@@ -325,18 +357,20 @@ export const Timeline = {
     if (D.type === 'scrub') { setTime(tf(Math.round(this.xToF(mx)))); return; }
     if (D.type === 'keys') {
       const df = Math.round((mx - D.x0) / this.ppf()); if (!D.moved && df === 0) return; D.moved = true;
-      let lo = Infinity, hi = -Infinity; for (const t of D.orig.values()) { lo = Math.min(lo, t); hi = Math.max(hi, t); }
-      const dt = clamp(tf(df), -lo, P.duration - hi);
-      for (const [k, t0] of D.orig) k.t = tf(fr(t0 + dt));
+      const [lo, hi] = keyMoveRange(D.orig.values()), dt = clamp(tf(df), lo, hi);
+      for (const [k, t0] of D.orig) k.t = dt ? Math.min(tf(fr(t0 + dt)), Math.max(P.duration, t0)) : t0;
+      const at = [...D.orig.keys()].map((k: any) => k.t), a0 = fr(Math.min(...at)), b0 = fr(Math.max(...at));
+      dragTip(e, `${a0 === b0 ? `Frame ${a0}` : `Frames ${a0} – ${b0}`}${dt !== tf(df) ? ' · end of the timeline' : ''}`);
       for (const L of P.layers) for (const n in L.props) if (L.props[n].k) sortKeys(L.props[n]);
       UI.live(); return;
     }
     if (D.type === 'life') {
       let df = Math.round((mx - D.x0) / this.ppf()); if (!D.moved && df === 0) return; D.moved = true;
-      if (D.part === 'body') { this.c.style.cursor = 'grabbing'; df = moveLives(D.snap, df); for (const L of P.layers) for (const n in L.props) if (L.props[n].k) sortKeys(L.props[n]); }
+      let blocked = false;
+      if (D.part === 'body') { this.c.style.cursor = 'grabbing'; const asked = df; df = moveLives(D.snap, df); blocked = df !== asked; for (const L of P.layers) for (const n in L.props) if (L.props[n].k) sortKeys(L.props[n]); }
       else trimLives(D.snap, D.part, df);
       const a = fr(lifeIn(D.L)), b = fr(lifeOut(D.L));
-      dragTip(e, `${D.part === 'body' ? `Moved ${df > 0 ? '+' : ''}${df} · ` : ''}frames ${a} – ${b} (${b - a})`);
+      dragTip(e, `${D.part === 'body' ? `Moved ${df > 0 ? '+' : ''}${df} · ` : ''}frames ${a} – ${b} (${b - a})${!blocked ? '' : !df && a <= 0 && b >= frames() ? ' · fills the timeline: trim an end to move it' : ' · end of the timeline'}`);
       UI.live(); return;
     }
     if (D.type === 'marquee') {
@@ -353,6 +387,7 @@ export const Timeline = {
   up(e) {
     const D = this.drag; this.drag = null; if (!D) return;
     if (D.type === 'keys') {
+      dragTip(null);
       if (D.moved) {
         // resolve collisions: a moved key replaces an unmoved one at the same time
         for (const L of P.layers) for (const n in L.props) { const p = L.props[n]; if (!p.k) continue; const keep: any[] = []; for (const k of p.k) { const clash = keep.findIndex(o => Math.abs(o.t - k.t) < EPS()); if (clash < 0) keep.push(k); else if (D.orig.has(k)) keep[clash] = k; } p.k = keep; }

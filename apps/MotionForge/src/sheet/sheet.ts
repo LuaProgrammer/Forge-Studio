@@ -87,7 +87,7 @@ export const Sheet = {
     const s = this.cfg(), sh = this.sheets[s.page]; if (!sh || !this.plan) return;
     const z = Math.min((W - 60) / sh.width, (H - 70) / sh.height, 4), w = sh.width * z, hh = sh.height * z, ox = Math.round((W - w) / 2), oy = Math.round((H - hh) / 2) + 8;
     this.geo = { ox, oy, z, page: s.page };
-    if (!c._clickBound) { c._clickBound = true; c.style.cursor = 'pointer'; c.addEventListener('pointerdown', ev => this.clickCell(ev)); c.addEventListener('pointermove', ev => { const i = this.cellAt(ev); c.title = i == null ? '' : `Frame ${i + 1} — click to show it in the preview and move the playhead there`; }); }
+    this.bindView(c);
     x.save(); x.beginPath(); x.rect(ox, oy, w, hh); x.clip();
     drawBackdrop(x, ox, oy, w, hh, 10);
     x.imageSmoothingEnabled = z < 1; x.drawImage(sh, ox, oy, w, hh);
@@ -199,15 +199,43 @@ export const Sheet = {
     }
     const pg = $('#sheetpages'); if (pg) { pg.innerHTML = ''; if (this.sheets.length > 1) { pg.append(h('span', { class: 'unit' }, 'Sheet')); this.sheets.forEach((_, i) => pg.append(h('div', { class: 'chip' + (i === s.page ? ' on' : ''), onclick: () => { s.page = i; this.draw(); this.panelStatus(); } }, i + 1))); } }
   },
-  cellAt(ev) {
+  /** The frame whose cell is under the pointer. `nearest`: while dragging, the closest cell of the shown sheet. */
+  cellAt(ev, nearest = false) {
     const g = this.geo, p = this.plan, c = $('#sheetview'); if (!g || !p || !c) return null; const r = c.getBoundingClientRect(), x = (ev.clientX - r.left - g.ox) / g.z, y = (ev.clientY - r.top - g.oy) / g.z;
-    if (x < 0 || y < 0) return null; const col = Math.floor(x / p.cellW), row = Math.floor(y / p.cellH); if (col >= p.cols) return null; const j = row * p.cols + col, meta = p.sheets[g.page]; if (!meta || j >= meta.count) return null;
+    const meta = p.sheets[g.page]; if (!meta || !meta.count) return null;
+    let col = Math.floor(x / p.cellW), row = Math.floor(y / p.cellH);
+    if (nearest) { col = clamp(col, 0, p.cols - 1); row = clamp(row, 0, Math.ceil(meta.count / p.cols) - 1); }
+    else if (x < 0 || y < 0 || col >= p.cols) return null;
+    let j = row * p.cols + col;
+    if (j >= meta.count) { if (!nearest) return null; j = meta.count - 1; }
     return g.page * p.perSheet + j;
   },
-  clickCell(ev) {
-    const i = this.cellAt(ev); if (i == null) return;
+  /** Show frame `i` in the preview, outline it on the sheet and move the playhead to it (this stops playback). */
+  showFrame(i: number) {
     const V = this.pv = this.pv || {}; V.playing = false; V.frame = i; V.pos = i; if (this.pvSetPB) this.pvSetPB(); this.pvCell = i; this.draw();
     const s = this.cfg(), p = this.plan, f = p.frames && p.frames[i]; if (s.source !== 'seq' && f != null) { const fr = typeof f === 'number' ? f : (f.f ?? f.frame ?? f.t * P.fps); if (isFinite(fr)) setTime(fr / P.fps); }
+  },
+  /** Click a cell, or press and drag the pink box across the sheet to run through the frames by hand. */
+  bindView(c) {
+    if (c._bound) return;
+    c._bound = true;
+    let drag: number | null = null, last = -1;
+    c.addEventListener('pointerdown', (ev) => {
+      if (ev.button !== 0) return;
+      const i = this.cellAt(ev); if (i == null) return;
+      ev.preventDefault(); c.setPointerCapture(ev.pointerId); drag = ev.pointerId; last = i; c.style.cursor = 'grabbing'; c.title = '';
+      this.showFrame(i);
+    });
+    c.addEventListener('pointermove', (ev) => {
+      if (drag === ev.pointerId) { const i = this.cellAt(ev, true); if (i != null && i !== last) { last = i; this.showFrame(i); } return; }
+      const i = this.cellAt(ev), on = i != null && i === this.pvCell && this.pv?.hl !== false;
+      c.style.cursor = i == null ? 'default' : on ? 'grab' : 'pointer';
+      c.title = i == null ? '' : `Frame ${i + 1} — click to show it, or drag to run through the frames`;
+    });
+    const end = (ev) => { if (drag !== ev.pointerId) return; drag = null; c.style.cursor = 'grab'; };
+    c.addEventListener('pointerup', end);
+    c.addEventListener('pointercancel', end);
+    c.addEventListener('lostpointercapture', end);
   },
   startPreview() {
     cancelAnimationFrame(this.previewRaf);

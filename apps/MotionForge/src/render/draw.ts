@@ -1,4 +1,5 @@
 import { css } from '../core/color';
+import type { CharStyle } from '../core/text';
 import { renderModel } from '../model3d/render';
 import { cubicEase } from '../core/easing';
 import { flatten, pathTo2D, subsBounds, trimPolys } from '../core/geometry/path';
@@ -9,7 +10,7 @@ import { BLENDS } from '../core/model/schema';
 import { clamp, cx, lerp, mkCanvas, scratch } from '../core/util';
 import { compositeFx, drawLayerBody, fxActive } from './effects';
 import { fillsOf, strokesOf } from '../core/model/paints';
-import { layerShape, layerWorld, srcBounds, textFont, textLayout } from './geometry';
+import { layerShape, layerWorld, measureCtx, srcBounds, textFont, textLayout, textPieces } from './geometry';
 import { makePaint } from './paint';
 import { applyPaintPixels, paintAlpha, paintGeometryChanges, paintSubs } from './vf-fx';
 import { drawParticles } from './particles';
@@ -40,7 +41,8 @@ export function drawLayerContent(ctx, L, ev, t, extra?: any, opMul = 1, raw = fa
     if (L.textAnim && L.textAnim.on !== false) { drawTextAnimated(ctx, L, ev, tl, paints); ctx.restore(); return; }
     tl.lines.forEach((s, i) => {
       const x = L.align === 'left' ? tl.x : L.align === 'right' ? tl.x + tl.W - tl.ws[i] : tl.x + (tl.W - tl.ws[i]) / 2, y = tl.y + tl.lh * (i + 0.5);
-      paints(s, x, y);
+      if (!tl.styled) return paints(s, x, y);
+      for (const p of textPieces(L, ev, tl.starts[i], tl.starts[i] + s.length).pieces) { ctx.font = textFont(L, ev, p.cs); paints(p.text, x + p.x, y, p.cs, p.w); }
     });
     ctx.restore(); return;
   }
@@ -63,10 +65,23 @@ function textPaints(ctx, L, ev, b) {
   // Each paint with its own opacity, blur and shadow. (Effects that reshape an outline need outlines, not letters.)
   const withPaint = (p, run) => { ctx.save(); ctx.globalAlpha *= paintAlpha(p.paint); applyPaintPixels(ctx, p.fx); run(); ctx.restore(); };
   const line = ({ s, style }, text, x, y) => { if (!style) return; withPaint(s, () => { ctx.strokeStyle = style; ctx.lineWidth = s.width; ctx.lineJoin = s.join; ctx.miterLimit = s.miter; ctx.setLineDash(s.dash); ctx.lineDashOffset = -(ev.dashOffset || 0); ctx.strokeText(text, x, y); }); };
-  return (text: string, x: number, y: number) => {
+  /** How far below a line's middle its baseline is (for underlines). */
+  let drop: number | null = null;
+  const baseline = () => {
+    if (drop == null) { measureCtx.font = textFont(L, ev); measureCtx.textBaseline = 'middle'; drop = measureCtx.measureText('H').actualBoundingBoxDescent; measureCtx.textBaseline = 'alphabetic'; }
+    return drop;
+  };
+  // `cs` and `w`: letters with a style of their own, and how wide they are.
+  return (text: string, x: number, y: number, cs?: CharStyle, w?: number) => {
     for (const st of strokes) if (st.s.under) line(st, text, x, y);
-    for (const { f, style } of fills) if (style) withPaint(f, () => { ctx.fillStyle = style; ctx.fillText(text, x, y); });
+    // Letters with their own color take it instead of the fills (with the first fill's effects).
+    if (cs?.color) withPaint(fills[0]?.f ?? { paint: null }, () => { ctx.fillStyle = cs.color!; ctx.fillText(text, x, y); });
+    else for (const { f, style } of fills) if (style) withPaint(f, () => { ctx.fillStyle = style; ctx.fillText(text, x, y); });
     for (const st of strokes) if (!st.s.under) line(st, text, x, y);
+    if (cs?.under) {
+      const top = [...fills].reverse().find((f) => f.style), color = cs.color ?? top?.style ?? strokes.find((s) => s.style)?.style;
+      if (color) withPaint(top?.f ?? { paint: null }, () => { ctx.fillStyle = color; ctx.fillRect(x, y + baseline() + ev.fontSize * 0.1, w!, Math.max(0.5, ev.fontSize * 0.06)); });
+    }
   };
 }
 /** A shape or path: strokes set under the fill, the fills bottom first, then the other strokes. A fill or stroke with
@@ -147,17 +162,22 @@ export function drawTextAnimated(ctx, L, ev, tl, paints) {
   const total = tl.lines.reduce((n, s) => n + [...s].length, 0); if (!total) return;
   const sel = charSelection(L, ev, total); let g = 0;
   tl.lines.forEach((line, li) => {
-    const chars = [...line], x0 = L.align === 'left' ? tl.x : L.align === 'right' ? tl.x + tl.W - tl.ws[li] : tl.x + (tl.W - tl.ws[li]) / 2, y = tl.y + tl.lh * (li + 0.5);
-    let pre = '', px = 0;
-    for (const ch of chars) {
-      const nx = ctx.measureText(pre + ch).width, cw = nx - px, s = letterEase(L, sel(g++));
-      const alpha = clamp(lerp(1, ev.taOpacity / 100, s), 0, 1), sc = lerp(1, ev.taScale / 100, s);
-      if (alpha > 0.001 && Math.abs(sc) > 1e-4 && ch.trim()) {
-        ctx.save(); ctx.translate(x0 + px + cw / 2 + ev.taPos[0] * s, y + ev.taPos[1] * s); if (ev.taRot) ctx.rotate(ev.taRot * s * Math.PI / 180); ctx.scale(sc, sc); ctx.globalAlpha *= alpha;
-        paints(ch, -cw / 2, 0);
-        ctx.restore();
+    const x0 = L.align === 'left' ? tl.x : L.align === 'right' ? tl.x + tl.W - tl.ws[li] : tl.x + (tl.W - tl.ws[li]) / 2, y = tl.y + tl.lh * (li + 0.5);
+    const pieces = tl.styled ? textPieces(L, ev, tl.starts[li], tl.starts[li] + line.length).pieces : [{ text: line, x: 0, cs: undefined }];
+    for (const piece of pieces) {
+      if (piece.cs) ctx.font = textFont(L, ev, piece.cs);
+      let pre = '', px = 0;
+      for (const ch of piece.text) {
+        const nx = ctx.measureText(pre + ch).width, cw = nx - px, s = letterEase(L, sel(g++));
+        const alpha = clamp(lerp(1, ev.taOpacity / 100, s), 0, 1), sc = lerp(1, ev.taScale / 100, s);
+        // Spaces draw nothing, but an underline runs under them too.
+        if (alpha > 0.001 && Math.abs(sc) > 1e-4 && (ch.trim() || piece.cs?.under)) {
+          ctx.save(); ctx.translate(x0 + piece.x + px + cw / 2 + ev.taPos[0] * s, y + ev.taPos[1] * s); if (ev.taRot) ctx.rotate(ev.taRot * s * Math.PI / 180); ctx.scale(sc, sc); ctx.globalAlpha *= alpha;
+          paints(ch, -cw / 2, 0, piece.cs, cw);
+          ctx.restore();
+        }
+        pre += ch; px = nx;
       }
-      pre += ch; px = nx;
     }
   });
 }

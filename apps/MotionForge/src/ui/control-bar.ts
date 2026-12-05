@@ -1,6 +1,6 @@
 // The control bar under the menus (VectorForge's): what is selected, then the active tool's own actions and settings.
 // It replaced the floating tool bars. It rebuilds when what it shows changes, and otherwise just updates its values.
-import { SYSTEM_UI } from '../io/fonts';
+import { SYSTEM_UI, FontList } from '../io/fonts';
 import { TextEdit } from '../tools/text-edit';
 import { pointText } from '../tools/text-width';
 import { fontField } from './components/font-field';
@@ -27,6 +27,7 @@ import { View } from '../view/viewport';
 import { dd } from './components/dropdown-field';
 import { NumberBox, type NumberBoxOptions } from './components/numbox';
 import { icon } from './icons';
+import { LetterStyle } from './text-style';
 import { UI } from './ui';
 
 export type BarGroups = (Node | string | null | undefined)[][];
@@ -113,8 +114,8 @@ export const ControlBar = {
     if (Docs.home) return 'home';
     if (S.mode === 'sheet') return 'sheet';
     const tool = (Tools as any)[S.tool];
-    return [S.tool, S.shapeKind, S.sel, selLayers().map((l) => `${l.id}:${l.type}:${l.kind ?? ''}:${l.warpOn ? l.warpMode ?? 'p' : ''}:${l.arcType ?? ''}:${l.type === 'text' ? `${l.weight},${l.italic ? 1 : 0},${l.align},${l.boxWidth ? 1 : 0}` : ''}:${l.locked ? 'L' : ''}`).join(),
-      S.nodeEdit, S.tool === 'node' ? [...S.selVerts].join() : '', S.pen ? 'pen' : '', tool?.barSig?.() ?? '', S.tool === 'builder' ? Builder.barSig() : ''].join('|');
+    return [S.tool, S.shapeKind, S.sel, selLayers().map((l) => `${l.id}:${l.type}:${l.kind ?? ''}:${l.warpOn ? l.warpMode ?? 'p' : ''}:${l.arcType ?? ''}:${l.type === 'text' ? `${l.font},${l.weight},${l.italic ? 1 : 0},${l.align},${l.boxWidth ? 1 : 0}` : ''}:${l.locked ? 'L' : ''}`).join(),
+      S.nodeEdit, TextEdit.ta ? 'typing' : '', S.tool === 'node' ? [...S.selVerts].join() : '', S.pen ? 'pen' : '', tool?.barSig?.() ?? '', S.tool === 'builder' ? Builder.barSig() : ''].join('|');
   },
   build() {
     const host = $('#cb'); host.innerHTML = ''; this.updaters = [];
@@ -216,20 +217,20 @@ function textControls(full: boolean): BarGroups {
   const one = <T>(f: (l: any) => T): T | null => (new Set(Ls.map(f)).size > 1 ? null : f(L));
   const done = (label: string) => { commit(label); UI.refreshProps(); TextEdit.position(); View.request(); ControlBar.refresh(); };
   const all = (label: string, f: (l: any) => void) => { for (const l of Ls) f(l); done(label); };
-  const fam = fontField({ get: () => one((l) => l.font || SYSTEM_UI), set: (v) => all('Font', (l) => { l.font = v; }), width: 168 });
+  const fam = fontField({ get: () => one((l) => l.font || SYSTEM_UI), set: (v) => all('Font', (l) => { l.font = v; FontList.fitWeight(l); }), width: 168 });
   ControlBar.updaters.push(() => fam.sync());
-  const weights: [string, string][] = [['300', 'Light'], ['400', 'Regular'], ['500', 'Medium'], ['600', 'Semibold'], ['700', 'Bold'], ['800', 'Extra bold'], ['900', 'Black']];
+  const weights: [string, string][] = FontList.weightChoices(Ls).map(([w, name]) => [String(w), name]);
   const weight = dd(weights, String(L.weight || 700), (v: string) => all('Font weight', (l) => { l.weight = +v; }), { title: 'Font weight', style: 'width:104px' }) as unknown as Node;
   const size = bar.num({ label: 'Size', title: 'Font size', min: 1, suffix: 'px', width: 92, get: () => evalProp(L, 'fontSize', S.t), set: (v, f) => { for (const l of Ls) setValue(l, 'fontSize', Math.max(1, v)); UI.live(); TextEdit.position(); if (f) commit('Font size'); } });
   const first: Node[] = [fam.el, weight, size];
-  if (!full) return [first];
-  const bold = (L.weight || 700) >= 600, align = L.align || 'center';
+  const letters = LetterStyle.controls(Ls, 'cb-act');
+  ControlBar.updaters.push(letters.sync);
+  // While typing, the letter styles are there whichever tool started it.
+  if (!full) return TextEdit.ta ? [first, letters.els] : [first];
+  const align = L.align || 'center';
   return [
     first,
-    [
-      bar.act('bold', 'Bold (Ctrl+B while typing)', () => all('Bold', (l) => { l.weight = bold ? 400 : 700; }), { on: bold }),
-      bar.act('italic', 'Italic (Ctrl+I while typing)', () => { const on = !L.italic; all('Italic', (l) => { l.italic = on; }); }, { on: !!L.italic }),
-    ],
+    letters.els,
     (['left', 'center', 'right'] as const).map((a) => bar.act(a === 'left' ? 'alignL' : a === 'center' ? 'alignHC' : 'alignR', `Align ${a}`, () => all('Align', (l) => { l.align = a; }), { on: align === a })),
     [bar.num({ label: '↔', title: 'Tracking', width: 70, step: 0.5, get: () => evalProp(L, 'tracking', S.t), set: (v, f) => { for (const l of Ls) setValue(l, 'tracking', v); UI.live(); TextEdit.position(); if (f) commit('Tracking'); } })],
     L.boxWidth && Ls.length === 1 ? [bar.btn('Point text', 'Stop wrapping: lines break only where you press Enter', () => { pointText(L); UI.live(); View.request(); ControlBar.rebuild(); })] : [],

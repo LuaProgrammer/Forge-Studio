@@ -11,8 +11,9 @@ import { KINDS, baseName, revealPath, saveAsFile, writePath } from './files';
 import { native } from './neutralino';
 import { noteActive } from './note-recent';
 import { projectJSON, saveProjectCopy } from './persistence';
+import { gatherFonts } from './project-fonts';
 
-const fileOf = (id?: string) => new Blob([JSON.stringify(id ? projectJSON(P, id) : projectJSON())], { type: KINDS.project.mime });
+const fileOf = (id?: string) => new Blob([JSON.stringify(projectJSON(P, id ?? Docs.cur()?.uid, true))], { type: KINDS.project.mime });
 
 /** A "Saved …" message; in the exe it can open the folder or copy the path. */
 function saved(msg: string, path: string | null) {
@@ -34,6 +35,7 @@ export async function saveProject() {
   const d = Docs.cur();
   if (!d || Docs.home) return;
   try {
+    await gatherFonts(P.layers);
     if (d.filePath && await writePath(d.filePath, fileOf())) {
       done(d.filePath, baseName(d.filePath));
       saved('Saved ' + baseName(d.filePath), d.filePath);
@@ -47,6 +49,7 @@ export async function saveProjectAs() {
   const d = Docs.cur();
   if (!d || Docs.home) return;
   try {
+    await gatherFonts(P.layers);
     const got = await saveAsFile('Save As', safeName(P.name) + '.mfproj', fileOf(), KINDS.project);
     if (!got) return;
     // The composition takes the file's name (and the file gets it too).
@@ -61,6 +64,7 @@ export async function saveProjectAs() {
 export async function saveCopy() {
   if (!Docs.cur() || Docs.home) return;
   try {
+    await gatherFonts(P.layers);
     const got = await saveAsFile('Save a Copy', safeName(P.name) + '_copy.mfproj', fileOf(uid('D') + Math.random().toString(36).slice(2, 7)), KINDS.project);
     if (got) saved('Saved a copy: ' + got.name, got.path);
   } catch (e) { failed(e); }

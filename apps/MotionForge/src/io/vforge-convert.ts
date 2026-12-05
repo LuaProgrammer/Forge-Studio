@@ -258,10 +258,10 @@ export function convertVforge(doc: VDocument, fileName: string, o: ConvertOption
       if (L) { notes.add('Text with effects became outlines (the effects stay editable)'); return [L]; }
     }
     // Effects that reshape a fill or stroke work on outlines, as they do in VectorForge.
-    if (n.onPath || n.runs?.length || effectsOn(n) || varied(n) || reshapedPaint(n.style)) {
+    if (n.onPath || effectsOn(n) || varied(n) || reshapedPaint(n.style)) {
       const d = inkGeometry(store, n.id);
       if (d?.length) {
-        notes.add('Text on a path, with mixed styles or with reshaping effects became outlines');
+        notes.add('Text on a path or with reshaping effects became outlines');
         const L = pathLayer(n, d);
         L.fillRule = 'evenodd';
         return [L];
@@ -271,6 +271,8 @@ export function convertVforge(doc: VDocument, fileName: string, o: ConvertOption
       text: shownText(n), font: n.fontFamily, weight: n.fontWeight, italic: n.fontStyle === 'italic',
       align: n.align === 'middle' ? 'center' : n.align === 'end' ? 'right' : 'left', lineHeight: n.lineHeight,
     });
+    // Letters with their own color, bold, italic or underline stay live text.
+    if (n.runs?.length) L.runs = deep(n.runs);
     // A text box stays one: its own words (not VectorForge's wrapped lines), wrapped by the same rule.
     if (n.boxWidth) { L.text = n.text; L.boxWidth = round(n.boxWidth); }
     const tl = textLayout(n), lh = n.fontSize * n.lineHeight, H = tl.lines.length * lh;
