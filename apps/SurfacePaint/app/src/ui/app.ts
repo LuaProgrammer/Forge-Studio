@@ -706,24 +706,66 @@ function renderHint(el: HTMLElement) {
 
 const countLayers = () => { let n = 0; const rec = (l: Layer[]) => { for (const x of l) { n++; if (x.type === 'folder') rec(x.children); } }; rec(S.layers); return n; };
 const fmtMB = (b: number) => (b >= 1024 ** 3 ? (b / 1024 ** 3).toFixed(1) + ' GB' : Math.round(b / 1024 ** 2) + ' MB');
+declare const __APP_VERSION__: string;
+declare const __APP_BUILT__: string;
+/** "0.2.0 · built 6 Dec 2026, 10:05" (the build time tells two builds of one version apart). */
+export function versionText() {
+  const v = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev';
+  const d = new Date(typeof __APP_BUILT__ === 'string' ? __APP_BUILT__ : NaN);
+  const when = isNaN(+d) ? '' : d.toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return `${v}${when ? ` · built ${when}` : ''}`;
+}
+const shortVersion = () => (typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev');
+
+// The status bar (like VectorForge's): right-click it to choose what it shows. Each item has a side, a label for the
+// menu and a function that draws it (or nothing, when there is nothing to say). The choice is kept in PREFS.statusItems.
+type StatusItem = 'tool' | 'triangles' | 'texset' | 'layers' | 'layer' | 'saved' | 'undo' | 'parts' | 'view' | 'gpu' | 'library' | 'server' | 'version';
+const TOOL_LABEL = (id: string) => TOOLS.find((t) => t.id === id)?.label.split(':')[0] || id;
+const STATUS: { id: StatusItem; label: string; side: 'left' | 'right'; draw: () => HTMLElement | string }[] = [
+  { id: 'tool', label: 'Active tool', side: 'left', draw: () => h('span', { html: `Tool <b>${esc(TOOL_LABEL(S.tool))}</b>`, title: 'The tool in use' }) },
+  { id: 'triangles', label: 'Triangle count', side: 'left', draw: () => { const md = M.model; return h('span', { html: md ? `<b>${(md.pos.length / 9).toLocaleString()}</b> triangles` : 'No mesh' }); } },
+  { id: 'texset', label: 'Texture set and size', side: 'left', draw: () => { const md = M.model; return h('span', { html: `<b>${RES}²</b> texture set` + (md && TS.sets.length > 1 && TS.sets[TS.cur] ? ` <b>${esc(TS.sets[TS.cur].name)}</b>` : '') }); } },
+  { id: 'layers', label: 'Layer count', side: 'left', draw: () => (M.model ? h('span', { html: `<b>${countLayers()}</b> layer${countLayers() === 1 ? '' : 's'}` }) : '') },
+  { id: 'layer', label: 'Current layer', side: 'left', draw: () => { const L = activeLayer(); return L ? h('span', { html: `Layer <b>${esc(L.name)}</b>${S.target === 'mask' ? ' · mask' : ''}` }) : ''; } },
+  { id: 'saved', label: 'Save state', side: 'left', draw: () => {
+    const at = autosaveTime();
+    return S.dirty ? h('span.st-save.dirty', { html: icon('dot', 10) + `<b>Unsaved changes</b>${at ? ' · autosaved ' + fmtAgo(at) : ''}`, title: 'Ctrl+S saves the project' })
+      : S.lastSaved ? h('span.st-save.saved', { html: icon('dot', 10) + 'Saved ' + fmtAgo(S.lastSaved) }) : ''; } },
+  { id: 'undo', label: 'Undo steps', side: 'left', draw: () => h('span', { html: `Undo <b>${H.index}</b> · Redo <b>${history.length - H.index}</b>`, title: 'Steps you can undo and redo' }) },
+  { id: 'parts', label: 'Hidden parts', side: 'left', draw: () => (HIDDEN.size ? h('span', { html: `<b>${HIDDEN.size}</b> part${HIDDEN.size === 1 ? '' : 's'} hidden`, title: 'Alt+H shows all parts' }) : '') },
+  { id: 'view', label: 'View layout', side: 'left', draw: () => h('span', { html: `View <b>${{ '3d': '3D', '2d': '2D', split: '2D / 3D' }[S.disp.viewMode as '3d'] ?? ''}</b>` }) },
+  { id: 'gpu', label: 'GPU memory', side: 'right', draw: () => h('span.st-gpu', { html: `GPU <b>${fmtMB(GPU.bytes)}</b>`, title: 'Video memory used by layers, channels, undo history and caches (an estimate)' }) },
+  { id: 'library', label: 'Library size', side: 'right', draw: () => (library.index ? h('span', { text: `${library.index.materials.length} materials in library` }) : '') },
+  { id: 'server', label: 'Server connection', side: 'right', draw: () => h('span.srv' + (isOnline() ? '.ok' : '.bad'), { html: icon('dot', 10) + (isOnline() ? 'Server' : 'Server offline'), title: isOnline() ? 'Connected to the local server' : 'Start start.bat to reconnect' }) },
+  { id: 'version', label: 'Version', side: 'right', draw: () => h('span.st-ver', { html: `${esc(BRAND.name)} <b>${esc(shortVersion())}</b>`, title: `${BRAND.name} ${versionText()}` }) },
+];
+/** What the bar shows when nothing was chosen (the old bar, plus the version). */
+const STATUS_DEFAULT: StatusItem[] = ['triangles', 'texset', 'layers', 'layer', 'saved', 'gpu', 'library', 'server', 'version'];
+const statusShown = () => new Set<StatusItem>((PREFS.statusItems as StatusItem[] | undefined) ?? STATUS_DEFAULT);
+
 function buildStatus(el: HTMLElement) {
   const upd = () => {
-    const md = M.model; const L = activeLayer(); const at = autosaveTime();
-    el.innerHTML = '';
-    el.append(
-      h('span', { html: md ? `<b>${(md.pos.length / 9).toLocaleString()}</b> triangles` : 'No mesh' }),
-      h('span', { html: `<b>${RES}²</b> texture set` + (md && TS.sets.length > 1 && TS.sets[TS.cur] ? ` <b>${esc(TS.sets[TS.cur].name)}</b>` : '') }),
-      md ? h('span', { html: `<b>${countLayers()}</b> layer${countLayers() === 1 ? '' : 's'}` }) : '',
-      h('span', { html: L ? `Layer <b>${esc(L.name)}</b>${S.target === 'mask' ? ' · mask' : ''}` : '' }),
-      S.dirty ? h('span.st-save.dirty', { html: icon('dot', 10) + `<b>Unsaved changes</b>${at ? ' · autosaved ' + fmtAgo(at) : ''}`, title: 'Ctrl+S saves the project' })
-        : S.lastSaved ? h('span.st-save.saved', { html: icon('dot', 10) + 'Saved ' + fmtAgo(S.lastSaved) }) : '',
-      h('span.grow'),
-      h('span.st-gpu', { html: `GPU <b>${fmtMB(GPU.bytes)}</b>`, title: 'Video memory used by layers, channels, undo history and caches (an estimate)' }),
-      h('span', { text: library.index ? `${library.index.materials.length} materials in library` : '' }),
-      h('span.srv' + (isOnline() ? '.ok' : '.bad'), { html: icon('dot', 10) + (isOnline() ? 'Server' : 'Server offline'), title: isOnline() ? 'Connected to the local server' : 'Start start.bat to reconnect' }),
-    );
+    const on = statusShown(); const draw = (side: 'left' | 'right') => STATUS.filter((i) => i.side === side && on.has(i.id)).map((i) => { const n = i.draw(); if (n instanceof HTMLElement) n.dataset.st = i.id; return n; });
+    el.replaceChildren(...draw('left'), h('span.grow'), ...draw('right'));
   };
-  for (const e of ['project', 'layers', 'history', 'saved', 'library', 'autosaved', 'server', 'layer-props', 'texset-switch']) bus.on(e, upd);
+  /** One slow blink on an item (hovering its entry in the menu), so you can see where it sits. */
+  const blink = (id: StatusItem, on: boolean) => {
+    const n = el.querySelector<HTMLElement>(`[data-st="${id}"]`); if (!n) return;
+    n.classList.remove('st-blink'); if (!on) return; void n.offsetWidth; n.classList.add('st-blink');
+    n.addEventListener('animationend', () => n.classList.remove('st-blink'), { once: true });
+  };
+  const setShown = (next: StatusItem[] | undefined) => { setPrefs({ statusItems: next }); upd(); };
+  // the menu opens again where it was after each choice, so several items can be switched in a row
+  const menu = (x: number, y: number) => {
+    const on = statusShown();
+    const mk = (side: 'left' | 'right'): MenuItem[] => STATUS.filter((i) => i.side === side).map((i) => ({ label: i.label, checked: on.has(i.id), hover: (o: boolean) => blink(i.id, o),
+      run: () => { const cur = statusShown(); if (cur.has(i.id)) cur.delete(i.id); else cur.add(i.id); setShown(STATUS.map((s) => s.id).filter((k) => cur.has(k))); menu(x, y); } }));
+    showMenu([{ head: 'Show in the status bar' }, ...mk('left'), { sep: true }, ...mk('right'), { sep: true },
+      { label: 'Show all', run: () => { setShown(STATUS.map((s) => s.id)); menu(x, y); } },
+      { label: 'Reset', run: () => { setShown(undefined); menu(x, y); } }], x, y);
+  };
+  el.addEventListener('contextmenu', (e) => { e.preventDefault(); menu(e.clientX, e.clientY); });
+  for (const e of ['project', 'layers', 'history', 'saved', 'library', 'autosaved', 'server', 'layer-props', 'texset-switch', 'tool', 'prefs', 'parts', 'mode']) bus.on(e, upd);
   setInterval(upd, 5000); upd();
 }
 

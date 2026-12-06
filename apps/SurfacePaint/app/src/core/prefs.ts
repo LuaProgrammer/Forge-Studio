@@ -45,6 +45,8 @@ export const PREFS = {
   /** Snapshots a project keeps (File › Snapshots), 1–10: each is a full copy inside the project file. */
   snapshots: 4,
   matModel: 'sphere' as string, smartModel: 'mascot' as string, genModel: 'sphere' as string, filterModel: 'sphere' as string,
+  /** Status bar items shown (ui/app.ts STATUS); unset = the default set. */
+  statusItems: undefined as string[] | undefined,
   loopAngle: 0,
   /** The start screen (recent projects, samples) in the empty viewport at start; off: the New project window opens. */
   startScreen: true,

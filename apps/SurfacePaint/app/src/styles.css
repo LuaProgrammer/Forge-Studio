@@ -631,6 +631,10 @@ canvas.mm-thumb { display: block; }
 .st-save { display: inline-flex; align-items: center; gap: 5px; }
 .st-save.dirty { color: var(--amber); } .st-save.dirty b { color: var(--amber); }
 .st-save.saved .ic { color: var(--ok); }
+.status [data-st] { border-radius: 3px; }
+.status .st-blink { animation: st-blink 1.4s ease-out; }
+@keyframes st-blink { 0%, 30% { background: var(--accent); color: #fff; } 100% { background: transparent; } }
+.status .st-ver { color: var(--faint); }
 .toolstrip .ib[aria-pressed="true"] { color: var(--accent); background: rgba(0, 0, 0, .2); }
 
 /* ------------------------------------------------------------- baking mode */
