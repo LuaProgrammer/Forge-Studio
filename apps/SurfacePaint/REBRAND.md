@@ -30,7 +30,7 @@ python tools/brand_icons.py
 ```
 
 writes the program icon (`desktop/app/icons/icon.ico`, `icon.png`) from `brand/logo.png` and the project-file icon
-(`project.ico`, also in `app/src/icons`) from `brand/project.png` (a 1024 px square of `brand/project.svg`). Then change the name in the Rust shell and rebuild it (`desktop/README.md`):
+(`project.ico`, also in `app/src/icons`) from `brand/project.png` (a 1024 px square of `brand/project.svg`). Where the Windows Rust target can't be installed (the cloud), `pip install lief` and `python tools/patch_exe_icon.py SurfacePaint.exe desktop/app/icons/icon.ico SurfacePaint.exe` puts the new icon into the existing exe without compiling. Then change the name in the Rust shell and rebuild it (`desktop/README.md`):
 
 - `desktop/app/tauri.conf.json`: `productName`
 - `desktop/app/src/main.rs`: the window title, the dialog titles and the file type names it registers (`SurfacePaint project`, `SurfacePaint.Project`)

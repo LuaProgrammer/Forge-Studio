@@ -347,6 +347,8 @@ If the mesh had no UVs (or you pressed *Generate new UVs*), tick **Mesh with the
 
 **Tooltips** are the app's own: they show after a short rest (at once when moving from one to the next), with shortcuts drawn as keys.
 
+**Icons**: the program icon (`desktop/app/icons/icon.ico`, from `brand/logo.png`) is now inside `SurfacePaint.exe` too, so Explorer, the taskbar and the title bar show the new logo (the exe still on the old one was the only place it was missing); the `.sfp` project icon is `project.ico` (also in `app/src/icons`). After changing the logo run `tools/brand_icons.py`, then rebuild the exe (`desktop/README.md`) or run `tools/patch_exe_icon.py` (REBRAND.md). Windows may keep showing the old icon for a while from its icon cache: restart Explorer or rename the exe once.
+
 **Status bar** (the strip along the bottom): **right-click** it to choose what it shows. The list has the active tool, triangle count, texture set and size, layer count, current layer, save state (with the autosave time), undo and redo steps, hidden parts, view layout, GPU memory, library size, server connection and the **version** (`SurfacePaint 0.2.0`; hover it for the build time). Each entry toggles with a click and the menu stays at the same spot, so you can switch several in a row; pointing at an entry makes that item blink in the bar. *Show all* turns everything on and *Reset* returns to the default set. The choice is kept between sessions. The version comes from `app/package.json` when the app is built.
 
 **Slow jobs** (opening, saving, exporting, baking, switching workspaces, Save to Library) show a moving bar with what is happening above the status bar, and the busy pointer.
