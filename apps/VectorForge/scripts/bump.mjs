@@ -1,7 +1,7 @@
 // Bumps the app version everywhere it's written (package.json, package-lock.json, neutralino.config.json).
 //   node scripts/bump.mjs          0.3.0 → 0.3.1
 //   node scripts/bump.mjs minor    0.3.1 → 0.4.0
-// Run it before rebuilding VectorForge.exe / .html so every build shows a new number in the status bar.
+// Run it before rebuilding VectorForge.exe so every build shows a new number in the status bar.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';

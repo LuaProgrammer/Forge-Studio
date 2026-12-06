@@ -1,5 +1,5 @@
 // Writes brand/brand.json into the files that can't import it: index.html, the PWA manifest, the desktop config,
-// and the favicon (copied from brand/logo.svg). Runs before every build (npm run brand / build / exe / build:single).
+// and the favicon (copied from brand/logo.svg). Runs before every build (npm run brand / build / exe).
 import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
