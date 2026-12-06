@@ -23,6 +23,8 @@ import { layerBounds, layerShape, layerWorld, parentWorld } from '../render/geom
 import { hitLayer } from '../render/hit';
 import { Sheet } from '../sheet/sheet';
 import { S, frames, isSel, layerById, selLayer, selLayers, tf, topSelLayers } from '../state/app-state';
+import { MASK_MENU } from '../core/mask';
+import { FOLLOW_MENU, followTarget } from '../anim/follow-path';
 import { Prefs } from '../state/prefs';
 import { Tools } from '../tools/canvas-tools';
 import { Measure } from '../tools/measure';
@@ -33,7 +35,7 @@ import { Builder } from '../tools/shape-builder';
 import { TextEdit } from '../tools/text-edit';
 import { Menu } from '../ui/components/menu';
 import { toast } from '../ui/components/toast';
-import { cssVar } from '../ui/theme';
+import { accentA, cssVar } from '../ui/theme';
 import { UI } from '../ui/ui';
 import { Grid } from './grid';
 import { Guides } from './guides';
@@ -154,7 +156,7 @@ export const View = {
   drawGrid(x, x0, y0, W, H) {
     const g = Prefs.gridSize * S.zoom; if (g < 5) return;
     x.save(); x.beginPath(); x.rect(x0, y0, W, H); x.clip();
-    x.strokeStyle = 'rgba(123,97,255,.28)'; x.lineWidth = 1; x.beginPath();
+    x.strokeStyle = 'rgba(255,255,255,.15)'; x.lineWidth = 1; x.beginPath();
     for (let gx = x0; gx <= x0 + W + 0.5; gx += g) { const X = Math.round(gx) + 0.5; x.moveTo(X, y0); x.lineTo(X, y0 + H); }
     for (let gy = y0; gy <= y0 + H + 0.5; gy += g) { const Y = Math.round(gy) + 0.5; x.moveTo(x0, Y); x.lineTo(x0 + W, Y); }
     x.stroke(); x.restore();
@@ -183,7 +185,12 @@ export const View = {
     const L = sels.length === 1 ? selLayer() : null;
     if (L && !editing) {
       const ev = evalLayer(L, S.t), M = layerWorld(L, S.t, ev), PM = parentWorld(L, S.t);
-      if (isAnimated(L, 'position')) {
+      if (followTarget(L)) {
+        // Moving along a path: where it travels over the composition.
+        x.save(); x.strokeStyle = acc; x.globalAlpha = .7; x.setLineDash([3, 3]); x.beginPath();
+        const n = Math.min(frames(), 600); for (let f = 0; f <= n; f++) { const t = P.duration * f / n, p = evalLayer(L, t).position, pm = parentWorld(L, t).transformPoint(new DOMPoint(p[0], p[1])), s = this.c2s(pm.x, pm.y); f ? x.lineTo(s[0], s[1]) : x.moveTo(s[0], s[1]); }
+        x.stroke(); x.restore();
+      } else if (isAnimated(L, 'position')) {
         x.save(); x.strokeStyle = acc; x.globalAlpha = .7; x.setLineDash([3, 3]); x.beginPath();
         const n = frames(); for (let f = 0; f <= n; f++) { const p = evalProp(L, 'position', tf(f)), pm = parentWorld(L, tf(f)).transformPoint(new DOMPoint(p[0], p[1])), s = this.c2s(pm.x, pm.y); f ? x.lineTo(s[0], s[1]) : x.moveTo(s[0], s[1]); }
         x.stroke(); x.setLineDash([]); x.globalAlpha = 1;
@@ -229,7 +236,7 @@ export const View = {
     if (this.drag && this.drag.type === 'shape') {
       const r = this.drag.rect; if (r && r.w > 0.5 && r.h > 0.5) { try { const G = this.shapeFromRect(r, S.shapeKind, this.drag.extra); x.save(); x.setTransform(this.base()); x.globalAlpha = 0.9; drawLayerContent(x, G, evalLayer(G, S.t), S.t); x.restore(); } catch (err) { } const a = this.c2s(r.x, r.y), b = this.c2s(r.x + r.w, r.y + r.h); x.strokeStyle = acc; x.setLineDash([4, 3]); x.strokeRect(a[0], a[1], b[0] - a[0], b[1] - a[1]); x.setLineDash([]); }
     }
-    if (this.drag && (this.drag.type === 'marquee' || this.drag.type === 'lmarquee') && this.drag.r) { const r = this.drag.r; x.fillStyle = 'rgba(123,97,255,.12)'; x.strokeStyle = acc; x.setLineDash([3, 3]); x.fillRect(r.x, r.y, r.w, r.h); x.strokeRect(r.x + .5, r.y + .5, r.w, r.h); x.setLineDash([]); }
+    if (this.drag && (this.drag.type === 'marquee' || this.drag.type === 'lmarquee') && this.drag.r) { const r = this.drag.r; x.fillStyle = accentA(0.12); x.strokeStyle = acc; x.setLineDash([3, 3]); x.fillRect(r.x, r.y, r.w, r.h); x.strokeRect(r.x + .5, r.y + .5, r.w, r.h); x.setLineDash([]); }
     if (this.drag?.type === 'textbox' && this.drag.boxed) { const a = this.c2s(this.drag.c0[0], this.drag.c0[1]), b = this.c2s(this.drag.c1[0], this.drag.c1[1]); x.strokeStyle = acc; x.lineWidth = 1; x.setLineDash([4, 3]); x.strokeRect(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])); x.setLineDash([]); }
     drawTextWidth(x, this.drag?.type === 'textwidth' || (!!this.mouse && !!hitTextWidth(this.mouse.sx, this.mouse.sy)));
     Snap.drawInd(x);
@@ -576,9 +583,10 @@ export const View = {
     e.preventDefault();
     if (S.pen) return;
     const p = this.evt(e), hit = hitLayer(p.c, S.t, this.hitCtx);
-    if (hit) selectLayer(hit.id);
+    // Right-clicking one of several selected layers keeps them all selected (for Mask and the like).
+    if (hit && !isSel(hit.id)) selectLayer(hit.id);
     const L = selLayer();
-    Menu.context(L ? ['node.edit', 'layer.toPath', 'text.outline', '-', 'layer.dup', 'layer.del', '-', 'layer.up', 'layer.down', '-', 'layer.center', 'layer.centerComp', '-', 'view.fit'] : ['new.star', 'new.rect', 'new.ellipse', 'new.text', 'new.null', '-', 'file.import', '-', 'view.fit'], e);
+    Menu.context(L ? ['node.edit', 'layer.toPath', 'text.outline', '-', 'layer.dup', 'layer.del', '-', 'layer.up', 'layer.down', '-', MASK_MENU, FOLLOW_MENU, '-', 'layer.center', 'layer.centerComp', '-', 'view.fit'] : ['new.star', 'new.rect', 'new.ellipse', 'new.text', 'new.image', 'new.null', '-', 'file.import', '-', 'view.fit'], e);
   },
   /* ---------- tools ---------- */
   /* the shape being dragged (VectorForge: Ctrl = square / circle, Shift = from the center, Alt = no snapping;
@@ -623,7 +631,7 @@ export const View = {
     if (kind === 'star') { setStatic(L, 'outer', R); setStatic(L, 'inner', Math.round(R * 0.5)); }
     if (kind === 'wave') { const amp = Math.max(2, Math.round(r.h * 0.08)); setStatic(L, 'width', Math.round(r.w)); setStatic(L, 'depth', Math.max(1, Math.round(r.h - amp))); setStatic(L, 'position', [Math.round(r.x + r.w / 2), Math.round(r.y + amp)]); setStatic(L, 'amplitude', amp); setStatic(L, 'wavelength', Math.max(10, Math.round(r.w / 3))); }
     if (kind === 'burst') { setStatic(L, 'outer', R); setStatic(L, 'inner', Math.round(R * 0.3)); }
-    setStatic(L, 'fill', solid('#7b61ff'));
+    setStatic(L, 'fill', solid('#ffffff'));
     if (extra.points && (kind === 'polygon' || kind === 'star')) setStatic(L, 'points', extra.points);
     if (extra.rot) setStatic(L, 'rotation', extra.rot);
     if (kind === 'spiral') { setStatic(L, 'outer', R); setStatic(L, 'inner', 0); setStatic(L, 'fill', deep(NONE)); setStatic(L, 'stroke', solid('#ffffff')); setStatic(L, 'strokeWidth', Math.max(2, Math.round(R / 14))); }
@@ -710,7 +718,7 @@ export const View = {
     const c = Snap.point(p.c, e);
     const NL = newLayer('path', { name: 'Path ' + (P.layers.filter(l => l.type === 'path').length + 1) });
     setStatic(NL, 'path', [{ c: false, p: [V(c[0], c[1])] }]);
-    setStatic(NL, 'fill', solid('#7b61ff')); setStatic(NL, 'stroke', solid('#ffffff')); setStatic(NL, 'strokeWidth', 2);
+    setStatic(NL, 'fill', solid('#ffffff')); setStatic(NL, 'stroke', solid('#ffffff')); setStatic(NL, 'strokeWidth', 2);
     addLayer(NL); S.pen = { lid: NL.id, si: 0 };
     this.drag = { type: 'penHandle', L: NL, si: 0, vi: 0 }; UI.live(); UI.status();
   },

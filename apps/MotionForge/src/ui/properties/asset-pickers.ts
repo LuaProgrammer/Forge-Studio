@@ -23,7 +23,7 @@ export function pickParticleSprite(L) {
   Menu.build([{ header: 'Particle sprite' }, ...ids.map(id => ({ label: Assets[id].name, run: () => apply(id) })), '-', { label: 'Import an image…', run: imp }], r.x, r.y);
 }
 export const FX_PRESETS = {
-  neon: { label: 'Neon', fx: ['glow', 'iglow'], v: L => ({ glowColor: fillColorOf(L, [123, 97, 255, 1]), glowSize: 14, glowStrength: 220, iglowColor: [255, 255, 255, 0.9], iglowSize: 4, iglowStrength: 70 }) },
+  neon: { label: 'Neon', fx: ['glow', 'iglow'], v: L => ({ glowColor: fillColorOf(L, [255, 255, 255, 1]), glowSize: 14, glowStrength: 220, iglowColor: [255, 255, 255, 0.9], iglowSize: 4, iglowStrength: 70 }) },
   soft: { label: 'Soft shadow', fx: ['shadow'], v: () => ({ shColor: [0, 0, 0, 0.45], shOffset: [0, 6], shBlur: 14 }) },
   hard: { label: 'Hard shadow (retro)', fx: ['shadow'], v: () => ({ shColor: [0, 0, 0, 1], shOffset: [5, 5], shBlur: 0 }) },
   glassy: { label: 'Glassy', fx: ['iglow', 'shadow'], v: () => ({ iglowColor: [255, 255, 255, 0.85], iglowSize: 10, iglowStrength: 90, shColor: [0, 0, 0, 0.25], shOffset: [0, 3], shBlur: 6 }) },
@@ -32,7 +32,7 @@ export const FX_PRESETS = {
   dreamy: { label: 'Dreamy (soft blur)', fx: ['blur', 'glow'], v: () => ({ blurAmt: 2, glowColor: [255, 140, 220, 1], glowSize: 20, glowStrength: 120 }) },
   lifted: { label: 'Lifted card', fx: ['shadow', 'iglow'], v: () => ({ shColor: [0, 0, 0, 0.35], shOffset: [0, 10], shBlur: 22, iglowColor: [255, 255, 255, 0.35], iglowSize: 3, iglowStrength: 60 }) },
 };
-export function fillColorOf(L, fb) { const f = L.props.fill && evalProp(L, 'fill', S.t); if (!f) return fb; if (f.type === 'solid') return [f.color[0], f.color[1], f.color[2], 1]; if (f.stops && f.stops.length) { const c = f.stops[f.stops.length >> 1][1]; return [c[0], c[1], c[2], 1]; } return fb; }
+export function fillColorOf(L, fb) { const f = L.props.fill && evalProp(L, 'fill', S.t); if (!f || f.type === 'none') return fb; if (f.type === 'solid') return [f.color[0], f.color[1], f.color[2], 1]; if (f.stops && f.stops.length) { const c = f.stops[f.stops.length >> 1][1]; return [c[0], c[1], c[2], 1]; } return fb; }
 export function applyFxPreset(L, k) {
   L.fx = {}; L.fxOff = {}; if (k === '__clear') return;
   const p = FX_PRESETS[k]; for (const f of p.fx) L.fx[f] = true; ensureProps(L);

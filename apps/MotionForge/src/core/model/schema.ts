@@ -1,5 +1,6 @@
 import { BOX_SHAPES, boxProp, roundable } from '../geometry/live-shapes';
 import { extraPropNames } from './layer-extras';
+import { FX_SPECS } from '../../vforge/core/paint/imagefx';
 
 
 /* ================= property schema ================= */
@@ -67,6 +68,17 @@ Object.assign(PD, {
   lightColor: { label: 'Light color', type: 'color', def: [255, 255, 255, 1] },
   clayColor: { label: 'Clay color', type: 'color', def: [216, 216, 216, 1] },
 });
+/* Image layers: crop (each side, % of the picture) and VectorForge's picture adjustments, all animatable. */
+export const IMAGE_CROP = ['imgCropL', 'imgCropT', 'imgCropR', 'imgCropB'];
+export const IMAGE_ADJUST = FX_SPECS.map((s) => 'img' + s.key[0].toUpperCase() + s.key.slice(1));
+Object.assign(PD, {
+  imgCropL: { label: 'Crop left', type: 'num', def: 0, min: 0, max: 100, unit: '%' },
+  imgCropT: { label: 'Crop top', type: 'num', def: 0, min: 0, max: 100, unit: '%' },
+  imgCropR: { label: 'Crop right', type: 'num', def: 0, min: 0, max: 100, unit: '%' },
+  imgCropB: { label: 'Crop bottom', type: 'num', def: 0, min: 0, max: 100, unit: '%' },
+});
+FX_SPECS.forEach((s, i) => { PD[IMAGE_ADJUST[i]] = { label: s.label, type: 'num', def: 0, min: s.min, max: s.max, ...(s.key === 'hue' ? { unit: '°' } : {}) }; });
+KIND_PROPS.image = [...IMAGE_CROP, ...IMAGE_ADJUST];
 /* The box shapes (VectorForge's Shapes tool and MotionForge's own): Size, their settings, corners. */
 for (const [kind, shape] of Object.entries(BOX_SHAPES)) {
   SHAPE_KINDS[kind] = shape.name;
@@ -108,7 +120,7 @@ export const BLENDS = {
 /* ================= effects, repeater, motion helpers, particles ================= */
 Object.assign(PD, {
   // effects
-  glowColor: { label: 'Glow color', type: 'color', def: [123, 97, 255, 1] },
+  glowColor: { label: 'Glow color', type: 'color', def: [255, 255, 255, 1] },
   glowSize: { label: 'Glow size', type: 'num', def: 12, min: 0 },
   glowStrength: { label: 'Glow strength', type: 'num', def: 100, min: 0, max: 400, unit: '%' },
   iglowColor: { label: 'Inner glow color', type: 'color', def: [255, 255, 255, 1] },
@@ -141,5 +153,7 @@ Object.assign(PD, {
   ptSpin: { label: 'Spin', type: 'num', def: 0, unit: '°/s' },
   ptEmit: { label: 'Emitter size', type: 'num', def: 0, min: 0 },
   warp: { label: 'Perspective', type: 'list', def: [], hidden: true },
+  // motion path (anim/follow-path.ts)
+  pathProgress: { label: 'Path progress', type: 'num', def: 0, unit: '%', tip: 'How far along the path the layer is: 0 % at its start, 100 % at its end (a closed path goes round again past 100 %)' },
 });
 KIND_PROPS.particles = [];

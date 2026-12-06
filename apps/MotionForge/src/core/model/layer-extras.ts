@@ -15,6 +15,7 @@ export function extraPropNames(L) {
   if (L.type === 'particles') o.push(...PT_PROPS);
   if (L.warpOn && WARP_TYPES.includes(L.type)) o.push('warp');
   if (L.rep && L.rep.on && L.type !== 'null') o.push(...REP_PROPS[L.rep.mode || 'linear']);
+  if (L.follow && L.follow.path) o.push('pathProgress');
   if (L.fx) for (const k in FX_DEFS) if (L.fx[k]) o.push(...FX_DEFS[k].props);
   return o;
 }

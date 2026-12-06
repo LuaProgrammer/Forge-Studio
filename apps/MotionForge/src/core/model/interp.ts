@@ -57,6 +57,9 @@ export function spatialAt(a, b, u) {
   const s = (i - 1 + (d - L[i - 1]) / Math.max(1e-9, L[i] - L[i - 1])) / N;
   return pt(s);
 }
-export function evalLayer(L, t) { const o: any = {}; for (const n of layerPropNames(L)) o[n] = evalProp(L, n, t); return o; }
+/** A step run on every evaluated layer after its properties (motion paths set Position from their path). */
+let evalHook: ((L: any, t: number, ev: any) => void) | null = null;
+export function setEvalHook(f: (L: any, t: number, ev: any) => void) { evalHook = f; }
+export function evalLayer(L, t) { const o: any = {}; for (const n of layerPropNames(L)) o[n] = evalProp(L, n, t); if (evalHook && L.follow) evalHook(L, t, o); return o; }
 export function keyAt(L, name, t, eps) { const p = L.props[name]; if (!p || !p.k) return null; return p.k.find(k => Math.abs(k.t - t) < eps) || null; }
 export function sortKeys(p) { p.k.sort((a, b) => a.t - b.t); }

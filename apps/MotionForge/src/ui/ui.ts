@@ -34,7 +34,7 @@ export const UI = {
   refreshTimeline() { Timeline.build(); },
   tlSignature() { return P.layers.map(L => L.id + (L.open ? '+' + animatedProps(L).join(',') : '') + L.visible + L.name + L.matte + L.parent + (L.collapsed ? 'c' : '') + isSel(L.id) + (L.id === S.sel)).join('|'); },
   live() { const sg = this.tlSignature(); if (sg !== this.tlSig) { this.tlSig = sg; Timeline.build(); } else Timeline.draw(); View.request(); Props.update(); EaseUI.refresh(); ControlBar.refresh(); },
-  time() { const tc = $('#tc'), tcs = $('#tcs'); if (tc) tc.textContent = String(fr(S.t)).padStart(3, '0'); if (tcs) tcs.textContent = `${fmtNum(S.t, 2)}s / ${fmtNum(P.duration, 2)}s`; View.request(); Props.update(); Timeline.draw(); ControlBar.refresh(); },
+  time() { const tc = $('#tc'), tcs = $('#tcs'), nb = tc && tc.__nb; if (nb) { nb.setRange(0, frames()); nb.sync(); } if (tcs) tcs.textContent = `${fmtNum(S.t, 2)}s / ${fmtNum(P.duration, 2)}s`; View.request(); Props.update(); Timeline.draw(); ControlBar.refresh(); },
   requestView() { View.request(); },
   themeChanged() { View.request(); Timeline.draw(); EaseUI.refresh(); Sheet.draw(); },
   title() {

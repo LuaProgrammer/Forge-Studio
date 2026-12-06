@@ -104,7 +104,7 @@ export const Tools = {
       const L = newLayer('path', { name: 'Pencil ' + (P.layers.filter(l => l.name.startsWith('Pencil')).length + 1) });
       const subs = [{ c: sp.closed, p: sp.nodes.map(n => V(n.x, n.y, n.ix - n.x, n.iy - n.y, n.ox - n.x, n.oy - n.y)) }], c = centerPath(subs);
       setStatic(L, 'path', subs); setStatic(L, 'position', [Math.round(c[0] * 100) / 100, Math.round(c[1] * 100) / 100]);
-      setStatic(L, 'fill', solid('#7b61ff')); setStatic(L, 'stroke', solid('#ffffff')); setStatic(L, 'strokeWidth', 3);
+      setStatic(L, 'fill', solid('#ffffff')); setStatic(L, 'stroke', solid('#ffffff')); setStatic(L, 'strokeWidth', 3);
       addLayer(L); commit('Pencil');
     },
     overlay(x, acc) {

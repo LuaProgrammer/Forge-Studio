@@ -194,6 +194,8 @@ export class NumberBox {
     if (this.input.value !== t) this.input.value = t;
   }
   focus() { this.input.focus(); }
+  /** Change the ends (a range that follows something else, like the composition's length). */
+  setRange(min?: number, max?: number) { this.o.min = min; this.o.max = max; }
   /** Change what the box reads and writes (reuse one box for another value). */
   rebind(get: () => number, set: (v: number, final: boolean) => void) { this.o.get = get; this.o.set = set; this.sync(); }
 }

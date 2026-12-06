@@ -20,7 +20,7 @@ import { toast } from '../ui/components/toast';
 import { icon } from '../ui/icons';
 import { Props } from '../ui/properties/panel';
 import { FrameStrip } from '../ui/sheet-strip';
-import { cssVar } from '../ui/theme';
+import { accentA, cssVar } from '../ui/theme';
 import { UI } from '../ui/ui';
 import { KINDS, canPickFolders, openFiles } from '../io/files';
 
@@ -205,7 +205,7 @@ export const Sheet = {
     const p = this.plan, meta = p.sheets[s.page], vis = (r) => r && r.x < W && r.y < H && r.x + r.w > 0 && r.y + r.h > 0;
     const count = p.mode === 'flipbook' ? p.cap : meta.count;
     if (s.grid) {
-      x.strokeStyle = 'rgba(123,97,255,.85)'; x.lineWidth = 1;
+      x.strokeStyle = accentA(0.85); x.lineWidth = 1;
       for (let i = 0; i < count; i++) { const r = this.cellRect(s.page * p.perSheet + i); if (vis(r)) x.strokeRect(r!.x + .5, r!.y + .5, r!.w - 1, r!.h - 1); }
     }
     x.font = '10px system-ui';
@@ -215,7 +215,7 @@ export const Sheet = {
       const f = p.frames[gi];
       // clip colours: a bar along the foot of each cell that belongs to a clip
       if (p.mode === 'grid') s.clips.forEach((cl, k) => { const cc = clipCells(cl, p.frames); if (cc && gi >= cc[0] && gi <= cc[1]) { x.fillStyle = `hsl(${clipHue(cl.name)} 75% 55%)`; x.fillRect(r!.x + 1, r!.y + r!.h - 3 - k * 3, r!.w - 2, 2); } });
-      if (s.nums && r!.w > 26) { x.fillStyle = 'rgba(123,97,255,.95)'; x.fillText(String(gi + 1), r!.x + 3, r!.y + 11); }
+      if (s.nums && r!.w > 26) { x.fillStyle = accentA(0.95); x.fillText(String(gi + 1), r!.x + 3, r!.y + 11); }
       const hd = p.mode === 'grid' ? holdOf(s, f) : 1;
       if (hd > 1 && r!.w > 30) { x.fillStyle = '#ffb02e'; x.textAlign = 'right'; x.fillText('×' + hd, r!.x + r!.w - 3, r!.y + 11); x.textAlign = 'left'; }
       const fl = an?.by.get(f);

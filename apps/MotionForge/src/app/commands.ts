@@ -15,6 +15,8 @@ import { RES_PRESETS } from '../core/presets';
 import { MODK, deep, h, uid } from '../core/util';
 import { BRAND } from '../brand';
 import { loadDemo } from '../demos/demos';
+import { followPath, pathCandidates, stopFollowing } from '../anim/follow-path';
+import { MASK_PICKS, maskLayerFor, selectionOrder, maskSelection, releaseMasks, selectionHasMask } from '../core/mask';
 import { Exporter } from '../io/exporter';
 import { saveCopy, saveProject, saveProjectAs } from '../io/save';
 import { openFileDialog } from './open';
@@ -81,6 +83,7 @@ export const CMDS = {
   'new.text': { label: 'Text', icon: 'text', run: () => View.textDown({ c: [P.w / 2, P.h / 2] }, true) },
   'new.path': { label: 'Path (Pen tool)', icon: 'pen', run: () => { setTool('pen'); toast('Click on the canvas to place nodes'); } },
   'new.particles': { label: 'Particle emitter', icon: 'particles', run: () => { const L = newLayer('particles', { name: 'Particles ' + (P.layers.filter(l => l.type === 'particles').length + 1), blend: 'add' }); applyPtPreset(L, 'sparkle'); setStatic(L, 'position', [P.w / 2, P.h / 2]); addLayer(L); commit('New particles'); UI.refreshAll(); } },
+  'new.image': { label: 'Image…', icon: 'image', run: () => importFiles('Insert an image', KINDS.pictures) },
   'new.null': { label: 'Group (empty folder)', icon: 'folder', run: () => { const L = newLayer('null', { name: 'Group ' + (P.layers.filter(l => l.type === 'null').length + 1) }); setStatic(L, 'position', [P.w / 2, P.h / 2]); setStatic(L, 'anchor', [P.w / 2, P.h / 2]); addLayer(L); commit('New group'); } },
   'node.edit': { label: 'Edit nodes', run: () => enterNodeEdit(selLayer()), enabled: () => { const L = selLayer(); return !!L && (L.type === 'path' || L.type === 'shape'); } },
   'layer.toPath': { label: 'Convert shape to path', run: () => { const L = selLayer(); if (L && shapeToPath(L)) { commit('Convert to path'); UI.refreshAll(); } }, enabled: () => { const L = selLayer(); return !!L && L.type === 'shape'; } },
@@ -96,6 +99,11 @@ export const CMDS = {
   'layer.unparent': { label: 'Move out of group', run: () => { let m = false; for (const L of topSelLayers()) { const par = layerById(L.parent); if (par) m = moveLayersTo([L], par, 'before') || m; } if (m) { commit('Move out of group'); UI.refreshAll(); } }, enabled: () => !!(selLayer() && selLayer().parent) },
   'layer.center': { label: 'Center anchor point', run: () => { const L = selLayer(); if (L) { centerAnchor(L); commit('Center anchor'); UI.live(); } }, enabled: needSel },
   'layer.centerComp': { label: 'Center in canvas', run: () => { const L = selLayer(); if (L) { const ev = evalLayer(L, S.t), b = layerBounds(L, ev), m = layerWorld(L, S.t, ev), q = m.transformPoint(new DOMPoint(b.x + b.w / 2, b.y + b.h / 2)); const d = View.toParentDelta(L, [P.w / 2 - q.x, P.h / 2 - q.y]); setValue(L, 'position', [ev.position[0] + d[0], ev.position[1] + d[1]]); commit('Center layer'); UI.live(); } }, enabled: needSel },
+  ...Object.fromEntries(MASK_PICKS.map(([k, label]) => ['mask.' + k, { label, run: () => maskCmd(k), enabled: () => !!maskLayerFor(k) }])),
+  'path.followFirst': { label: 'Along the first selected', run: () => followCmd('first'), enabled: () => selectionOrder().length >= 2 },
+  'path.followLast': { label: 'Along the last selected', run: () => followCmd('last'), enabled: () => selectionOrder().length >= 2 },
+  'path.stop': { label: 'Stop moving along path', run: () => { let n = 0; for (const L of selLayers()) if (stopFollowing(L, S.t)) n++; if (n) { commit('Stop moving along path'); UI.refreshAll(); } }, enabled: () => selLayers().some(l => l.follow) },
+  'mask.release': { label: 'Release mask', run: () => { const n = releaseMasks(); if (!n) return; commit('Release mask'); UI.refreshAll(); }, enabled: () => selectionHasMask() },
   'anim.rec': { label: 'Auto-key', key: 'K', run: () => toggleRec(), checked: () => S.rec },
   'anim.even': { label: 'Even out keyframes', run: () => retime('even') },
   'anim.spread': { label: 'Spread keyframes across the composition', run: () => retime('spread') },
@@ -135,6 +143,25 @@ export function cmdItem(id) { const c = CMDS[id]; return c ? c : null; }
 const HOME_SAFE = /^(file\.(new|open|home|demos)|edit\.prefs|help\.|view\.theme|theme\.|window\.(nextDoc|prevDoc))/;
 export const offOnHome = (id: string) => Docs.home && !HOME_SAFE.test(id);
 export function runCmd(id) { const c = CMDS[id]; if (c && !offOnHome(id) && (!c.enabled || c.enabled())) c.run(); }
+
+/** Mask the selection with one of its layers (Layer › Mask). */
+function maskCmd(k) {
+  const r = maskSelection(k);
+  if (!r) return toast('Select two or more layers: one masks the others');
+  commit('Mask'); UI.refreshAll(); View.request();
+  toast(`“${r.mask.name}” now masks ${r.count} layer${r.count === 1 ? '' : 's'}`);
+}
+/** The other selected layers move along the first (or last) selected one's outline. */
+function followCmd(which: 'first' | 'last') {
+  const ls = selectionOrder();
+  if (ls.length < 2) return toast('Select the layers to move and the path layer');
+  const T = which === 'first' ? ls[0] : ls[ls.length - 1];
+  const movers = ls.filter(l => l !== T && pathCandidates(l).includes(T));
+  if (!movers.length) return toast(`“${T.name}” can’t carry these layers`);
+  for (const L of movers) followPath(L, T);
+  commit('Move along path'); UI.refreshAll(); View.request();
+  toast(`${movers.length === 1 ? `“${movers[0].name}” moves` : `${movers.length} layers move`} along “${T.name}” — set the timing with Path progress`);
+}
 
 /** Retime keyframes (see anim/timing.ts) as one undo step. */
 function retime(mode: Retime) {

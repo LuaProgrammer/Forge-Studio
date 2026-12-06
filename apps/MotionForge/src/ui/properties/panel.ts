@@ -2,7 +2,6 @@ import { ControlBar } from '../control-bar';
 import { setValue } from '../../anim/keyframes';
 import { setTime } from '../../anim/playback';
 import { runCmd } from '../../app/commands';
-import { css, hex2rgba, lerpColor, rgba2hex } from '../../core/color';
 import { ancestorsOf, descendantsOf } from '../../core/groups';
 import { commit } from '../../core/history';
 import { centerAnchor, setTool } from '../../core/layer-ops';
@@ -10,13 +9,13 @@ import { isAnimated } from '../../core/model/interp';
 import { MOD_DEFS, evalProp } from '../../core/model/motion';
 import { Assets, P } from '../../core/model/project';
 import { BOX_SHAPES, roundable } from '../../core/geometry/live-shapes';
-import { ARC_TYPES, BLENDS, KIND_PROPS, PD, SHAPE_KINDS, TEXT_ANIM, TRANSFORM, layerPropNames } from '../../core/model/schema';
+import { ARC_TYPES, BLENDS, IMAGE_ADJUST, IMAGE_CROP, KIND_PROPS, PD, SHAPE_KINDS, TEXT_ANIM, TRANSFORM, layerPropNames } from '../../core/model/schema';
+import { FX_SPECS } from '../../vforge/core/paint/imagefx';
 import { $, deep, fmtNum, h, store } from '../../core/util';
 import { SYSTEM_UI, FontList } from '../../io/fonts';
 import { fontField } from '../components/font-field';
 import { Importer } from '../../io/importer';
 import { ARROW_TYPES, arrowType } from '../../render/draw';
-import { GRADIENT_PRESETS, presetStops } from '../../render/paint';
 import { BEZ_LEN, WARP_TYPES } from '../../render/warp';
 import { EPS, S, frames, layerById, selLayer, selLayers } from '../../state/app-state';
 import { Prefs, savePrefs } from '../../state/prefs';
@@ -28,9 +27,11 @@ import { setLayerText } from '../../core/text';
 import { RichText } from '../components/richtext';
 import { LetterStyle } from '../text-style';
 import { textToShapesDialog } from '../../tools/text-shapes';
-import { ColorPop, pickColor } from '../components/color-popup';
-import { gradDragging, gradientBar } from '../components/gradient-bar';
-import { paintFxRows, pathFxSection, vfPaintBody, vfPaintName } from './vf-effects';
+import { ColorPop } from '../components/color-popup';
+import { gradDragging } from '../components/gradient-bar';
+import { paintFxRows, pathFxSection } from './vf-effects';
+import { paintEditor } from './paint-editor';
+import { animateWhole, followPath, followTarget, pathCandidates, stopFollowing } from '../../anim/follow-path';
 import { addPaint, extras, movePaint, paintProp, parseDash, removePaint, widthProp } from '../../core/model/paints';
 import { dd } from '../components/dropdown-field';
 import { Menu } from '../components/menu';
@@ -41,7 +42,6 @@ import { compSettingsDialog } from '../dialogs/composition';
 import { LAYER_ICON, icon } from '../icons';
 import { pickAssetFor } from './asset-pickers';
 import { secCorners } from './corners';
-import { setGradAngle } from './gradient';
 import { addHelper } from './section-helpers';
 import { KdPaint, MIXED, keyState, normFor, normOn, setKeyState, sig } from './state';
 import { applyTextPreset, importPathDialog } from './text-presets';
@@ -90,6 +90,7 @@ export const Props = {
     if (!multi && (L0.type === 'shape' || L0.type === 'path')) pane.append(pathFxSection(L0));
     pane.append(this.secEffects(Ls));
     pane.append(this.secHelpers(Ls));
+    if (!multi) pane.append(this.secMotionPath(L0));
     if (!multi && L0.type === 'null') pane.append(h('div', { class: 'empty' }, 'A group (folder). Moving, rotating, scaling or fading it changes everything inside. Drag layers onto it in the Layers panel to put them inside, or drag one layer onto another to make a new group (Alt+G groups the selection).'));
     this.update();
   },
@@ -274,11 +275,42 @@ export const Props = {
       h('div', { class: 'unit', style: 'padding:6px 0 2px 40px' }, 'Applied to the selected letters'), this.row(L, 'taOpacity'), this.row(L, 'taPos'), this.row(L, 'taScale'), this.row(L, 'taRot'));
     return this.section('Text animator', 'textanim', kids);
   },
+  /** Move along path: the layer's anchor rides another layer's outline (anim/follow-path.ts). */
+  secMotionPath(L) {
+    const T = followTarget(L);
+    const opts = [['', 'None'], ['-'], ...pathCandidates(L).map(l => [l.id, l.name])];
+    const pick = dd(opts, T ? T.id : '', v => {
+      if (!v) { stopFollowing(L, S.t); commit('Stop moving along path'); }
+      else { followPath(L, layerById(v)); commit('Move along path'); }
+      UI.refreshAll(); View.request();
+    }, { title: 'The layer whose outline this one moves along (it can be hidden)' });
+    const kids: any[] = [this.prow('Path', [pick])];
+    if (T) {
+      const orient = h('input', { type: 'checkbox', checked: !!L.follow.orient });
+      orient.onchange = () => { L.follow.orient = orient.checked; commit('Orient along path'); View.request(); };
+      kids.push(this.row(L, 'pathProgress'),
+        this.prow('Orient', [h('label', { class: 'check', title: 'Turn the layer to face along the path (its Rotation is added on top)' }, orient, ' Turn along the path')]),
+        h('div', { style: 'display:flex;gap:6px;flex-wrap:wrap;padding:4px 0 2px 40px' },
+          h('button', { class: 'btn sm', title: 'Keyframe Path progress from 0 % at the start to 100 % at the end of the composition', onclick: () => { animateWhole(L); commit('Path timing'); UI.refreshAll(); } }, 'Whole timeline'),
+          h('button', { class: 'btn sm', title: 'Travel the other way (100 % → 0 %)', onclick: () => { animateWhole(L, true); commit('Path timing'); UI.refreshAll(); } }, 'Reverse')),
+        h('div', { class: 'unit', style: 'padding:4px 0 2px 40px;line-height:1.45' }, 'Its anchor point rides the path, so Position is not used while it follows. Keyframe Path progress to change the timing.'));
+    } else kids.push(h('div', { class: 'unit', style: 'padding:2px 0 4px 40px;line-height:1.45' }, 'Pick a shape to move along its outline, or select two layers and right-click › Move along path.'));
+    return this.section('Motion path', 'motionpath', kids);
+  },
   secImage(L) {
     const a = Assets[L.asset];
     const fitB = h('button', { class: 'btn sm', onclick: () => { if (!a) return; const f = Math.min(P.w / a.w, P.h / a.h) * 100; setValue(L, 'scale', [Math.round(f * 100) / 100, Math.round(f * 100) / 100]); setValue(L, 'position', [P.w / 2, P.h / 2]); commit('Fit image'); UI.live(); } }, 'Fit to canvas');
     const rep = h('button', { class: 'btn sm', onclick: () => { void importFiles('Replace the image', KINDS.pictures, L.id); } }, 'Replace…');
-    return this.section('Image', 'image', [h('div', { class: 'unit', style: 'padding:2px 0 6px' }, a ? `${a.name} · ${a.w} × ${a.h}px` : 'Missing image'), h('div', { style: 'display:flex;gap:6px' }, fitB, rep)]);
+    const orig = h('button', { class: 'btn sm', title: 'Show the picture at its own pixel size (scale 100 %)', onclick: () => { setValue(L, 'scale', [100, 100]); commit('Original size'); UI.live(); } }, 'Original size');
+    // Put a group of properties back to 0 (keyframes and all).
+    const reset = (names, label) => h('button', { class: 'btn sm', title: `Set every ${label.toLowerCase()} value back to 0 (removes their keyframes)`, onclick: e => { e.stopPropagation(); for (const n of names) L.props[n] = { v: 0 }; commit('Reset ' + label.toLowerCase()); Props.build(); View.request(); } }, 'Reset');
+    const sub = (t, act?) => h('div', { class: 'unit', style: 'padding:8px 0 2px 40px;display:flex;align-items:center;gap:8px' }, t, act || null);
+    const groups = [['light', 'Light'], ['color', 'Color'], ['fun', 'Effects']].map(([g, t]) => [sub(t), ...FX_SPECS.map((s, i) => s.group === g ? this.row(L, IMAGE_ADJUST[i]) : null).filter(Boolean)]).flat();
+    const info = h('div', { style: 'display:flex;gap:8px;align-items:center;padding:2px 0 6px' }, a ? h('div', { class: 'ptthumb', style: `background-image:url(${a.data})` }) : null, h('div', { class: 'unit' }, a ? `${a.name} · ${a.w} × ${a.h}px` : 'Missing image'));
+    const maskTip = h('div', { class: 'unit', style: 'padding:6px 0 2px;line-height:1.45' }, 'To show it through a shape: select the image and the shape, right-click › Mask, or pick the shape under Layer › Mask.');
+    return this.section('Image', 'image', [info, h('div', { style: 'display:flex;gap:6px;flex-wrap:wrap' }, fitB, orig, rep),
+      sub('Crop', reset(IMAGE_CROP, 'Crop')), ...IMAGE_CROP.map(n => this.row(L, n)),
+      sub('Adjustments', reset(IMAGE_ADJUST, 'Adjustments')), ...groups, maskTip]);
   },
   secModel(Ls) {
     const L = Ls[0], a = Assets[L.asset], info = a?.model;
@@ -380,59 +412,13 @@ export const Props = {
     }
     return out;
   },
+  /** One fill or stroke: VectorForge's color selector (None · Color · Gradient · Pattern · Image), see paint-editor.ts. */
   paintRows(Ls, name) {
     Ls = [].concat(Ls); const L = Ls[0];
-    const cur = () => deep(evalProp(L, name, S.t));
-    const live = v => { for (const l of Ls) setValue(l, name, deep(v)); UI.live(); };
-    const done = () => commit(PD[name].label);
-    const head = h('div', { class: 'pv' });
-    const body = h('div', { style: 'padding-left:40px' });
-    const isGrad = t => ['linear', 'radial', 'angular', 'diamond'].includes(t);
-    const rebuildBody = () => {
-      const v = cur(); body.innerHTML = ''; head.innerHTML = '';
-      // A fill of VectorForge's own kind (pattern, picture…) is listed while it is one; picking another kind replaces it.
-      const own = v.type === 'vf' ? [['vf', vfPaintName(v.vf)]] : [];
-      head.append(dd([['none', 'None'], ['solid', 'Solid color'], ['linear', 'Linear gradient'], ['radial', 'Radial gradient'], ['angular', 'Angular gradient'], ['diamond', 'Diamond gradient'], ...own], v.type, t => { const n = cur(); if (t === 'vf') return; if (n.type === 'vf') { delete n.vf; n.stops = [[0, n.color.slice()], [1, [0, 0, 0, 1]]]; } if (isGrad(t) && !isGrad(n.type)) { if (!n.stops || n.stops.length < 2) n.stops = [[0, n.color], [1, [0, 0, 0, 1]]]; else n.stops[0][1] = n.color.slice(); } n.type = t; live(n); done(); rebuildBody(); }));
-      if (v.type === 'solid') {
-        const sw = h('div', { class: 'cswatch' }, h('i', { style: `background:${css(v.color)}` }));
-        sw.onclick = () => pickColor(cur().color, c => { const n = cur(); n.color = c; live(n); sw.firstChild.style.background = css(c); }, () => { done(); rebuildBody(); });
-        const hex = h('input', { class: 'inp', value: rgba2hex(v.color), style: 'width:72px' });
-        hex.onchange = () => { const s = hex.value.trim().replace('#', ''); if (/^([0-9a-f]{3}|[0-9a-f]{6})$/i.test(s)) { const n = cur(), c = hex2rgba(s); n.color = [c[0], c[1], c[2], n.color[3]]; live(n); done(); rebuildBody(); } };
-        const al = numInput({ value: Math.round(v.color[3] * 100), min: 0, max: 100, width: 44, dec: 0, live: a => { const n = cur(); n.color[3] = a / 100; live(n); }, onChange: a => { const n = cur(); n.color[3] = a / 100; live(n); done(); rebuildBody(); } });
-        body.append(h('div', { style: 'display:flex;gap:6px;align-items:center;margin:4px 0' }, sw, hex, al, h('span', { class: 'unit' }, '%')));
-      }
-      if (v.type === 'vf') body.append(...vfPaintBody(v, (vf, finished) => { const n = cur(); n.vf = vf; live(n); if (finished) done(); }));
-      else if (v.type !== 'none') {
-        const pre = dd([['', 'Gradient presets…'], ...Object.keys(GRADIENT_PRESETS).map(k => [k, k])], '', k => { if (!k) return; const n = cur(); n.stops = presetStops(k); delete n.vf; if (!isGrad(n.type)) { n.type = 'linear'; n.color = n.stops[0][1].slice(); } live(n); done(); rebuildBody(); }, { style: 'margin:2px 0 6px' });
-        body.append(pre);
-      }
-      if (isGrad(v.type)) {
-        body.append(gradientBar({ stops: () => cur().stops, live: s => { const n = cur(); n.stops = s.map(x => [x[0], x[1].slice()]); live(n); }, done: () => { done(); rebuildBody(); } }));
-        if (v.type !== 'radial') {
-          const ang = numInput({ value: Math.round(v.angle), width: 50, title: 'Angle', live: a => { const n = cur(); setGradAngle(n, a); live(n); }, onChange: a => { const n = cur(); setGradAngle(n, a); live(n); done(); rebuildBody(); } });
-          const quick = dd([['', 'Direction…'], [0, '↑ Up'], [90, '→ Right'], [180, '↓ Down'], [270, '← Left'], [45, '↗ Up-right'], [135, '↘ Down-right']], '', a => { if (a === '') return; const n = cur(); setGradAngle(n, +a); live(n); done(); rebuildBody(); });
-          body.append(h('div', { style: 'display:flex;gap:6px;align-items:center;margin-bottom:4px' }, h('span', { class: 'unit' }, v.type === 'linear' ? 'Angle' : 'Rotate'), ang, h('span', { class: 'unit' }, '°'), quick));
-          ang.style.flex = 'none'; Object.assign(quick.style, { flex: '1 1 0', width: '0', minWidth: '0' });
-        }
-        v.stops.forEach((s, i) => {
-          const sw = h('div', { class: 'cswatch', style: 'width:26px' }, h('i', { style: `background:${css(s[1])}` }));
-          sw.onclick = () => pickColor(cur().stops[i][1], c => { const n = cur(); n.stops[i][1] = c; live(n); sw.firstChild.style.background = css(c); }, () => { done(); rebuildBody(); });
-          const pos = numInput({ value: Math.round(s[0] * 100), min: 0, max: 100, width: 46, dec: 0, live: p => { const n = cur(); n.stops[i][0] = p / 100; live(n); }, onChange: p => { const n = cur(); n.stops[i][0] = p / 100; live(n); done(); rebuildBody(); } });
-          const al = numInput({ value: Math.round(s[1][3] * 100), min: 0, max: 100, width: 42, dec: 0, live: a => { const n = cur(); n.stops[i][1][3] = a / 100; live(n); }, onChange: a => { const n = cur(); n.stops[i][1][3] = a / 100; live(n); done(); rebuildBody(); } });
-          const del = h('div', { class: 'ibtn', style: 'width:20px;height:20px', title: 'Remove stop', html: icon('x', 11) });
-          del.onclick = () => { const n = cur(); if (n.stops.length <= 2) return toast('A gradient needs at least 2 stops'); n.stops.splice(i, 1); live(n); done(); rebuildBody(); };
-          body.append(h('div', { class: 'stoprow' }, sw, h('span', { class: 'unit' }, 'at'), pos, h('span', { class: 'unit' }, '%  α'), al, del));
-        });
-        body.append(h('div', { style: 'display:flex;gap:6px;margin-top:4px' },
-          h('button', { class: 'btn sm', onclick: () => { const n = cur(); const s = [...n.stops].sort((a, b) => a[0] - b[0]); const a = s[s.length - 2], b = s[s.length - 1]; n.stops.push([(a[0] + b[0]) / 2, lerpColor(a[1], b[1], 0.5)]); live(n); done(); rebuildBody(); } }, '+ Stop'),
-          h('button', { class: 'btn sm', onclick: () => { const n = cur(); n.stops = n.stops.map(s => [1 - s[0], s[1]]); live(n); done(); rebuildBody(); } }, 'Reverse')));
-        body.append(h('div', { class: 'unit', style: 'margin-top:4px;line-height:1.4' }, 'Keyframed gradients blend smoothly when the stop count matches.'));
-      }
-    };
-    rebuildBody();
-    const row = h('div', { class: 'prow' }, this.kd(Ls, name), h('div', { class: 'pl' }, PD[name].label), head);
-    let lastSig = '';
-    this.updaters.push(() => { row.classList.toggle('mixed', this.mixedOf(Ls, name)); const v = evalProp(L, name, S.t), sg = JSON.stringify(v); if (sg !== lastSig && !numScrubbing && !gradDragging && !ColorPop.el) { lastSig = sg; if (!body.contains(document.activeElement) && !head.contains(document.activeElement)) rebuildBody(); } });
-    return [row, body];
+    const ed = paintEditor(this, Ls, name);
+    const row = h('div', { class: 'prow' }, this.kd(Ls, name), h('div', { class: 'pl' }, PD[name].label), ed.head);
+    let lastSig = JSON.stringify(evalProp(L, name, S.t));
+    this.updaters.push(() => { row.classList.toggle('mixed', this.mixedOf(Ls, name)); const v = evalProp(L, name, S.t), sg = JSON.stringify(v); if (sg !== lastSig && !numScrubbing && !gradDragging && !ColorPop.el) { lastSig = sg; if (!ed.body.contains(document.activeElement) && !ed.head.contains(document.activeElement)) ed.rebuild(); } });
+    return [row, ed.body];
   },
 };

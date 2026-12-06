@@ -14,6 +14,7 @@ import { layerShape, layerWorld, measureCtx, srcBounds, textFont, textLayout, te
 import { makePaint } from './paint';
 import { applyPaintPixels, paintAlpha, paintGeometryChanges, paintSubs } from './vf-fx';
 import { drawParticles } from './particles';
+import { drawImageLayer } from './image';
 import { drawWarpedRaster, warpFill, warpGradOn, warpOn, warpStroke } from './warp';
 
 
@@ -27,12 +28,7 @@ export function drawLayerContent(ctx, L, ev, t, extra?: any, opMul = 1, raw = fa
   if (L.type === 'particles') { ctx.globalAlpha *= op; drawParticles(ctx, L, ev, t - (L.shift || 0)); ctx.restore(); return; }
   ctx.globalAlpha *= op;
   if (L.type === 'model') { drawModel(ctx, L, ev); ctx.restore(); return; }
-  if (L.type === 'image') {
-    const a = Assets[L.asset];
-    if (a && a.img) ctx.drawImage(a.img, -a.w / 2, -a.h / 2, a.w, a.h);
-    else { ctx.fillStyle = 'rgba(128,128,128,.4)'; ctx.fillRect(-50, -50, 100, 100); }
-    ctx.restore(); return;
-  }
+  if (L.type === 'image') { drawImageLayer(ctx, L, ev); ctx.restore(); return; }
   if (L.type === 'text') {
     const tl = textLayout(L, ev), b = { x: tl.x, y: tl.y, w: tl.W, h: tl.H };
     ctx.font = textFont(L, ev); ctx.textBaseline = 'middle'; ctx.textAlign = 'left';

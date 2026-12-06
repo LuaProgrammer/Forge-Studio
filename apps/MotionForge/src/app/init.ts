@@ -17,6 +17,7 @@ import { groupLayers, isGroup, moveLayersTo, normalizeOrder, ungroupLayer } from
 import { Hist } from '../core/history';
 import { setParent } from '../core/layer-ops';
 import { evalLayer } from '../core/model/interp';
+import { initFollowPath } from '../anim/follow-path';
 import { evalProp } from '../core/model/motion';
 import { P } from '../core/model/project';
 import { $$, clamp } from '../core/util';
@@ -92,6 +93,7 @@ export async function init() {
   void openProjectsFromWindows();
   // Patterns and picture fills load on their own time: draw again when one is ready.
   onPaintReady(() => View.request());
+  initFollowPath(evalLayer);
   (window as any).MF = { get P() { return P; }, activateTool, Fit, Tools, shapeHandles, evalLayer, Builder, UI, normalize: normalizeProject, S, Sheet, Exporter, View, Timeline, renderFrameCanvas, loadDemo, setMode, Hist, setValue, evalProp, runCmd, Docs, Nodes, TextEdit, textToShapes, FontSource, FontList, openProjectObj, projectJSON, enterNodeEdit, setParent, Prefs, gradPoints, layerBounds, layerWorld, KeyMap, warpMap, warpUnmap, Snap, Grid, Guides, alignLayers, applyPtPreset, addHelper, Pop, Tip, CMDS, panels, groupLayers, ungroupLayer, moveLayersTo, normalizeOrder, isGroup, Measure };
 }
 

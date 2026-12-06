@@ -3,6 +3,8 @@ import { barLayers, keyMoveRange, lifeIn, lifeOut, lifeSnapshot, moveLives, trim
 import { stepFrame } from '../../anim/navigation';
 import { Play, setTime } from '../../anim/playback';
 import { runCmd } from '../../app/commands';
+import { MASK_MENU } from '../../core/mask';
+import { FOLLOW_MENU } from '../../anim/follow-path';
 import { KeyMap } from '../../app/keymap';
 import { rgba2hex } from '../../core/color';
 import { EASES, EASE_NAMES, easeName } from '../../core/easing';
@@ -18,21 +20,19 @@ import { EPS, S, fr, frames, isSel, layerById, selLayers, snapT, tf, topSelLayer
 import { Pick } from '../../tools/pick';
 import { dd } from '../components/dropdown-field';
 import { Menu } from '../components/menu';
-import { makeScrub } from '../components/scrub';
 import { NumberBox } from '../components/numbox';
 import { scrollBar } from '../components/scrollbar';
 import { toast } from '../components/toast';
 import { EaseUI } from '../easing/ease-panel';
 import { LAYER_ICON, icon } from '../icons';
 import { KdPaint, fmtProp, keyState, setKeyState } from '../properties/state';
-import { cssVar } from '../theme';
+import { accentA, cssVar } from '../theme';
 import { dragTip } from './drag-tip';
 import { drawKey, keyLook, type KeyShape } from './key-look';
 import { timelineSettingsMenu } from './settings-menu';
 import { toggleRec } from '../comp-actions';
 import { UI } from '../ui';
 import { View } from '../../view/viewport';
-import { promptBox } from '../components/dialog';
 
 
 /** A button's tip with its shortcut. */
@@ -101,7 +101,7 @@ export const Timeline = {
     this.scrollY = clamp(this.scrollY, 0, this.maxScrollY()); this.applyScrollY();
     const head = $('#tlhead'); head.innerHTML = '';
     const add = h('div', { class: 'ibtn', title: 'New layer', html: icon('plus', 14), style: 'width:22px;height:20px' });
-    add.onclick = e => { const r = add.getBoundingClientRect(); Menu.build(['new.rect', 'new.ellipse', 'new.polygon', 'new.star', 'new.burst', 'new.spiral', 'new.wave', 'new.text', 'new.path', '-', 'new.particles', 'new.null', 'file.import3d', '-', 'layer.group', '-', 'file.import'], r.left, r.bottom + 2); };
+    add.onclick = e => { const r = add.getBoundingClientRect(); Menu.build(['new.rect', 'new.ellipse', 'new.polygon', 'new.star', 'new.burst', 'new.spiral', 'new.wave', 'new.text', 'new.path', 'new.image', '-', 'new.particles', 'new.null', 'file.import3d', '-', 'layer.group', '-', 'file.import'], r.left, r.bottom + 2); };
     const del = h('div', { class: 'ibtn' + (S.sel ? '' : ' dis'), title: 'Delete layer', html: icon('trash', 14), style: 'width:22px;height:20px' }); del.onclick = () => runCmd('layer.del');
     const dup = h('div', { class: 'ibtn' + (S.sel ? '' : ' dis'), title: 'Duplicate layer', html: icon('dup', 14), style: 'width:22px;height:20px' }); dup.onclick = () => runCmd('layer.dup');
     head.append(h('span', null, 'Layers'), h('span', { style: 'flex:1' }), add, dup, del);
@@ -125,7 +125,7 @@ export const Timeline = {
       Menu.build([{ header: 'Add keyframe at playhead' }, ...items], at.left, at.bottom + 2);
     };
     nm.ondblclick = e => { e.stopPropagation(); const i = h('input', { class: 'inp', value: L.name, spellcheck: 'true' }); nm.innerHTML = ''; nm.append(i); i.focus(); i.select(); const done = () => { L.name = i.value.trim() || L.name; commit('Rename layer'); UI.refreshAll(); }; i.onblur = done; i.onkeydown = ev => { if (ev.key === 'Enter') i.blur(); if (ev.key === 'Escape') { i.value = L.name; i.blur(); } ev.stopPropagation(); }; };
-    row.addEventListener('contextmenu', e => { if (!isSel(L.id)) selectLayer(L.id); Menu.context(['layer.dup', 'layer.del', '-', 'layer.up', 'layer.down', '-', 'layer.group', ...(g ? ['layer.ungroup'] : []), ...(L.parent ? ['layer.unparent'] : []), '-', 'layer.center', 'layer.centerComp', { label: L.visible ? 'Hide' : 'Show', run: () => { L.visible = !L.visible; commit('Visibility'); UI.refreshAll(); } }], e); });
+    row.addEventListener('contextmenu', e => { if (!isSel(L.id)) selectLayer(L.id); Menu.context(['layer.dup', 'layer.del', '-', 'layer.up', 'layer.down', '-', 'layer.group', ...(g ? ['layer.ungroup'] : []), ...(L.parent ? ['layer.unparent'] : []), '-', MASK_MENU, FOLLOW_MENU, '-', 'layer.center', 'layer.centerComp', { label: L.visible ? 'Hide' : 'Show', run: () => { L.visible = !L.visible; commit('Visibility'); UI.refreshAll(); } }], e); });
     row.addEventListener('pointerdown', e => {
       if (e.button !== 0 || e.target.closest('.eye,.tw,.kd,input')) return;
       if (Pick.active) { Pick.choose(L); return; }
@@ -178,10 +178,11 @@ export const Timeline = {
   bar() {
     const b = $('#tlbar'); b.innerHTML = '';
     const ib = (ic, title, fn, on?: any) => { const e = h('div', { class: 'ibtn' + (on ? ' on' : ''), title, html: icon(ic, 15) }); e.onclick = fn; return e; };
-    const tc = h('div', { class: 'tc', id: 'tc', title: 'Current frame — drag to scrub, click to type' });
+    // The current frame: the app's number box (drag to scrub, click to type, ↑ ↓ and the wheel step), whole frames from 0 to the last.
+    const frameBox = new NumberBox({ title: 'Current frame — drag to scrub, click to type', get: () => fr(S.t), set: v => { const f = Math.max(0, Math.min(frames(), Math.round(v))); if (f !== fr(S.t)) setTime(tf(f)); }, min: 0, max: frames(), step: 1, integer: true, dragRate: 0.25, cls: 'tc', width: 74, wheelAlways: true });
+    frameBox.el.id = 'tc';
+    const tc = frameBox.el;
     const tcs = h('div', { class: 'tcs', id: 'tcs' });
-    makeScrub(tc, { get: () => fr(S.t), set: v => setTime(tf(Math.round(v))), step: 0.25 });
-    tc.addEventListener('dblclick', async () => { const v = await promptBox('Go to frame', 'Frame', String(fr(S.t))); if (v != null && v.trim() !== '' && !isNaN(+v)) setTime(tf(+v)); });
     const ease = dd([['', 'Apply easing…'], ...Object.keys(EASES).map(k => [k, EASE_NAMES[k]])], '', k => { if (!k) return; if (!S.selKeys.size) { toast('Select keyframes first'); } else { EaseUI.set(EASES[k] === 'hold' ? 'hold' : EASES[k].slice(), true); EaseUI.refresh(); } ease.value = ''; }, { title: 'Easing for selected keyframes (double-click a keyframe for the curve editor)' });
     const rec = ib('autokey', tip('Auto-key', 'anim.rec') + ': when on, every change creates a keyframe at the playhead', () => { toggleRec(); }, S.rec);
     rec.id = 'tl-autokey';
@@ -244,7 +245,7 @@ export const Timeline = {
     // seconds markers
     x.fillStyle = col.line; for (let s = 0; s <= P.duration + 1e-9; s++) { const X = Math.round(this.tx(s)) + 0.5; if (X > 0 && X < W) x.fillRect(X - 0.5, RULER, 1, H - RULER); }
     // marquee
-    if (this.drag && this.drag.type === 'marquee' && this.drag.r) { const r = this.drag.r; x.fillStyle = 'rgba(123,97,255,.15)'; x.strokeStyle = col.acc; x.fillRect(r.x, r.y, r.w, r.h); x.strokeRect(r.x + .5, r.y + .5, r.w, r.h); }
+    if (this.drag && this.drag.type === 'marquee' && this.drag.r) { const r = this.drag.r; x.fillStyle = accentA(0.15); x.strokeStyle = col.acc; x.fillRect(r.x, r.y, r.w, r.h); x.strokeRect(r.x + .5, r.y + .5, r.w, r.h); }
     // playhead
     const px = Math.round(this.tx(S.t)) + 0.5;
     x.fillStyle = col.acc; x.fillRect(px - 0.5, 0, 1, H);

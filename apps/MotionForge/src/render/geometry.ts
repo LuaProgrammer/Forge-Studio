@@ -11,6 +11,7 @@ import { KIND_PROPS } from '../core/model/schema';
 import { clamp, cx, deep, lerp, mkCanvas, uid } from '../core/util';
 import { warpMap, warpOn, warpSubs } from './warp';
 import { pathEffects, pathFxOn } from './vf-fx';
+import { imageBounds } from './image';
 import { S } from '../state/app-state';
 
 
@@ -180,7 +181,7 @@ export function layerBounds(L, ev) {
   return rawBounds(L, ev);
 }
 export function rawBounds(L, ev) {
-  if (L.type === 'image') { const a = Assets[L.asset]; const w = a ? a.w : 100, hh = a ? a.h : 100; return { x: -w / 2, y: -hh / 2, w, h: hh }; }
+  if (L.type === 'image') return imageBounds(L, ev);
   if (L.type === 'text') { const t = textLayout(L, ev); return { x: t.x, y: t.y, w: t.W, h: t.H }; }
   if (L.type === 'model') { const s = Math.max(1, ev.modelSize); return { x: -s / 2, y: -s / 2, w: s, h: s }; }
   if (L.type === 'null') return groupBounds(L, ev);

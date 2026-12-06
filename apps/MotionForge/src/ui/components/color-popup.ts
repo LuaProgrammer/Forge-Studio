@@ -36,7 +36,7 @@ export const ColorPop = {
     const swEl = (hx, onRemove, tipText) => { const sw = h('div', { class: 'crs', title: `${hx}${tipText}`, style: `background:linear-gradient(${hx8css(hx)},${hx8css(hx)}),repeating-conic-gradient(#999 0 25%,#ddd 0 50%) 0 0/6px 6px` }); sw.onclick = () => useHex(hx); sw.oncontextmenu = e => { e.preventDefault(); onRemove(); }; return sw; };
     const buildSw = () => {
       rec.innerHTML = '';
-      const recents = store.get('recentColors', ['#ffffff', '#000000', '#7b61ff', '#4cc9f0', '#ffe066', '#ff7a1a', '#ff4d6d', '#3ddc97']);
+      const recents = store.get('recentColors', ['#ffffff', '#000000', '#808080', '#4cc9f0', '#ffe066', '#ff7a1a', '#ff4d6d', '#3ddc97']);
       rec.append(h('div', { class: 'swlab' }, 'Recent', h('span', { style: 'flex:1' }), recents.length ? h('a', { class: 'unit', style: 'cursor:pointer', onclick: () => { store.set('recentColors', []); buildSw(); } }, 'clear') : null));
       rec.append(h('div', { class: 'swrow' }, recents.map(hx => swEl(hx, () => { store.set('recentColors', recents.filter(x => x !== hx)); buildSw(); }, ' · right-click to remove'))));
       const docSw = (typeof P !== 'undefined' && P.swatches) || [];

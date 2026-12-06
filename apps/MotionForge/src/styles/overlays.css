@@ -37,12 +37,12 @@ input.inp.num:focus{cursor:text}
 .rt-edit{min-height:44px;max-height:160px;width:100%;overflow:auto;white-space:pre-wrap;word-break:break-word;padding:4px 6px;background:var(--field);border:1px solid var(--border);border-radius:var(--r);line-height:1.35;outline:none;cursor:text;color:var(--text);user-select:text;-webkit-user-select:text}
 .rt-edit:focus{border-color:var(--accent)}
 .rt-edit:empty::before{content:attr(data-placeholder);color:var(--faint);pointer-events:none}
-.rt-edit ::selection{background:rgba(123,97,255,.45)}
-::highlight(rt-sel){background-color:rgba(123,97,255,.45)}
+.rt-edit ::selection{background:color-mix(in srgb,var(--accent) 45%,transparent)}
+::highlight(rt-sel){background-color:color-mix(in srgb,var(--accent) 45%,transparent)}
 /* Typing on the canvas: the box is see-through, the canvas shows the text; only the caret and selection are the box's. */
 #canvastext{position:absolute;left:0;top:0;transform-origin:0 0;z-index:12;min-height:0;max-height:none;overflow:visible;padding:0;margin:0;border:none;border-radius:0;background:transparent;word-break:normal;outline:1px dashed var(--accent);caret-color:var(--accent)}
 #canvastext,#canvastext *{color:transparent!important;text-decoration-color:transparent!important}
-#canvastext ::selection,#canvastext::selection{background:rgba(123,97,255,.4)}
+#canvastext ::selection,#canvastext::selection{background:color-mix(in srgb,var(--accent) 40%,transparent)}
 .letter-chip{display:block;width:13px;height:13px;border-radius:3px;border:1px solid var(--line)}
 .cpop{position:fixed;z-index:1500;width:270px;background:var(--menu);border:1px solid var(--border);border-radius:6px;box-shadow:0 12px 34px var(--shadow);padding:10px;display:flex;flex-direction:column;gap:7px}
 .cprev{display:flex;align-items:center;gap:8px}

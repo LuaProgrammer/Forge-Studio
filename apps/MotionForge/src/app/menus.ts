@@ -4,6 +4,8 @@ import { commandKeys } from './command-keys';
 import { openRecent } from './open';
 import { clearRecents, listRecents } from '../io/recents';
 import { CMDS } from './commands';
+import { MASK_MENU } from '../core/mask';
+import { FOLLOW_MENU } from '../anim/follow-path';
 import { $ } from '../core/util';
 import { MenuBar, type MenuItem } from '../ui/menubar';
 import { glyphOf } from '../ui/icons';
@@ -15,7 +17,7 @@ export const MENUS: [string, Entry[]][] = [
   ['File', ['file.new', 'file.open', 'file.recent', 'file.home', 'file.close', '-', 'file.save', 'file.saveAs', 'file.saveCopy', '-', 'file.import', 'file.import3d', '-', 'file.seq', 'file.frame', 'file.sheet', '-', 'file.demos']],
   ['Edit', ['edit.undo', 'edit.redo', '-', 'edit.cut', 'edit.copy', 'edit.paste', 'edit.delete', '-', 'edit.allkeys', '-', 'edit.prefs']],
   ['Composition', ['comp.settings', 'comp.size', '-', 'comp.background', 'comp.transparent', 'view.checkerColor']],
-  ['Layer', [{ label: 'New', sub: ['new.rect', 'new.ellipse', 'new.polygon', 'new.star', 'new.burst', 'new.spiral', 'new.wave', { label: 'More shapes', sub: Object.keys(BOX_SHAPES).map((k) => 'new.' + k) }, '-', 'new.text', 'new.path', '-', 'new.particles', 'new.null'] }, '-', 'node.edit', 'layer.toPath', 'text.outline', '-', 'layer.dup', 'layer.del', '-', 'layer.up', 'layer.down', '-', 'layer.group', 'layer.ungroup', 'layer.unparent', '-', 'layer.center', 'layer.centerComp']],
+  ['Layer', [{ label: 'New', sub: ['new.rect', 'new.ellipse', 'new.polygon', 'new.star', 'new.burst', 'new.spiral', 'new.wave', { label: 'More shapes', sub: Object.keys(BOX_SHAPES).map((k) => 'new.' + k) }, '-', 'new.text', 'new.path', 'new.image', '-', 'new.particles', 'new.null'] }, '-', 'node.edit', 'layer.toPath', 'text.outline', '-', 'layer.dup', 'layer.del', '-', 'layer.up', 'layer.down', '-', 'layer.group', 'layer.ungroup', 'layer.unparent', '-', MASK_MENU, FOLLOW_MENU, '-', 'layer.center', 'layer.centerComp']],
   ['Animation', ['anim.rec', '-', 'anim.smooth', 'anim.linear', 'anim.hold', '-', 'anim.even', 'anim.spread', 'anim.stretch', 'anim.reverse', 'anim.loopEnd', '-', 'layer.startHere', 'layer.endHere', 'layer.trimIn', 'layer.trimOut', 'layer.fullLength']],
   ['View', ['view.fit', 'view.100', 'view.zin', 'view.zout', '-', 'view.grid', 'view.gridSize', 'view.snap', 'view.snapSettings', '-', 'view.rulers', 'view.lockGuides', 'view.clearGuides', 'view.onion', '-', 'view.mode', '-', 'view.theme']],
   ['Window', ['window.nextDoc', 'window.prevDoc', '-', 'window.properties', 'window.easing', 'window.sheet', 'window.timeline', '-', 'window.reset']],

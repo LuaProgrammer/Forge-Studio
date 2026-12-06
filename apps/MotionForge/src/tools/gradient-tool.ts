@@ -17,6 +17,7 @@ import { pickColor } from '../ui/components/color-popup';
 import { dd } from '../ui/components/dropdown-field';
 import { toast } from '../ui/components/toast';
 import { icon } from '../ui/icons';
+import { accentA } from '../ui/theme';
 import { Props } from '../ui/properties/panel';
 import { UI } from '../ui/ui';
 import { Snap } from '../view/snap';
@@ -346,7 +347,7 @@ export const GradientTool = {
       x.lineWidth = sel ? 2 : 1; x.strokeStyle = sel ? acc : 'rgba(0,0,0,.6)'; x.strokeRect(q[0] - r - 0.5, q[1] - r - 0.5, 2 * r + 1, 2 * r + 1);
     }
     const D = View.drag;
-    if (D?.tool === 'gradient' && D.part === 'marquee' && D.r) { x.fillStyle = 'rgba(123,97,255,.12)'; x.strokeStyle = acc; x.lineWidth = 1; x.setLineDash([3, 3]); x.fillRect(D.r.x, D.r.y, D.r.w, D.r.h); x.strokeRect(D.r.x + 0.5, D.r.y + 0.5, D.r.w, D.r.h); }
+    if (D?.tool === 'gradient' && D.part === 'marquee' && D.r) { x.fillStyle = accentA(0.12); x.strokeStyle = acc; x.lineWidth = 1; x.setLineDash([3, 3]); x.fillRect(D.r.x, D.r.y, D.r.w, D.r.h); x.strokeRect(D.r.x + 0.5, D.r.y + 0.5, D.r.w, D.r.h); }
     x.restore();
   },
   /** Rebuild the tool's controls in the control bar (the selection, paint or picked stop changed). */

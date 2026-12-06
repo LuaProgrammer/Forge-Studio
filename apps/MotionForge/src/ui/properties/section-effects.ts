@@ -10,7 +10,7 @@ import { S } from '../../state/app-state';
 import { dd } from '../components/dropdown-field';
 import { numInput } from '../components/number-input';
 import { icon } from '../icons';
-import { FX_PRESETS, applyFxPreset } from './asset-pickers';
+import { FX_PRESETS, applyFxPreset, fillColorOf } from './asset-pickers';
 import { Props } from './panel';
 import { MIXED } from './state';
 import { UI } from '../ui';
@@ -18,7 +18,8 @@ import { halftoneRows } from './vf-effects';
 import { View } from '../../view/viewport';
 
 
-export const ensureProps = L => { for (const n of layerPropNames(L)) if (!L.props[n]) L.props[n] = { v: deep(PD[n].def) }; };
+// A new glow takes the layer's own fill color (white when it has none).
+export const ensureProps = L => { for (const n of layerPropNames(L)) if (!L.props[n]) L.props[n] = { v: n === 'glowColor' ? fillColorOf(L, deep(PD[n].def)) : deep(PD[n].def) }; };
 export const tipBox = (title, body) => h('div', { class: 'tipline' }, h('b', null, title), ' ', body);
 
 /** Load-time wiring that touches other modules; called once from main.ts. */

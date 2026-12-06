@@ -114,6 +114,8 @@ export function themeSwatch(t: Theme) {
 
 /** One of the theme's colors, for canvas drawing (`cssVar('accent')`). */
 export const cssVar = (n: string) => getComputedStyle(document.documentElement).getPropertyValue('--' + n).trim();
+/** The theme's accent at an opacity, for canvas overlays (marquees, highlights). */
+export const accentA = (a: number) => { const c = cssVar('accent'); return /^#[0-9a-f]{6}$/i.test(c) ? hexA(c, a) : `rgba(123, 97, 255, ${a})`; };
 
 let last = '';
 const look = () => JSON.stringify([Prefs.theme, Prefs.uiBrightness, Prefs.uiRadius, Prefs.pasteboardMatchesUI, Prefs.customThemes]);

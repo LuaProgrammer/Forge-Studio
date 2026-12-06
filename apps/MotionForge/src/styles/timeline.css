@@ -6,7 +6,8 @@
 #tlbar .tl-side.end{justify-content:flex-end}
 #tlbar .tl-mid{overflow:visible}
 #tlbar .tl-speed{flex:none;margin:0 2px}
-#tlbar .tc{font-variant-numeric:tabular-nums;font-size:15px;font-weight:600;min-width:74px;color:var(--accent);cursor:ew-resize}
+#tlbar .tc{flex:none;margin-right:8px}
+#tlbar .tc .nb-in{font-variant-numeric:tabular-nums;font-size:15px;font-weight:600;color:var(--accent)}
 #tlbar .tcs{color:var(--dim);font-variant-numeric:tabular-nums;min-width:64px}
 #tlbody{flex:1;display:flex;min-height:0;position:relative}
 #tlleft{width:var(--tll-w,260px);flex:none;border-right:1px solid var(--border);display:flex;flex-direction:column;min-height:0}

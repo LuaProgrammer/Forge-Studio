@@ -5,7 +5,7 @@ import { fmtNum } from '../core/util';
 import { S } from '../state/app-state';
 import { Prefs } from '../state/prefs';
 import { Menu } from '../ui/components/menu';
-import { cssVar } from '../ui/theme';
+import { accentA, cssVar } from '../ui/theme';
 import { Grid } from './grid';
 import { Snap, worldBox } from './snap';
 import { View } from './viewport';
@@ -46,7 +46,7 @@ export const Guides = {
     const steps = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000]; const step = steps.find(s => s * S.zoom >= 50) || 5000, minor = step / (String(step)[0] === '2' && step % 25 ? 4 : 5);
     x.font = '9px system-ui'; x.fillStyle = fg; x.strokeStyle = fg; x.lineWidth = 1; x.textBaseline = 'top';
     // page extent highlight
-    const a = View.c2s(0, 0), b = View.c2s(P.w, P.h); x.fillStyle = 'rgba(123,97,255,.16)'; x.fillRect(Math.max(RUL, a[0]), 0, Math.max(0, Math.min(W, b[0]) - Math.max(RUL, a[0])), RUL - 1); x.fillRect(0, Math.max(RUL, a[1]), RUL - 1, Math.max(0, Math.min(H, b[1]) - Math.max(RUL, a[1]))); x.fillStyle = fg;
+    const a = View.c2s(0, 0), b = View.c2s(P.w, P.h); x.fillStyle = accentA(0.16); x.fillRect(Math.max(RUL, a[0]), 0, Math.max(0, Math.min(W, b[0]) - Math.max(RUL, a[0])), RUL - 1); x.fillRect(0, Math.max(RUL, a[1]), RUL - 1, Math.max(0, Math.min(H, b[1]) - Math.max(RUL, a[1]))); x.fillStyle = fg;
     x.beginPath();
     const c0 = View.s2c(RUL, RUL), c1 = View.s2c(W, H);
     for (let v = Math.floor(c0[0] / minor) * minor; v <= c1[0]; v += minor) { const X = Math.round(View.c2s(v, 0)[0]) + .5; if (X < RUL) continue; const big = Math.abs(v / step - Math.round(v / step)) < 1e-6; x.moveTo(X, big ? 2 : RUL - 5); x.lineTo(X, RUL - 1); if (big) x.fillText(String(Math.round(v)), X + 2, 2); }
