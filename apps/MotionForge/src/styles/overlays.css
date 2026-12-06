@@ -155,3 +155,14 @@ kbd{display:inline-block;padding:0 5px;border:1px solid var(--line);border-botto
 /* The Corners window (VectorForge's): the style choices in a row. */
 .cd-styles { display: flex; gap: 4px; }
 .cd-styles .cb-act { width: 32px; height: 28px; }
+
+/* 3D model handles (Properties › 3D model › Turn with handles): VectorForge's turning rings over the canvas and its
+   View Selector in the corner. The rings' canvas lets the pointer through; the canvas asks it whether a press is its. */
+#viewport > .m3-gizmo { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 2; }
+#viewport > .m3-axes { position: absolute; right: 22px; top: 10px; z-index: 3; }
+.axisgizmo { width: 96px; height: 96px; cursor: pointer; touch-action: none; user-select: none; }
+.axisgizmo .ag-bg { fill: rgba(255, 255, 255, 0); transition: fill .12s; }
+.axisgizmo .ag-bg.on, .axisgizmo:hover .ag-bg { fill: rgba(255, 255, 255, .07); }
+.axisgizmo .ag-ball.hot circle { stroke: #fff; stroke-width: 2; }
+.axisgizmo .ag-lab { font: 700 10px/1 var(--font, sans-serif); fill: #111; pointer-events: none; }
+.axisgizmo .ag-lab.neg { fill: #fff; }

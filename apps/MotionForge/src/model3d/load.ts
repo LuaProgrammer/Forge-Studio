@@ -23,6 +23,8 @@ export interface LoadedModel {
   missing: string[];
   triangles: number;
   textures: number;
+  /** The animations that came in the file (glTF, FBX), to pose the model on the timeline. */
+  clips: THREE.AnimationClip[];
 }
 
 const fileName = (u: string) => { const last = u.split(/[\\/]/).pop() ?? ''; try { return decodeURIComponent(last).toLowerCase(); } catch { return last.toLowerCase(); } };
@@ -53,11 +55,12 @@ export async function parseModel(name: string, data: string, side: SideFile[] = 
     return 'data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACwAAAAAAQABAAACAkQBADs=';
   });
   manager.addHandler(/\.tga$/i, new TGALoader(manager));
-  let object: THREE.Object3D;
+  let object: THREE.Object3D, clips: THREE.AnimationClip[] = [];
   if (ext === 'glb' || ext === 'gltf') {
     const payload = ext === 'glb' ? dataBytes(data) : textOf(data);
-    const gltf = await new Promise<{ scene: THREE.Object3D }>((res, rej) => new GLTFLoader(manager).parse(payload, '', res as never, rej));
+    const gltf = await new Promise<{ scene: THREE.Object3D; animations?: THREE.AnimationClip[] }>((res, rej) => new GLTFLoader(manager).parse(payload, '', res as never, rej));
     object = gltf.scene;
+    clips = gltf.animations ?? [];
   } else if (ext === 'obj') {
     const text = textOf(data);
     const obj = new OBJLoader(manager);
@@ -73,7 +76,7 @@ export async function parseModel(name: string, data: string, side: SideFile[] = 
     object = obj.parse(text);
     // OBJLoader gives faceted normals when the file has none: build smooth ones that keep hard edges over 60°.
     if (!/^vn\s/m.test(text)) object.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.deleteAttribute('normal'); m.geometry = toCreasedNormals(m.geometry, Math.PI / 3); } });
-  } else if (ext === 'fbx') object = new FBXLoader(manager).parse(dataBytes(data), '');
+  } else if (ext === 'fbx') { object = new FBXLoader(manager).parse(dataBytes(data), ''); clips = object.animations ?? []; }
   else throw new Error(`Unsupported model format .${ext} (use OBJ, FBX, glTF or GLB)`);
   // Textures still loading (OBJ, FBX).
   if (started) await Promise.race([settled, new Promise<void>((res) => setTimeout(res, 8000))]);
@@ -92,7 +95,9 @@ export async function parseModel(name: string, data: string, side: SideFile[] = 
   }
   const textures = new Set<unknown>();
   for (const m of meshes) for (const mt of [m.material].flat()) for (const k of MAPS) if ((mt as any)[k]) textures.add((mt as any)[k]);
-  return { object, missing: [...missing], triangles: Math.round(triangles), textures: textures.size };
+  clips = clips.filter((c) => c.duration > 0 && c.tracks.length);
+  clips.forEach((c, i) => { if (!c.name) c.name = `Animation ${i + 1}`; });
+  return { object, missing: [...missing], triangles: Math.round(triangles), textures: textures.size, clips };
 }
 
 /** The side files a model names (used to fetch them from its folder in the exe). */

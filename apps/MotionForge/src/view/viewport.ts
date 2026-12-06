@@ -47,6 +47,7 @@ import { SAMPLE_TEXT } from '../tools/text-edit';
 import { drawArcKnots, dragArcKnot, hitArcKnot, isEllipse, pressArcKnot, releaseArcKnot } from './arc-knots';
 import { cornersDialog } from '../ui/dialogs/corners-dialog';
 import { Snap } from './snap';
+import { ModelGizmo, setGizmoLive } from '../model3d/gizmo';
 
 
 /* ================= viewport ================= */
@@ -74,6 +75,7 @@ export const View = {
     this.c.addEventListener('wheel', e => this.wheel(e), { passive: false });
     this.c.addEventListener('contextmenu', e => this.ctxMenu(e));
     this.initScrollbars();
+    setGizmoLive(() => UI.live());
   },
   /* ---------- scroll bars (VectorForge's canvas bars) ---------- */
   sbars: null as null | { update: () => void }[],
@@ -130,7 +132,7 @@ export const View = {
   request() { if (this.req) return; this.req = true; requestAnimationFrame(() => { this.req = false; this.draw(); }); },
   base() { const d = this.dpr; return new DOMMatrix([d * S.zoom, 0, 0, d * S.zoom, d * S.panX, d * S.panY]); },
   draw() {
-    const x = this.x, d = this.dpr; if (!x || S.mode !== 'animate') return;
+    const x = this.x, d = this.dpr; if (!x || S.mode !== 'animate') { if (x) ModelGizmo.draw(this); return; }
     if (this.sbars) for (const b of this.sbars) b.update();
     x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
     x.fillStyle = cssVar('paste') || '#282828'; x.fillRect(0, 0, this.c.width, this.c.height);
@@ -152,6 +154,8 @@ export const View = {
     this.overlays(x);
     Guides.drawRulers(x);
     if (typeof TextEdit !== 'undefined') TextEdit.position();
+    // The 3D model's turning rings sit over everything else.
+    try { ModelGizmo.draw(this); } catch (err) { console.error(err); }
   },
   drawGrid(x, x0, y0, W, H) {
     const g = Prefs.gridSize * S.zoom; if (g < 5) return;
@@ -362,6 +366,8 @@ export const View = {
   /* ---------- pointer ---------- */
   down(e) {
     Menu.close();
+    // A press on the 3D model's turning rings is theirs.
+    if (e.button === 0 && ModelGizmo.busy()) return;
     // The text width handle works while typing too, without ending it.
     if (e.button === 0 && !Keys.space) {
       const p0 = this.evt(e), TL = hitTextWidth(p0.sx, p0.sy);
@@ -422,6 +428,7 @@ export const View = {
   move(e) {
     const p = this.evt(e); this.mouse = p;
     const D = this.drag;
+    if (!D && ModelGizmo.busy()) { this.c.style.cursor = 'grab'; return; }
     if (!D) {
       let cur = 'default';
       const rz = Guides.inRuler(p), gi = rz ? null : (['select', 'node', 'anchor'].includes(S.tool) ? Guides.hit(p) : null);
@@ -560,6 +567,7 @@ export const View = {
     UI.live(); this.request();
   },
   dbl(e) {
+    if (ModelGizmo.busy()) return;
     const p = this.evt(e);
     // A double-click on a corner widget or knot is theirs (the Corners window opens on the second press).
     if (hitWidget(this.widgets(), p.sx, p.sy)) return;

@@ -34,6 +34,8 @@ import { paintEditor } from './paint-editor';
 import { animateWhole, followPath, followTarget, pathCandidates, stopFollowing } from '../../anim/follow-path';
 import { addPaint, extras, movePaint, paintProp, parseDash, removePaint, widthProp } from '../../core/model/paints';
 import { dd } from '../components/dropdown-field';
+import { FACES, faceAngles } from '../../model3d/orient';
+import { ModelGizmo, faceNow, glideTo } from '../../model3d/gizmo';
 import { Menu } from '../components/menu';
 import { numInput, numScrubbing } from '../components/number-input';
 import { makeScrub } from '../components/scrub';
@@ -325,16 +327,47 @@ export const Props = {
     const flat = h('input', { type: 'checkbox', checked: !!L.flat });
     flat.onchange = () => { for (const l of Ls) l.flat = flat.checked; commit('Flat shading'); View.request(); };
     const row = (n) => { const r = this.anyRow(Ls, n); if (PD[n].tip) r.title = PD[n].tip; return r; };
+    const sub = (t, act?) => h('div', { class: 'unit', style: 'padding:8px 0 2px 40px;display:flex;align-items:center;gap:8px' }, t, act || null);
+    // Facing: a typeable dropdown of face orientations (like VectorForge's view selector, without its balls). It shows
+    // the face the model is at now, or "Custom angle"; picking one eases there the shortest way, keeping full turns.
+    const CUSTOM = '__mixed';
+    const facing = dd([[CUSTOM, 'Custom angle'], ...FACES.map(f => [f.id, f.label])], faceNow(L) ?? CUSTOM, v => {
+      if (v === CUSTOM) return;
+      const f = FACES.find(x => x.id === v); if (!f) return;
+      glideTo(Ls, cur => faceAngles(v, cur), 'Face ' + f.label.toLowerCase());
+    }, { title: 'Turn the model to face a way: type to find one, or pick from the list. Rotation X, Y and Z are set (keyframed at the playhead when animated).' });
+    facing.style.flex = '1';
+    this.updaters.push(() => { if (!facing.contains(document.activeElement)) { const f = faceNow(L) ?? CUSTOM; if (facing.value !== f) facing.value = f; } });
+    // VectorForge's handles on the canvas: the turning rings over the model and the view selector in the corner.
+    const handles = h('button', { class: 'btn sm' + (ModelGizmo.on ? ' primary' : ''), title: 'Turn the model on the canvas with VectorForge\'s handles: drag a ring to turn around that axis, the outer ring to turn it on screen, or inside to turn it freely. The axis balls in the corner look along an axis.', onclick: () => { ModelGizmo.toggle(); handles.classList.toggle('primary', ModelGizmo.on); handles.textContent = ModelGizmo.on ? 'Hide handles' : 'Turn with handles'; View.request(); } }, ModelGizmo.on ? 'Hide handles' : 'Turn with handles');
     const face = h('button', { class: 'btn sm', title: 'Turn the model back to face the front', onclick: () => { for (const l of Ls) for (const n of ['rotX', 'rotY', 'rotation']) setValue(l, n, 0); commit('Face front'); UI.live(); } }, 'Face front');
     const rep = h('button', { class: 'btn sm', title: 'Pick another model (and its textures); the animation stays', onclick: () => { void importFiles('Replace the 3D model', KINDS.models, L.id); } }, 'Replace…');
+    const clips = info?.clips ?? [];
+    const anim: any[] = [];
+    if (clips.length && Ls.every(l => Assets[l.asset]?.model === info)) {
+      anim.push(sub('Animation'), this.prow('Clip', [this.fieldDD(Ls, 'clip', [['', 'None (rest pose)'], ...clips.map(c => [c.name, `${c.name} · ${fmtNum(c.duration, 2)}s`])], 'Animation clip')]));
+      if (Ls.some(l => l.clip)) {
+        const loop = h('input', { type: 'checkbox', checked: L.clipLoop !== false });
+        loop.onchange = () => { for (const l of Ls) l.clipLoop = loop.checked; commit('Loop the animation'); View.request(); };
+        anim.push(this.prow('Speed', [this.fieldNum(Ls, 'clipSpeed', 100, 'Animation speed', { min: -1000, max: 1000, dec: 0 }), h('span', { class: 'unit' }, '%')]),
+          row('clipOffset'), this.prow('Loop', [h('label', { class: 'chkl' }, loop, 'Repeat when it ends')]));
+      }
+    }
     return this.section('3D model', 'model', [
-      h('div', { class: 'unit', style: 'padding:2px 0 6px;line-height:1.45' }, info ? `${a.name} · ${info.triangles.toLocaleString('en-US')} triangles · ${info.textures} texture${info.textures === 1 ? '' : 's'}` : 'The model could not be read'),
+      h('div', { class: 'unit', style: 'padding:2px 0 6px;line-height:1.45' }, info ? `${a.name} · ${info.triangles.toLocaleString('en-US')} triangles · ${info.textures} texture${info.textures === 1 ? '' : 's'}${clips.length ? ` · ${clips.length} animation${clips.length === 1 ? '' : 's'}` : ''}` : 'The model could not be read'),
       info?.missing.length ? h('div', { class: 'unit', style: 'padding:0 0 6px;line-height:1.45;color:#f2b234' }, `Missing: ${info.missing.join(', ')} (pick them together with the model)`) : null,
-      row('modelSize'), row('fov'), this.prow('Materials', [looks]),
+      this.prow('Facing', [facing]),
+      h('div', { style: 'display:flex;gap:6px;flex-wrap:wrap;padding:2px 0 6px 40px' }, handles, Ls.length === 1 ? face : null),
+      row('modelSize'), row('fov'),
+      sub('Look'), this.prow('Materials', [looks]),
       Ls.some(l => l.look === 'clay') ? row('clayColor') : null,
-      this.prow('Flat shading', [flat]),
-      row('lightYaw'), row('lightPitch'), row('light'), row('ambient'), row('lightColor'),
-      Ls.length === 1 ? h('div', { style: 'display:flex;gap:6px;padding-top:6px' }, face, rep) : null,
+      Ls.some(l => l.look === 'clay') ? row('clayShine') : null,
+      Ls.some(l => l.look === 'clay') ? row('clayMetal') : null,
+      Ls.some(l => l.look === 'toon') ? this.prow('Toon steps', [this.fieldNum(Ls, 'toonSteps', 3, 'Toon steps', { min: 2, max: 8, int: true, dec: 0 })]) : null,
+      this.prow('Flat shading', [flat]), row('modelWire'), row('modelShadow'),
+      sub('Light'), row('lightYaw'), row('lightPitch'), row('light'), row('rimLight'), row('ambient'), row('reflect'), row('exposure'), row('lightColor'),
+      ...anim,
+      Ls.length === 1 ? h('div', { style: 'display:flex;gap:6px;padding-top:6px' }, rep) : null,
     ]);
   },
   secStroke(Ls) {

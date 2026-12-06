@@ -53,7 +53,8 @@ export const KIND_PROPS: Record<string, string[]> = {
   rect: ['size', 'radius', 'cornerR'], ellipse: ['size', 'arcStart', 'arcEnd'], polygon: ['points', 'outer', 'roundness', 'cornerR'], star: ['points', 'outer', 'inner', 'roundness', 'iroundness', 'cornerR'],
   burst: ['rays', 'inner', 'outer', 'rayWidth'], spiral: ['turns', 'inner', 'outer'],
   wave: ['width', 'amplitude', 'wavelength', 'phase', 'depth'], path: ['path'], text: ['fontSize', 'tracking'], image: [], null: [],
-  model: ['rotX', 'rotY', 'modelSize', 'fov', 'lightYaw', 'lightPitch', 'light', 'ambient', 'lightColor', 'clayColor'],
+  model: ['rotX', 'rotY', 'modelSize', 'fov', 'lightYaw', 'lightPitch', 'light', 'ambient', 'lightColor', 'clayColor',
+    'rimLight', 'reflect', 'exposure', 'modelShadow', 'modelWire', 'clayShine', 'clayMetal', 'clipOffset'],
 };
 /* 3D model layers: Rotation X / Y turn the model itself (any number of turns); Rotation is the layer's Z. */
 Object.assign(PD, {
@@ -67,6 +68,14 @@ Object.assign(PD, {
   ambient: { label: 'Ambient', type: 'num', def: 100, min: 0, max: 400, unit: '%', tip: 'Soft light from all around' },
   lightColor: { label: 'Light color', type: 'color', def: [255, 255, 255, 1] },
   clayColor: { label: 'Clay color', type: 'color', def: [216, 216, 216, 1] },
+  rimLight: { label: 'Back light', type: 'num', def: 0, min: 0, max: 400, unit: '%', tip: 'A second light from behind, opposite the main one: an outline of light around the model' },
+  reflect: { label: 'Reflections', type: 'num', def: 100, min: 0, max: 400, unit: '%', tip: 'How much shiny and metal parts reflect the soft studio around the model' },
+  exposure: { label: 'Exposure', type: 'num', def: 0, min: -5, max: 5, unit: 'EV', tip: 'Brightens or darkens the whole picture: +1 is twice as bright' },
+  modelShadow: { label: 'Self shadows', type: 'num', def: 0, int: true, toggle: true, tip: 'The model shades itself from the main light' },
+  modelWire: { label: 'Wireframe', type: 'num', def: 0, int: true, toggle: true, tip: 'Draw the model as the lines of its triangles' },
+  clayShine: { label: 'Clay shine', type: 'num', def: 25, min: 0, max: 100, unit: '%' },
+  clayMetal: { label: 'Clay metal', type: 'num', def: 0, min: 0, max: 100, unit: '%' },
+  clipOffset: { label: 'Clip offset', type: 'num', def: 0, unit: 's', tip: 'Where in its animation the model is: keyframe it to scrub, hold or reverse the animation' },
 });
 /* Image layers: crop (each side, % of the picture) and VectorForge's picture adjustments, all animatable. */
 export const IMAGE_CROP = ['imgCropL', 'imgCropT', 'imgCropR', 'imgCropB'];

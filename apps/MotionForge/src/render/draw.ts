@@ -27,7 +27,7 @@ export function drawLayerContent(ctx, L, ev, t, extra?: any, opMul = 1, raw = fa
   if (!raw && warpOn(L, ev) && (L.type === 'text' || L.type === 'image' || L.type === 'model')) { ctx.globalAlpha *= op; drawWarpedRaster(ctx, L, ev, t); ctx.restore(); return; }
   if (L.type === 'particles') { ctx.globalAlpha *= op; drawParticles(ctx, L, ev, t - (L.shift || 0)); ctx.restore(); return; }
   ctx.globalAlpha *= op;
-  if (L.type === 'model') { drawModel(ctx, L, ev); ctx.restore(); return; }
+  if (L.type === 'model') { drawModel(ctx, L, ev, t); ctx.restore(); return; }
   if (L.type === 'image') { drawImageLayer(ctx, L, ev); ctx.restore(); return; }
   if (L.type === 'text') {
     const tl = textLayout(L, ev), b = { x: tl.x, y: tl.y, w: tl.W, h: tl.H };
@@ -47,13 +47,19 @@ export function drawLayerContent(ctx, L, ev, t, extra?: any, opMul = 1, raw = fa
   ctx.restore();
 }
 /** A 3D model layer: rendered at the size it will show on this canvas, then placed like a picture. */
-function drawModel(ctx, L, ev) {
+function drawModel(ctx, L, ev, t) {
   const s = Math.max(1, ev.modelSize), m = ctx.getTransform();
   const px = s * Math.max(Math.hypot(m.a, m.b), Math.hypot(m.c, m.d));
   const model = Assets[L.asset]?.model;
-  const pic = model && renderModel(model.object, Math.ceil(px), { ...ev, look: L.look || 'original', flat: !!L.flat });
+  const pic = model && renderModel(model.object, Math.ceil(px), { ...ev, look: L.look || 'original', flat: !!L.flat, wire: ev.modelWire, shadow: ev.modelShadow, toonSteps: L.toonSteps ?? 3, clip: modelClip(L, model, ev, t) });
   if (pic) { ctx.drawImage(pic, -s / 2, -s / 2, s, s); return; }
   ctx.fillStyle = 'rgba(128,128,128,.4)'; ctx.fillRect(-s / 2, -s / 2, s, s);
+}
+/** The animation clip a model layer plays and where in it the layer is at time t (from its in point). */
+export function modelClip(L, model, ev, t) {
+  const clip = L.clip ? model.clips?.find(c => c.name === L.clip) : null;
+  if (!clip) return null;
+  return { clip, time: (t - (L.in ?? 0)) * ((L.clipSpeed ?? 100) / 100) + (ev.clipOffset || 0), loop: L.clipLoop !== false };
 }
 /** Every fill and stroke of a text layer, as a function that paints one run of letters. */
 function textPaints(ctx, L, ev, b) {
