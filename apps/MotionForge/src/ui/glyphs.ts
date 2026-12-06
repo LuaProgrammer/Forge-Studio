@@ -455,6 +455,8 @@ export const ICONS = {
   mfFit: P_(rr(6.5, 6.5, 11, 11, 1.5), SOFT) + P_('M2.5 2.5h6.5v2.4H4.9V9H2.5ZM15 2.5h6.5V9h-2.4V4.9H15ZM2.5 15h2.4v4.1H9v2.4H2.5ZM19.1 15h2.4v6.5H15v-2.4h4.1Z'),
   // Film strip: solid sprocket rails, soft frame.
   mfFilm: P_(rr(2.5, 4, 19, 16, 2) + rr(7.5, 6, 9, 12, 0.5), SOFT + EO) + P_([6, 10.8, 15.6].map((y) => rr(3.8, y, 2.4, 2.4, 0.5) + rr(17.8, y, 2.4, 2.4, 0.5)).join('')),
+  // Frame strip: a row of frames (solid) on a soft rail, with the range bar and its two end handles below.
+  mfFrameStrip: P_(rr(2, 4.5, 20, 10, 1.6), SOFT) + P_([4, 9.7, 15.4].map((x) => rr(x, 6.5, 4.6, 6, 0.8)).join('')) + P_(rr(2, 17.4, 20, 2.2, 1.1), SOFT) + P_(rr(5, 15.8, 2.6, 5.4, 0.9) + rr(16.4, 15.8, 2.6, 5.4, 0.9)),
   // Perspective warp: a plane in perspective with its four corners.
   mfPerspective: P_('M7 6.5h10l3 11H4Z', SOFT) + P_(rr(5, 4.5, 4, 4, 0.8) + rr(15, 4.5, 4, 4, 0.8) + rr(2, 15.5, 4, 4, 0.8) + rr(18, 15.5, 4, 4, 0.8)),
   // 3D model: a cube, its lid and one side solid.

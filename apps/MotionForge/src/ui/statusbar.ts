@@ -5,11 +5,11 @@ import { contextMenu, type CtxItem } from './ctxmenu';
 
 /** What can be shown, in bar order; each element in the bar carries its key in data-sb. */
 export const STATUS_ITEMS: [string, string][] = [
-  ['zoom', 'Zoom'], ['transparent', 'Transparent background'], ['grid', 'Grid'], ['snap', 'Snapping'], ['rulers', 'Rulers & guides'], ['onion', 'Onion skin'],
+  ['zoom', 'Zoom'], ['transparent', 'Transparent background'], ['grid', 'Grid'], ['snap', 'Snapping'], ['rulers', 'Rulers & guides'], ['onion', 'Onion skin'], ['cells', 'Cell numbers (Sheet)'], ['sheetbg', 'Sheet background (Sheet)'],
   ['doc', 'Composition info'], ['pos', 'Pointer position'], ['hint', 'Tool hints'],
 ];
 /** Where the second group (read-outs, not switches) starts. */
-const READOUTS = 6;
+const READOUTS = 8;
 
 const off = () => new Set<string>((Prefs.statusOff as string[] | undefined) || []);
 

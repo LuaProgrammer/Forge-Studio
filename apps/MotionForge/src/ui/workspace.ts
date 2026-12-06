@@ -1035,7 +1035,7 @@ export class PanelHost {
 }
 
 /** Bumped when the panel set changes; layouts saved for an older set fall back to the built-ins. */
-const LAYOUT_VERSION = 1;
+const LAYOUT_VERSION = 2;
 export function workspacePrefs(): WorkspacePrefs {
   const w = PREFS.workspace && (PREFS.workspace as { v?: number }).v === LAYOUT_VERSION ? PREFS.workspace : null;
   return w ? { current: w.current ?? '', layouts: { ...(w.layouts ?? {}) } } : { current: '', layouts: {} };

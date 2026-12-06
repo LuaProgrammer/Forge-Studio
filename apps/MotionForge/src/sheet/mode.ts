@@ -6,6 +6,7 @@ import { S } from '../state/app-state';
 import { panels } from '../app/panels';
 import { Timeline } from '../ui/timeline/timeline';
 import { closeToolbox } from '../ui/toolbox';
+import { FrameStrip } from '../ui/sheet-strip';
 import { UI } from '../ui/ui';
 import { View } from '../view/viewport';
 
@@ -17,5 +18,6 @@ export function setMode(m) {
   panels.switchWorkspace(m);
   $('#tabhint').textContent = m === 'sheet' ? 'Build the sprite sheet from your animation, then export' : '';
   if (m === 'sheet') { Sheet.resize(); Sheet.panel(); } else { View.resize(); Timeline.resize(); }
-  UI.status(); ControlBar.rebuild();
+  UI.status(); UI.statusChips(); ControlBar.rebuild();
+  if (m === 'sheet') FrameStrip.build();
 }

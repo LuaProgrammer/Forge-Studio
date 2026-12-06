@@ -5,6 +5,7 @@ import { Play } from '../anim/playback';
 import { KeyMap, Keys, typing } from './keymap';
 import { Docs } from '../core/documents';
 import { $ } from '../core/util';
+import { Sheet } from '../sheet/sheet';
 import { S, selLayer } from '../state/app-state';
 import { Prefs } from '../state/prefs';
 import { NodeBar } from '../tools/node-bar';
@@ -27,6 +28,7 @@ addEventListener('keydown', e => {
   if (Docs.home) { KeyMap.run(e); return; }
   const k = e.key, mod = e.ctrlKey || e.metaKey, nodeL = S.tool === 'node' ? Nodes.layer() : null;
   if (k === ' ' && !mod) { e.preventDefault(); if (!Keys.space) { Keys.space = true; Keys.spaceUsed = false; } return; }
+  if (S.mode === 'sheet' && k === 'Escape' && Sheet.sel.size) { e.preventDefault(); Sheet.selAction('clear'); return; }
   if (S.mode === 'animate') {
     // context keys that always behave the same
     if (Builder.st && Builder.key(e)) { e.preventDefault(); return; }

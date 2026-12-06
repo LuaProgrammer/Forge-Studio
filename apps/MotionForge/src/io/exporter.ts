@@ -4,6 +4,7 @@ import { canvasBlob, h, safeName } from '../core/util';
 import { KINDS, canPickFolders, pickFolder, saveFile, type FileKind, type Folder } from './files';
 import { blobBytes, makeZip } from '../engine/zip';
 import { renderFrameCanvas } from '../render/draw';
+import { holdOf, luaClips } from '../sheet/frame-plan';
 import { Sheet } from '../sheet/sheet';
 import { S, fr, frames } from '../state/app-state';
 import { Dialog, frow, type DialogButton } from '../ui/components/dialog';
@@ -21,14 +22,17 @@ export const Exporter = {
   },
   seqSize() { const s = Sheet.cfg(), p = Sheet.layout(); return [p.fw, p.fh, s]; },
   async sequence(kind) {
-    const list = Sheet.srcFrames(); if (!list.length) return toast('No frames to export');
+    const frameList = Sheet.srcFrames(); if (!frameList.length) return toast('No frames to export');
+    // A held frame is written once per tick, so the sequence lasts as long as the animation does.
+    const cfg = Sheet.cfg(), list = frameList.flatMap((f) => Array<number>(holdOf(cfg, f)).fill(f));
     const [fw, fh] = this.seqSize(), base = safeName(P.name), pad = Math.max(4, String(list.length).length);
     let dir: Folder | null = null;
     if (kind === 'folder') { dir = await pickFolder('Save the PNG sequence into'); if (!dir) return; }
-    const pr = this.progress('Exporting PNG sequence'), files: any[] = [];
+    const pr = this.progress('Exporting PNG sequence'), files: any[] = [], blobs = new Map<number, Blob>();
     try {
       for (let i = 0; i < list.length; i++) {
-        const c = Sheet.frameImage(list[i], fw, fh), b = await canvasBlob(c) as Blob, name = `${base}_${String(i + 1).padStart(pad, '0')}.png`;
+        let b = blobs.get(list[i]); if (!b) { b = await canvasBlob(Sheet.frameImage(list[i], fw, fh)) as Blob; blobs.set(list[i], b); if (blobs.size > 8) blobs.delete(blobs.keys().next().value as number); }
+        const name = `${base}_${String(i + 1).padStart(pad, '0')}.png`;
         if (dir) await dir.write(name, b);
         else files.push({ name, data: await blobBytes(b) });
         pr.set(i + 1, list.length, `Frame ${i + 1} of ${list.length}`);
@@ -70,6 +74,16 @@ emitter.FlipbookStartRandom = false
 `;
     }
     const sheets = p.sheets.map((_, i) => `\t\t"rbxassetid://0", -- ${p.sheets.length > 1 ? `${base}_sheet${i + 1}.png` : `${base}_sheet_${p.W}x${p.H}.png`}`).join('\n');
+    // Cells held longer than one tick (0-based cell = ticks), and the named clips with their 0-based first / last cell.
+    const holds = p.frames.map((f, i) => [i, holdOf(s, f)] as const).filter(([, k]) => k > 1).map(([i, k]) => `[${i}] = ${k}`);
+    const { lines: clipLines, names } = luaClips(s.clips, p.frames);
+    const first = names.includes('idle') ? 'idle' : names[0], hasHover = names.includes('hover'), hasClick = names.includes('click');
+    const back = first ? `play("${first}")` : 'play()';
+    const buttons = hasHover || hasClick ? `
+-- Hover and click clips need an ImageButton (any GuiButton).
+if label:IsA("GuiButton") then
+${hasHover ? `\tlabel.MouseEnter:Connect(function()\n\t\tplay("hover")\n\tend)\n\tlabel.MouseLeave:Connect(function()\n\t\t${back}\n\tend)\n` : ''}${hasClick ? `\tlabel.Activated:Connect(function()\n\t\tplay("click")\n\tend)\n` : ''}end
+` : '';
     return `-- ${P.name} — sprite sheet player (made with MotionForge)
 -- 1) Upload the sheet PNG${p.sheets.length > 1 ? 's' : ''} to Roblox and paste the asset id${p.sheets.length > 1 ? 's' : ''} below.
 -- 2) Put this LocalScript inside an ImageLabel (or ImageButton).
@@ -87,6 +101,10 @@ ${sheets}
 \tframeCount = ${n},
 \tfps = ${fps},
 \tloop = true,
+\t-- Cells that last more than one tick: [cell] = ticks. Cells are 0-based.
+\tholds = {${holds.length ? ' ' + holds.join(', ') + ' ' : ''}},
+\t-- Named clips: first / last are 0-based cells (the comment gives the frame numbers on the sheet).
+\tclips = {${clipLines.length ? '\n' + clipLines.join('\n') + '\n\t' : ''}},
 }
 
 local label = script.Parent
@@ -103,20 +121,52 @@ local function showFrame(i: number) -- i is 0-based
 \tlabel.ImageRectOffset = Vector2.new(col * SHEET.cellSize.X, row * SHEET.cellSize.Y) + SHEET.padding
 end
 
--- Option A: play as a looping animation
+-- Option A: play the whole sheet, or a named clip, with play("name")
+local ticks: { number } = {}
+local looping = true
+local after: string? = nil
 local elapsed = 0
-showFrame(0)
-RunService.RenderStepped:Connect(function(dt)
-\telapsed += dt
-\tlocal frame = math.floor(elapsed * SHEET.fps)
-\tif SHEET.loop then
-\t\tframe %= SHEET.frameCount
-\telse
-\t\tframe = math.min(frame, SHEET.frameCount - 1)
+
+local function play(name: string?)
+\tlocal clip = name and SHEET.clips[name]
+\tif name and not clip then
+\t\twarn("No clip called " .. name)
+\t\treturn
 \tend
-\tshowFrame(frame)
+\tlocal firstCell = clip and clip.first or 0
+\tlocal lastCell = clip and clip.last or SHEET.frameCount - 1
+\tticks = {}
+\tfor cell = firstCell, lastCell do
+\t\tfor _ = 1, SHEET.holds[cell] or 1 do
+\t\t\ttable.insert(ticks, cell)
+\t\tend
+\tend
+\tlooping = if clip then clip.loop else SHEET.loop
+\tafter = clip and clip.after
+\telapsed = 0
+\tshowFrame(ticks[1])
+end
+
+RunService.RenderStepped:Connect(function(dt)
+\tif #ticks == 0 then
+\t\treturn
+\tend
+\telapsed += dt
+\tlocal tick = math.floor(elapsed * SHEET.fps)
+\tif looping then
+\t\ttick %= #ticks
+\telseif tick >= #ticks then
+\t\tif after then
+\t\t\tplay(after)
+\t\t\treturn
+\t\tend
+\t\ttick = #ticks - 1
+\tend
+\tshowFrame(ticks[tick + 1])
 end)
 
+${back}
+${buttons}
 -- Option B: drive it from progress (loading bars, cooldowns, health…)
 -- Remove the RenderStepped block above and call setProgress(0..1) instead.
 local function setProgress(p: number)
