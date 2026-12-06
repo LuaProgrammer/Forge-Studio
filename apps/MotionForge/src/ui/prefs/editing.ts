@@ -4,6 +4,7 @@ import { Prefs, setPrefs } from '../../state/prefs';
 import { View } from '../../view/viewport';
 import { dd } from '../components/dropdown-field';
 import { keyframeRows } from './keyframes';
+import { COLOR_FORMATS, PICKER_MENU, PICKER_SHAPES } from '../components/color-picker';
 import { check, heading, row, sliderRow } from './rows';
 
 export function editingPane(): HTMLElement[] {
@@ -18,6 +19,9 @@ export function editingPane(): HTMLElement[] {
     sliderRow('Grid size', 1, 128, 1, () => Prefs.gridSize, (v) => { setPrefs({ gridSize: Math.max(1, v) }); View.request(); }, { suffix: ' px', def: 16, hardMax: 512 }),
     check('Gradients bend with perspective warp / envelope', () => Prefs.warpGradients !== false, (v) => { setPrefs({ warpGradients: v }); View.request(); }),
     ...keyframeRows(),
+    heading('Colors'),
+    row('Color picker', dd(PICKER_SHAPES, Prefs.colorPicker, (v) => setPrefs({ colorPicker: v }), { title: 'The shape of the color pop-up\'s picker (it can also be changed from the picker\'s own menu)' })),
+    row('Color format', dd(COLOR_FORMATS, Prefs.colorFormat, (v) => setPrefs({ colorFormat: v }), { title: 'How the picker\'s boxes write a color. ' + PICKER_MENU.filter((m) => m.shape !== 'square').map((m) => `${m.label}: ${m.formats.map((f) => f.toUpperCase()).join(', ')}`).join(' · ') + ' (other formats use the square).' })),
     heading('Help'),
     check('Show rich tip cards on tools and buttons', () => Prefs.richTips !== false, (v) => setPrefs({ richTips: v })),
   ];

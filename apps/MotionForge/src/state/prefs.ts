@@ -22,6 +22,8 @@ const DEFAULTS = {
   nudge: 2, wheel: 'scroll' as 'scroll' | 'zoom',
   /** How keyframes look (ui/timeline/key-look.ts); null: white with a black outline. */
   keyLook: null as null | Partial<import('../ui/timeline/key-look').KeyLook>,
+  /** The color pop-up's picker shape and the format its boxes show (components/color-picker.ts): the HSV square. */
+  colorPicker: 'square', colorFormat: 'hsv',
   dockW: 300, tlH: 250, defaultEase: 'smooth', checker: [58, 58, 58, 1], snap: true, snapNodes: true, snapGrid: true, grid: false, gridSize: 16, lockComp: true,
 };
 export type Prefs = typeof DEFAULTS & Record<string, any>;
