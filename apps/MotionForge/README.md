@@ -11,8 +11,6 @@ Lua export.
 
 * **`MotionForge.exe`** (Windows 10/11): the whole app in a native window (Neutralinojs + Microsoft WebView2). Nothing to
   install. The app is served from `http://127.0.0.1:37431`, so autosave and settings persist between runs.
-* **`MotionForge.html`**: one file that opens from disk. It has no desktop features (screen color picker, `.mfproj`
-  file association).
 * The PWA itself is in `dist/` after `npm run build`; host it over HTTPS to install it.
 
 The version and build time are in Help › About.
@@ -27,7 +25,6 @@ npm test               # unit tests
 npm run wasm:test      # Rust engine tests
 npm run preview        # then, in a second terminal:
 npm run smoke          # end-to-end check in headless Chrome (CHROME=/path/to/chrome)
-npm run build:single   # MotionForge.html
 npm run exe            # MotionForge.exe (builds the web app first; downloads the Neutralino binaries into bin/ once)
 npm run icons          # PNG and ICO icons from the SVGs in brand/
 ```
@@ -37,8 +34,8 @@ npm run icons          # PNG and ICO icons from the SVGs in brand/
 1. `node scripts/bump.mjs` (or `minor` / `major` / `x.y.z`).
 2. `npm run typecheck` and `npm test`.
 3. If `wasm-engine/` or `native/` changed: `npm run wasm` / `npm run native`.
-4. `npm run build:single` and `npm run exe`.
-5. Commit the sources together with `MotionForge.html` and `MotionForge.exe`, and push `main`.
+4. `npm run exe`.
+5. Commit the sources together with `MotionForge.exe`, and push `main`.
 
 `MotionForge.exe` has the app built into it: source changes don't reach it until it is rebuilt.
 
@@ -59,7 +56,7 @@ npm run icons          # PNG and ICO icons from the SVGs in brand/
 | `wasm-engine/` | Rust: spell checking, path booleans for the shape builder, ZIP writing. |
 | `native/` | Rust: `mf-native.exe`, the screen color picker and `.mfproj` file association. |
 
-`MotionForge.html` and `MotionForge.exe` in the root are the built app. `index.html` is only the developer entry.
+`MotionForge.exe` in the root is the built desktop app (the PWA is `dist/`). `index.html` is only the developer entry.
 
 ## Home, projects and saving
 

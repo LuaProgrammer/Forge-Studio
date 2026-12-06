@@ -1,5 +1,5 @@
 // The app's own files: the tabs to bring back, saved projects and copies of recent files. They live in the private
-// file system (OPFS, as in VectorForge), or in localStorage where there is none (MotionForge.html opened from disk).
+// file system (OPFS, as in VectorForge), or in localStorage where there is none (a browser without it).
 
 export interface StoredFile { name: string; size: number; modified: number }
 
