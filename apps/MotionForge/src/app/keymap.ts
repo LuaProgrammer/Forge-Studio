@@ -6,6 +6,7 @@ import { selectStep } from '../core/layer-ops';
 import { P } from '../core/model/project';
 import { SHAPE_KINDS } from '../core/model/schema';
 import { MODK } from '../core/util';
+import { Sheet } from '../sheet/sheet';
 import { S } from '../state/app-state';
 import { nudge } from './edit-actions';
 import { TOOLS, activateTool, currentTool, pickShapeKind } from '../tools/tool-list';
@@ -13,6 +14,7 @@ import { Prefs, savePrefs } from '../state/prefs';
 import { toast } from '../ui/components/toast';
 import { sig } from '../ui/properties/state';
 import { cycleTheme } from '../ui/theme';
+import { Timeline } from '../ui/timeline/timeline';
 import { UI } from '../ui/ui';
 
 
@@ -20,11 +22,12 @@ import { UI } from '../ui/ui';
 export const Keys = { space: false, spaceUsed: false, alt: false };
 export function typing(e) { const t = e.target; return t && (t.tagName === 'INPUT' && !['checkbox', 'range', 'color'].includes(t.type) || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable); }
 export const EXTRA_ACTIONS: Record<string, { label: string; group: string; run: () => void }> = {
-  'play.toggle': { label: 'Play / pause', group: 'Playback', run: () => Play.toggle() },
-  'frame.prev': { label: 'Previous frame', group: 'Playback', run: () => stepFrame(-1) }, 'frame.next': { label: 'Next frame', group: 'Playback', run: () => stepFrame(1) },
-  'frame.prev10': { label: 'Back 10 frames', group: 'Playback', run: () => stepFrame(-10) }, 'frame.next10': { label: 'Forward 10 frames', group: 'Playback', run: () => stepFrame(10) },
+  'play.toggle': { label: 'Play / pause', group: 'Playback', run: () => (S.mode === 'sheet' ? Sheet.togglePlay() : Play.toggle()) },
+  'play.loop': { label: 'Loop playback', group: 'Playback', run: () => { if (S.mode === 'sheet') Sheet.toggleLoop(); else { S.loop = !S.loop; Timeline.bar(); } } },
+  'frame.prev': { label: 'Previous frame', group: 'Playback', run: () => (S.mode === 'sheet' ? Sheet.stepBy(-1) : stepFrame(-1)) }, 'frame.next': { label: 'Next frame', group: 'Playback', run: () => (S.mode === 'sheet' ? Sheet.stepBy(1) : stepFrame(1)) },
+  'frame.prev10': { label: 'Back 10 frames', group: 'Playback', run: () => (S.mode === 'sheet' ? Sheet.stepBy(-10) : stepFrame(-10)) }, 'frame.next10': { label: 'Forward 10 frames', group: 'Playback', run: () => (S.mode === 'sheet' ? Sheet.stepBy(10) : stepFrame(10)) },
   'key.prev': { label: 'Previous keyframe', group: 'Playback', run: () => jumpKey(-1) }, 'key.next': { label: 'Next keyframe', group: 'Playback', run: () => jumpKey(1) },
-  'time.start': { label: 'First frame', group: 'Playback', run: () => setTime(0) }, 'time.end': { label: 'Last frame', group: 'Playback', run: () => setTime(P.duration) },
+  'time.start': { label: 'First frame', group: 'Playback', run: () => (S.mode === 'sheet' ? Sheet.goEdge(false) : setTime(0)) }, 'time.end': { label: 'Last frame', group: 'Playback', run: () => (S.mode === 'sheet' ? Sheet.goEdge(true) : setTime(P.duration)) },
   'layer.selectNext': { label: 'Select next layer', group: 'Layer', run: () => selectStep(1) }, 'layer.selectPrev': { label: 'Select previous layer', group: 'Layer', run: () => selectStep(-1) },
   'shape.cycle': { label: 'Next shape type', group: 'Tools', run: () => { const ks = Object.keys(SHAPE_KINDS); pickShapeKind(ks[(ks.indexOf(S.shapeKind) + 1) % ks.length]); } },
   'theme.darker': { label: 'Darker theme', group: 'View', run: () => cycleTheme(-1) }, 'theme.lighter': { label: 'Lighter theme', group: 'View', run: () => cycleTheme(1) },
@@ -40,7 +43,7 @@ for (const t of TOOLS) EXTRA_ACTIONS['tool.' + t.id] = { label: t.id === 'shape'
 // The defaults follow VectorForge (its Inkscape scheme) wherever it has the same command; the timeline keeps After
 // Effects' keys ([ ], Home / End, F9). Any of them can be changed in Preferences › Keyboard.
 export const DEFAULT_KEYS: Record<string, string[]> = {
-  'play.toggle': ['Space'], 'frame.prev': [','], 'frame.next': ['.'], 'frame.prev10': ['<'], 'frame.next10': ['>'], 'key.prev': ['Ctrl+,'], 'key.next': ['Ctrl+.'], 'time.start': ['Home'], 'time.end': ['End'],
+  'play.toggle': ['Space'], 'play.loop': ['Ctrl+L'], 'frame.prev': [','], 'frame.next': ['.'], 'frame.prev10': ['<'], 'frame.next10': ['>'], 'key.prev': ['Ctrl+,'], 'key.next': ['Ctrl+.'], 'time.start': ['Home'], 'time.end': ['End'],
   'shape.cycle': ['Shift+U'], 'theme.darker': ['Shift+F1'], 'theme.lighter': ['Shift+F2'], 'view.mode': ['Ctrl+Alt+M'], 'anim.smooth': ['F9'], 'anim.rec': ['K'], 'help.keys': ['Shift+?'],
   'file.new': ['Ctrl+N'], 'file.open': ['Ctrl+O'], 'file.save': ['Ctrl+S'], 'file.saveAs': ['Ctrl+Shift+S'], 'file.saveCopy': ['Ctrl+Alt+Shift+S'], 'file.close': ['Ctrl+W'], 'window.nextDoc': ['Ctrl+Tab'], 'window.prevDoc': ['Ctrl+Shift+Tab'], 'file.import': ['Ctrl+I'], 'file.seq': ['Ctrl+Shift+E', 'Ctrl+E'], 'file.sheet': ['Ctrl+Alt+S'],
   'edit.undo': ['Ctrl+Z'], 'edit.redo': ['Ctrl+Shift+Z', 'Ctrl+Y'], 'edit.cut': ['Ctrl+X'], 'edit.copy': ['Ctrl+C'], 'edit.paste': ['Ctrl+V'], 'edit.delete': ['Delete', 'Backspace'], 'edit.allkeys': ['Ctrl+Alt+A'], 'edit.prefs': ['Ctrl+Shift+P'],

@@ -101,7 +101,7 @@ pre.code{background:var(--input);border:1px solid var(--border);border-radius:3p
 .fs-cell.skip::after { content: ''; position: absolute; inset: 0 0 14px 0; background: linear-gradient(to top right, transparent calc(50% - 1px), var(--rec) 50%, transparent calc(50% + 1px)); pointer-events: none; }
 .fs-tag { position: absolute; top: 2px; font: 600 9px/12px system-ui; padding: 0 3px; border-radius: 2px; background: rgba(0,0,0,.7); pointer-events: none; }
 .fs-tag.hold { right: 2px; color: #ffb02e; }
-.fs-tag.warn { left: 2px; color: #ffb02e; }
+.fs-tag.warn { left: 3px; top: 3px; width: 7px; height: 7px; padding: 0; border-radius: 50%; background: #ffb02e; }
 .fs-lane { position: absolute; left: 0; right: 0; height: 16px; pointer-events: none; }
 .fs-clip { position: absolute; top: 0; height: 15px; border-radius: 3px; color: #fff; font: 600 10px/15px system-ui; padding: 0 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; box-sizing: border-box; }
 .fs-dim { position: absolute; top: 0; background: rgba(0,0,0,.45); pointer-events: none; z-index: 1; }

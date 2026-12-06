@@ -6,10 +6,15 @@ import { clamp, cx, h } from '../core/util';
 import { clipHue, holdOf } from '../sheet/frame-plan';
 import { Sheet } from '../sheet/sheet';
 import { S, frames } from '../state/app-state';
+import { KeyMap } from '../app/keymap';
 import { icon } from './icons';
+
+const tip = (label: string, id: string) => { const k = KeyMap.label(id); return k ? `${label} (${k})` : label; };
 
 const GAP = 2;
 let playBtn: HTMLElement | null = null;
+let loopBtn: HTMLElement | null = null;
+let wired = false;
 let thumbJob = 0;
 let built = '';
 let obs: ResizeObserver | null = null;
@@ -31,10 +36,13 @@ export const FrameStrip = {
     host.innerHTML = '';
     if (!obs) { obs = new ResizeObserver(() => { if (S.mode === 'sheet' && built && this.key() !== built) this.build(); }); obs.observe(host); }
     if (!list.length) { host.append(h('div', { class: 'pane-note' }, s.source === 'seq' ? 'Add images to see their frames here.' : 'No frames.')); return; }
-    const btn = (ic: string, tip: string, fn: () => void) => h('button', { class: 'ibtn sm', title: tip, html: icon(ic, 14), onclick: fn });
-    playBtn = btn(Sheet.pv?.playing ? 'pause' : 'play', 'Play / pause the preview', () => Sheet.togglePlay());
+    // The same buttons as the timeline's bar (div.ibtn: they light up under the pointer, and Loop shows when it is on).
+    const btn = (ic: string, title: string, fn: () => void, on = false) => h('div', { class: 'ibtn' + (on ? ' on' : ''), title, html: icon(ic, 15), onclick: fn });
+    playBtn = btn(Sheet.pv?.playing ? 'pause' : 'play', tip('Play / pause', 'play.toggle'), () => Sheet.togglePlay());
+    loopBtn = btn('loop', tip('Loop playback', 'play.loop') + (Sheet.pvClip() ? ' — changes the loop setting of the clip being played' : ''), () => Sheet.toggleLoop(), Sheet.previewMode() !== 'once');
+    if (!wired) { wired = true; Sheet.onPlay.add(() => this.syncButtons()); }
     const read = h('span', { class: 'fs-read unit' });
-    const bar = h('div', { class: 'fs-bar' }, btn('mfFirst', 'First frame', () => Sheet.goEdge(false)), btn('mfPrev', 'Previous frame', () => Sheet.stepCell(-1)), playBtn, btn('mfNext', 'Next frame', () => Sheet.stepCell(1)), btn('mfLast', 'Last frame', () => Sheet.goEdge(true)), read,
+    const bar = h('div', { class: 'fs-bar' }, btn('first', tip('First frame', 'time.start'), () => Sheet.goEdge(false)), btn('prev', tip('Previous frame', 'frame.prev'), () => Sheet.stepCell(-1)), playBtn, btn('next', tip('Next frame', 'frame.next'), () => Sheet.stepCell(1)), btn('last', tip('Last frame', 'time.end'), () => Sheet.goEdge(true)), loopBtn, read,
       h('span', { class: 'fs-hint unit' }, 'Drag the handles to set the range · Ctrl+click a frame to skip it · Shift+drag cells on the sheet to hold or export only some'));
     const track = h('div', { class: 'fs-track', style: `width:${list.length * cw + 8}px;height:${th + 46}px` });
     const scroll = h('div', { class: 'fs-scroll' }, track);
@@ -108,7 +116,13 @@ export const FrameStrip = {
     const host = hostEl(); if (!host || S.mode !== 'sheet' || !Sheet.plan) return;
     if (!force && built !== this.key()) { this.build(); return; }
     this.layoutOverlays();
-    if (playBtn) playBtn.innerHTML = icon(Sheet.pv?.playing ? 'pause' : 'play', 14);
+    this.syncButtons();
+  },
+
+  /** Play shows pause while playing; Loop is lit while the preview loops. */
+  syncButtons() {
+    if (playBtn) playBtn.innerHTML = icon(Sheet.pv?.playing ? 'pause' : 'play', 15);
+    if (loopBtn) loopBtn.classList.toggle('on', Sheet.previewMode() !== 'once');
   },
 
   layoutOverlays() {
@@ -122,7 +136,7 @@ export const FrameStrip = {
       cell.querySelectorAll('.fs-tag').forEach((t) => t.remove());
       if (out || plan.mode !== 'grid') return;
       const hd = holdOf(s, f); if (hd > 1) cell.append(h('div', { class: 'fs-tag hold', title: `Held for ${hd} ticks` }, '×' + hd));
-      const fl = analysis?.by.get(f); if (fl && !skipped) cell.append(h('div', { class: 'fs-tag warn', title: fl.kind === 'empty' ? 'Nothing is drawn in this frame' : `Same picture as frame ${fl.as}` }, fl.kind === 'empty' ? 'empty' : '= ' + fl.as));
+      const fl = analysis?.by.get(f); if (fl && !skipped) cell.append(h('div', { class: 'fs-tag warn', title: fl.kind === 'empty' ? 'Nothing is drawn in this frame' : `Same picture as frame ${fl.as}` }));
     });
     const a = s.source === 'seq' ? 0 : s.start, b = s.source === 'seq' ? N - 1 : s.end;
     dimL.style.cssText += `;left:0;width:${a * cw}px`; dimR.style.cssText += `;left:${(b + 1) * cw}px;width:${Math.max(0, (N - b - 1) * cw)}px`;

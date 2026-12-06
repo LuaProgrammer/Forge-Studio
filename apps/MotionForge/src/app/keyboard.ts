@@ -28,6 +28,7 @@ addEventListener('keydown', e => {
   if (Docs.home) { KeyMap.run(e); return; }
   const k = e.key, mod = e.ctrlKey || e.metaKey, nodeL = S.tool === 'node' ? Nodes.layer() : null;
   if (k === ' ' && !mod) { e.preventDefault(); if (!Keys.space) { Keys.space = true; Keys.spaceUsed = false; } return; }
+  if (S.mode === 'sheet' && !mod && (k === 'ArrowLeft' || k === 'ArrowRight')) { e.preventDefault(); Sheet.stepBy((k === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 10 : 1)); return; }
   if (S.mode === 'sheet' && k === 'Escape' && Sheet.sel.size) { e.preventDefault(); Sheet.selAction('clear'); return; }
   if (S.mode === 'animate') {
     // context keys that always behave the same
@@ -63,6 +64,6 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => {
   if (Keys.alt !== e.altKey) { Keys.alt = e.altKey; View.request(); }
   if (e.key === 'Alt' && !typing(e)) e.preventDefault();
-  if (e.key === ' ') { const used = Keys.spaceUsed; Keys.space = false; Keys.spaceUsed = false; if (!used && !Docs.home && !typing(e) && !$('#modal').classList.contains('on') && S.mode === 'animate' && KeyMap.get('play.toggle').includes('Space')) Play.toggle(); }
+  if (e.key === ' ') { const used = Keys.spaceUsed; Keys.space = false; Keys.spaceUsed = false; if (!used && !Docs.home && !typing(e) && !$('#modal').classList.contains('on') && KeyMap.get('play.toggle').includes('Space')) { if (S.mode === 'sheet') Sheet.togglePlay(); else Play.toggle(); } }
 });
 addEventListener('blur', () => { Keys.space = false; Keys.alt = false; });

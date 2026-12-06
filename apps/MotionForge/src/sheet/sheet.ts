@@ -219,7 +219,7 @@ export const Sheet = {
       const hd = p.mode === 'grid' ? holdOf(s, f) : 1;
       if (hd > 1 && r!.w > 30) { x.fillStyle = '#ffb02e'; x.textAlign = 'right'; x.fillText('×' + hd, r!.x + r!.w - 3, r!.y + 11); x.textAlign = 'left'; }
       const fl = an?.by.get(f);
-      if (fl) { x.strokeStyle = '#ffb02e'; x.setLineDash([3, 2]); x.strokeRect(r!.x + 1.5, r!.y + 1.5, r!.w - 3, r!.h - 3); x.setLineDash([]); if (r!.w > 40) { x.fillStyle = '#ffb02e'; x.fillText(fl.kind === 'empty' ? 'empty' : `= ${fl.as}`, r!.x + 3, r!.y + r!.h - 6); } }
+      if (fl) { x.strokeStyle = '#ffb02e'; x.setLineDash([3, 2]); x.strokeRect(r!.x + 1.5, r!.y + 1.5, r!.w - 3, r!.h - 3); x.setLineDash([]); }
     }
     for (const gi of this.sel) { const r = this.cellRect(gi); if (!vis(r)) continue; x.fillStyle = 'rgba(255,79,163,.22)'; x.fillRect(r!.x, r!.y, r!.w, r!.h); x.strokeStyle = '#ff4fa3'; x.lineWidth = 1; x.strokeRect(r!.x + .5, r!.y + .5, r!.w - 1, r!.h - 1); }
     const V = this.pv, p0 = this.plan; if (V && V.hl !== false && this.pvCell != null && p0.perSheet) { const r = this.cellRect(this.pvCell); if (r) { x.strokeStyle = '#ff4fa3'; x.lineWidth = 2; x.strokeRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2); x.lineWidth = 1; } }
@@ -411,6 +411,14 @@ export const Sheet = {
   previewMode() { const c = this.pvClip(), V = this.pv || {}; return c ? (c.loop ? 'loop' : 'once') : V.mode; },
   /** Step the preview to the previous (-1) or next (+1) cell. */
   stepCell(d: number) { const l = this.playList(); if (!l.length) return; const V = this.pv || {}, cur = l[clamp(Math.round(V.frame || 0), 0, l.length - 1)], cells = [...new Set(l)], at = cells.indexOf(cur); this.showFrame(cells[clamp(at + d, 0, cells.length - 1)]); },
+  /** Step by several cells (Shift+arrow: 10). */
+  stepBy(n: number) { const l = this.playList(); if (!l.length) return; const V = this.pv || {}, cells = [...new Set(l)], at = cells.indexOf(l[clamp(Math.round(V.frame || 0), 0, l.length - 1)]); this.showFrame(cells[clamp(at + n, 0, cells.length - 1)]); },
+  /** Loop on / off for what plays: the clip's own setting while a clip plays, otherwise Loop ↔ Play once. */
+  toggleLoop() {
+    const V = this.pv = this.pv || {}, c = this.pvClip();
+    if (c) { c.loop = !c.loop; commit('Clip loop'); } else V.mode = V.mode === 'once' ? 'loop' : 'once';
+    V.t0 = null; this.panel(); toast(this.previewMode() === 'once' ? 'Play once' : 'Loop playback');
+  },
   goEdge(last: boolean) { const l = this.playList(); if (l.length) this.showFrame(last ? l[l.length - 1] : l[0]); },
   showClipStart() { const l = this.playList(); if (l.length) { this.pvCell = l[0]; } this.draw(); },
   /** Show cell `i` in the preview, outline it on the sheet and move the playhead to it (this stops playback). */
