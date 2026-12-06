@@ -84,6 +84,14 @@ const patternColor = (p: any) => (p.type === 'solid' ? rgba2hex(p.color) : '#fff
 const newPicture = (id: string) => ({ type: 'image', asset: id, name: Assets[id]?.name || 'Picture', mode: 'fill', crop: { x: 0, y: 0, w: 1, h: 1 }, fx: {}, scale: 100 });
 
 /* ---------- small parts ---------- */
+/** Mark a box so a rebuilt body can give the focus back to its new copy. */
+const keyed = <T extends HTMLElement>(el: T, key: string) => { el.dataset.pe = key; return el; };
+/** The preset whose stops these are (same colors at the same places), if any. */
+function presetOf(stops: any[]) {
+  const same = (a: any[], b: any[]) => a.length === b.length && a.every((x, i) => Math.abs(x[0] - b[i][0]) < 0.005 && x[1].every((c: number, j: number) => Math.abs(c - b[i][1][j]) < (j === 3 ? 0.01 : 1.5)));
+  const s = [...stops].sort((a, b) => a[0] - b[0]);
+  return Object.keys(GRADIENT_PRESETS).find((k) => same(s, presetStops(k)));
+}
 const swatch = (c: number[], title: string, onPick: () => void) => { const s = h('div', { class: 'cswatch', title }, h('i', { style: `background:${css(c)}` })); s.onclick = onPick; return s; };
 const line = (...kids: any[]) => h('div', { style: 'display:flex;gap:6px;align-items:center;margin:4px 0;flex-wrap:wrap' }, kids.flat().filter(Boolean));
 const lab = (t: string) => h('span', { class: 'unit' }, t);
@@ -151,19 +159,22 @@ export function paintEditor(props: any, Ls: any[], name: string) {
   /* ---- Gradient ---- */
   const gradientBody = (v: any) => {
     const kind = gradKind(v);
-    const kinds = dd(GRADIENT_KINDS.map((k) => [k.id, k.name + (NATIVE[k.id] ? '' : '  ·  VectorForge')]), kind, (k) => { if (k === kind) return; stackLayer = 0; set(toGradKind(cur(), k, bounds())); }, { title: GRADIENT_KINDS.find((k) => k.id === kind)?.hint ?? 'Gradient type', style: 'flex:1 1 0;min-width:0' });
+    const kinds = keyed(dd(GRADIENT_KINDS.map((k) => [k.id, k.name + (NATIVE[k.id] ? '' : '  ·  VectorForge')]), kind, (k) => { if (k === kind) return; stackLayer = 0; set(toGradKind(cur(), k, bounds())); }, { title: GRADIENT_KINDS.find((k) => k.id === kind)?.hint ?? 'Gradient type', style: 'flex:1 1 0;min-width:0' }), 'kind');
     body.append(line(lab('Type'), kinds));
     if (v.type !== 'vf') nativeGradient(v); else specialGradient(v);
   };
-  const presets = (apply: (stops: any[]) => void) => dd([['', 'Gradient presets…'], ...Object.keys(GRADIENT_PRESETS).map((k) => [k, k])], '', (k) => { if (k) apply(presetStops(k)); }, { style: 'margin:2px 0 6px' });
+  // The box shows the preset the stops are now (or its prompt when they are no preset), so picking one, or stepping
+  // through them with the wheel or ↑ ↓, always shows where you are.
+  const presets = (stops: any[], apply: (stops: any[]) => void) => keyed(dd([['__mixed', 'Gradient presets…'], ...Object.keys(GRADIENT_PRESETS).map((k) => [k, k])], presetOf(stops) ?? '__mixed', (k) => { if (GRADIENT_PRESETS[k]) apply(presetStops(k)); }, { style: 'margin:2px 0 6px' }), 'presets');
 
   // MotionForge's own kinds: stops with positions and opacities, an angle, presets, reverse.
   const nativeGradient = (v: any) => {
-    body.append(presets((stops) => { const n = cur(); n.stops = stops; n.color = stops[0][1].slice(); set(n); }));
+    body.append(presets(v.stops, (stops) => { const n = cur(); n.stops = stops; n.color = stops[0][1].slice(); set(n); }));
     body.append(gradientBar({ stops: () => cur().stops, live: (s) => { const n = cur(); n.stops = s.map((x) => [x[0], x[1].slice()]); live(n); }, done: () => { done(); rebuild(); } }));
     if (v.type !== 'radial') {
       const ang = numInput({ value: Math.round(v.angle), width: 50, title: 'Angle', live: (a) => { const n = cur(); setGradAngle(n, a); live(n); }, onChange: (a) => { const n = cur(); setGradAngle(n, a); set(n); } });
-      const quick = dd([['', 'Direction…'], [0, '↑ Up'], [90, '→ Right'], [180, '↓ Down'], [270, '← Left'], [45, '↗ Up-right'], [135, '↘ Down-right']], '', (a) => { if (a === '') return; const n = cur(); setGradAngle(n, +a); set(n); });
+      const dirs = [0, 90, 180, 270, 45, 135], at = ((Math.round(v.angle) % 360) + 360) % 360;
+      const quick = keyed(dd([['__mixed', 'Direction…'], [0, '↑ Up'], [90, '→ Right'], [180, '↓ Down'], [270, '← Left'], [45, '↗ Up-right'], [135, '↘ Down-right']], dirs.includes(at) ? at : '__mixed', (a) => { if (a === '__mixed') return; const n = cur(); setGradAngle(n, +a); set(n); }), 'dir');
       ang.style.flex = 'none'; Object.assign(quick.style, { flex: '1 1 0', width: '0', minWidth: '0' });
       body.append(h('div', { style: 'display:flex;gap:6px;align-items:center;margin-bottom:4px' }, lab(v.type === 'linear' ? 'Angle' : 'Rotate'), ang, lab('°'), quick));
     }
@@ -221,7 +232,7 @@ export function paintEditor(props: any, Ls: any[], name: string) {
       const lay = kind === 'stacked' && stackLayer ? stackLayer - 1 : -1;
       const getStops = () => mfStops(lay >= 0 ? cur().vf.layers[lay].stops : cur().vf.stops);
       const putStops = (s: any[], finished: boolean) => { const st = vfStops(s); if (lay >= 0) { const layers = deep(cur().vf.layers); layers[lay].stops = st; putVf({ layers }, finished); } else putVf({ stops: st }, finished); };
-      body.append(presets((stops) => putStops(stops, true)));
+      body.append(presets(getStops(), (stops) => putStops(stops, true)));
       body.append(gradientBar({ stops: getStops, live: (s) => putStops(s, false), done: () => { done(); rebuild(); } }));
       if (TURNS.has(kind)) {
         // Turn the line around its middle.
@@ -282,6 +293,12 @@ export function paintEditor(props: any, Ls: any[], name: string) {
   };
 
   const rebuild = () => {
+    // A box that was in use (a dropdown being stepped with the wheel) is in use again in the new body: rebuilding
+    // must not take the focus away, or the next wheel step would scroll the panel instead.
+    const a = document.activeElement as HTMLElement | null, focusKey = a && body.contains(a) ? (a.closest('[data-pe]') as HTMLElement | null)?.dataset.pe : undefined;
+    try { build(); } finally { if (focusKey) (body.querySelector(`[data-pe="${focusKey}"] input`) as HTMLInputElement | null)?.focus({ preventScroll: true }); }
+  };
+  const build = () => {
     const v = cur(), now = paintMode(v);
     if (now === 'image') choosing = false;
     const shown = choosing ? 'image' : now;

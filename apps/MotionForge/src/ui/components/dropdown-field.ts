@@ -7,9 +7,11 @@ export type Option = readonly unknown[];
 export type DropdownField = HTMLDivElement & { value: string; readonly options: { value: string; text: string }[]; select: (v: unknown) => void };
 
 export function dd(opts: Option[], cur: unknown, onChange: (v: string) => void, o: { title?: string; style?: string } = {}): DropdownField {
-  const list: DropOption[] = opts.map((op) => op[0] === '-'
+  // A first option with no value whose label ends in … ("Apply easing…") is a prompt, not a choice: the wheel and
+  // ↑ ↓ step past it, so they never land back on it.
+  const list: DropOption[] = opts.map((op, i) => op[0] === '-'
     ? { value: '', label: '', sep: true }
-    : { value: String(op[0]), label: String(op[1] ?? op[0]), disabled: op[0] === '__mixed' });
+    : { value: String(op[0]), label: String(op[1] ?? op[0]), disabled: op[0] === '__mixed' || (i === 0 && op[0] === '' && /…$/.test(String(op[1] ?? ''))) });
   const box = new Dropdown({ options: list, value: String(cur ?? ''), title: o.title, onChange, editable: list.length > 8, repick: false });
   const el = box.el as DropdownField;
   if (o.style) el.style.cssText = o.style;

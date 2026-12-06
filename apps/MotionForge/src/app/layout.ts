@@ -1,6 +1,6 @@
 // Drag and drop, pasting images, and the zoom controls in the status bar.
 import { initStatusBar } from '../ui/statusbar';
-import { typing } from './keymap';
+import { initClipboard } from './paste';
 import { $, MODK, h } from '../core/util';
 import { Docs } from '../core/documents';
 import { Importer } from '../io/importer';
@@ -22,7 +22,7 @@ export function initDrop() {
     let at: any = null; if (e.target === View.c && !Docs.home) { const p = View.evt(e); at = p.c; }
     Importer.files(files, at);
   });
-  addEventListener('paste', e => { if (typing(e) || Docs.home) return; const it = [...(e.clipboardData || {}).items || []].find(i => i.type.startsWith('image/')); if (it) { e.preventDefault(); const f = it.getAsFile(); readFileAs(f).then(d => Importer.image(d, 'Pasted image')); } });
+  initClipboard();
 }
 export function buildStatusZoom() {
   const z = $('#zoomin'); z.onchange = () => { const v = parseFloat(z.value); if (v > 0) View.zoomAt(View.zoomClamp(v / 100), View.vw / 2, View.vh / 2); z.blur(); };

@@ -58,6 +58,13 @@ export const Props = {
   // filled in by the section modules (setup functions called from main.ts)
   alignBar: null as any, colorRow: null as any, anyRow: null as any, secEffects: null as any, fieldDDDeep: null as any, secHelpers: null as any, secParticles: null as any,
   build() {
+    // A dropdown being stepped with the wheel or the arrows keeps the focus through the rebuild its change causes
+    // (the same box in the new panel takes it), so the next step changes it again instead of scrolling the panel.
+    const old = $('#pane-props'), act = document.activeElement as HTMLElement | null;
+    const focusAt = old && act && act.classList.contains('dd-in') && old.contains(act) ? [...old.querySelectorAll('.dd-in')].indexOf(act) : -1;
+    try { this.buildPane(); } finally { if (focusAt >= 0) (this.pane.querySelectorAll('.dd-in')[focusAt] as HTMLInputElement | undefined)?.focus({ preventScroll: true }); }
+  },
+  buildPane() {
     ControlBar.refresh();
     const pane = this.pane = $('#pane-props'); pane.innerHTML = ''; this.updaters = [];
     const L0 = selLayer(); if (!L0) { pane.append(this.emptyState()); return; }

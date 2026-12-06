@@ -15,6 +15,7 @@ import { RES_PRESETS } from '../core/presets';
 import { MODK, deep, h, uid } from '../core/util';
 import { BRAND } from '../brand';
 import { loadDemo } from '../demos/demos';
+import { pasteFromMenu } from './paste';
 import { followPath, pathCandidates, stopFollowing } from '../anim/follow-path';
 import { MASK_PICKS, maskLayerFor, selectionOrder, maskSelection, releaseMasks, selectionHasMask } from '../core/mask';
 import { Exporter } from '../io/exporter';
@@ -70,7 +71,7 @@ export const CMDS = {
   'edit.redo': { label: 'Redo', key: MODK + '+Shift+Z', run: () => { if (!Builder.redo()) Hist.redo(); }, enabled: () => Hist.idx < Hist.stack.length - 1 || !!Builder.st },
   'edit.cut': { label: 'Cut', key: MODK + '+X', run: () => doCut() },
   'edit.copy': { label: 'Copy', key: MODK + '+C', run: () => doCopy() },
-  'edit.paste': { label: 'Paste', key: MODK + '+V', run: () => doPaste() },
+  'edit.paste': { label: 'Paste', key: MODK + '+V', run: () => void pasteFromMenu() },
   'edit.delete': { label: 'Delete', key: 'Del', run: () => doDelete() },
   'edit.allkeys': { label: 'Select all keyframes', key: MODK + '+A', run: () => { S.selKeys.clear(); for (const L of (selLayer() ? [selLayer()] : P.layers)) for (const n in L.props) if (L.props[n].k) L.props[n].k.forEach(k => S.selKeys.add(keyRef(L, n, k))); Timeline.draw(); EaseUI.refresh(); } },
   'edit.prefs': { label: 'Preferences…', run: () => prefsDialog() },

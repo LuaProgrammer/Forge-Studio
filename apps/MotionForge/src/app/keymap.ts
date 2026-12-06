@@ -1,6 +1,7 @@
 import { jumpKey, stepFrame } from '../anim/navigation';
 import { Play, setTime } from '../anim/playback';
 import { CMDS, offOnHome, runCmd } from './commands';
+import { clipboardKey } from './paste';
 import { MENUS, buildMenus } from './menus';
 import { selectStep } from '../core/layer-ops';
 import { P } from '../core/model/project';
@@ -20,6 +21,7 @@ import { UI } from '../ui/ui';
 
 /* ================= keyboard (editable shortcuts) ================= */
 export const Keys = { space: false, spaceUsed: false, alt: false };
+const CLIP_IDS = new Set(['edit.copy', 'edit.cut', 'edit.paste']);
 export function typing(e) { const t = e.target; return t && (t.tagName === 'INPUT' && !['checkbox', 'range', 'color'].includes(t.type) || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable); }
 export const EXTRA_ACTIONS: Record<string, { label: string; group: string; run: () => void }> = {
   'play.toggle': { label: 'Play / pause', group: 'Playback', run: () => (S.mode === 'sheet' ? Sheet.togglePlay() : Play.toggle()) },
@@ -81,6 +83,9 @@ export const KeyMap = {
     const id = ids.find((i) => !CMDS[i]?.enabled || CMDS[i].enabled()) ?? ids[0];
     const a = this.actions()[id]; if (!a) return false;
     if (offOnHome(id)) { e.preventDefault(); return false; }
+    // Copy, cut and paste on their usual keys go through the browser's clipboard events (app/paste.ts), so pictures
+    // and SVGs on the system clipboard can be pasted.
+    if (CLIP_IDS.has(id) && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && 'cxv'.includes(e.key.toLowerCase())) { clipboardKey(id, () => runCmd(id)); return true; }
     e.preventDefault(); if (id === 'play.toggle' && c === 'Space') return true; // handled on key-up so Space can also pan
     if (CMDS[id]) runCmd(id); else a.run(); return true;
   },
