@@ -64,3 +64,9 @@
 .sl.sl-color .sl-fill { display: none; }
 .sl.sl-color .sl-knob { top: 1px; width: 12px; height: 12px; margin-left: -6px; background: transparent; border-color: #fff; }
 .row > .sl { flex: 1 1 0; }
+.cache-list { display: flex; flex-direction: column; gap: 6px; }
+.cache-row { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; border: 1px solid var(--vf-line); border-radius: var(--r); background: var(--field); }
+.cache-txt { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.cache-txt b { font-weight: 600; color: var(--text-hi); }
+.cache-size { white-space: nowrap; margin-left: auto; }
+.cache-btns { display: flex; gap: 8px; }

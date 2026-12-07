@@ -240,10 +240,28 @@ The outlines and effects come from VectorForge's own code, copied into `src/vfor
 
 Click a cell of the sheet, or drag the pink frame box across it, to see that frame on the canvas.
 
+**Sheet size**: *Max sheet* is a width and a height (128 to 4096 each), so a sheet can be wide or tall, not only square.
+*Sheet shape* sets Square, Wide (2 : 1), Tall (1 : 2) or swaps the two. With automatic columns the grid aims for the shape of
+the page. Older projects keep their square page. The Particle flipbook stays square (Roblox needs that).
+
+**Blend modes in the sheet**: a frame is drawn on empty pixels, so a blend mode only has something to blend with if something
+sits behind it. Like the Animate view (which blends against its checkerboard), the sheet blends against its own
+*Background* (the chip at the bottom); an export blends against the *Background* chosen in the Export window (Transparent =
+nothing behind it). A project background always counts.
+
 ## Project files in Explorer
+
+If the icon looks wrong, Preferences › Cache › *File icons in Explorer* puts it back and clears Explorer's icon cache. At
+startup the exe also repairs the icon when the .ico it points to has gone missing.
 
 Preferences › Files › *Open .mfproj files with MotionForge* (the exe) also gives projects their own **MFPROJ** icon.
 If you had already done that, the exe gives them the icon the next time it starts.
+
+## Cache
+
+Preferences › Cache lists what the app keeps only to be quicker (rendered sheet frames, the font list, the offline app copy in a
+browser, Explorer's file icons in the exe, and, unticked, the Recent files list). *Clear selected* or *Clear all caches*; projects,
+settings and shortcuts are never touched.
 
 ## Panels
 

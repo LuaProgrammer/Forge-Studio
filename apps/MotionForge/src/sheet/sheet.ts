@@ -6,9 +6,9 @@ import { $, clamp, cx, fmtNum, h, mkCanvas } from '../core/util';
 import { Exporter } from '../io/exporter';
 import { readFileAs } from '../io/persistence';
 import { drawBackdrop } from '../render/backdrop';
-import { renderFrameCanvas } from '../render/draw';
+import { renderComp, renderFrameCanvas } from '../render/draw';
 import { MAX_HOLD, clipCells, clipHue, clipName, defaultLoop, flagFrames, holdOf, keepFrames, pixelSig, playList, removeFlagged, type Clip, type FrameFlag } from './frame-plan';
-import { defSheet, fitFrameSize } from './sheet-layout';
+import { defSheet, fitFrameSize, sheetMax } from './sheet-layout';
 import { Prefs } from '../state/prefs';
 import { S, frames, tf } from '../state/app-state';
 import { checkField } from '../ui/components/check-field';
@@ -22,6 +22,7 @@ import { Props } from '../ui/properties/panel';
 import { accentA, cssVar } from '../ui/theme';
 import { UI } from '../ui/ui';
 import { KINDS, canPickFolders, openFiles } from '../io/files';
+import { imgBgColor, imgFormat } from '../io/image-encode';
 import { SheetSplit } from './sheet-split';
 import { openExportPanel } from '../io/export-panel';
 
@@ -93,10 +94,11 @@ export const Sheet = {
       return { mode: 'flipbook', frames: used, all: list, cap, g, cols: g, rows: g, cellW: cell, cellH: cell, fw, fh, perSheet: cap, sheets: [{ w: S2, h: S2, start: 0, count: used.length }], W: S2, H: S2, overflow: !s.resample && list.length > cap, under: !s.resample && list.length < cap };
     }
     const fw = Math.max(1, Math.round(s.fw)), fh = Math.max(1, Math.round(s.fh)), cw = fw + 2 * s.pad, ch = fh + 2 * s.pad, N = list.length;
-    const maxCols = Math.max(1, Math.floor(s.max / cw)), maxRows = Math.max(1, Math.floor(s.max / ch));
-    let cols = s.cols > 0 ? Math.min(s.cols, maxCols) : Math.min(maxCols, Math.max(1, Math.ceil(Math.sqrt(N * ch / cw))));
+    const [mw, mh] = sheetMax(s), maxCols = Math.max(1, Math.floor(mw / cw)), maxRows = Math.max(1, Math.floor(mh / ch));
+    // automatic columns aim for the shape of the page: a wide page gets wide rows, a tall page gets tall columns
+    let cols = s.cols > 0 ? Math.min(s.cols, maxCols) : Math.min(maxCols, Math.max(1, Math.ceil(Math.sqrt(N * ch / cw * (mw / mh)))));
     cols = Math.max(1, Math.min(cols, Math.max(1, N)));
-    const capPerSheet = cols * maxRows, tooBig = cw > s.max || ch > s.max;
+    const capPerSheet = cols * maxRows, tooBig = cw > mw || ch > mh;
     let perSheet = capPerSheet, nSheets = Math.max(1, Math.ceil(N / perSheet));
     if (!s.split) { perSheet = N; nSheets = 1; }
     const sheets: any[] = [];
@@ -106,23 +108,39 @@ export const Sheet = {
       sheets.push({ w, h: hh, start: i * perSheet, count });
     }
     const maxPossible = maxCols * maxRows;
-    return { mode: 'grid', frames: list, all: list, cols, rows: Math.ceil(Math.min(perSheet, N) / cols), cellW: cw, cellH: ch, fw, fh, perSheet, capPerSheet, maxPossible, sheets, W: sheets[0].w, H: sheets[0].h, tooBig, overLimit: !s.split && (sheets[0].w > s.max || sheets[0].h > s.max) };
+    return { mode: 'grid', frames: list, all: list, cols, rows: Math.ceil(Math.min(perSheet, N) / cols), cellW: cw, cellH: ch, fw, fh, perSheet, capPerSheet, maxPossible, sheets, W: sheets[0].w, H: sheets[0].h, tooBig, overLimit: !s.split && (sheets[0].w > mw || sheets[0].h > mh) };
   },
   sig() { return JSON.stringify([P.layers, P.w, P.h, P.fps, P.bg, P.duration]) + this.seq.length; },
-  frameImage(f, w, hh) {
+  /** What blend modes blend with. A frame is drawn on transparent pixels, so a blend mode has nothing to act on unless something
+   *  sits behind it. The Animate view blends against its checkerboard; the sheet does the same against its own background, and an
+   *  export blends against the background chosen in the Export window. The project's own background always counts. */
+  viewBackdrop(): string | null {
+    if (P.bg) return null;
+    const bg = SHEET_BGS.find((b) => b[0] === (this.cfg().previewBg || 'checker'));
+    return bg?.[2] || 'checker';
+  },
+  exportBackdrop(): string | null { const s = this.cfg(); return P.bg ? null : imgBgColor(imgFormat(s.expFmt).id, s.expBg); },
+  frameImage(f, w, hh, bd: string | null = null) {
     const s = this.cfg();
     if (s.source === 'seq') { const it = this.seq[f]; if (!it) return mkCanvas(w, hh); const c = mkCanvas(w, hh), x = cx(c); x.imageSmoothingQuality = 'high'; x.drawImage(it.img, 0, 0, w, hh); return c; }
     const sg = this.sig(); if (sg !== this.cacheSig) { this.cache.clear(); this.cacheSig = sg; this.aCache = null; }
-    const key = f + '|' + w + 'x' + hh; let c = this.cache.get(key);
-    if (!c) { c = renderFrameCanvas(tf(f), w, hh); this.cache.set(key, c); if (this.cache.size > 600) this.cache.delete(this.cache.keys().next().value); }
+    const key = f + '|' + w + 'x' + hh + '|' + (bd || ''); let c = this.cache.get(key);
+    if (!c) {
+      if (bd) {
+        c = mkCanvas(w, hh); const x = cx(c);
+        if (bd === 'checker') drawBackdrop(x, 0, 0, w, hh, Math.max(2, Math.round(Math.max(w, hh) / 16))); else { x.fillStyle = bd; x.fillRect(0, 0, w, hh); }
+        renderComp(x, tf(f), new DOMMatrix().scaleSelf(w / P.w, hh / P.h));
+      } else c = renderFrameCanvas(tf(f), w, hh);
+      this.cache.set(key, c); if (this.cache.size > 600) this.cache.delete(this.cache.keys().next().value);
+    }
     return c;
   },
-  renderSheets(plan = this.layout()) {
+  renderSheets(plan = this.layout(), bd: string | null = null) {
     return plan.sheets.map(sh => {
       const c = mkCanvas(sh.w, sh.h), x = cx(c);
       for (let i = 0; i < sh.count; i++) {
         const f = plan.frames[sh.start + i], col = i % plan.cols, row = Math.floor(i / plan.cols);
-        const img = this.frameImage(f, plan.fw, plan.fh);
+        const img = this.frameImage(f, plan.fw, plan.fh, bd);
         const ox = col * plan.cellW + (plan.cellW - plan.fw) / 2, oy = row * plan.cellH + (plan.cellH - plan.fh) / 2;
         x.drawImage(img, Math.round(ox), Math.round(oy));
       }
@@ -130,7 +148,7 @@ export const Sheet = {
     });
   },
   rebuild() {
-    this.plan = this.layout(); this.sheets = this.renderSheets(this.plan); this.pl = null;
+    this.plan = this.layout(); this.sheets = this.renderSheets(this.plan, this.viewBackdrop()); this.pl = null;
     for (const i of [...this.sel]) if (i >= this.plan.frames.length) this.sel.delete(i);
     if (this.anchor != null && this.anchor >= this.plan.frames.length) this.anchor = null;
     const s = this.cfg(); s.page = clamp(s.page, 0, this.sheets.length - 1); this.draw(); this.panelStatus(); this.selUI();
@@ -325,12 +343,18 @@ export const Sheet = {
     const lay = [row('Layout', seg('layout', [['grid', 'Grid (ImageLabel)'], ['flipbook', 'Particle flipbook']])), h('div', { class: 'unit', style: 'margin:-2px 0 4px 92px;line-height:1.4' }, s.layout === 'grid' ? 'For ImageLabels / ImageButtons (any frame count, any size).' : 'For ParticleEmitter flipbooks: square texture, 2×2 / 4×4 / 8×8 grid.')];
     if (s.layout === 'grid') {
       const [fw, lk, fh] = sizePair({ w: s.fw, h: s.fh, min: 1, max: 4096, getLock: () => s.lock, setLock: v => { s.lock = v; }, onChange: (a, b) => { s.fw = a; s.fh = b; commit('Frame size'); this.panel(); } });
-      const fitBtn = h('button', { class: 'btn sm', title: 'Largest frame size that fits every frame on one sheet', onclick: () => { const [sw, sh] = this.srcSize(); const [a, b] = fitFrameSize(this.srcFrames().length, sw, sh, s.max, s.pad); s.fw = a; s.fh = b; commit('Frame size'); this.panel(); } }, 'Fit 1 sheet');
+      const fitBtn = h('button', { class: 'btn sm', title: 'Largest frame size that fits every frame on one sheet', onclick: () => { const [sw, sh] = this.srcSize(); const [a, b] = fitFrameSize(this.srcFrames().length, sw, sh, sheetMax(s)[0], s.pad, sheetMax(s)[1]); s.fw = a; s.fh = b; commit('Frame size'); this.panel(); } }, 'Fit 1 sheet');
       const quick = dd([['', 'Size preset…'], ...[32, 48, 64, 96, 128, 192, 256].map(v => [v, v + ' px'])], '', v => { if (!v) return; const [sw, sh] = this.srcSize(); const k = +v / Math.max(sw, sh); s.fw = Math.max(1, Math.round(sw * k)); s.fh = Math.max(1, Math.round(sh * k)); commit('Frame size'); this.panel(); });
       lay.push(row('Frame size', fw, lk, fh), row('', quick, fitBtn));
       lay.push(row('Padding', numInput({ value: s.pad, min: 0, max: 32, int: true, width: 44, dec: 0, onChange: v => up('pad', v, true) }), h('span', { class: 'unit' }, 'px (stops bleeding)')));
       lay.push(row('Columns', numInput({ value: s.cols, min: 0, max: 256, int: true, width: 44, dec: 0, onChange: v => up('cols', v, true) }), h('span', { class: 'unit' }, '0 = automatic')));
-      lay.push(row('Max sheet', dd([512, 1024, 2048, 4096].map(v => [v, v + ' px' + (v === 1024 ? ' (Roblox)' : '')]), s.max, v => up('max', +v, true))));
+      const [mw, mh] = sheetMax(s), sizes = [128, 256, 512, 1024, 2048, 4096].map(v => [v, v + ' px']);
+      lay.push(row('Sheet shape', dd([['', 'Shape…'], ['sq', 'Square'], ['wide', 'Wide (2 : 1)'], ['tall', 'Tall (1 : 2)'], ['swap', 'Swap width / height']], '', v => {
+        if (!v) return; const big = Math.max(mw, mh);
+        if (v === 'sq') { s.max = big; s.maxH = big; } else if (v === 'wide') { s.max = big; s.maxH = Math.max(8, big / 2); } else if (v === 'tall') { s.max = Math.max(8, big / 2); s.maxH = big; } else { s.max = mh; s.maxH = mw; }
+        commit('Sheet shape'); this.rebuild(); this.panel();
+      })));
+      lay.push(row('Max sheet', dd(sizes, mw, v => up('max', +v, true)), h('span', { class: 'unit' }, '×'), dd(sizes, mh, v => up('maxH', +v, true))), h('div', { class: 'unit', style: 'margin:-2px 0 4px 92px' }, 'Width × height of one sheet. Roblox shows up to 1024 × 1024.'));
       lay.push(row('', checkField({ label: 'Power-of-two size', value: s.pow2, onChange: v => up('pow2', v, true) })), row('', checkField({ label: 'Split into several sheets when full', value: s.split, onChange: v => up('split', v, true) })));
     } else {
       lay.push(row('Grid', seg('flipGrid', [[2, '2×2'], [4, '4×4'], [8, '8×8']])));
@@ -446,14 +470,14 @@ export const Sheet = {
     const line = (cls, txt) => h('div', { class: 'okline ' + cls }, h('span', { class: 'b' }), h('span', null, txt));
     if (p.mode === 'grid') {
       const N = p.frames.length, cap = p.capPerSheet, pct = Math.min(1, N / Math.max(1, cap));
-      el.append(h('div', { style: 'display:flex;justify-content:space-between;margin-bottom:4px' }, h('span', null, `${N} frames`), h('span', { class: 'unit' }, `${cap} fit on one ${s.max}px sheet at ${p.fw}×${p.fh}`)), h('div', { class: 'meter' + (N > cap ? ' over' : '') }, h('i', { style: `width:${pct * 100}%` })));
+      el.append(h('div', { style: 'display:flex;justify-content:space-between;margin-bottom:4px' }, h('span', null, `${N} frames`), h('span', { class: 'unit' }, `${cap} fit on one ${sheetMax(s).join('×')} sheet at ${p.fw}×${p.fh}`)), h('div', { class: 'meter' + (N > cap ? ' over' : '') }, h('i', { style: `width:${pct * 100}%` })));
       if (!N) el.append(line('bad', 'No frames to export.'));
-      else if (p.tooBig) el.append(line('bad', `A single frame (${p.cellW}×${p.cellH} with padding) is bigger than ${s.max}px. Make the frame size smaller.`));
+      else if (p.tooBig) el.append(line('bad', `A single frame (${p.cellW}×${p.cellH} with padding) is bigger than the ${sheetMax(s).join('×')} sheet. Make the frame size smaller.`));
       else if (N <= cap) el.append(line('', `Fits on one ${p.W}×${p.H} sheet (${p.cols} × ${p.rows} grid).`));
       else if (s.split) el.append(line('warn', `Split into ${p.sheets.length} sheets of up to ${cap} frames. To fit one sheet: use every ${Math.ceil(N / cap * s.step)} frames, or a frame size around ${Math.floor(p.fw * Math.sqrt(cap / N))}px.`));
-      else if (p.overLimit) el.append(line('bad', `Sheet is ${p.W}×${p.H}: bigger than ${s.max}px, so Roblox will downscale it. Turn on splitting or reduce frames/size.`));
-      const tiers = [32, 64, 128, 256].map(v => { const c = Math.floor(s.max / (v + 2 * s.pad)); return `${v}px: ${c * c}`; }).join(' · ');
-      el.append(h('div', { class: 'unit', style: 'margin-top:6px' }, `Square frames per ${s.max}px sheet — ${tiers}`));
+      else if (p.overLimit) el.append(line('bad', `Sheet is ${p.W}×${p.H}: bigger than ${sheetMax(s).join('×')}, so Roblox will downscale it. Turn on splitting or reduce frames/size.`));
+      const tiers = [32, 64, 128, 256].map(v => { const c = Math.floor(sheetMax(s)[0] / (v + 2 * s.pad)) * Math.floor(sheetMax(s)[1] / (v + 2 * s.pad)); return `${v}px: ${c}`; }).join(' · ');
+      el.append(h('div', { class: 'unit', style: 'margin-top:6px' }, `Square frames per ${sheetMax(s).join('×')} sheet — ${tiers}`));
     } else {
       const g = p.g, cap = p.cap, n = p.all.length;
       el.append(h('div', { style: 'display:flex;justify-content:space-between;margin-bottom:4px' }, h('span', null, `${n} source frames → ${Math.min(n, cap)} cells`), h('span', { class: 'unit' }, `Grid${g}x${g}`)), h('div', { class: 'meter' + (n > cap && !s.resample ? ' over' : '') }, h('i', { style: `width:${Math.min(1, n / cap) * 100}%` })));

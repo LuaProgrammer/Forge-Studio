@@ -61,7 +61,7 @@ export const UI = {
       // Sheet mode swaps Snap, Rulers and Onion for the sheet's own view controls (the zoom box stays, and drives the sheet).
       const sc = Sheet.cfg(), bg = SHEET_BGS.find((b) => b[0] === sc.previewBg) || SHEET_BGS[0];
       const swatch = h('div', { class: 'cswatch mini', title: 'Sheet background' }, h('i', { style: `background:${bg[2] || `linear-gradient(135deg,${checkerColors()[0]} 50%,${checkerColors()[1]} 50%)`}` }));
-      const bgChip = chip(true, 'Background', 'What the sheet sits on: the checkerboard shows transparency, plain colors show fringes and bleeding. Click to pick.', () => { const r = bgChip.getBoundingClientRect(); contextMenu(r.left, r.top - SHEET_BGS.length * 26 - 36, [{ head: 'Sheet background' }, ...SHEET_BGS.map(([k, label, col]) => ({ label, check: sc.previewBg === k, swatch: col || undefined, run: () => { sc.previewBg = k; this.statusChips(); Sheet.draw(); } }))]); }, '');
+      const bgChip = chip(true, 'Background', 'What the sheet sits on: the checkerboard shows transparency, plain colors show fringes and bleeding. Click to pick.', () => { const r = bgChip.getBoundingClientRect(); contextMenu(r.left, r.top - SHEET_BGS.length * 26 - 36, [{ head: 'Sheet background' }, ...SHEET_BGS.map(([k, label, col]) => ({ label, check: sc.previewBg === k, swatch: col || undefined, run: () => { sc.previewBg = k; this.statusChips(); Sheet.rebuild(); } }))]); }, '');
       bgChip.prepend(swatch);
       host.append(
         item('transparent', chip(!P.bg, 'Transparent', 'Checkerboard on = transparent export. Off = solid background color (Composition › Background color).', () => toggleTransparent(), ck), sw, h('span', { class: 'ob-sep', style: 'height:14px' })),

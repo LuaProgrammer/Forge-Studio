@@ -67,3 +67,16 @@ describe('empty and repeated frames', () => {
     expect(r).toMatchObject({ skip: [1], removed: 0 });
   });
 });
+
+describe('rectangular sheet pages', () => {
+  it('takes the height from max when an older project only has a square page', async () => {
+    const { sheetMax } = await import('../src/sheet/sheet-layout');
+    expect(sheetMax({ max: 1024 })).toEqual([1024, 1024]);
+    expect(sheetMax({ max: 2048, maxH: 512 })).toEqual([2048, 512]);
+  });
+  it('fits frames to a wide page', async () => {
+    const { fitFrameSize } = await import('../src/sheet/sheet-layout');
+    const [fw, fh] = fitFrameSize(32, 100, 100, 2048, 1, 256);
+    expect(Math.floor(2048 / (fw + 2)) * Math.floor(256 / (fh + 2))).toBeGreaterThanOrEqual(32);
+  });
+});

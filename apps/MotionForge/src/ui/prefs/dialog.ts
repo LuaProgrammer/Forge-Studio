@@ -4,6 +4,7 @@ import { h } from '../../core/util';
 import { Prefs, setPrefs } from '../../state/prefs';
 import { Dialog } from '../components/dialog';
 import { shortcutsPane } from '../dialogs/shortcuts';
+import { cachePane } from './cache';
 import { editingPane } from './editing';
 import { filesPane } from './files';
 import { interfacePane } from './interface';
@@ -16,6 +17,7 @@ const CATEGORIES: { id: string; name: string; build: () => HTMLElement[] }[] = [
   { id: 'editing', name: 'Editing', build: editingPane },
   { id: 'keyboard', name: 'Keyboard', build: () => [shortcutsPane()] },
   { id: 'files', name: 'Files', build: filesPane },
+  { id: 'cache', name: 'Cache', build: cachePane },
 ];
 
 export function prefsDialog(tab?: string) {

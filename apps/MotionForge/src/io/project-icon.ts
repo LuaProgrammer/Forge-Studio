@@ -39,5 +39,9 @@ export async function refreshProjectIcon() {
   const n = native();
   if (!n) return;
   const q = await n.os.execCommand(`reg query ${KEY} /ve`).catch(() => null);
-  if (q && !q.exitCode && !q.stdOut.includes(ICO)) await setProjectIcon();
+  if (!q || q.exitCode) return;
+  // Not set yet, or set to an .ico that has since been moved or deleted (Explorer then shows a blank page).
+  const dir = await helperDir(), path = q.stdOut.split(/\r?\n/).map((l) => l.match(/REG_SZ\s+(.+)$/)?.[1]?.trim()).find(Boolean);
+  const there = !!path && path.includes(ICO) && (await n.filesystem.getStats(path).then(() => true, () => false));
+  if (dir && !there) await setProjectIcon();
 }

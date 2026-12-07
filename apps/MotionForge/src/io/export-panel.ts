@@ -33,7 +33,7 @@ export function openExportPanel() {
   /** The sheet(s) of what will be exported: the chosen frames, in the chosen order. */
   function rebuild() {
     const list = Sheet.exportList();
-    if (list && list.length) { plan = Sheet.layout(list); sheets = Sheet.renderSheets(plan); } else { plan = null; sheets = []; }
+    if (list && list.length) { plan = Sheet.layout(list); sheets = Sheet.renderSheets(plan, Sheet.exportBackdrop()); } else { plan = null; sheets = []; }
     page = Math.min(page, Math.max(0, sheets.length - 1));
     refresh();
   }
@@ -74,10 +74,11 @@ export function openExportPanel() {
         row('Order', dd([['fwd', 'Forwards'], ['rev', 'Backwards']], s.expRev ? 'rev' : 'fwd', (v) => set('expRev', v === 'rev', 'sheets'), { style: 'width:170px', title: 'Backwards writes the frames last to first, in every file below' })),
         h('div', { class: 'okline' + (s.expSel && !n ? ' warn' : '') }, h('span', { class: 'b' }), h('span', null, s.expSel && !n ? 'No cells are picked.' : `${count} frame${count === 1 ? '' : 's'}${s.expRev ? ', last to first' : ''}.`))),
       sec('Picture',
-        row('Format', dd(IMG_FORMATS.map((x) => [x.id, x.label]), s.expFmt, (v) => set('expFmt', v), { style: 'width:170px' })),
+        row('Format', dd(IMG_FORMATS.map((x) => [x.id, x.label]), s.expFmt, (v) => set('expFmt', v, 'sheets'), { style: 'width:170px' })),
         f.lossy ? row('Quality', numInput({ value: s.expQ, min: 1, max: 100, int: true, width: 56, dec: 0, onChange: (v) => set('expQ', v) }), h('span', { class: 'unit' }, '%')) : null,
-        row('Background', dd(IMG_BGS.map((b) => [b[0], b[1]]), !f.alpha && s.expBg === 'none' ? 'white' : s.expBg, (v) => set('expBg', v), { style: 'width:170px', title: 'What the pictures are drawn on. Transparent keeps the transparency (not possible in JPEG and BMP).' })),
-        h('div', { class: 'unit xp-note' }, f.note)),
+        row('Background', dd(IMG_BGS.map((b) => [b[0], b[1]]), !f.alpha && s.expBg === 'none' ? 'white' : s.expBg, (v) => set('expBg', v, 'sheets'), { style: 'width:170px', title: 'What the pictures are drawn on. Transparent keeps the transparency (not possible in JPEG and BMP).' })),
+        h('div', { class: 'unit xp-note' }, f.note),
+        !P.bg && s.expBg === 'none' && f.alpha && P.layers.some((l) => l.blend && l.blend !== 'normal') ? h('div', { class: 'unit xp-note' }, 'Blend modes blend with what is behind them. On a transparent background only the layers underneath count; pick a background to blend with it.') : null),
       sec('Files',
         checkField({ label: 'Sprite sheet image' + (sheets.length > 1 ? ` (${sheets.length} sheets)` : ''), value: s.expSheet, onChange: (v) => set('expSheet', v) }),
         checkField({ label: `Every frame as its own image${count ? ` (${count} files)` : ''}`, title: 'name_0001, name_0002 … at the frame size of the sheet; held frames are written once per tick', value: s.expFrames, onChange: (v) => set('expFrames', v) }),

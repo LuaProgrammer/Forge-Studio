@@ -29,14 +29,14 @@ export const Exporter = {
     const fmt = imgFormat(s.expFmt), bg = imgBgColor(fmt.id, s.expBg), base = safeName(P.name), plan = Sheet.layout(list), out: { name: string; blob: Blob }[] = [];
     const pic = (c: HTMLCanvasElement) => encodeImage(c, fmt.id, s.expQ, bg);
     if (s.expSheet) {
-      const sheets = Sheet.renderSheets(plan);
+      const sheets = Sheet.renderSheets(plan, Sheet.exportBackdrop());
       for (let i = 0; i < sheets.length; i++) { pr.set(i, sheets.length, `Sheet ${i + 1} of ${sheets.length}`); out.push({ name: sheets.length > 1 ? `${base}_sheet${i + 1}.${fmt.ext}` : `${base}_sheet_${sheets[0].width}x${sheets[0].height}.${fmt.ext}`, blob: await pic(sheets[i]) }); }
     }
     if (s.expFrames) {
       // A held frame is written once per tick, so the sequence lasts as long as the animation does.
       const seq = list.flatMap((f) => Array<number>(holdOf(s, f)).fill(f)), pad = Math.max(4, String(seq.length).length), blobs = new Map<number, Blob>();
       for (let i = 0; i < seq.length; i++) {
-        let b = blobs.get(seq[i]); if (!b) { b = await pic(Sheet.frameImage(seq[i], plan.fw, plan.fh)); blobs.set(seq[i], b); if (blobs.size > 8) blobs.delete(blobs.keys().next().value as number); }
+        let b = blobs.get(seq[i]); if (!b) { b = await pic(Sheet.frameImage(seq[i], plan.fw, plan.fh, Sheet.exportBackdrop())); blobs.set(seq[i], b); if (blobs.size > 8) blobs.delete(blobs.keys().next().value as number); }
         out.push({ name: `${base}_${String(i + 1).padStart(pad, '0')}.${fmt.ext}`, blob: b });
         pr.set(i + 1, seq.length, `Frame ${i + 1} of ${seq.length}`);
         if (i % 4 === 0) await new Promise((r) => setTimeout(r, 0));
