@@ -3,7 +3,7 @@ import { apply, applyVec, identity, invert, matrixToTransform, movePivot, multip
 import { Store } from './model/store';
 import { createNode, uid } from './model/factory';
 import { isContainer, type BooleanOp, type ContainerNode, type PathData, type PathNode, type Style, type SubPath, type VNode } from './model/types';
-import { leafCurves, localBounds, nodeGeometry, radialInstances, selectionBounds, worldBounds } from './geometry/compute';
+import { leafCurves, localBounds, metaballOf, metaballRingsOf, metaballStyle, nodeGeometry, radialInstances, selectionBounds, worldBounds } from './geometry/compute';
 import { CurveSource, rebuildRing } from './geometry/curve-keep';
 import { liveShape, shapeNode } from './geometry/shapes';
 import { anchor, clonePath, flattenPath, pathBounds, polygonArea, transformPath, translatePath } from './geometry/path';
@@ -254,13 +254,14 @@ export function booleanBlocked(store: Store, ids: string[]): string | null {
 }
 
 /** Replace a node with a path holding the given geometry (keeps id, transform, style, place). */
-function replaceWithPath(store: Store, id: string, d: PathData, evenodd = false) {
+function replaceWithPath(store: Store, id: string, d: PathData, evenodd = false, style?: Style) {
   const n = store.get(id)!;
+  const st = style ? JSON.parse(JSON.stringify(style)) as Style : n.style;
   for (const c of [...store.childrenOf(id)]) store.remove(c);
   const path: PathNode = {
     id, type: 'path', name: n.type === 'path' ? n.name : n.name.replace(/^(Rectangle|Ellipse|Boolean|Union|Subtract|Intersect|Exclude|Radial Array)$/, 'Path'),
     parent: n.parent, visible: n.visible, locked: n.locked, transform: { ...n.transform },
-    style: { ...n.style, fillRule: evenodd ? 'evenodd' : n.style.fillRule }, rev: n.rev, d, slice: n.slice, exportScales: n.exportScales,
+    style: { ...st, fillRule: evenodd ? 'evenodd' : st.fillRule }, rev: n.rev, d, slice: n.slice, exportScales: n.exportScales,
   };
   store.doc.nodes[id] = path;
   store.changed(id);
@@ -279,6 +280,17 @@ export function ringsToFittedPath(rings: { x: number; y: number }[][], src?: Cur
 export function bakeNode(store: Store, id: string): boolean {
   const n = store.get(id);
   if (!n) return false;
+  // A metaball group: one path, painted like its bottom shape, its shapes' own curves kept where the outline
+  // runs along them.
+  const mb = metaballOf(n);
+  if (mb && n.type === 'group') {
+    const fx = n.effects!, rest = fx.slice(fx.indexOf(mb) + 1).filter((e) => e.on);
+    const d = nodeGeometry(store, id) ?? [];
+    const src = new CurveSource(n.children.flatMap((c) => leafCurves(store, c, identity())));
+    const out = rest.length ? clonePath(d) : ringsToFittedPath(metaballRingsOf(store, id), src);
+    replaceWithPath(store, id, out.map((sp) => ({ closed: sp.closed, nodes: sp.nodes.map(({ r: _r, cs: _c, ...a }) => a) })), false, metaballStyle(store, id));
+    return true;
+  }
   // Path effects: the result becomes the outline (Inkscape's Object to Path).
   if (n.effects?.some((e) => e.on) && n.type !== 'clone') {
     const d = nodeGeometry(store, id);

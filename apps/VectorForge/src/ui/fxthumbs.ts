@@ -11,6 +11,8 @@ const BLOB: PathData = [{ closed: true, nodes: [A(18, 22, 4, 40, 40, 8), A(86, 2
 const RECT: PathData = [{ closed: true, nodes: [A(14, 32), A(86, 32), A(86, 68), A(14, 68)] }];
 const LINE: PathData = [{ closed: false, nodes: [A(8, 50, 8, 50, 36, 30), A(92, 50, 64, 70, 92, 50)] }];
 const CIRCLE: PathData = (() => { const k = 0.5523 * 34, c = 50, r = 34; return [{ closed: true, nodes: [A(c, c - r, c - k, c - r, c + k, c - r), A(c + r, c, c + r, c - k, c + r, c + k), A(c, c + r, c + k, c + r, c - k, c + r), A(c - r, c, c - r, c + k, c - r, c - k)] }]; })();
+/** Three drops for Metaball: two nearly touching, one a little way off. */
+const DROPS: PathData = [[30, 42, 20], [68, 40, 15], [50, 74, 14]].map(([c, d, r]) => { const k = 0.5523 * r; return { closed: true, nodes: [A(c, d - r, c - k, d - r, c + k, d - r), A(c + r, d, c + r, d - k, c + r, d + k), A(c, d + r, c + k, d + r, c - k, d + r), A(c - r, d, c - r, d + k, c - r, d - k)] }; });
 /** The object Pattern Along Path draws along the sample: a little leaf. */
 const LEAF: PathData = [{ closed: true, nodes: [A(0, 5, 0, 5, 4, -2), A(16, 5, 12, -2, 12, 12), A(0, 5, 4, 12, 0, 5)] }];
 
@@ -26,14 +28,15 @@ const SHOW: Record<Exclude<EffectKind, 'envelope' | 'perspective'>, { d: PathDat
   sketch: { d: CIRCLE, o: { strokes: 3, length: 60, offset: 2.5, tremble: 2, lines: 3, lineLength: 40 }, fill: false },
   drape: { d: ZIG, o: { slack: 25 }, fill: false },
   inkpool: { d: WAVE, o: { width: 10, thin: 0.25, pool: 2.4, reach: 40, spread: 4 }, fill: true },
+  metaball: { d: DROPS, o: { blend: 9 }, fill: true },
   braid: { d: LINE, o: { braidWidth: 26, strand: 7, twist: 40 }, fill: true },
 };
 /** Made by VectorForge (not in Inkscape). */
-const OWN = new Set<EffectKind>(['drape', 'inkpool', 'braid']);
+const OWN = new Set<EffectKind>(['drape', 'inkpool', 'braid', 'metaball']);
 export const EFFECT_GROUPS = ['Strokes', 'Shape', 'Fill & pattern'];
 export const effectGroup = (k: EffectKind) =>
   (['powerstroke', 'taper', 'inkpool', 'dashed', 'sketch'] as EffectKind[]).includes(k) ? 'Strokes'
-    : (['bend', 'roughen', 'drape', 'envelope', 'perspective'] as EffectKind[]).includes(k) ? 'Shape' : 'Fill & pattern';
+    : (['bend', 'roughen', 'drape', 'metaball', 'envelope', 'perspective'] as EffectKind[]).includes(k) ? 'Shape' : 'Fill & pattern';
 export const ownEffect = (k: EffectKind) => OWN.has(k);
 
 const cache = new Map<EffectKind, string>();

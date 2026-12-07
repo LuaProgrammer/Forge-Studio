@@ -41,7 +41,7 @@ await line(); await page.keyboard.press('v'); await wait(200);
 await W(() => document.querySelector('.fx-add').click()); await wait(400);
 const menu = await W(() => [...document.querySelectorAll('.gal-it .gal-n')].map((b) => b.textContent));
 const pics = await W(() => [...document.querySelectorAll('.gal-pic')].filter((p) => p.querySelector('svg path')).length);
-check('Add effect opens the gallery with a picture for every effect', menu.length === 11 && pics === 11, `${menu.length} items, ${pics} pictures`);
+check('Add effect opens the gallery with a picture for every effect', menu.length === 12 && pics === 12, `${menu.length} items, ${pics} pictures`);
 check('Gallery has categories', (await W(() => [...document.querySelectorAll('.gal-tab')].map((t) => t.firstChild.textContent).join())) === 'All,Strokes,Shape,Fill & pattern');
 await shot('pfx-gallery');
 // Search narrows it; the list view shows descriptions; the size slider grows the tiles; both are remembered.
@@ -49,7 +49,7 @@ await page.type('.gal-q', 'chain'); await wait(150);
 check('Search finds Drape by what it does', (await W(() => [...document.querySelectorAll('.gal-it .gal-n')].map((b) => b.textContent).join())) === 'Drape');
 await W(() => { const q = document.querySelector('.gal-q'); q.value = ''; q.dispatchEvent(new Event('input')); });
 await W(() => [...document.querySelectorAll('.gal-views .icon-btn')][1].click()); await wait(200);
-check('List view shows descriptions', (await W(() => document.querySelector('.gal-grid').classList.contains('list') && document.querySelectorAll('.gal-d').length === 11)));
+check('List view shows descriptions', (await W(() => document.querySelector('.gal-grid').classList.contains('list') && document.querySelectorAll('.gal-d').length === 12)));
 await shot('pfx-gallery-list');
 await W(() => [...document.querySelectorAll('.gal-views .icon-btn')][0].click()); await wait(100);
 const w0 = await W(() => document.querySelector('.gal-it').offsetWidth);

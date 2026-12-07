@@ -2,12 +2,13 @@ import { textOutlines } from './textoutline';
 import { textGlyphs } from './textglyphs';
 import { DEG, identity, invert, multiply, rectUnion, rotate, transformRect, transformToMatrix, translate, type Mat, type Rect, type Vec } from '../math/matrix';
 import type { Store } from '../model/store';
-import type { PathData, RadialNode, TextNode, VNode } from '../model/types';
+import type { PathData, RadialNode, Style, TextNode, VNode } from '../model/types';
 import { hasStroke, widestStroke } from '../model/types';
 import { fxReach } from '../paint/paintfx';
 import { engine, type RingSet } from './boolean';
 import { anchor, arcAnchors, ellipseArcPath, ellipsePath, flattenPath, pathBounds, rectPath, transformPath } from './path';
-import { runEffects } from './effects';
+import { runEffects, type PathEffect } from './effects';
+import { metaballRings } from './metaball';
 import { applyLiveCorners, rectCorner, starPath } from './corners';
 import { fitRing } from './fit';
 import type { CornerStyle } from '../model/types';
@@ -69,10 +70,54 @@ export function nodeGeometry(store: Store, id: string): PathData | null {
   const key = geomKey(store, id);
   const hit = geomCache.get(id);
   if (hit && hit.rev === key) return hit.d;
-  let d = ownGeometry(store, n);
-  if (d && n.effects?.some((e) => e.on)) d = runEffects(d, n.effects, effectSource(store, id));
+  let d = ownGeometry(store, n), fx = n.effects;
+  const mb = metaballOf(n);
+  if (mb) { d = metaballGeometry(store, n as VNode & { type: 'group' }, mb); fx = fx!.slice(fx!.indexOf(mb) + 1); }
+  if (d && fx?.some((e) => e.on)) d = runEffects(d, fx, effectSource(store, id));
   geomCache.set(id, { rev: key, d });
   return d;
+}
+
+// ───────────── metaball groups ─────────────
+
+/** A group's Metaball effect, when it has one turned on: the group is then drawn as one blended shape. */
+export function metaballOf(n: VNode | undefined): PathEffect | null {
+  if (!n || n.type !== 'group' || n.clip || !n.effects) return null;
+  return n.effects.find((e) => e.on && e.kind === 'metaball') ?? null;
+}
+/** The shapes a metaball group blends, each its own body (in the space `m`): every shape inside it, nested groups
+ *  included; a metaball group inside it is one body. */
+function metaballBodies(store: Store, id: string, m: Mat): RingSet[] {
+  const n = store.get(id);
+  if (!n || !n.visible) return [];
+  if ((n.type === 'group' || n.type === 'layer') && !(n.type === 'group' && (n.clip || metaballOf(n)))) {
+    const local = multiply(m, transformToMatrix(n.transform));
+    return n.children.flatMap((c) => metaballBodies(store, c, local));
+  }
+  const r = regionOf(store, id, m);
+  return r.length ? [r] : [];
+}
+/** A metaball group's blended outline as polygon rings, in its own space. */
+export function metaballRingsOf(store: Store, id: string): RingSet {
+  const n = store.get(id), e = metaballOf(n);
+  if (!n || n.type !== 'group' || !e) return [];
+  const bodies = n.children.flatMap((c) => metaballBodies(store, c, identity()));
+  return metaballRings(bodies, e.blend ?? 20, e.quality ?? 'normal', e.melt ?? 'liquid').filter((r) => r.length >= 3);
+}
+function metaballGeometry(store: Store, n: VNode & { type: 'group' }, _e: PathEffect): PathData {
+  return metaballRingsOf(store, n.id).map((r) => fitRing(engine().simplify(r, 0.05), true, 0.25));
+}
+/** What a metaball group paints with: its bottom shape's fill and stroke (as a live boolean takes them). */
+export function metaballStyle(store: Store, id: string): Style {
+  const n = store.get(id)!;
+  const find = (cid: string): Style | null => {
+    const c = store.get(cid);
+    if (!c || !c.visible) return null;
+    if (c.type === 'group' || c.type === 'layer') { if (metaballOf(c)) return metaballStyle(store, cid); for (const k of c.children) { const s = find(k); if (s) return s; } return null; }
+    return c.type === 'image' ? null : c.style;
+  };
+  if (n.type === 'group') for (const c of n.children) { const s = find(c); if (s) return s; }
+  return n.style;
 }
 
 /** A node's outline before its path effects. */
@@ -112,9 +157,11 @@ function effectSource(store: Store, id: string) {
 export function effectInput(store: Store, id: string, fxId: string): PathData | null {
   const n = store.get(id);
   if (!n) return null;
-  const d = ownGeometry(store, n), i = n.effects?.findIndex((e) => e.id === fxId) ?? -1;
-  if (!d || i < 0) return d;
-  return runEffects(d, n.effects!.slice(0, i), effectSource(store, id));
+  const mb = metaballOf(n), i = n.effects?.findIndex((e) => e.id === fxId) ?? -1;
+  const from = mb ? n.effects!.indexOf(mb) + 1 : 0;
+  const d = mb ? metaballGeometry(store, n as VNode & { type: 'group' }, mb) : ownGeometry(store, n);
+  if (!d || i < from) return d;
+  return runEffects(d, n.effects!.slice(from, i), effectSource(store, id));
 }
 
 // ───────────── booleans ─────────────
@@ -143,6 +190,10 @@ export function regionOf(store: Store, id: string, m: Mat, tol = 0.15): RingSet 
       return acc;
     }
     case 'group': case 'layer': {
+      if (metaballOf(n)) {
+        const d = nodeGeometry(store, id);
+        return d ? engine().normalize(flattenPath(d, tol, local).filter((r) => r.pts.length >= 3).map((r) => r.pts), 0) : [];
+      }
       let acc: RingSet = [];
       for (const c of n.children) acc = engine().boolean('union', acc, 1, regionOf(store, c, local, tol), 1);
       return acc;
@@ -175,7 +226,11 @@ export function leafCurves(store: Store, id: string, m: Mat): PathData[] {
       for (const inst of radialInstances(store, n)) for (const c of n.children) out.push(...leafCurves(store, c, multiply(local, inst)));
       return out;
     }
-    case 'group': case 'layer': return n.children.flatMap((c) => leafCurves(store, c, local));
+    case 'group': case 'layer': {
+      // A metaball group: its blended outline, and its shapes' own curves (kept where the outline runs along them).
+      const d = metaballOf(n) ? nodeGeometry(store, id) : null;
+      return [...(d ? [transformPath(d, local)] : []), ...n.children.flatMap((c) => leafCurves(store, c, local))];
+    }
     case 'clone': {
       const o = store.get(n.ref);
       return o ? cloneDepth(n.ref, () => leafCurves(store, n.ref, multiply(local, invert(transformToMatrix(o.transform))))) ?? [] : [];
@@ -352,6 +407,7 @@ export function localBounds(store: Store, id: string): Rect | null {
         r = rectIntersect(r, childBounds(store, src));
         break;
       }
+      if (metaballOf(n)) { const d = nodeGeometry(store, id); r = d?.length ? pathBounds(d) : null; if (r) break; }
       for (const c of n.children) r = rectUnion(r, childBounds(store, c));
       break;
   }
@@ -370,7 +426,7 @@ export function childBounds(store: Store, id: string): Rect | null {
   return lb ? transformRect(m, lb) : null;
 }
 
-const hasTightGeometry = (n: VNode) => n.type === 'path' || n.type === 'offset' || n.type === 'rect' || n.type === 'star' || n.type === 'ellipse' || n.type === 'boolean' || (n.type === 'radial' && n.params.mode === 'wedge');
+const hasTightGeometry = (n: VNode) => !!metaballOf(n) || n.type === 'path' || n.type === 'offset' || n.type === 'rect' || n.type === 'star' || n.type === 'ellipse' || n.type === 'boolean' || (n.type === 'radial' && n.params.mode === 'wedge');
 
 export function worldBounds(store: Store, id: string): Rect | null {
   const n = store.get(id);

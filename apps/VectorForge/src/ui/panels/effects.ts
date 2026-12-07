@@ -4,6 +4,8 @@ import type { Editor } from '../../core/editor';
 import type { VNode } from '../../core/model/types';
 import { ADDABLE, defaultEffect, EFFECTS, FILL_TO_STROKE, psPoints, STROKE_TO_FILL, withPoints, type Cap, type EffectKind, type Interp, type PathEffect } from '../../core/geometry/effects';
 import { bakeNode } from '../../core/commands';
+import { localBounds } from '../../core/geometry/compute';
+import type { MetaballQuality, MetaballStyle } from '../../core/geometry/metaball';
 import { uid } from '../../core/model/factory';
 import { openGallery } from '../components/gallery';
 import { EFFECT_GROUPS, effectGroup, effectThumb, ownEffect } from '../fxthumbs';
@@ -11,7 +13,10 @@ import { h, svgIcon } from '../dom';
 import { ICONS } from '../icons';
 import { Panel } from '../widgets';
 
-const CAN = new Set(['path', 'rect', 'ellipse', 'star', 'offset', 'boolean', 'text']);
+const CAN = new Set(['path', 'rect', 'ellipse', 'star', 'offset', 'boolean', 'text', 'group']);
+/** What a group can take: Metaball makes it one shape, then the shape effects can follow it. */
+const isGroup = (n: VNode) => n.type === 'group';
+const GROUP_AFTER = new Set<EffectKind>(['bend', 'roughen']);
 
 export class EffectsPanel extends Panel {
   /** The effects and width-point counts the cards were built for: a change elsewhere (the Width tool adding a point,
@@ -58,6 +63,11 @@ export class EffectsPanel extends Panel {
       extra = { style: { ...n.style, stroke: n.style.fill, fill: { type: 'none' }, strokeWidth: n.style.strokeWidth > 0 ? n.style.strokeWidth : 1 } };
     }
     if (kind === 'pattern') e.source = this.candidates(n)[0]?.id;
+    if (kind === 'metaball') {
+      // A blend about a tenth of the art's smaller side: shapes that nearly touch melt, ones far apart stay apart.
+      const b = localBounds(this.ed.store, n.id);
+      if (b) e.blend = Math.max(4, Math.round(Math.min(b.w, b.h) / 10));
+    }
     this.set([...(n.effects ?? []), e], `Add ${EFFECTS.find((x) => x[0] === kind)![1]}`, extra);
   }
   private remove(e: PathEffect) {
@@ -69,7 +79,7 @@ export class EffectsPanel extends Panel {
   }
   private candidates(n: VNode) {
     const s = this.ed.store;
-    return Object.values(s.doc.nodes).filter((x) => x.id !== n.id && CAN.has(x.type) && x.parent !== null);
+    return Object.values(s.doc.nodes).filter((x) => x.id !== n.id && CAN.has(x.type) && x.type !== 'group' && x.parent !== null);
   }
 
   /** Power Stroke: width, smoothing, caps, and its width points (dragged on canvas with the Width tool). */
@@ -112,7 +122,7 @@ export class EffectsPanel extends Panel {
   build() {
     this.built = this.shape();
     const n = this.node();
-    if (!n) { this.el.append(h('p', { class: 'hint fx-empty' }, 'Select one path or shape to add effects to it.')); return; }
+    if (!n) { this.el.append(h('p', { class: 'hint fx-empty' }, 'Select one path or shape to add effects to it, or a group to melt its shapes together (Metaball).')); return; }
     const list = n.effects ?? [];
     /** The effect as it is now (the cards are built once; fields read the live values). */
     const cur = (e: PathEffect) => this.node()?.effects?.find((x) => x.id === e.id) ?? e;
@@ -120,7 +130,9 @@ export class EffectsPanel extends Panel {
     const add = h('button', { class: 'btn small primary fx-add', title: 'Add a path effect' }, svgIcon(ICONS.plus, 11), 'Add effect');
     add.onclick = () => openGallery(add, {
       title: 'Add path effect', key: 'pathEffects', groups: EFFECT_GROUPS,
-      items: ADDABLE.map(([k, name, desc]) => ({ id: k, name, desc: ownEffect(k) ? `${desc} (VectorForge)` : desc, group: effectGroup(k), thumb: () => effectThumb(k), tag: ownEffect(k) ? 'VF' : undefined })),
+      // A group takes Metaball first (it makes the group one shape); after that, the effects that reshape an outline
+      // (the ones that trade fill and stroke would change the group's own paint, which a metaball group doesn't use).
+      items: ADDABLE.filter(([k]) => !isGroup(n) || (list.some((x) => x.kind === 'metaball') ? GROUP_AFTER.has(k) : k === 'metaball')).map(([k, name, desc]) => ({ id: k, name, desc: ownEffect(k) ? `${desc} (VectorForge)` : desc, group: effectGroup(k), thumb: () => effectThumb(k), tag: ownEffect(k) ? 'VF' : undefined })),
       onPick: (k) => this.add(k as EffectKind),
     });
     const cards = list.map((e, i) => {
@@ -160,6 +172,10 @@ export class EffectsPanel extends Panel {
         this.row(num('Width', 'braidWidth', { min: 0, suffix: 'px' }), num('Strand', 'strand', { min: 0.1, suffix: 'px' })),
         this.row(num('Twist', 'twist', { min: 4, suffix: 'px' }), num('Gap', 'gap', { min: 0, suffix: 'px' })),
         this.row(num('Smooth', 'smooth', { min: 0, max: 100, k: 100, suffix: '%' })));
+      if (e.kind === 'metaball') rows.push(this.row(num('Blend', 'blend', { min: 0, suffix: 'px' }),
+        this.select<MetaballStyle>('Melt', [['liquid', 'Liquid'], ['round', 'Round']], () => cur(e).melt ?? 'liquid', (v) => upd(e, { melt: v }, true), false)),
+        this.row(this.select<MetaballQuality>('Detail', [['draft', 'Draft (fastest)'], ['normal', 'Normal'], ['fine', 'Fine']], () => cur(e).quality ?? 'normal', (v) => upd(e, { quality: v }, true), false)),
+        h('p', { class: 'hint' }, isGroup(n) ? 'Shapes closer than the blend melt together. Double-click the group to move its shapes; they stay live.' : 'The parts of this path closer than the blend melt together.'));
       if (e.kind === 'envelope') rows.push(this.row(this.btn('Edit mesh', () => this.ed.setTool('envelope'), '', 'Reshape the mesh with the Envelope Warp tool')));
       if (e.kind === 'perspective') rows.push(this.row(this.btn('Edit corners', () => this.ed.setTool('perspective'), '', 'Drag the corners with the Perspective Warp tool')));
       if (e.kind === 'pattern') {

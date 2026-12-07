@@ -1,7 +1,7 @@
 import { held, modCombo } from '../bindings';
 import { about, apply, DEG, invert, movePivot, multiply, normAngle, rotate, scale, translate, type Mat, type Rect, type Transform, type Vec } from '../math/matrix';
 import type { Editor, PointerInfo, Tool } from '../editor';
-import { selectionBounds, worldBounds } from '../geometry/compute';
+import { metaballOf, selectionBounds, worldBounds } from '../geometry/compute';
 import { applyScaleRules, normalizeScale, topLevelSelection, translateWorld } from '../commands';
 import { applyWorld } from './edit-tools';
 import { offsetHandle } from '../extensions';
@@ -538,7 +538,9 @@ export class SelectTool implements Tool {
     const n = s.get(cur)!;
     if (n.type === 'group' || n.type === 'boolean' || n.type === 'radial') {
       s.scope = cur;
-      s.setSelection([ed.selectable(leaf)]);
+      // A metaball group is picked as one shape until entered: pick again inside it, the shape under the pointer.
+      const inner = metaballOf(n) ? ed.hitLeaf(e.world) : leaf;
+      s.setSelection(inner && inner !== cur ? [ed.selectable(inner)] : []);
       ed.status(`Editing inside “${n.name}” — Esc or double-click empty space to exit`);
       return;
     }

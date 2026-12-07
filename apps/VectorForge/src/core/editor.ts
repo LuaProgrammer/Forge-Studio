@@ -5,7 +5,7 @@ import { Store } from './model/store';
 import { Viewport } from './viewport';
 import { Renderer } from './renderer/renderer';
 import { Snapper, type SnapDistance, type SnapLine } from './snapping/snapper';
-import { worldBounds, selectionBounds, leafWorldBounds, paintOverflow, localBounds } from './geometry/compute';
+import { worldBounds, selectionBounds, leafWorldBounds, paintOverflow, localBounds, metaballOf } from './geometry/compute';
 import { DEFAULT_FIT_BOX, hasGradient, refitStyle, type FitBoxes } from './paint/refit';
 import { visualSelectionBounds, visualWorldBounds } from './geometry/visualbounds';
 import type { Style, VNode } from './model/types';
@@ -298,7 +298,7 @@ export class Editor {
    * radials) in paint order with its world bounds, filed in a uniform grid. Rebuilt only when the document's version
    * changes, and then only the bounds of what changed are measured again (`leafWorldBounds` keeps the rest).
    */
-  private hitIdx: { ver: number; doc: unknown; ids: string[]; boxes: Float64Array; clips: (Rect | null)[]; x0: number; y0: number; cell: number; cols: number; rows: number; grid: Map<number, number[]> } | null = null;
+  private hitIdx: { ver: number; doc: unknown; scope: string | null; ids: string[]; boxes: Float64Array; clips: (Rect | null)[]; x0: number; y0: number; cell: number; cols: number; rows: number; grid: Map<number, number[]> } | null = null;
   /** How far an object paints past its outline (world units), kept until its style or place changes. */
   private reachCache = new Map<string, { st: unknown; m: unknown; g: unknown; r: number }>();
   private reach(id: string): number {
@@ -312,7 +312,7 @@ export class Editor {
   }
   private hitIndex() {
     const s = this.store;
-    if (this.hitIdx && this.hitIdx.ver === s.version && this.hitIdx.doc === s.doc) return this.hitIdx;
+    if (this.hitIdx && this.hitIdx.ver === s.version && this.hitIdx.doc === s.doc && this.hitIdx.scope === s.scope) return this.hitIdx;
     const ids: string[] = [], clips: (Rect | null)[] = [];
     const walk = (list: string[], clip: Rect | null) => {
       for (const id of list) {
@@ -324,6 +324,8 @@ export class Editor {
           if (cb) walk(n.children.slice(0, -1), clip ? rectAnd(clip, cb) : cb);
           continue;
         }
+        // A metaball group is one shape (picked by its blended outline) until you enter it.
+        if (metaballOf(n) && !(s.scope && (s.scope === id || s.isAncestor(id, s.scope)))) { ids.push(id); clips.push(clip); continue; }
         if (n.type === 'layer' || n.type === 'group') walk(n.children, clip);
         else { ids.push(id); clips.push(clip); }
       }
@@ -348,7 +350,7 @@ export class Editor {
       const cx0 = Math.floor((boxes[i * 4] - x0) / cell), cy0 = Math.floor((boxes[i * 4 + 1] - y0) / cell), cx1 = Math.floor((boxes[i * 4 + 2] - x0) / cell), cy1 = Math.floor((boxes[i * 4 + 3] - y0) / cell);
       for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) { const k = cy * cols + cx; const l = grid.get(k); if (l) l.push(i); else grid.set(k, [i]); }
     }
-    this.hitIdx = { ver: s.version, doc: s.doc, ids, boxes, clips, x0: isFinite(x0) ? x0 : 0, y0: isFinite(y0) ? y0 : 0, cell, cols, rows, grid };
+    this.hitIdx = { ver: s.version, doc: s.doc, scope: s.scope, ids, boxes, clips, x0: isFinite(x0) ? x0 : 0, y0: isFinite(y0) ? y0 : 0, cell, cols, rows, grid };
     return this.hitIdx;
   }
 

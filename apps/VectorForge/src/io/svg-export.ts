@@ -7,7 +7,7 @@ import type { Store } from '../core/model/store';
 import { withCloneStyles, wrapperStyle } from '../core/cloneown';
 import type { Paint, StrokePaint, Style, TextNode } from '../core/model/types';
 import { fxBlur, fxChangesGeometry, fxGeometry, fxShadow, type PaintFx } from '../core/paint/paintfx';
-import { inkGeometry, nodeGeometry, radialInstances, selectionBounds, textHasEffects, textLayout } from '../core/geometry/compute';
+import { inkGeometry, metaballOf, metaballStyle, nodeGeometry, radialInstances, selectionBounds, textHasEffects, textLayout } from '../core/geometry/compute';
 import { pathToSVG } from '../core/geometry/path';
 import { textBaseline } from '../core/renderer/renderer';
 import { imagePlacement, meshCanvas, paintColor, paintOpacity, processedImage } from '../core/renderer/paint';
@@ -298,6 +298,8 @@ class Writer {
     if (n.effects?.some((e) => e.on) && (n.type === 'rect' || n.type === 'ellipse' || n.type === 'star' || n.type === 'path' || n.type === 'offset' || n.type === 'boolean')) return `<path ${common}${t} data-vf-effects="${n.effects.filter((e) => e.on).map((e) => e.kind).join(' ')}" d="${pathToSVG(nodeGeometry(this.store, id) ?? [])}" ${this.style(n.style, true)}/>`;
     switch (n.type) {
       case 'layer': case 'group': {
+        // A metaball group: its blended outline as one path, painted like its bottom shape.
+        if (metaballOf(n)) return `<path ${common}${t} data-vf-effects="${n.effects!.filter((e) => e.on).map((e) => e.kind).join(' ')}" d="${pathToSVG(nodeGeometry(this.store, id) ?? [])}" ${this.style(metaballStyle(this.store, id), true)}/>`;
         const mode = n.type === 'layer' && this.opts.inkscape !== false ? ' inkscape:groupmode="layer"' : '';
         if (n.type === 'group' && n.clip && n.children.length > 1) {
           // Clip / mask: the last child goes into <clipPath>/<mask> (in the group's own space), the rest stays in the group.

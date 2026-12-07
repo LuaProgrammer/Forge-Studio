@@ -3,7 +3,7 @@ import type { Store } from '../model/store';
 import type { BlendMode, Paint, TextNode, VNode, WidthPoint } from '../model/types';
 import { hasFill, hasStroke, widestStroke } from '../model/types';
 import { markerD, markerSpots } from '../geometry/markers';
-import { cloneDepth, geomKey, inkGeometry, textBaseline, textHasEffects, leafWorldBounds, localBounds, nodeGeometry, radialInstances, worldBounds } from '../geometry/compute';
+import { cloneDepth, geomKey, inkGeometry, metaballOf, metaballStyle, textBaseline, textHasEffects, leafWorldBounds, localBounds, nodeGeometry, radialInstances, worldBounds } from '../geometry/compute';
 import { textGlyphs, type GlyphRun, type TextGlyphs } from '../geometry/textglyphs';
 import { drawHalftone, hardMask } from '../paint/halftone';
 import { isGradX } from '../paint/gradx';
@@ -256,6 +256,8 @@ export class Renderer {
     switch (n.type) {
       case 'layer': case 'group':
         if (n.type === 'group' && n.clip && n.children.length > 1 && !opts.outlineMode) { this.drawClipped(ctx, n, m, opts, inc); return; }
+        // A metaball group is one shape, painted like its bottom shape.
+        if (metaballOf(n)) { this.drawMetaball(ctx, n, m, opts); return; }
         for (const c of n.children) this.drawNode(ctx, c, m, opts, inc);
         return;
       case 'radial':
@@ -294,13 +296,20 @@ export class Renderer {
     }
   }
 
+  private drawMetaball(ctx: Ctx, n: VNode, m: Mat, opts: DrawOptions) {
+    const st = metaballStyle(this.store, n.id), a = ctx.globalAlpha;
+    ctx.globalAlpha = a * st.opacity;
+    this.drawShape(ctx, { ...n, style: st } as VNode, m, opts);
+    ctx.globalAlpha = a;
+  }
+
   /** Device-space outline of a subtree (clip sources): every shape leaf, images and text by their boxes. */
   private regionPath(id: string, m: Mat, out = new Path2D()): Path2D {
     const n = this.store.get(id);
     if (!n || !n.visible) return out;
     const mm = multiply(m, transformToMatrix(n.transform));
     const dm = new DOMMatrix([mm[0], mm[1], mm[2], mm[3], mm[4], mm[5]]);
-    if (n.type === 'group' || n.type === 'layer') { for (const c of n.children) this.regionPath(c, mm, out); return out; }
+    if ((n.type === 'group' || n.type === 'layer') && !metaballOf(n)) { for (const c of n.children) this.regionPath(c, mm, out); return out; }
     const letters = n.type === 'text' ? inkGeometry(this.store, id) : null;
     const p = letters?.length ? toPath2D(letters) : this.path2D(id);
     if (p) out.addPath(p, dm);
@@ -598,6 +607,10 @@ export class Renderer {
     const det = Math.abs(m[0] * m[3] - m[1] * m[2]) || 1;
     ctx.setTransform(...m);
     // isPointInPath expects device coords — we use world coords with an identity-device mapping.
+    if (metaballOf(n)) {
+      const p = this.path2D(id);
+      return !!p && this.hitShape(ctx, { ...n, style: metaballStyle(this.store, id) } as VNode, p, world, tolerance / Math.sqrt(det), area);
+    }
     switch (n.type) {
       case 'path': case 'rect': case 'star': case 'ellipse': case 'boolean': case 'offset': case 'radial': {
         if (n.type === 'radial' && n.params.mode === 'clone') {
@@ -664,11 +677,11 @@ export class Renderer {
     const n = this.store.get(id);
     if (!n || !n.visible) return false;
     const mm = multiply(m, transformToMatrix(n.transform));
-    if (n.type === 'group' || n.type === 'layer') return n.children.some((c) => this.hitSubtree(ctx, c, mm, world, tol));
+    if ((n.type === 'group' || n.type === 'layer') && !metaballOf(n)) return n.children.some((c) => this.hitSubtree(ctx, c, mm, world, tol));
     if (n.type === 'clone') { const o = this.store.get(n.ref); return !!o && !!cloneDepth(n.ref, () => withCloneStyles(this.store, n, () => this.hitSubtree(ctx, n.ref, multiply(mm, invert(transformToMatrix(o.transform))), world, tol))); }
     ctx.setTransform(...mm);
     const p = this.path2D(id);
-    if (p) return this.hitShape(ctx, n, p, world, tol / (Math.sqrt(Math.abs(mm[0] * mm[3] - mm[1] * mm[2])) || 1), false);
+    if (p) return this.hitShape(ctx, metaballOf(n) ? { ...n, style: metaballStyle(this.store, id) } as VNode : n, p, world, tol / (Math.sqrt(Math.abs(mm[0] * mm[3] - mm[1] * mm[2])) || 1), false);
     const b = localBounds(this.store, id);
     if (!b) return false;
     ctx.beginPath(); ctx.rect(b.x, b.y, b.w, b.h);

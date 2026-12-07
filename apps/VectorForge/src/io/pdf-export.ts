@@ -10,7 +10,7 @@ import type { Store } from '../core/model/store';
 import type { PathData, Paint, VNode, Style, TextNode } from '../core/model/types';
 import { hasFill, hasStroke } from '../core/model/types';
 import { multiply, transformToMatrix, type Mat, type Rect } from '../core/math/matrix';
-import { inkGeometry, worldBounds, localBounds, textHasEffects } from '../core/geometry/compute';
+import { inkGeometry, worldBounds, localBounds, metaballOf, metaballStyle, textHasEffects } from '../core/geometry/compute';
 import { widthOutline } from '../core/geometry/width';
 import { hasRuns } from '../core/geometry/richtext';
 import { fillLayers, strokeLayers, paintOpacity } from '../core/renderer/paint';
@@ -162,8 +162,10 @@ async function drawNode(c: Ctx, id: string, parent: Mat = [1, 0, 0, 1, 0, 0]) {
   const wb = worldBounds(s, id);
   if (wb && (wb.x > c.area.x + c.area.w || wb.y > c.area.y + c.area.h || wb.x + wb.w < c.area.x || wb.y + wb.h < c.area.y)) return;
   const m = multiply(parent, transformToMatrix(node.transform));
-  const st = node.style;
-  if (node.type === 'layer' || node.type === 'group' || (node.type === 'radial' && node.params.mode === 'clone') || node.type === 'clone') {
+  // A metaball group is one shape, painted like its bottom shape.
+  const blob = !!metaballOf(node);
+  const st = blob ? metaballStyle(s, id) : node.style;
+  if (node.type === 'layer' || (node.type === 'group' && !blob) || (node.type === 'radial' && node.params.mode === 'clone') || node.type === 'clone') {
     if (node.type === 'radial' || node.type === 'clone') { await picture(c, id); return; }
     if (node.type === 'group' && node.clip === 'mask') { await picture(c, id); return; }
     const kids = node.children;

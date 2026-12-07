@@ -4,7 +4,9 @@
 import type { PathData, Anchor, WidthPoint } from '../model/types';
 import type { Vec } from '../math/matrix';
 import { flattenPath, pathBounds } from './path';
-import { densify } from './fit';
+import { densify, fitRing } from './fit';
+import { engine } from './boolean';
+import { metaballRings } from './metaball';
 import { flatGrid, warpPath } from './envelope';
 import { flatQuad, perspectivePath } from './perspective';
 import type { Mat } from '../math/matrix';
@@ -13,7 +15,7 @@ import { braid, dashedStroke, drape, hatches, inkPool, powerStroke, sketch, type
 export type { Cap } from './effects-core';
 export type { Interp } from './effects-strokes';
 
-export type EffectKind = 'powerstroke' | 'taper' | 'pattern' | 'bend' | 'roughen' | 'envelope' | 'perspective' | 'dashed' | 'hatches' | 'sketch' | 'drape' | 'inkpool' | 'braid';
+export type EffectKind = 'powerstroke' | 'taper' | 'pattern' | 'bend' | 'roughen' | 'envelope' | 'perspective' | 'dashed' | 'hatches' | 'sketch' | 'drape' | 'inkpool' | 'braid' | 'metaball';
 export interface PathEffect {
   id: string;
   kind: EffectKind;
@@ -38,6 +40,9 @@ export interface PathEffect {
   thin?: number; pool?: number; reach?: number; spread?: number; nib?: number; nibAngle?: number; ends?: number;
   /** braid: strands, plait (else twist), braid width (px), strand width (px), twist length (px), gap (px). */
   strands?: number; plait?: boolean; braidWidth?: number; strand?: number; twist?: number; gap?: number;
+  /** metaball: the widest gap (px) across which shapes still melt together, how finely the bridges are traced, and
+   *  how they melt (liquid or round fillets). */
+  blend?: number; quality?: import('./metaball').MetaballQuality; melt?: import('./metaball').MetaballStyle;
   /** taper: how much of the length tapers at each end (0…0.5); smooth 0…1. */
   start?: number; end?: number; smooth?: number;
   /** pattern along path: the object drawn along this path, its height scale, spacing, repeated or stretched. */
@@ -72,6 +77,7 @@ export const EFFECTS: [EffectKind, string, string][] = [
   ['drape', 'Drape', 'Segments hang between their nodes like chains or cables under gravity'],
   ['inkpool', 'Ink Pool', 'A stroke that thickens on tight bends and thins on straight runs, like ink from a nib'],
   ['braid', 'Braid', 'Strands woven over and under each other along the path'],
+  ['metaball', 'Metaball', 'Shapes melt into each other where they come close (on a group, or the parts of a path)'],
   ['envelope', 'Envelope Warp', 'Bends the object through a 4 × 4 mesh (edit it with the Envelope Warp tool)'],
   ['perspective', 'Perspective Warp', 'Tilts the object in perspective by its four corners (edit it with the Perspective Warp tool)'],
 ];
@@ -108,6 +114,7 @@ export function defaultEffect(kind: EffectKind, id: string, strokeWidth: number)
     case 'drape': return { id, kind, on: true, slack: 20, gravity: 90, stiffness: 0, endsOnly: false };
     case 'inkpool': return { id, kind, on: true, width: w, thin: 0.35, pool: 1.6, reach: 30, spread: 6, nib: 0, nibAngle: 45, ends: 4, smooth: 0.5 };
     case 'braid': return { id, kind, on: true, strands: 3, plait: true, braidWidth: Math.max(18, strokeWidth * 8), strand: Math.max(4, strokeWidth * 2.5), twist: 60, gap: 1.5, smooth: 0.4 };
+    case 'metaball': return { id, kind, on: true, blend: 30, quality: 'normal', melt: 'liquid' };
     case 'envelope': return { id, kind, on: true, env: { D: [1, 0, 0, 1, 0, 0], grid: flatGrid({ x: 0, y: 0, w: 1, h: 1 }) } };
     case 'perspective': return { id, kind, on: true, persp: { D: [1, 0, 0, 1, 0, 0], quad: flatQuad({ x: 0, y: 0, w: 1, h: 1 }) } };
   }
@@ -117,6 +124,13 @@ export function defaultEffect(kind: EffectKind, id: string, strokeWidth: number)
 export function runEffect(d: PathData, e: PathEffect, pattern?: PathData | null): PathData {
   if (!e.on || !d.length) return d;
   switch (e.kind) {
+    case 'metaball': {
+      // On a path: each closed part is a body (a group's metaball is made in compute.ts from its shapes).
+      const e0 = engine();
+      const bodies = pathBodies(flattenPath(d, 0.15).filter((r) => r.closed && r.pts.length >= 3).map((r) => r.pts)).map((b) => e0.normalize(b, 1));
+      if (bodies.length < 2) return d;
+      return metaballRings(bodies, e.blend ?? 20, e.quality ?? 'normal', e.melt ?? 'liquid').filter((r) => r.length >= 3).map((r) => fitRing(e0.simplify(r, 0.05), true, 0.25));
+    }
     case 'envelope': return e.env ? warpPath(d, e.env.D as Mat, e.env.grid) : d;
     case 'perspective': return e.persp ? perspectivePath(d, e.persp.D as Mat, e.persp.quad) : d;
     case 'powerstroke': {
@@ -188,6 +202,23 @@ export function runEffect(d: PathData, e: PathEffect, pattern?: PathData | null)
       return out;
     }
   }
+}
+
+/** Closed rings → bodies: each outer ring with the holes directly inside it (a ring inside an odd number of others
+ *  is a hole of the smallest one round it). */
+function pathBodies(rings: Vec[][]): Vec[][][] {
+  const area = (r: Vec[]) => { let a = 0; for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; a += p.x * q.y - q.x * p.y; } return Math.abs(a / 2); };
+  const inside = (p: Vec, r: Vec[]) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const a = r[i], b = r[j]; if ((a.y > p.y) !== (b.y > p.y) && p.x < a.x + ((p.y - a.y) / (b.y - a.y)) * (b.x - a.x)) c = !c; } return c; };
+  const areas = rings.map(area);
+  const holders = rings.map((r, i) => rings.map((_, j) => j).filter((j) => j !== i && areas[j] > areas[i] && inside(r[0], rings[j])));
+  const bodies = new Map<number, Vec[][]>();
+  rings.forEach((r, i) => { if (holders[i].length % 2 === 0) bodies.set(i, [r]); });
+  rings.forEach((r, i) => {
+    if (holders[i].length % 2 === 0) return;
+    const owner = holders[i].filter((j) => bodies.has(j)).sort((a, b) => areas[a] - areas[b])[0];
+    if (owner !== undefined) bodies.get(owner)!.push(r);
+  });
+  return [...bodies.values()];
 }
 
 export function runEffects(d: PathData, list: PathEffect[] | undefined, pattern: (id: string) => PathData | null): PathData {
