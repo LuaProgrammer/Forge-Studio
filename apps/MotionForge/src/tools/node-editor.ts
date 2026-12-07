@@ -88,17 +88,17 @@ export const Nodes = {
   cursor(p) { const L = this.layer(); if (!L) return 'default'; const h = this.hit(L, p); return !h ? 'crosshair' : h.part === 'seg' ? 'copy' : 'pointer'; },
   down(e, p) {
     const L = this.layer();
-    // No path being edited (a live shape, or nothing): a click picks another layer, or lets go.
+    // Nothing is being edited yet: a click picks the path or shape to edit. Once one is (even a live shape, which
+    // has no nodes of its own), the editor keeps the focus until Esc / Enter: clicks never pick another object.
     if (!L) {
+      if (S.nodeEdit && layerById(S.nodeEdit)) return;
       const hit = hitLayer(p.c, S.t, View.hitCtx);
-      if (hit && hit.id !== S.nodeEdit && (hit.type === 'path' || hit.type === 'shape')) enterNodeEdit(hit);
+      if (hit && (hit.type === 'path' || hit.type === 'shape')) enterNodeEdit(hit);
       else if (!hit) { S.nodeEdit = null; cornerSel.clear(); selectLayer(null); UI.live(); }
       return;
     }
     const hv = this.hit(L, p);
     if (!hv) {
-      const other = hitLayer(p.c, S.t, View.hitCtx);
-      if (other && other.id !== L.id && (other.type === 'path' || other.type === 'shape')) { enterNodeEdit(other); return; }
       View.drag = { type: 'marquee', x0: p.sx, y0: p.sy, r: null, add: e.shiftKey, base: new Set(e.shiftKey ? S.selVerts : []) };
       if (!e.shiftKey) S.selVerts.clear(); View.request(); NodeBar.update(); return;
     }

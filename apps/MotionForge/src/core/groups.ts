@@ -17,6 +17,8 @@ export function kidsOf(id, p = P) { return p.layers.filter(l => (l.parent || nul
 export function descendantsOf(L, p = P) { const out: any[] = []; const walk = id => { for (const c of p.layers) if (c.parent === id) { out.push(c); walk(c.id); } }; walk(L.id); return out; }
 export function ancestorsOf(L, p = P) { const out: any[] = []; let c = L, n = 0; while (c && c.parent && n++ < 64) { c = p.layers.find(l => l.id === c.parent); if (c) out.push(c); } return out; }
 export function depthOf(L) { return ancestorsOf(L).length; }
+/** Locked itself, or inside a locked group. */
+export function effLocked(L) { if (L.locked) return true; for (const a of ancestorsOf(L)) if (a.locked) return true; return false; }
 export function effVisible(L) { if (!L.visible) return false; for (const a of ancestorsOf(L)) if (!a.visible) return false; return true; }
 /** Is time `t` inside the layer's life bar? (`out` is the first moment it is gone; unset: no limit.) */
 export function alive(L, t) { const e = 0.25 / P.fps; return (L.in == null || t >= L.in - e) && (L.out == null || t < L.out - e); }

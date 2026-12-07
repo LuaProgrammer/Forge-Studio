@@ -48,7 +48,7 @@ addEventListener('keydown', e => {
     if (S.tool === 'node') {
       if (k === 'Escape') { if (S.selVerts.size || cornerSel.size) { S.selVerts.clear(); cornerSel.clear(); View.request(); NodeBar.update(); } else exitNodeEdit(); return; }
       if (k === 'Enter') { exitNodeEdit(); return; }
-      if (mod && k.toLowerCase() === 'a' && nodeL) { e.preventDefault(); Nodes.selectAll(nodeL); return; }
+      if (mod && k.toLowerCase() === 'a' && !e.altKey) { e.preventDefault(); if (nodeL) Nodes.selectAll(nodeL); return; } // nodes only: never every object
       if (nodeL && nodeKey(nodeL, e)) { e.preventDefault(); return; }
       if (nodeL && S.selVerts.size && k.startsWith('Arrow') && !mod) { e.preventDefault(); const st = e.altKey ? 1 / S.zoom : (Prefs.nudge || 2) * (e.shiftKey ? 10 : 1); Nodes.nudge(nodeL, k === 'ArrowLeft' ? -st : k === 'ArrowRight' ? st : 0, k === 'ArrowUp' ? -st : k === 'ArrowDown' ? st : 0); return; }
     }

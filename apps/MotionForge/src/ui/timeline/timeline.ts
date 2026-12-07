@@ -110,14 +110,16 @@ export const Timeline = {
   layerRow(L, depth = 0) {
     const g = isGroup(L), tw = h('div', { class: 'tw' + (g && !kidsOf(L.id).length && !animatedProps(L).length ? ' dim' : ''), html: icon('chev', 11), title: g ? 'Open / close the group' : 'Show animated properties' });
     const eye = h('div', { class: 'eye' + (L.visible ? '' : ' off'), html: icon('eye', 14), title: L.visible ? 'Hide' : 'Show' });
+    const lock = h('div', { class: 'lockb' + (L.locked ? ' on' : ''), html: icon(L.locked ? 'lock' : 'unlock', 13), title: L.locked ? 'Unlock (it can be selected and edited on the canvas again)' : 'Lock (it cannot be selected or edited on the canvas)' });
     const nm = h('div', { class: 'nm' }, L.name);
     const users = P.layers.filter(l => l.matte === L.id).length;
     const par = L.parent ? layerById(L.parent) : null;
     void par; const tags = [g ? h('span', { class: 'tag g', title: 'Layers inside this group' }, String(descendantsOf(L).filter(l => !isGroup(l)).length)) : null, L.matte ? h('span', { class: 'tag m', title: 'Mask: ' + ((layerById(L.matte) || {}).name || '?') }, 'mask') : null, users && !L.visible ? h('span', { class: 'tag', title: 'Used as a mask by another layer' }, 'mask src') : null];
     const add = h('div', { class: 'kd', title: 'Add a keyframe to…', html: icon('plus', 12) });
-    const row = h('div', { class: 'trow layer' + (isSel(L.id) ? ' on' : '') + ((g ? !L.collapsed : L.open) ? ' open' : '') + (g ? ' grp' : '') + (L.parent && !effVisible(layerById(L.parent)) ? ' hidden-by-group' : '') }, h('span', { class: 'indent', style: `width:${depth * 14}px` }), tw, eye, h('span', { class: 'lt', html: icon(LAYER_ICON(L), 13) }), L.tag ? h('span', { class: 'ltag', title: 'Color tag', style: `background:${L.tag}` }) : null, nm, ...tags, add);
+    const row = h('div', { class: 'trow layer' + (isSel(L.id) ? ' on' : '') + ((g ? !L.collapsed : L.open) ? ' open' : '') + (g ? ' grp' : '') + (L.parent && !effVisible(layerById(L.parent)) ? ' hidden-by-group' : '') }, h('span', { class: 'indent', style: `width:${depth * 14}px` }), tw, eye, lock, h('span', { class: 'lt', html: icon(LAYER_ICON(L), 13) }), L.tag ? h('span', { class: 'ltag', title: 'Color tag', style: `background:${L.tag}` }) : null, nm, ...tags, add);
     tw.onclick = e => { e.stopPropagation(); if (g) L.collapsed = !L.collapsed; else L.open = !L.open; this.build(); };
     eye.onclick = e => { e.stopPropagation(); L.visible = !L.visible; commit(L.visible ? 'Show layer' : 'Hide layer'); this.build(); View.request(); };
+    lock.onclick = e => { e.stopPropagation(); L.locked = !L.locked; if (L.locked && isSel(L.id)) selectLayer(null); commit(L.locked ? 'Lock layer' : 'Unlock layer'); UI.refreshAll(); };
     add.onclick = e => {
       // Measure first: selecting the layer rebuilds the timeline, which detaches this button.
       e.stopPropagation(); const at = add.getBoundingClientRect(); selectLayer(L.id);
@@ -125,9 +127,9 @@ export const Timeline = {
       Menu.build([{ header: 'Add keyframe at playhead' }, ...items], at.left, at.bottom + 2);
     };
     nm.ondblclick = e => { e.stopPropagation(); const i = h('input', { class: 'inp', value: L.name, spellcheck: 'true' }); nm.innerHTML = ''; nm.append(i); i.focus(); i.select(); const done = () => { L.name = i.value.trim() || L.name; commit('Rename layer'); UI.refreshAll(); }; i.onblur = done; i.onkeydown = ev => { if (ev.key === 'Enter') i.blur(); if (ev.key === 'Escape') { i.value = L.name; i.blur(); } ev.stopPropagation(); }; };
-    row.addEventListener('contextmenu', e => { if (!isSel(L.id)) selectLayer(L.id); Menu.context(['layer.dup', 'layer.del', '-', 'layer.up', 'layer.down', '-', 'layer.group', ...(g ? ['layer.ungroup'] : []), ...(L.parent ? ['layer.unparent'] : []), '-', MASK_MENU, FOLLOW_MENU, '-', 'layer.center', 'layer.centerComp', { label: L.visible ? 'Hide' : 'Show', run: () => { L.visible = !L.visible; commit('Visibility'); UI.refreshAll(); } }], e); });
+    row.addEventListener('contextmenu', e => { if (!isSel(L.id)) selectLayer(L.id); Menu.context(['layer.dup', 'layer.del', '-', 'layer.up', 'layer.down', '-', 'layer.group', ...(g ? ['layer.ungroup'] : []), ...(L.parent ? ['layer.unparent'] : []), '-', MASK_MENU, FOLLOW_MENU, '-', 'layer.center', 'layer.centerComp', { label: L.visible ? 'Hide' : 'Show', run: () => { L.visible = !L.visible; commit('Visibility'); UI.refreshAll(); } }, { label: L.locked ? 'Unlock' : 'Lock', run: () => { L.locked = !L.locked; if (L.locked) selectLayer(null); commit('Lock'); UI.refreshAll(); } }], e); });
     row.addEventListener('pointerdown', e => {
-      if (e.button !== 0 || e.target.closest('.eye,.tw,.kd,input')) return;
+      if (e.button !== 0 || e.target.closest('.eye,.lockb,.tw,.kd,input')) return;
       if (Pick.active) { Pick.choose(L); return; }
       if (e.ctrlKey || e.metaKey) { toggleSelect(L.id); return; }
       if (e.shiftKey && S.sel) { const a = P.layers.findIndex(l => l.id === S.sel), b = P.layers.indexOf(L); const ids = P.layers.slice(Math.min(a, b), Math.max(a, b) + 1).map(l => l.id); selectMany(ids, true); return; }

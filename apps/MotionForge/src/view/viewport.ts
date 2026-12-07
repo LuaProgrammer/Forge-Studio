@@ -6,7 +6,7 @@ import { Play } from '../anim/playback';
 import { Keys } from '../app/keymap';
 import { css } from '../core/color';
 import { V } from '../core/geometry/path';
-import { ancestorsOf, effAlive, isGroup, kidsOf, selectTarget, stepInto } from '../core/groups';
+import { ancestorsOf, effAlive, effLocked, effVisible, isGroup, kidsOf, selectTarget, stepInto } from '../core/groups';
 import { commit } from '../core/history';
 import { addLayer, anchorWorld, removeLayer, selectLayer, selectMany, toggleSelect } from '../core/layer-ops';
 import { evalLayer, getProp, isAnimated } from '../core/model/interp';
@@ -551,7 +551,7 @@ export const View = {
     else if (D.type === 'grotate') commit('Rotate'); else if (D.type === 'gscale') commit('Scale');
     else if (D.type === 'lmarquee') {
       const r = D.r; if (r && r.w > 3 && r.h > 3) {
-        const ids = P.layers.filter(L => L.visible && !L.locked && L.type !== 'null' && effAlive(L, S.t)).filter(L => { const q = this.layerScreenQuad(L, evalLayer(L, S.t)), xs = q.map(p => p[0]), ys = q.map(p => p[1]); return Math.max(...xs) >= r.x && Math.min(...xs) <= r.x + r.w && Math.max(...ys) >= r.y && Math.min(...ys) <= r.y + r.h; }).map(L => L.id);
+        const ids = P.layers.filter(L => effVisible(L) && !effLocked(L) && L.type !== 'null' && effAlive(L, S.t)).filter(L => { const q = this.layerScreenQuad(L, evalLayer(L, S.t)), xs = q.map(p => p[0]), ys = q.map(p => p[1]); return Math.max(...xs) >= r.x && Math.min(...xs) <= r.x + r.w && Math.max(...ys) >= r.y && Math.min(...ys) <= r.y + r.h; }).map(L => L.id);
         if (ids.length) selectMany(ids, D.add);
       }
     }

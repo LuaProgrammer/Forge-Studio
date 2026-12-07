@@ -1,5 +1,5 @@
 import { pathTo2D } from '../core/geometry/path';
-import { effAlive, effVisible } from '../core/groups';
+import { effAlive, effLocked, effVisible } from '../core/groups';
 import { fillsOf, strokesOf } from '../core/model/paints';
 import { evalLayer } from '../core/model/interp';
 import { P } from '../core/model/project';
@@ -10,7 +10,7 @@ import { paintVisible } from './paint';
 /* hit testing in comp coordinates */
 export function hitLayer(pt, t, ctxHit) {
   for (const L of P.layers) {
-    if (L.type === 'null' || L.locked || !effVisible(L) || !effAlive(L, t)) continue;
+    if (L.type === 'null' || effLocked(L) || !effVisible(L) || !effAlive(L, t)) continue;
     if (hitTestLayer(L, pt, t, ctxHit)) return L;
   }
   return null;

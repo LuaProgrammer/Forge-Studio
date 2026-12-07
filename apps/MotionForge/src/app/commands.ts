@@ -5,9 +5,9 @@ import { shapeIcon } from '../ui/icons';
 import { doCopy, doCut, doDelete, doPaste, dupRepeat, toggleTransparent } from './edit-actions';
 import { Docs } from '../core/documents';
 import { EASES } from '../core/easing';
-import { groupLayers, isGroup, moveAmongSiblings, moveLayersTo, ungroupLayer } from '../core/groups';
+import { effLocked, groupLayers, isGroup, moveAmongSiblings, moveLayersTo, ungroupLayer } from '../core/groups';
 import { Hist, commit } from '../core/history';
-import { addLayer, centerAnchor, removeLayer, selectMany, setTool } from '../core/layer-ops';
+import { addLayer, centerAnchor, removeLayer, selectLayer, selectMany, selectableLayers, setTool } from '../core/layer-ops';
 import { evalLayer, sortKeys } from '../core/model/interp';
 import { P, newLayer, setStatic } from '../core/model/project';
 import { SHAPE_KINDS } from '../core/model/schema';
@@ -73,7 +73,7 @@ export const CMDS = {
   'edit.copy': { label: 'Copy', key: MODK + '+C', run: () => doCopy() },
   'edit.paste': { label: 'Paste', key: MODK + '+V', run: () => void pasteFromMenu() },
   'edit.delete': { label: 'Delete', key: 'Del', run: () => doDelete() },
-  'edit.allkeys': { label: 'Select all keyframes', key: MODK + '+A', run: () => { S.selKeys.clear(); for (const L of (selLayer() ? [selLayer()] : P.layers)) for (const n in L.props) if (L.props[n].k) L.props[n].k.forEach(k => S.selKeys.add(keyRef(L, n, k))); Timeline.draw(); EaseUI.refresh(); } },
+  'edit.allkeys': { label: 'Select all keyframes', key: MODK + '+Alt+A', run: () => { S.selKeys.clear(); for (const L of P.layers) { if (effLocked(L)) continue; for (const n in L.props) if (L.props[n].k) L.props[n].k.forEach(k => S.selKeys.add(keyRef(L, n, k))); } Timeline.draw(); EaseUI.refresh(); } },
   'edit.prefs': { label: 'Preferences…', run: () => prefsDialog() },
   'comp.settings': { label: 'Composition settings…', key: MODK + '+K', run: () => compSettingsDialog() },
   'comp.size': { label: 'Size presets', sub: RES_PRESETS.map(p => p === '-' ? '-' : { label: `${p[0]} × ${p[1]}${p[2] ? '  · ' + p[2] : ''}`, checked: () => P.w === p[0] && P.h === p[1], run: () => setCompSize(p[0], p[1]) }) },
@@ -93,7 +93,11 @@ export const CMDS = {
   'layer.del': { label: 'Delete layer(s)', run: () => { const ls = selLayers(); if (!ls.length) return; ls.forEach(L => removeLayer(L.id)); commit('Delete layer'); UI.refreshAll(); }, enabled: needSel },
   'layer.up': { label: 'Bring forward', run: () => { const ls = topSelLayers(); let m = false; for (const L of ls) m = moveAmongSiblings(L, -1) || m; if (m) { commit('Reorder'); UI.refreshAll(); } }, enabled: needSel },
   'layer.down': { label: 'Send backward', run: () => { const ls = [...topSelLayers()].reverse(); let m = false; for (const L of ls) m = moveAmongSiblings(L, 1) || m; if (m) { commit('Reorder'); UI.refreshAll(); } }, enabled: needSel },
-  'layer.selectAll': { label: 'Select all layers', run: () => { selectMany(P.layers.map(l => l.id), false); } },
+  // Ctrl+A picks what you are working with: keyframes when keyframes are picked, otherwise every layer that can be selected
+  // (shown and unlocked). While a path's nodes are being edited it picks that path's nodes (see app/keyboard.ts).
+  'layer.selectAll': { label: 'Select all', run: () => { if (S.selKeys.size) { runCmd('edit.allkeys'); return; } selectMany(selectableLayers().map(l => l.id), false); } },
+  'layer.lock': { label: 'Lock selected layers', key: MODK + '+2', run: () => { const ls = selLayers(); if (!ls.length) return; for (const L of ls) L.locked = true; selectLayer(null); commit('Lock layers'); UI.refreshAll(); }, enabled: needSel },
+  'layer.unlockAll': { label: 'Unlock all layers', key: MODK + '+Alt+2', run: () => { const ls = P.layers.filter(l => l.locked); if (!ls.length) return toast('No locked layers'); for (const L of ls) L.locked = false; commit('Unlock all layers'); UI.refreshAll(); }, enabled: () => P.layers.some(l => l.locked) },
   'tool.builder': { label: 'Shape builder', run: () => setTool('builder') },
   'layer.group': { label: 'Group selection', icon: 'folder', run: () => { const ls = topSelLayers(); if (!ls.length) return; const G = groupLayers(ls); if (G) { S.sel = G.id; S.selSet = new Set([G.id]); commit('Group'); UI.refreshAll(); toast(`Grouped ${ls.length} layer${ls.length > 1 ? 's' : ''} into “${G.name}”`); } }, enabled: needSel },
   'layer.ungroup': { label: 'Ungroup', run: () => { const gs = topSelLayers().filter(isGroup); if (!gs.length) { toast('Select a group (folder) to ungroup'); return; } const kids = gs.flatMap(g => ungroupLayer(g) || []); selectMany(kids.map(k => k.id), false); commit('Ungroup'); UI.refreshAll(); }, enabled: () => topSelLayers().some(isGroup) },

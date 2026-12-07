@@ -1,5 +1,5 @@
 import { ControlBar } from '../ui/control-bar';
-import { descendantsOf, isGroup, normalizeOrder, withSubtree } from './groups';
+import { descendantsOf, effLocked, effVisible, isGroup, normalizeOrder, withSubtree } from './groups';
 import { evalLayer, getProp } from './model/interp';
 import { P } from './model/project';
 import { clamp, deep, uid } from './util';
@@ -16,7 +16,16 @@ import { View } from '../view/viewport';
 
 
 /* ================= layer ops ================= */
+/** While a path's nodes are being edited, the editor keeps the focus: no other layer can be picked until it is left (Esc / Enter). */
+export function nodeFocusHolds(ids: any[]) {
+  if (S.tool !== 'node' || !S.nodeEdit || !layerById(S.nodeEdit)) return false;
+  if (ids.length === 1 && ids[0] === S.nodeEdit) return false;
+  toast('Editing nodes — press Esc or Enter to leave before selecting something else'); return true;
+}
+/** Every layer that can be picked: shown, and not locked (itself or through its group). */
+export const selectableLayers = () => P.layers.filter((l) => effVisible(l) && !effLocked(l));
 export function selectLayer(id) {
+  if (id && nodeFocusHolds([id])) return;
   const multi = selLayers().length > 1;
   if (S.sel !== id || multi) {
     S.sel = id; S.selSet = new Set(id ? [id] : []); S.selVerts.clear(); if (S.pen && S.pen.lid !== id) View.finishPen();
@@ -26,11 +35,13 @@ export function selectLayer(id) {
   View.request();
 }
 export function toggleSelect(id) {
+  if (nodeFocusHolds([id])) return;
   selLayers(); const set = new Set(S.selSet);
   if (set.has(id)) { set.delete(id); S.sel = set.size ? [...set][set.size - 1] : null; } else { set.add(id); S.sel = id; }
   S.selSet = set; S.selVerts.clear(); UI.refreshProps(); UI.refreshTimeline(); View.request();
 }
 export function selectMany(ids, add) {
+  if (ids.length && nodeFocusHolds(ids)) return;
   selLayers(); const set = add ? new Set(S.selSet) : new Set<any>(); ids.forEach(i => set.add(i));
   S.selSet = set; S.sel = ids.length ? ids[ids.length - 1] : (set.size ? [...set][0] : null); UI.refreshProps(); UI.refreshTimeline(); View.request();
 }
@@ -63,7 +74,7 @@ export function setParent(L, pid) {
 }
 /** Tab / Shift+Tab: the next or previous layer in the list that can be selected. */
 export function selectStep(step: 1 | -1) {
-  const list = P.layers.filter((l) => l.visible && !l.locked);
+  const list = selectableLayers();
   if (!list.length) return;
   const i = list.findIndex((l) => l.id === S.sel);
   selectLayer(list[i < 0 ? (step > 0 ? 0 : list.length - 1) : (i + step + list.length) % list.length].id);
