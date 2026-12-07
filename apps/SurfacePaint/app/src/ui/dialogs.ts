@@ -1,4 +1,4 @@
-import { meshThumb } from './meshthumbs';
+import { meshThumb, meshThumbCount, clearMeshThumbs } from './meshthumbs';
 import { BRAND, logoImg } from '../brand';
 // Larger dialogs: new project, open project, export, crash recovery, help.
 import { thumbnailPrefs } from '../library/previewmodelsui';
@@ -422,6 +422,31 @@ function themePicker() {
       h('span.theme-pv', { style: `background:${c.win}` }, h('span', { style: `background:${c.panel}` }, h('i', { style: `background:${c.text}` }), h('i', { style: `background:${c.text};width:50%` }), h('b', { style: `background:${c.accent}` }))), h('span.theme-nm', { text: t.name })); }));
   draw(); return h('div.row.theme-row', {}, h('label.sl-lab', { text: 'Theme' }), wrap);
 }
+/** Preferences › Cache: copies the app keeps to be quicker. Clearing one never touches projects, settings or shortcuts. */
+function cacheRows(): HTMLElement[] {
+  const items: { id: string; name: string; note: string; size: () => string; clear: () => void }[] = [
+    { id: 'models', name: 'Model pictures', note: 'The little pictures of model files on the New project form. They are drawn again when needed.',
+      size: () => { const n = meshThumbCount(); return n ? `${n} picture${n === 1 ? '' : 's'}` : 'empty'; }, clear: clearMeshThumbs },
+  ];
+  const boxes = new Map<string, HTMLInputElement>(), sizes = new Map<string, HTMLElement>();
+  const list = h('div.cache-list', {});
+  for (const c of items) {
+    const box = h('input', { type: 'checkbox', checked: true, 'aria-label': c.name }) as HTMLInputElement, size = h('span.note.dim.cache-size', { text: c.size() });
+    boxes.set(c.id, box); sizes.set(c.id, size);
+    list.append(h('label.cache-row', { title: c.note }, box, h('span.cache-txt', {}, h('b', { text: c.name }), h('span.note.dim', { text: c.note })), size));
+  }
+  const run = (ids: string[]) => {
+    if (!ids.length) { toast('Tick what to clear first'); return; }
+    for (const c of items) if (ids.includes(c.id)) { c.clear(); sizes.get(c.id)!.textContent = c.size(); }
+    toast(ids.length === 1 ? 'Cache cleared' : `${ids.length} caches cleared`, 'ok');
+  };
+  return [
+    sub('Cache'),
+    note('A cache is a copy the app keeps to be quicker. Clearing it never touches your projects, settings or shortcuts; the app just builds it again. Do it when something looks stale.', 'dim'),
+    list,
+    h('div.row.cache-btns', {}, btn('Clear selected', () => run(items.filter((c) => boxes.get(c.id)!.checked).map((c) => c.id)), 'small'), btn('Clear all caches', () => run(items.map((c) => c.id)), 'small ghost')),
+  ];
+}
 /** Preferences: categories down the left (like Roblox Studio's settings), the chosen one's rows on the right. Searching
  *  looks through every category at once and shows what matches under each category's name. */
 export async function preferencesDialog() {
@@ -476,7 +501,7 @@ export async function preferencesDialog() {
     toggleRow('Ask where to save every export', () => PREFS.askExportFolder !== false, (v) => setPrefs({ askExportFolder: v }), 'Opens the folder picker on each export, starting in the export folder you chose. Off: saves straight there.'),
     sub('Thumbnails'),
     thumbnailPrefs(),
-   ] }, { id: 'keys', name: 'Shortcuts', icon: 'tool', rows: () => [
+   ] }, { id: 'cache', name: 'Cache', icon: 'folder', rows: () => cacheRows() }, { id: 'keys', name: 'Shortcuts', icon: 'tool', rows: () => [
     sub('Shortcuts'),
     note('Click a key and press the new one. Backspace removes it, Esc cancels. Keys the browser keeps for itself (Ctrl+N, Ctrl+T, Ctrl+W, Ctrl+U) cannot be used.', 'dim'),
     shortcutEditor(),

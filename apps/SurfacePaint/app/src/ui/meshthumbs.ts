@@ -55,3 +55,10 @@ async function draw(path: string): Promise<string | null> {
     c2.putImageData(im, 0, 0); return cv.toDataURL('image/png');
   } finally { renderer.setRenderTarget(prevRT); renderer.setClearColor(prevClear, prevA); rt.dispose(); g.dispose(); mat.dispose(); }
 }
+
+/** Preferences › Cache: how many model pictures are kept, and forget them all (they are drawn again when needed). */
+export function meshThumbCount(): number { let n = 0; try { for (let i = 0; i < localStorage.length; i++) if (localStorage.key(i)!.startsWith('sp.mthumb.')) n++; } catch { /* */ } return n; }
+export function clearMeshThumbs() {
+  mem.clear();
+  try { for (const k of Object.keys(localStorage)) if (k.startsWith('sp.mthumb.')) localStorage.removeItem(k); } catch { /* */ }
+}

@@ -2522,3 +2522,9 @@ body:has(.modal-back) .pk-pop, body:has(.modal-back) .gw, body:has(.modal-back) 
 .font-it em { flex: none; font-size: 11px; color: #e0a040; }
 .font-it:hover, .font-it.on { background: var(--accent); color: #fff; }
 .font-none { padding: 6px 8px; color: var(--faint); font-size: 12px; }
+.cache-list { display: flex; flex-direction: column; gap: 6px; }
+.cache-row { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; border: 1px solid var(--line, #444); border-radius: 3px; cursor: pointer; }
+.cache-txt { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.cache-txt b { font-weight: 600; }
+.cache-size { white-space: nowrap; margin-left: auto; }
+.cache-btns { display: flex; gap: 8px; }
