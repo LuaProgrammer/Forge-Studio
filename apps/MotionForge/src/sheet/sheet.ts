@@ -42,6 +42,10 @@ export const Sheet = {
   /** The big sheet's own view, like the canvas: zoom, and where its corner is. `fit` follows the window until you zoom or pan. */
   view: { fit: true, z: 1, px: 0, py: 0 },
   vw: 0, vh: 0,
+  /** The preview's own view: zoom, and how far the frame is moved off the pane's middle. `fit` follows the pane. */
+  pview: { fit: true, z: 1, px: 0, py: 0 },
+  /** The preview pane's size, and the zoom that fits the frame in it (whole steps when bigger than 100%). */
+  pvW: 0, pvH: 0,
   /** Preview state (playing, position, clip…), the cell it shows, its widgets and the big view's geometry. */
   pv: null as any, pvCell: null as number | null, pvUI: null as any, pvSetPB: null as null | (() => void), geo: null as any,
   /** Cells picked with Shift+drag (indexes into the plan's frames). */
@@ -166,10 +170,44 @@ export const Sheet = {
   resize() { this.mountSplit(); const c = $('#sheetview'); if (!c || !SheetSplit.sheetPane) return; const r = SheetSplit.sheetPane.getBoundingClientRect(), d = devicePixelRatio || 1; this.vw = r.width; this.vh = r.height; c.width = Math.max(1, r.width * d); c.height = Math.max(1, r.height * d); this.draw(); },
   /** The shown sheet's size on screen at zoom `z`. */
   sheetBox() { const sh = this.sheets[this.cfg().page]; return sh ? [sh.width, sh.height] : [1, 1]; },
-  fit() { this.view.fit = true; this.draw(); UI.status(); },
-  zoomAt(z: number, sx: number, sy: number) {
+  fit() { this.view.fit = true; this.draw(); UI.status(); if (SheetSplit.link) this.pvZoomAt(this.view.z, this.pvW / 2, this.pvH / 2, true); },
+  zoomAt(z: number, sx: number, sy: number, fromLink = false) {
     const v = this.view; this.draw(); // a fitted view takes its numbers first
     z = zclamp(z); const k = z / v.z; v.px = sx - (sx - v.px) * k; v.py = sy - (sy - v.py) * k; v.z = z; v.fit = false; this.draw(); UI.status();
+    if (!fromLink && SheetSplit.link) this.pvZoomAt(z, this.pvW / 2, this.pvH / 2, true);
+  },
+  /* ---------- the preview's zoom and pan (the same steps as the sheet's) ---------- */
+  pvFitZ() { const p = this.plan; if (!p || !this.pvW) return 1; const fit = Math.min((this.pvW - 32) / p.fw, (this.pvH - 32) / p.fh); return zclamp(fit >= 1 ? Math.floor(fit) : fit); },
+  pvZ() { return this.pview.fit ? this.pvFitZ() : this.pview.z; },
+  pvZoomAt(z: number, sx: number, sy: number, fromLink = false) {
+    const v = this.pview, cur = this.pvZ(); z = zclamp(z);
+    const k = z / cur, cx0 = this.pvW / 2 + (v.fit ? 0 : v.px), cy0 = this.pvH / 2 + (v.fit ? 0 : v.py);
+    v.px = sx - (sx - cx0) * k - this.pvW / 2; v.py = sy - (sy - cy0) * k - this.pvH / 2; v.z = z; v.fit = false;
+    if (!fromLink && SheetSplit.link) this.zoomAt(z, this.vw / 2, this.vh / 2, true);
+  },
+  pvZoomStep(d: number) { const z = this.pvZ(), next = d > 0 ? ZOOMS.find(s => s > z + 1e-6) || 32 : [...ZOOMS].reverse().find(s => s < z - 1e-6) || 0.05; this.pvZoomAt(next, this.pvW / 2, this.pvH / 2); },
+  pvFit() { this.pview = { fit: true, z: 1, px: 0, py: 0 }; if (SheetSplit.link) this.zoomAt(this.pvFitZ(), this.vw / 2, this.vh / 2, true); },
+  pvActual() { this.pview = { fit: false, z: 1, px: 0, py: 0 }; if (SheetSplit.link) this.zoomAt(1, this.vw / 2, this.vh / 2, true); },
+  /** Wheel zooms (Ctrl, or always with the wheel set to zoom) or pans; drag pans; double-click fits. */
+  bindPreview(c: HTMLCanvasElement) {
+    const rel = (ev: MouseEvent) => { const r = c.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; };
+    const startPan = () => { if (this.pview.fit) { const v = this.pview; v.z = this.pvFitZ(); v.px = 0; v.py = 0; v.fit = false; } };
+    c.addEventListener('wheel', (e) => {
+      e.preventDefault(); const mult = e.deltaMode === 1 ? 16 : 1, [sx, sy] = rel(e);
+      if (e.ctrlKey || e.metaKey || (Prefs.wheel === 'zoom' && !e.shiftKey)) { this.pvZoomAt(this.pvZ() * Math.exp(-e.deltaY * mult * (e.ctrlKey ? 0.0025 : 0.0018)), sx, sy); return; }
+      startPan(); const v = this.pview;
+      if (e.shiftKey && !e.deltaX) v.px -= e.deltaY * mult; else { v.px -= e.deltaX * mult; v.py -= e.deltaY * mult; }
+    }, { passive: false });
+    c.addEventListener('contextmenu', (e) => e.preventDefault());
+    c.addEventListener('dblclick', () => this.pvFit());
+    c.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 && e.button !== 1) return; e.preventDefault(); c.setPointerCapture(e.pointerId); startPan(); c.style.cursor = 'grabbing';
+      const v = this.pview, x0 = e.clientX, y0 = e.clientY, px = v.px, py = v.py;
+      const move = (ev: PointerEvent) => { v.px = px + ev.clientX - x0; v.py = py + ev.clientY - y0; };
+      const up = () => { c.style.cursor = 'grab'; c.removeEventListener('pointermove', move); c.removeEventListener('pointerup', up); c.removeEventListener('lostpointercapture', up); };
+      c.addEventListener('pointermove', move); c.addEventListener('pointerup', up); c.addEventListener('lostpointercapture', up);
+    });
+    c.style.cursor = 'grab'; c.title = 'Wheel or Ctrl+wheel to zoom, drag to pan, double-click to fit';
   },
   center() { const v = this.view, [w, hh] = this.sheetBox(); v.px = (this.vw - w * v.z) / 2; v.py = (this.vh - hh * v.z) / 2; v.fit = false; this.draw(); },
   actual() { this.zoomAt(1, this.vw / 2, this.vh / 2); this.center(); UI.status(); },
@@ -314,11 +352,15 @@ export const Sheet = {
     const ctl = SheetSplit.controls({
       playing: !!V.playing, loop: this.previewMode() !== 'once', loopTitle: this.pvClip() ? ' — changes the loop setting of the clip being played' : '',
       first: () => this.goEdge(false), prev: () => this.stepCell(-1), play: () => this.togglePlay(), next: () => this.stepCell(1), last: () => this.goEdge(true), toggleLoop: () => this.toggleLoop(),
+      sheetZoom: { out: () => this.zoomStep(-1), in: () => this.zoomStep(1), fit: () => this.fit(), actual: () => this.actual(), set: (z) => this.zoomAt(z, this.vw / 2, this.vh / 2) },
+      previewZoom: { out: () => this.pvZoomStep(-1), in: () => this.pvZoomStep(1), fit: () => this.pvFit(), actual: () => this.pvActual(), set: (z) => this.pvZoomAt(z, this.pvW / 2, this.pvH / 2) },
+      onLink: () => this.pvZoomAt(this.view.z, this.pvW / 2, this.pvH / 2, true),
     });
-    host.replaceChildren(h('div', { class: 'ss-stage' }, h('canvas', { id: 'sheetanim' })), ctl.bar);
+    const stage = h('canvas', { id: 'sheetanim' }) as HTMLCanvasElement; this.bindPreview(stage);
+    host.replaceChildren(h('div', { class: 'ss-stage' }, stage)); SheetSplit.barHost?.replaceChildren(ctl.bar);
     const sync = () => { const P2 = this.pv || {}; ctl.play.innerHTML = icon(P2.playing ? 'pause' : 'play', 15); ctl.loop.classList.toggle('on', this.previewMode() !== 'once'); };
     this.onPlay.clear(); this.onPlay.add(sync); this.pvSetPB = () => this.onPlay.forEach(f => f());
-    this.pvUI = { counter: ctl.counter };
+    this.pvUI = { counter: ctl.counter, sheetZoom: ctl.sheetZoomBox, previewZoom: ctl.previewZoomBox };
   },
   /** The clip list: a name, its frames, whether it loops. */
   clipRows(row) {
@@ -506,18 +548,23 @@ export const Sheet = {
         if (V.playing) { if (mode === 'once' && k >= n - 1) { k = n - 1; V.playing = false; V.frame = k; if (this.pvSetPB) this.pvSetPB(); } else k = k % per; if (mode === 'pingpong' && k >= n) k = per - k; V.frame = k; }
         const kk = clamp(Math.round(V.frame || 0), 0, n - 1), i = list.length ? list[kk] : 0;
         const si = Math.floor(i / p.perSheet), j = i % p.perSheet, col = j % p.cols, row = Math.floor(j / p.cols), sh = this.sheets[si];
-        // Fit the frame to the preview pane: whole-number zoom when it is bigger than the frame, so pixels stay crisp.
+        // The frame at the preview's zoom; fitted, it takes whole-number steps when bigger than 100%, so pixels stay crisp.
         const d = devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
         if (W && H) {
           if (c.width !== Math.round(W * d) || c.height !== Math.round(H * d)) { c.width = Math.round(W * d); c.height = Math.round(H * d); }
-          const fit = Math.min((W - 32) / p.fw, (H - 32) / p.fh), sc = Math.max(0.01, fit >= 1 ? Math.floor(fit) : fit), w = Math.round(p.fw * sc), hh = Math.round(p.fh * sc), ox = Math.round((W - w) / 2), oy = Math.round((H - hh) / 2);
+          this.pvW = W; this.pvH = H;
+          const pv = this.pview, sc = this.pvZ(), w = Math.round(p.fw * sc), hh = Math.round(p.fh * sc), ox = Math.round((W - w) / 2 + (pv.fit ? 0 : pv.px)), oy = Math.round((H - hh) / 2 + (pv.fit ? 0 : pv.py));
           const x = cx(c); x.setTransform(d, 0, 0, d, 0, 0); x.fillStyle = cssVar('paste'); x.fillRect(0, 0, W, H);
           sheetBg(x, ox, oy, w, hh, 10); x.imageSmoothingEnabled = sc < 1;
           if (sh) x.drawImage(sh, col * p.cellW + (p.cellW - p.fw) / 2, row * p.cellH + (p.cellH - p.fh) / 2, p.fw, p.fh, ox, oy, w, hh);
           x.strokeStyle = 'rgba(0,0,0,.6)'; x.strokeRect(ox - .5, oy - .5, w + 1, hh + 1);
           x.fillStyle = cssVar('dim'); x.font = '11px system-ui'; x.textAlign = 'center'; x.fillText(`${p.fw} × ${p.fh} px · shown at ${Math.round(sc * 100)}%`, W / 2, 16); x.textAlign = 'left';
         }
-        const ui = this.pvUI; if (ui) ui.counter.textContent = `${i + 1} / ${p.frames.length}`;
+        const ui = this.pvUI; if (ui) {
+          ui.counter.textContent = `${i + 1} / ${p.frames.length}`;
+          const show = (box: HTMLInputElement, z: number) => { if (box && document.activeElement !== box) { const t = String(Math.round(z * 100)); if (box.value !== t) { box.value = t; box.dataset.v = t; } } };
+          show(ui.sheetZoom, this.view.z); show(ui.previewZoom, this.pvZ());
+        }
         if (i !== this.pvCell) { this.pvCell = i; if (V.hl !== false) this.draw(); }
       }
       this.previewRaf = requestAnimationFrame(loop);
