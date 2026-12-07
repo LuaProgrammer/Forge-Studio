@@ -1,4 +1,4 @@
-import { held } from '../bindings';
+import { held, toolKey } from '../bindings';
 import { apply, invert, type Vec } from '../math/matrix';
 import type { Editor, PointerInfo, Tool } from '../editor';
 import type { Paint, Style, VNode } from '../model/types';
@@ -453,6 +453,8 @@ export class GradientTool implements Tool {
     if (this.meshMode()) return this.meshTool()!.key(e);
     this.syncPicked();
     if (e.key === 'Escape' && this.picked.size > 1) { this.picked.clear(); this.ed.requestRender(); return true; }
+    // With a handle picked, Ctrl+A picks every handle of the gradient (not every object).
+    if (this.picked.size && toolKey('handles.selectAll', e)) { for (const k of this.allKeys()) this.picked.add(k); this.ed.requestRender(); return true; }
     if (this.picked.size > 1) {
       // Several picked handles: the arrows move them all (1 px, Shift: 10 px), Delete removes the picked stops / points.
       const s = this.ed.store, arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };

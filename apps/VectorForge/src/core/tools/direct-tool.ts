@@ -502,8 +502,12 @@ export class DirectTool implements Tool {
       if (this.sel.size) { this.sel.clear(); this.ed.requestRender(); return true; }
       return false;
     }
+    // Ctrl+A picks what is being edited: every node of the selected objects. With no nodes to pick, it falls through
+    // to Edit › Select All (every object that can be selected).
     if (toolKey('node.selectAll', e)) {
+      const before = this.sel.size;
       for (const id of this.targets()) this.geom(id)?.forEach((sp, si) => sp.nodes.forEach((_, i) => this.sel.add(akey(id, si, i))));
+      if (!this.sel.size && !before) return false;
       this.ed.requestRender();
       return true;
     }

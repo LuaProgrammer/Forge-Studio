@@ -4,7 +4,7 @@
 // a mesh: a new row and column run through that spot. Drag points to bend the color flow (Shift: add to the picked
 // points; Shift+drag: a rubber band round several). Picked points take a color from the control bar, any swatch or the Color panel. Alt+click a point (or
 // Delete) removes its row and column; Esc lets go of the points.
-import { held } from '../bindings';
+import { held, toolKey } from '../bindings';
 import type { Editor, PointerInfo, Tool } from '../editor';
 import type { MeshPaint, Paint, VNode } from '../model/types';
 import { apply, invert, type Vec } from '../math/matrix';
@@ -181,6 +181,8 @@ export class MeshTool implements Tool {
     this.ed.requestRender();
   }
   key(e: KeyboardEvent) {
+    // With a point picked, Ctrl+A picks every point of the mesh (not every object).
+    if (this.picked.size && toolKey('handles.selectAll', e)) { this.mesh()?.pts.forEach((_, k) => this.picked.add(k)); this.ed.requestRender(); return true; }
     if ((e.key === 'Delete' || e.key === 'Backspace') && this.picked.size && this.mesh()) {
       let m: MeshPaint | null = this.mesh();
       // Highest first, so earlier indices stay valid.

@@ -53,7 +53,8 @@ export const MOD_ACTIONS: ModAction[] = [
 export interface ToolKey { id: string; cat: string; label: string; keys: string[] }
 
 export const TOOL_KEYS: ToolKey[] = [
-  { id: 'node.selectAll', cat: 'Node tool', label: 'Select every node', keys: ['Ctrl+A'] },
+  { id: 'node.selectAll', cat: 'Node tool', label: 'Select every node of the selected objects (none to edit: every object)', keys: ['Ctrl+A'] },
+  { id: 'handles.selectAll', cat: 'Gradient and mesh tools', label: 'Pick every handle (while one is picked; otherwise every object)', keys: ['Ctrl+A'] },
   { id: 'node.cusp', cat: 'Node tool', label: 'Make nodes sharp', keys: ['Shift+C'] },
   { id: 'node.smooth', cat: 'Node tool', label: 'Make nodes smooth', keys: ['Shift+S'] },
   { id: 'node.symmetric', cat: 'Node tool', label: 'Make nodes symmetric', keys: ['Shift+Y'] },
