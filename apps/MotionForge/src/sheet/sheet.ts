@@ -50,6 +50,8 @@ export const Sheet = {
   pv: null as any, pvCell: null as number | null, pvUI: null as any, pvSetPB: null as null | (() => void), geo: null as any,
   /** Cells picked with Shift+drag (indexes into the plan's frames). */
   sel: new Set<number>(),
+  /** Where Shift+click ranges start: the cell last picked on its own (plain click or Ctrl+click). */
+  anchor: null as number | null,
   band: null as null | { x0: number; y0: number; x1: number; y1: number },
   pl: null as number[] | null,
   aCache: null as null | { key: string; val: any },
@@ -69,8 +71,16 @@ export const Sheet = {
   srcFrames() { return keepFrames(this.srcAll(), this.cfg().skip); },
   srcSize() { return this.cfg().source === 'seq' && this.seq[0] ? [this.seq[0].img.naturalWidth, this.seq[0].img.naturalHeight] : [P.w, P.h]; },
   /* compute layout */
-  layout() {
-    const s = this.cfg(); let list = this.srcFrames();
+  /** The frames that will be exported, in export order: all of them or only the picked cells, forwards or backwards. `null` when
+   *  "picked cells" is chosen but no cell is picked. Held frames and clips follow the frames, not the order. */
+  exportList(): number[] | null {
+    const s = this.cfg(); let list = s.expSel ? this.selFrames() : this.srcFrames();
+    if (s.expSel && !list.length) return null;
+    if (s.expRev) list = [...list].reverse();
+    return list;
+  },
+  layout(only?: number[]) {
+    const s = this.cfg(); let list = only ?? this.srcFrames();
     const [sw, sh] = this.srcSize();
     const pow2 = v => { let p = 1; while (p < v) p *= 2; return p; };
     if (s.layout === 'flipbook') {
@@ -121,6 +131,7 @@ export const Sheet = {
   rebuild() {
     this.plan = this.layout(); this.sheets = this.renderSheets(this.plan); this.pl = null;
     for (const i of [...this.sel]) if (i >= this.plan.frames.length) this.sel.delete(i);
+    if (this.anchor != null && this.anchor >= this.plan.frames.length) this.anchor = null;
     const s = this.cfg(); s.page = clamp(s.page, 0, this.sheets.length - 1); this.draw(); this.panelStatus(); this.selUI();
   },
 
@@ -144,24 +155,41 @@ export const Sheet = {
   removeFlagged(what: { empty?: boolean; same?: boolean; keepTiming?: boolean }) {
     const s = this.cfg(), a = this.analysis(), r = removeFlagged(a.all, a.flags, s, what);
     if (!r.removed) return toast('Nothing to remove');
-    s.skip = r.skip; s.hold = r.hold; this.sel.clear(); commit('Remove frames'); toast(`Removed ${r.removed} frame${r.removed === 1 ? '' : 's'}`); this.panel();
+    s.skip = r.skip; s.hold = r.hold; this.sel.clear(); this.anchor = null; commit('Remove frames'); toast(`Removed ${r.removed} frame${r.removed === 1 ? '' : 's'}`); this.panel();
+  },
+  /** Make `next` the picked cells (and refresh everything that shows or uses them). */
+  pickCells(next: Set<number>, anchor?: number | null) {
+    this.sel = next; if (anchor !== undefined) this.anchor = anchor; else if (!next.size) this.anchor = null;
+    this.selUI(); this.panelExport(); this.draw();
+  },
+  /** Pick cells like a file manager: a plain click picks only that one; Ctrl+click adds or drops one; Shift+click picks everything
+   *  from the cell picked last to this one (Ctrl+Shift+click adds that run to what is already picked). */
+  clickCell(i: number, ev: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }) {
+    const mod = ev.ctrlKey || ev.metaKey;
+    if (ev.shiftKey) {
+      const a = this.anchor ?? i, lo = Math.min(a, i), hi = Math.max(a, i), next = mod ? new Set(this.sel) : new Set<number>();
+      for (let k = lo; k <= hi; k++) next.add(k);
+      this.pickCells(next, this.anchor ?? i);
+    } else if (mod) {
+      const next = new Set(this.sel); if (next.has(i)) next.delete(i); else next.add(i);
+      this.pickCells(next, i);
+    } else this.pickCells(new Set([i]), i);
   },
   /** The source frames of the picked cells. */
   selFrames(): number[] { const p = this.plan; return p ? [...this.sel].sort((a, b) => a - b).map(i => p.frames[i]).filter(f => f != null) : []; },
-  selAction(kind: 'only' | 'skip' | 'hold' | 'clip' | 'clear', n = 1) {
-    const s = this.cfg(), fs = this.selFrames(); if (kind === 'clear') { this.sel.clear(); this.selUI(); this.draw(); return; }
+  selAction(kind: 'skip' | 'hold' | 'clip' | 'clear', n = 1) {
+    const s = this.cfg(), fs = this.selFrames(); if (kind === 'clear') { this.pickCells(new Set()); return; }
     if (!fs.length) return;
     if (kind === 'skip') s.skip = [...new Set([...s.skip, ...fs])].sort((a, b) => a - b);
-    else if (kind === 'only') { const keep = new Set(fs); s.skip = this.srcAll().filter(f => !keep.has(f)); }
     else if (kind === 'hold') { for (const f of fs) { if (n > 1) s.hold[f] = n; else delete s.hold[f]; } }
     else if (kind === 'clip') { this.addClip(Math.min(...fs), Math.max(...fs)); return; }
-    this.sel.clear(); commit(kind === 'hold' ? 'Hold frames' : 'Skip frames'); this.panel();
+    this.sel.clear(); this.anchor = null; commit(kind === 'hold' ? 'Hold frames' : 'Skip frames'); this.panel();
   },
   addClip(start?: number, end?: number) {
     const s = this.cfg(), names = s.clips.map(c => c.name), name = clipName(['idle', 'hover', 'click'].find(n => !names.includes(n)) || 'clip', names);
     const max = s.source === 'seq' ? Math.max(0, this.seq.length - 1) : frames() - 1;
     s.clips.push({ name, start: clamp(start ?? s.start, 0, max), end: clamp(end ?? s.end, 0, max), loop: defaultLoop(name) });
-    this.sel.clear(); commit('Add clip'); this.panel();
+    this.sel.clear(); this.anchor = null; commit('Add clip'); this.panel();
   },
 
   /* ---------- big view: zoom and pan like the canvas ---------- */
@@ -331,18 +359,8 @@ export const Sheet = {
       row('Speed', fpsIn, h('span', { class: 'unit' }, 'fps'), h('span', { class: 'unit', id: 'sheetpvfps' }, '')),
       row('', hl)].filter(Boolean)));
     this.player();
-    // export — pinned under the settings
-    const held = Object.keys(s.hold).length;
-    const ex = [
-      h('div', { style: 'display:flex;flex-wrap:wrap;gap:6px' },
-        h('button', { class: 'btn primary', onclick: () => Exporter.sheets() }, 'Export sheet PNG…'),
-        h('button', { class: 'btn', onclick: () => Exporter.luaDialog() }, 'Roblox Lua…')),
-      h('div', { style: 'display:flex;flex-wrap:wrap;gap:6px;margin-top:6px' },
-        h('button', { class: 'btn sm', onclick: () => Exporter.sequence('zip') }, 'PNG sequence (.zip)'),
-        canPickFolders() ? h('button', { class: 'btn sm', onclick: () => Exporter.sequence('folder') }, 'PNG sequence to folder…') : null),
-      h('div', { class: 'unit', style: 'margin-top:6px;line-height:1.4' }, `The PNG sequence uses the frames and frame size above${held ? '; held frames repeat in it and in the Lua timing' : ''}.`)
-    ];
-    pinBot.append(sec('Export', 'export', ex));
+    // export: one section, pinned under the settings
+    this.exportUI(pinBot);
     this.rebuild();
     this.startPreview();
   },
@@ -362,6 +380,28 @@ export const Sheet = {
     this.onPlay.clear(); this.onPlay.add(sync); this.pvSetPB = () => this.onPlay.forEach(f => f());
     this.pvUI = { counter: ctl.counter, sheetZoom: ctl.sheetZoomBox, previewZoom: ctl.previewZoomBox };
   },
+  /** The Export section: what to export (all frames or the picked ones), in which order, then every format in one place. */
+  exportUI(host: HTMLElement) {
+    host.innerHTML = ''; const s = this.cfg(), held = Object.keys(s.hold).length, n = this.sel.size;
+    const row = (label: string, ...kids: any[]) => h('div', { class: 'prow', style: 'grid-template-columns:0 70px 1fr' }, h('span'), h('div', { class: 'pl' }, label), h('div', { class: 'pv', style: 'flex-wrap:wrap' }, ...kids));
+    const set = (k: 'expSel' | 'expRev', v: boolean) => { s[k] = v; commit('Export settings'); this.panelExport(); };
+    const what = dd([['all', 'All frames'], ['sel', n ? `Picked cells (${n})` : 'Picked cells']], s.expSel ? 'sel' : 'all', v => set('expSel', v === 'sel'), { style: 'width:150px', title: 'Export every frame on the sheet, or only the cells you picked on it' });
+    const order = dd([['fwd', 'Forwards'], ['rev', 'Backwards']], s.expRev ? 'rev' : 'fwd', v => set('expRev', v === 'rev'), { style: 'width:150px', title: 'Backwards writes the frames last to first: on the sheet, in the PNG sequence and in the Lua' });
+    const list = this.exportList(), count = list ? list.length : 0;
+    const note = !s.expSel || n ? `${count} frame${count === 1 ? '' : 's'}${s.expRev ? ', last to first' : ''}${held ? ' · held frames repeat' : ''}`
+      : 'Pick cells on the sheet first (click, Ctrl+click or Shift+click).';
+    const go = (fn: () => void) => () => { if (s.expSel && !this.sel.size) { toast('Pick cells on the sheet first'); return; } fn(); };
+    const kids = [
+      row('Frames', what), row('Order', order),
+      h('div', { class: 'okline' + (s.expSel && !n ? ' warn' : ''), style: 'margin:2px 0 6px' }, h('span', { class: 'b' }), h('span', null, note)),
+      row('Sheet', h('button', { class: 'btn primary', onclick: go(() => Exporter.sheets()) }, 'PNG…'), h('button', { class: 'btn', onclick: go(() => Exporter.luaDialog()) }, 'Roblox Lua…')),
+      row('Sequence', h('button', { class: 'btn', onclick: go(() => Exporter.sequence('zip')) }, 'PNGs (.zip)'), canPickFolders() ? h('button', { class: 'btn', onclick: go(() => Exporter.sequence('folder')) }, 'PNGs to folder…') : null),
+      h('div', { class: 'unit', style: 'margin-top:4px;line-height:1.4' }, 'The sequence uses the frame size above.'),
+    ];
+    host.append(Props.section('Export', 'sheet-export', kids));
+  },
+  /** Refresh the Export section (the picked cells or its options changed). */
+  panelExport() { const el = $('#sheetpanel .sp-export'); if (el) this.exportUI(el); },
   /** The clip list: a name, its frames, whether it loops. */
   clipRows(row) {
     const s = this.cfg(), max = s.source === 'seq' ? Math.max(0, this.seq.length - 1) : frames() - 1, kids: any[] = [];
@@ -387,7 +427,7 @@ export const Sheet = {
     const s = this.cfg(), f = this.flagged(), kids: any[] = [];
     kids.push(row('', checkField({ label: 'Mark them on the sheet', value: this.checkOn(), onChange: v => { s.checkFlags = v; this.draw(); } })));
     if (!f.empty.length && !f.same.length) { kids.push(h('div', { class: 'okline' }, h('span', { class: 'b' }), h('span', null, 'No empty or repeated frames.'))); return kids; }
-    const pick = (list: number[]) => { const p = this.plan; this.sel = new Set(list.map(fr => p.frames.indexOf(fr)).filter(i => i >= 0)); this.selUI(); this.draw(); };
+    const pick = (list: number[]) => { const p = this.plan; this.pickCells(new Set(list.map(fr => p.frames.indexOf(fr)).filter(i => i >= 0))); };
     const timing = { v: true };
     if (f.empty.length) kids.push(h('div', { class: 'okline warn' }, h('span', { class: 'b' }), h('span', null, `${f.empty.length} empty frame${f.empty.length === 1 ? '' : 's'}: ${this.listFrames(f.empty)}`)), h('div', { class: 'chkbtns' }, h('button', { class: 'btn sm', onclick: () => pick(f.empty) }, 'Select'), h('button', { class: 'btn sm primary', onclick: () => this.removeFlagged({ empty: true }) }, 'Remove empty')));
     if (f.same.length) kids.push(h('div', { class: 'okline warn' }, h('span', { class: 'b' }), h('span', null, `${f.same.length} frame${f.same.length === 1 ? ' repeats' : 's repeat'} an earlier one: ${this.listFrames(f.same)}`)), checkField({ label: 'Keep the timing (hold the earlier frame longer)', title: 'A repeat that follows its twin becomes a longer hold instead of being cut, so the animation lasts as long as before. Other repeats stay.', value: true, onChange: v => { timing.v = v; } }), h('div', { class: 'chkbtns' }, h('button', { class: 'btn sm', onclick: () => pick(f.same) }, 'Select'), h('button', { class: 'btn sm primary', onclick: () => this.removeFlagged({ same: true, keepTiming: timing.v }) }, 'Remove repeats')));
@@ -397,11 +437,11 @@ export const Sheet = {
   /** The Cells section: what the picked cells can do, and what has been skipped or held. */
   selUI() {
     const el = $('#sheetsel'); if (!el) return; el.innerHTML = ''; const s = this.cfg(), n = this.sel.size, held = Object.keys(s.hold).length, skipped = s.skip.length;
-    if (!n) el.append(h('div', { class: 'unit', style: 'line-height:1.4' }, h('b', null, 'Shift+drag'), ' on the sheet to pick cells (Shift+click adds one, Ctrl+Shift+drag adds more). Then export only those, skip them, or hold them longer.'));
+    if (!n) el.append(h('div', { class: 'unit', style: 'line-height:1.4' }, h('b', null, 'Click'), ' a cell to pick it, ', h('b', null, 'Ctrl+click'), ' to add or drop one, ', h('b', null, 'Shift+click'), ' to pick a run (or drag a box). Then export only those, skip them, or hold them longer.'));
     else {
       const hold = numInput({ value: 2, min: 1, max: MAX_HOLD, int: true, width: 44, dec: 0, title: 'How many ticks each picked frame lasts (1 = normal)' });
       el.append(h('div', { style: 'margin-bottom:6px' }, `${n} cell${n === 1 ? '' : 's'} picked`),
-        h('div', { class: 'chkbtns' }, h('button', { class: 'btn sm primary', title: 'Skip every other frame of the range', onclick: () => this.selAction('only') }, 'Export only these'), h('button', { class: 'btn sm', onclick: () => this.selAction('skip') }, 'Skip these')),
+        h('div', { class: 'chkbtns' }, h('button', { class: 'btn sm', title: 'Take the picked frames off the sheet', onclick: () => this.selAction('skip') }, 'Skip these')),
         h('div', { class: 'chkbtns', style: 'align-items:center' }, h('span', { class: 'unit' }, 'Hold ×'), hold, h('button', { class: 'btn sm', title: 'The cell stays on the sheet once; it just lasts longer when played', onclick: () => this.selAction('hold', Math.round(+hold.value) || 1) }, 'Apply')),
         h('div', { class: 'chkbtns' }, s.layout === 'grid' ? h('button', { class: 'btn sm', onclick: () => this.selAction('clip') }, 'Make a clip') : null, h('button', { class: 'btn sm', onclick: () => this.selAction('clear') }, 'Clear')));
     }
@@ -494,14 +534,16 @@ export const Sheet = {
         drag = { id: ev.pointerId, kind: 'pan', sx, sy, px: this.view.px, py: this.view.py, moved: false, base: new Set() }; c.style.cursor = 'grabbing'; return;
       }
       if (ev.button !== 0) return;
-      if (ev.shiftKey) {
+      // Shift or Ctrl: a click picks (a run / one more); dragging out a box picks everything it touches.
+      if (ev.shiftKey || ev.ctrlKey || ev.metaKey) {
         ev.preventDefault(); c.setPointerCapture(ev.pointerId);
         drag = { id: ev.pointerId, kind: 'band', sx, sy, px: 0, py: 0, moved: false, base: new Set(this.sel) };
         return;
       }
-      const i = this.cellAt(ev); if (i == null) { if (this.sel.size) { this.sel.clear(); this.selUI(); this.draw(); } return; }
+      // A plain click picks just that cell (and shows it); clicking away from the cells picks nothing.
+      const i = this.cellAt(ev); if (i == null) { if (this.sel.size) this.pickCells(new Set()); return; }
       ev.preventDefault(); c.setPointerCapture(ev.pointerId); drag = { id: ev.pointerId, kind: 'cell', sx, sy, px: 0, py: 0, moved: false, base: new Set() }; last = i; c.style.cursor = 'grabbing'; c.title = '';
-      this.showFrame(i);
+      this.pickCells(new Set([i]), i); this.showFrame(i);
     });
     c.addEventListener('pointermove', (ev) => {
       const [sx, sy] = rel(ev);
@@ -512,21 +554,20 @@ export const Sheet = {
           this.band = { x0: drag.sx, y0: drag.sy, x1: sx, y1: sy };
           const next = (ev.ctrlKey || ev.metaKey) ? new Set(drag.base) : new Set<number>(), b = this.band, lo = [Math.min(b.x0, b.x1), Math.min(b.y0, b.y1)], hi = [Math.max(b.x0, b.x1), Math.max(b.y0, b.y1)], p = this.plan, meta = p.sheets[this.geo.page];
           for (let k = 0; k < meta.count; k++) { const gi = meta.start + k, r = this.cellRect(gi); if (r && r.x < hi[0] && r.x + r.w > lo[0] && r.y < hi[1] && r.y + r.h > lo[1]) next.add(gi); }
-          this.sel = next; this.selUI(); this.draw(); return;
+          this.pickCells(next); return;
         }
-        const i = this.cellAt(ev, true); if (i != null && i !== last) { last = i; this.showFrame(i); } return;
+        const i = this.cellAt(ev, true); if (i != null && i !== last) { last = i; this.pickCells(new Set([i]), i); this.showFrame(i); } return;
       }
       const i = this.cellAt(ev), on = i != null && i === this.pvCell && this.pv?.hl !== false;
       c.style.cursor = Keys.space || S.tool === 'hand' ? 'grab' : ev.shiftKey ? 'crosshair' : i == null ? 'default' : on ? 'grab' : 'pointer';
-      c.title = i == null ? '' : `Frame ${i + 1} — click to show it, drag to run through the frames, Shift+drag to pick cells`;
+      c.title = i == null ? '' : `Frame ${i + 1} — click to pick it, Ctrl+click to add or drop one, Shift+click to pick a run, drag to run through the frames`;
     });
     const end = (ev) => {
       if (!drag || drag.id !== ev.pointerId) return;
       const d = drag; drag = null; c.style.cursor = 'grab';
       if (d.kind === 'band') {
         this.band = null;
-        if (!d.moved) { const i = this.cellAt(ev); if (i != null) { const n = new Set(this.sel); if (n.has(i)) n.delete(i); else n.add(i); this.sel = n; } }
-        this.selUI(); this.draw();
+        if (!d.moved) { const i = this.cellAt(ev); if (i != null) this.clickCell(i, ev); else if (!(ev.ctrlKey || ev.metaKey || ev.shiftKey) && this.sel.size) this.pickCells(new Set()); }
       }
     };
     c.addEventListener('pointerup', end);

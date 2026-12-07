@@ -22,7 +22,7 @@ export const Exporter = {
   },
   seqSize() { const s = Sheet.cfg(), p = Sheet.layout(); return [p.fw, p.fh, s]; },
   async sequence(kind) {
-    const frameList = Sheet.srcFrames(); if (!frameList.length) return toast('No frames to export');
+    const frameList = Sheet.exportList(); if (!frameList?.length) return toast('No frames to export');
     // A held frame is written once per tick, so the sequence lasts as long as the animation does.
     const cfg = Sheet.cfg(), list = frameList.flatMap((f) => Array<number>(holdOf(cfg, f)).fill(f));
     const [fw, fh] = this.seqSize(), base = safeName(P.name), pad = Math.max(4, String(list.length).length);
@@ -51,14 +51,15 @@ export const Exporter = {
     } catch (e) { console.error(e); toast('Export failed: ' + (e as Error).message, 3000); }
   },
   async sheets() {
-    Sheet.rebuild(); const sh = Sheet.sheets; if (!sh.length || !Sheet.plan.frames.length) return toast('Nothing to export');
+    const only = Sheet.exportList(); if (!only?.length) return toast('Nothing to export');
+    const sh = Sheet.renderSheets(Sheet.layout(only)); // the picked cells and the order are for the file; the sheet on screen stays as it is
     const base = safeName(P.name);
     if (sh.length === 1) await this.save(await canvasBlob(sh[0]) as Blob, `${base}_sheet_${sh[0].width}x${sh[0].height}.png`, KINDS.png);
     else { const files: any[] = []; for (let i = 0; i < sh.length; i++) files.push({ name: `${base}_sheet${i + 1}.png`, data: await blobBytes(await canvasBlob(sh[i]) as Blob) }); await this.save(makeZip(files), `${base}_sheets.zip`, KINDS.zip, `${sh.length} sheets in a zip`); }
   },
   async frame() { const c = renderFrameCanvas(S.t); await this.save(await canvasBlob(c) as Blob, `${safeName(P.name)}_frame${fr(S.t)}.png`, KINDS.png); },
   lua() {
-    const p = Sheet.layout(), s = Sheet.cfg(), n = p.frames.length, base = safeName(P.name);
+    const p = Sheet.layout(Sheet.exportList() ?? undefined), s = Sheet.cfg(), n = p.frames.length, base = safeName(P.name);
     const fps = s.source === 'seq' ? P.fps : Math.round(n / Math.max(1e-6, p.all.length * s.step / P.fps) * 100) / 100;
     if (p.mode === 'flipbook') {
       return `-- ${P.name} — particle flipbook (made with MotionForge)
