@@ -1,7 +1,7 @@
 {
   "name": "motionforge",
   "private": true,
-  "version": "0.9.3",
+  "version": "0.9.4",
   "description": "Offline-first PWA keyframe animation editor for UI effects and Roblox sprite sheets.",
   "type": "module",
   "scripts": {

@@ -2,6 +2,8 @@
 import type { WorkspacePrefs } from './workspace';
 import { store } from '../core/util';
 
-export interface UiPrefs { workspace?: WorkspacePrefs }
+/** Sheet mode's view: sheet and preview side by side, or one of them; and where the divider is (0–1). */
+export interface SheetViewPrefs { mode: 'split' | 'sheet' | 'preview'; split: number }
+export interface UiPrefs { workspace?: WorkspacePrefs; sheetView?: SheetViewPrefs }
 export const PREFS: UiPrefs = store.get('ui', {}) as UiPrefs;
 export function setPrefs(p: Partial<UiPrefs>) { Object.assign(PREFS, p); store.set('ui', PREFS); }

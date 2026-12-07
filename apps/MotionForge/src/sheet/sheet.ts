@@ -19,10 +19,10 @@ import { textField } from '../ui/components/text-field';
 import { toast } from '../ui/components/toast';
 import { icon } from '../ui/icons';
 import { Props } from '../ui/properties/panel';
-import { FrameStrip } from '../ui/sheet-strip';
 import { accentA, cssVar } from '../ui/theme';
 import { UI } from '../ui/ui';
 import { KINDS, canPickFolders, openFiles } from '../io/files';
+import { SheetSplit } from './sheet-split';
 
 
 /** What the big sheet can sit on. The checkerboard shows transparency; the plain colors show fringes and bleeding. */
@@ -117,7 +117,7 @@ export const Sheet = {
   rebuild() {
     this.plan = this.layout(); this.sheets = this.renderSheets(this.plan); this.pl = null;
     for (const i of [...this.sel]) if (i >= this.plan.frames.length) this.sel.delete(i);
-    const s = this.cfg(); s.page = clamp(s.page, 0, this.sheets.length - 1); this.draw(); this.panelStatus(); this.selUI(); FrameStrip.refresh();
+    const s = this.cfg(); s.page = clamp(s.page, 0, this.sheets.length - 1); this.draw(); this.panelStatus(); this.selUI();
   },
 
   /* ---------- the frames: skips, holds, clips, what repeats ---------- */
@@ -161,7 +161,9 @@ export const Sheet = {
   },
 
   /* ---------- big view: zoom and pan like the canvas ---------- */
-  resize() { const c = $('#sheetview'); if (!c) return; const r = $('#viewport').getBoundingClientRect(), d = devicePixelRatio || 1; this.vw = r.width; this.vh = r.height; c.width = Math.max(1, r.width * d); c.height = Math.max(1, r.height * d); this.draw(); },
+  /** The sheet's pane of the split view (built on first use), then fit the canvas to it. */
+  mountSplit() { if (SheetSplit.el) return; const c = $('#sheetview'), vp = $('#viewport'); if (!c || !vp) return; SheetSplit.mount(vp, c); SheetSplit.onResize(() => this.resize()); },
+  resize() { this.mountSplit(); const c = $('#sheetview'); if (!c || !SheetSplit.sheetPane) return; const r = SheetSplit.sheetPane.getBoundingClientRect(), d = devicePixelRatio || 1; this.vw = r.width; this.vh = r.height; c.width = Math.max(1, r.width * d); c.height = Math.max(1, r.height * d); this.draw(); },
   /** The shown sheet's size on screen at zoom `z`. */
   sheetBox() { const sh = this.sheets[this.cfg().page]; return sh ? [sh.width, sh.height] : [1, 1]; },
   fit() { this.view.fit = true; this.draw(); UI.status(); },
@@ -239,14 +241,13 @@ export const Sheet = {
     const row = (label, ...kids) => h('div', { class: 'prow', style: 'grid-template-columns:0 92px 1fr' }, h('span'), h('div', { class: 'pl' }, label), h('div', { class: 'pv', style: 'flex-wrap:wrap' }, ...kids));
     const sec = (t, id, kids) => Props.section(t, 'sheet-' + id, kids);
     const F = frames();
-    const pinTop = h('div', { class: 'sp-pin' }), mid = h('div', { class: 'sp-scroll' }), pinBot = h('div', { class: 'sp-pin sp-export' });
-    host.append(pinTop, mid, pinBot);
+    const mid = h('div', { class: 'sp-scroll' }), pinBot = h('div', { class: 'sp-pin sp-export' });
+    host.append(mid, pinBot);
     // source
     const srcKids = [row('Frames from', seg('source', [['comp', 'Animation'], ['seq', 'PNG sequence']]))];
     if (s.source === 'comp') {
       srcKids.push(row('Range', numInput({ value: s.start, min: 0, max: F - 1, int: true, width: 50, dec: 0, onChange: v => up('start', Math.min(v, s.end), true) }), h('span', { class: 'unit' }, 'to'), numInput({ value: s.end, min: 0, max: F - 1, int: true, width: 50, dec: 0, onChange: v => up('end', Math.max(v, s.start), true) }), h('button', { class: 'btn sm', onclick: () => { s.start = 0; s.end = F - 1; commit('Sheet range'); this.panel(); } }, 'All')));
       srcKids.push(row('Every', numInput({ value: s.step, min: 1, max: 60, int: true, width: 44, dec: 0, onChange: v => up('step', v, true) }), h('span', { class: 'unit' }, `frame${s.step > 1 ? 's' : ''} → plays at ${fmtNum(P.fps / s.step, 2)} fps`)));
-      srcKids.push(h('div', { class: 'unit', style: 'margin:2px 0 0 0;line-height:1.4' }, 'Drag the handles in the frame strip under the sheet to set the range.'));
     } else {
       const list = h('div', { class: 'seqlist' }, this.seq.length ? this.seq.map((f, i) => h('div', null, `${i + 1}. ${f.name}`)) : h('div', null, 'No images yet'));
       srcKids.push(h('div', { style: 'display:flex;gap:6px;margin:4px 0' }, h('button', { class: 'btn sm primary', onclick: async () => { const files = await openFiles('Add frames', KINDS.images, true); if (files.length) this.addSeqFiles(files); } }, 'Add images…'), h('button', { class: 'btn sm', onclick: () => { this.seq = []; s.skip = []; s.hold = {}; this.panel(); } }, 'Clear')), list, h('div', { class: 'unit', style: 'margin-top:4px' }, 'Sorted by file name. You can also drop PNGs here while in Sheet mode.'));
@@ -279,25 +280,19 @@ export const Sheet = {
     // status
     const status = h('div', { id: 'sheetstatus' });
     mid.append(sec('Budget', 'budget', [status]));
-    // preview — pinned above the settings
-    const pv = h('canvas', { class: 'sprev', id: 'sheetanim' });
-    const pages = h('div', { id: 'sheetpages', style: 'display:flex;gap:4px;align-items:center' });
-    const V = this.pv = Object.assign({ playing: true, fps: 0, mode: 'loop', size: 150, frame: 0, clip: 'all' }, this.pv || {});
+    // playback: what the preview beside the sheet plays, and how
+    const V = this.pv = Object.assign({ playing: true, fps: 0, mode: 'loop', frame: 0, clip: 'all' }, this.pv || {});
     if (V.clip !== 'all' && !s.clips.some(c => c.name === V.clip)) V.clip = 'all';
-    const playB = h('button', { class: 'btn sm', style: 'width:30px', title: 'Play / pause' }); const setPB = () => { playB.innerHTML = icon(V.playing ? 'pause' : 'play', 12); }; setPB();
-    playB.onclick = () => this.togglePlay(); this.pvSetPB = () => { setPB(); this.onPlay.forEach(f => f()); }; this.onPlay.add(setPB);
-    const scrub = h('input', { type: 'range', min: 0, max: 0, value: 0, style: 'flex:1;min-width:60px;accent-color:var(--accent)' }); scrub.oninput = () => { V.playing = false; this.pvSetPB(); V.frame = +scrub.value; V.pos = V.frame; V.t0 = null; };
     const fpsIn = numInput({ value: V.fps || 0, min: 0, max: 120, width: 44, dec: 1, onChange: v => { V.fps = v; V.t0 = null; }, title: '0 = the real speed of this export' });
-    const counter = h('span', { class: 'unit', id: 'sheetpvcount', style: 'font-variant-numeric:tabular-nums;min-width:52px' });
-    const mode = dd([['loop', 'Loop'], ['pingpong', 'Ping-pong'], ['once', 'Play once']], V.mode, v => { V.mode = v; V.t0 = null; }, { style: 'width:96px' });
-    const size = dd([['110', 'Small'], ['150', 'Medium'], ['240', 'Large']], String(V.size), v => { V.size = +v; }, { style: 'width:84px' });
-    const hl = checkField({ label: 'Highlight cell', title: 'Outline the frame that is playing on the big sheet', value: V.hl !== false, onChange: v => { V.hl = v; this.draw(); } });
-    const clipSel = s.layout === 'grid' && s.clips.length ? dd([['all', 'All frames'], ...s.clips.map(c => [c.name, 'Clip: ' + c.name])], V.clip, v => { V.clip = v; V.frame = 0; V.pos = 0; V.acc = 0; this.pl = null; this.showClipStart(); }, { style: 'width:130px', title: 'Play the whole sheet, or just one clip' }) : null;
-    this.pvUI = { scrub, counter };
-    pinTop.append(sec('Preview (played from the sheet)', 'prev', [h('div', { class: 'sprevbox' }, pv),
-      h('div', { class: 'sheetplay', style: 'margin-top:6px' }, playB, scrub, counter),
-      h('div', { style: 'display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap' }, clipSel, mode, h('span', { class: 'unit' }, 'FPS'), fpsIn, h('span', { class: 'unit', id: 'sheetpvfps' }, ''), size),
-      h('div', { style: 'display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap' }, hl, pages)]));
+    const mode = dd([['loop', 'Loop'], ['pingpong', 'Ping-pong'], ['once', 'Play once']], V.mode, v => { V.mode = v; V.t0 = null; this.pvSetPB?.(); }, { style: 'width:110px' });
+    const hl = checkField({ label: 'Highlight the playing cell', title: 'Outline the frame that is playing on the sheet', value: V.hl !== false, onChange: v => { V.hl = v; this.draw(); } });
+    const clipSel = s.layout === 'grid' && s.clips.length ? dd([['all', 'All frames'], ...s.clips.map(c => [c.name, 'Clip: ' + c.name])], V.clip, v => { V.clip = v; V.frame = 0; V.pos = 0; V.acc = 0; this.pl = null; this.showClipStart(); this.pvSetPB?.(); }, { style: 'width:130px', title: 'Play the whole sheet, or just one clip' }) : null;
+    mid.prepend(sec('Playback', 'prev', [
+      clipSel ? row('Plays', clipSel) : null,
+      row('Repeat', mode),
+      row('Speed', fpsIn, h('span', { class: 'unit' }, 'fps'), h('span', { class: 'unit', id: 'sheetpvfps' }, '')),
+      row('', hl)].filter(Boolean)));
+    this.player();
     // export — pinned under the settings
     const held = Object.keys(s.hold).length;
     const ex = [
@@ -312,6 +307,18 @@ export const Sheet = {
     pinBot.append(sec('Export', 'export', ex));
     this.rebuild();
     this.startPreview();
+  },
+  /** The preview pane beside the sheet: the frame playing, big, and the player's controls under it. */
+  player() {
+    const host = SheetSplit.playPane; if (!host) return; const V = this.pv || {};
+    const ctl = SheetSplit.controls({
+      playing: !!V.playing, loop: this.previewMode() !== 'once', loopTitle: this.pvClip() ? ' — changes the loop setting of the clip being played' : '',
+      first: () => this.goEdge(false), prev: () => this.stepCell(-1), play: () => this.togglePlay(), next: () => this.stepCell(1), last: () => this.goEdge(true), toggleLoop: () => this.toggleLoop(),
+    });
+    host.replaceChildren(h('div', { class: 'ss-stage' }, h('canvas', { id: 'sheetanim' })), ctl.bar);
+    const sync = () => { const P2 = this.pv || {}; ctl.play.innerHTML = icon(P2.playing ? 'pause' : 'play', 15); ctl.loop.classList.toggle('on', this.previewMode() !== 'once'); };
+    this.onPlay.clear(); this.onPlay.add(sync); this.pvSetPB = () => this.onPlay.forEach(f => f());
+    this.pvUI = { counter: ctl.counter };
   },
   /** The clip list: a name, its frames, whether it loops. */
   clipRows(row) {
@@ -336,7 +343,7 @@ export const Sheet = {
   /** Empty and repeated frames, with a way to take them out. */
   checkRows(row) {
     const s = this.cfg(), f = this.flagged(), kids: any[] = [];
-    kids.push(row('', checkField({ label: 'Mark them on the sheet and strip', value: this.checkOn(), onChange: v => { s.checkFlags = v; this.draw(); FrameStrip.refresh(); } })));
+    kids.push(row('', checkField({ label: 'Mark them on the sheet', value: this.checkOn(), onChange: v => { s.checkFlags = v; this.draw(); } })));
     if (!f.empty.length && !f.same.length) { kids.push(h('div', { class: 'okline' }, h('span', { class: 'b' }), h('span', null, 'No empty or repeated frames.'))); return kids; }
     const pick = (list: number[]) => { const p = this.plan; this.sel = new Set(list.map(fr => p.frames.indexOf(fr)).filter(i => i >= 0)); this.selUI(); this.draw(); };
     const timing = { v: true };
@@ -425,7 +432,7 @@ export const Sheet = {
   showFrame(i: number) {
     const V = this.pv = this.pv || {}; let l = this.playList(), k = l.indexOf(i);
     if (k < 0 && V.clip && V.clip !== 'all') { V.clip = 'all'; this.pl = null; l = this.playList(); k = l.indexOf(i); this.panel(); }
-    V.playing = false; V.frame = Math.max(0, k); V.pos = V.frame; if (this.pvSetPB) this.pvSetPB(); this.pvCell = i; this.draw(); FrameStrip.refresh();
+    V.playing = false; V.frame = Math.max(0, k); V.pos = V.frame; if (this.pvSetPB) this.pvSetPB(); this.pvCell = i; this.draw();
     const s = this.cfg(), p = this.plan, f = p.frames && p.frames[i]; if (s.source !== 'seq' && f != null) { const fr = typeof f === 'number' ? f : (f.f ?? f.frame ?? f.t * P.fps); if (isFinite(fr)) setTime(fr / P.fps); }
   },
   /** Click a cell, or press and drag the pink box across the sheet to run through the frames by hand.
@@ -499,12 +506,19 @@ export const Sheet = {
         if (V.playing) { if (mode === 'once' && k >= n - 1) { k = n - 1; V.playing = false; V.frame = k; if (this.pvSetPB) this.pvSetPB(); } else k = k % per; if (mode === 'pingpong' && k >= n) k = per - k; V.frame = k; }
         const kk = clamp(Math.round(V.frame || 0), 0, n - 1), i = list.length ? list[kk] : 0;
         const si = Math.floor(i / p.perSheet), j = i % p.perSheet, col = j % p.cols, row = Math.floor(j / p.cols), sh = this.sheets[si];
-        const box = V.size || 150, sc = Math.min(box / p.fw, box / p.fh, 8), w = Math.round(p.fw * sc), hh = Math.round(p.fh * sc);
-        if (c.width !== w || c.height !== hh) { c.width = w; c.height = hh; }
-        const x = cx(c); x.clearRect(0, 0, w, hh); sheetBg(x, 0, 0, w, hh, 8); x.imageSmoothingEnabled = sc < 1;
-        if (sh) x.drawImage(sh, col * p.cellW + (p.cellW - p.fw) / 2, row * p.cellH + (p.cellH - p.fh) / 2, p.fw, p.fh, 0, 0, w, hh);
-        const ui = this.pvUI; if (ui) { ui.scrub.max = n - 1; if (document.activeElement !== ui.scrub) ui.scrub.value = kk; ui.counter.textContent = `${i + 1} / ${p.frames.length}`; }
-        if (i !== this.pvCell) { this.pvCell = i; if (V.hl !== false) this.draw(); FrameStrip.refresh(); }
+        // Fit the frame to the preview pane: whole-number zoom when it is bigger than the frame, so pixels stay crisp.
+        const d = devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
+        if (W && H) {
+          if (c.width !== Math.round(W * d) || c.height !== Math.round(H * d)) { c.width = Math.round(W * d); c.height = Math.round(H * d); }
+          const fit = Math.min((W - 32) / p.fw, (H - 32) / p.fh), sc = Math.max(0.01, fit >= 1 ? Math.floor(fit) : fit), w = Math.round(p.fw * sc), hh = Math.round(p.fh * sc), ox = Math.round((W - w) / 2), oy = Math.round((H - hh) / 2);
+          const x = cx(c); x.setTransform(d, 0, 0, d, 0, 0); x.fillStyle = cssVar('paste'); x.fillRect(0, 0, W, H);
+          sheetBg(x, ox, oy, w, hh, 10); x.imageSmoothingEnabled = sc < 1;
+          if (sh) x.drawImage(sh, col * p.cellW + (p.cellW - p.fw) / 2, row * p.cellH + (p.cellH - p.fh) / 2, p.fw, p.fh, ox, oy, w, hh);
+          x.strokeStyle = 'rgba(0,0,0,.6)'; x.strokeRect(ox - .5, oy - .5, w + 1, hh + 1);
+          x.fillStyle = cssVar('dim'); x.font = '11px system-ui'; x.textAlign = 'center'; x.fillText(`${p.fw} × ${p.fh} px · shown at ${Math.round(sc * 100)}%`, W / 2, 16); x.textAlign = 'left';
+        }
+        const ui = this.pvUI; if (ui) ui.counter.textContent = `${i + 1} / ${p.frames.length}`;
+        if (i !== this.pvCell) { this.pvCell = i; if (V.hl !== false) this.draw(); }
       }
       this.previewRaf = requestAnimationFrame(loop);
     };

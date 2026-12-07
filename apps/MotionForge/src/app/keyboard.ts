@@ -6,6 +6,7 @@ import { KeyMap, Keys, typing } from './keymap';
 import { Docs } from '../core/documents';
 import { $ } from '../core/util';
 import { Sheet } from '../sheet/sheet';
+import { SheetSplit } from '../sheet/sheet-split';
 import { S, selLayer } from '../state/app-state';
 import { Prefs } from '../state/prefs';
 import { NodeBar } from '../tools/node-bar';
@@ -29,6 +30,8 @@ addEventListener('keydown', e => {
   const k = e.key, mod = e.ctrlKey || e.metaKey, nodeL = S.tool === 'node' ? Nodes.layer() : null;
   if (k === ' ' && !mod) { e.preventDefault(); if (!Keys.space) { Keys.space = true; Keys.spaceUsed = false; } return; }
   if (S.mode === 'sheet' && !mod && (k === 'ArrowLeft' || k === 'ArrowRight')) { e.preventDefault(); Sheet.stepBy((k === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 10 : 1)); return; }
+  // Substance Painter's view keys: F1 sheet + preview, F2 preview only, F3 sheet only.
+  if (S.mode === 'sheet' && !mod && !e.altKey && !e.shiftKey && (k === 'F1' || k === 'F2' || k === 'F3')) { e.preventDefault(); SheetSplit.setMode(k === 'F1' ? 'split' : k === 'F2' ? 'preview' : 'sheet'); return; }
   if (S.mode === 'sheet' && k === 'Escape' && Sheet.sel.size) { e.preventDefault(); Sheet.selAction('clear'); return; }
   if (S.mode === 'animate') {
     // context keys that always behave the same

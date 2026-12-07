@@ -4,7 +4,7 @@ import { h } from '../core/util';
 import { icon } from '../ui/icons';
 import { StartPage } from '../ui/home/start-page';
 
-export interface Shell { app: HTMLElement; panels: Record<'properties' | 'easing' | 'sheet' | 'framestrip' | 'timeline', HTMLElement>; main: HTMLElement; center: HTMLElement; toolbar: HTMLElement }
+export interface Shell { app: HTMLElement; panels: Record<'properties' | 'easing' | 'sheet' | 'timeline', HTMLElement>; main: HTMLElement; center: HTMLElement; toolbar: HTMLElement }
 
 export function buildShell(): Shell {
   const app = document.getElementById('app') as HTMLElement;
@@ -35,7 +35,6 @@ export function buildShell(): Shell {
     properties: h('div', { class: 'pane on', id: 'pane-props' }),
     easing: h('div', { class: 'pane', id: 'pane-ease' }),
     sheet: h('div', { class: 'pane', id: 'sheetpanel' }),
-    framestrip: h('div', { class: 'pane', id: 'framestrip' }),
     timeline: h('div', { id: 'timeline' },
       h('div', { id: 'tlbar' }),
       h('div', { id: 'tlbody' },

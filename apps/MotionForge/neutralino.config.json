@@ -1,6 +1,6 @@
 {
   "applicationId": "app.motionforge.desktop",
-  "version": "0.9.3",
+  "version": "0.9.4",
   "defaultMode": "window",
   "port": 37431,
   "documentRoot": "/dist/",

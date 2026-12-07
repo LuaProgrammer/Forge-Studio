@@ -66,18 +66,16 @@
 .okline .b{width:8px;height:8px;border-radius:50%;margin-top:4px;flex:none;background:#3fb950}
 .okline.warn .b{background:#d29922}
 .okline.bad .b{background:var(--rec)}
-.sprev{display:block;margin:0 auto;image-rendering:auto}
-.sprevbox{background:var(--input);border:1px solid var(--border);display:grid;place-items:center;border-radius:3px;padding:6px;height:170px}
 pre.code{background:var(--input);border:1px solid var(--border);border-radius:3px;padding:8px;font:11px/1.45 ui-monospace,Consolas,monospace;white-space:pre;overflow:auto;max-height:340px;user-select:text;-webkit-user-select:text}
 .seqlist{max-height:110px;overflow:auto;font-size:11px;color:var(--dim);border:1px solid var(--border);border-radius:3px;padding:4px 6px;background:var(--input)}
 .fxhead.off span{color:var(--dim)}
 .vfx-add{min-height:24px}
 .modrow .inp.num{flex:none}
 
-/* Sprite sheet panel: the preview stays on top, Export stays at the bottom, the settings scroll between them. */
-.dock-body:has(> #sheetpanel), .dock-body:has(> #framestrip) { overflow: hidden; display: flex; flex-direction: column; }
-.dock-body:has(> #sheetpanel)::after, .dock-body:has(> #framestrip)::after { display: none !important; }
-.dock-body > #sheetpanel, .dock-body > #framestrip { flex: 1; min-height: 0; height: 100%; overflow: hidden; }
+/* Sprite sheet panel: Export stays at the bottom, the settings scroll above it. */
+.dock-body:has(> #sheetpanel) { overflow: hidden; display: flex; flex-direction: column; }
+.dock-body:has(> #sheetpanel)::after { display: none !important; }
+.dock-body > #sheetpanel { flex: 1; min-height: 0; height: 100%; overflow: hidden; }
 .sp-pin { flex: none; }
 .sp-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; }
 .sp-export { border-top: 1px solid var(--border); background: var(--panel); }
@@ -87,27 +85,6 @@ pre.code{background:var(--input);border:1px solid var(--border);border-radius:3p
 .clipdot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .clipnote { margin: 1px 0 0 12px; line-height: 1.3; }
 
-/* Frame strip (row panel under the sheet) */
-.fs-bar { display: flex; align-items: center; gap: 4px; padding: 4px 8px; flex: none; }
-.fs-read { margin-left: 8px; white-space: nowrap; }
-.fs-hint { margin-left: auto; opacity: .75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.fs-scroll { flex: 1; min-height: 0; overflow-x: auto; overflow-y: hidden; padding: 4px 8px 0; }
-.fs-track { position: relative; user-select: none; }
-.fs-cell { position: absolute; top: 0; cursor: pointer; }
-.fs-cell canvas { display: block; background: var(--input); }
-.fs-num { font-size: 9px; color: var(--dim); text-align: center; height: 14px; line-height: 14px; font-variant-numeric: tabular-nums; }
-.fs-cell.out canvas { opacity: .28; }
-.fs-cell.skip canvas { opacity: .35; filter: grayscale(1); }
-.fs-cell.skip::after { content: ''; position: absolute; inset: 0 0 14px 0; background: linear-gradient(to top right, transparent calc(50% - 1px), var(--rec) 50%, transparent calc(50% + 1px)); pointer-events: none; }
-.fs-tag { position: absolute; top: 2px; font: 600 9px/12px system-ui; padding: 0 3px; border-radius: 2px; background: rgba(0,0,0,.7); pointer-events: none; }
-.fs-tag.hold { right: 2px; color: #ffb02e; }
-.fs-tag.warn { left: 3px; top: 3px; width: 7px; height: 7px; padding: 0; border-radius: 50%; background: #ffb02e; }
-.fs-lane { position: absolute; left: 0; right: 0; height: 16px; pointer-events: none; }
-.fs-clip { position: absolute; top: 0; height: 15px; border-radius: 3px; color: #fff; font: 600 10px/15px system-ui; padding: 0 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; box-sizing: border-box; }
-.fs-dim { position: absolute; top: 0; background: rgba(0,0,0,.45); pointer-events: none; z-index: 1; }
-.fs-handle { position: absolute; top: 0; width: 10px; background: var(--accent); border-radius: 3px; cursor: ew-resize; z-index: 3; box-shadow: 0 0 0 1px rgba(0,0,0,.45); touch-action: none; }
-.fs-handle::after { content: ''; position: absolute; left: 3px; right: 3px; top: calc(50% - 6px); height: 12px; border-left: 1px solid rgba(255,255,255,.8); border-right: 1px solid rgba(255,255,255,.8); }
-.fs-head { position: absolute; top: 0; border: 2px solid #ff4fa3; box-sizing: border-box; pointer-events: none; z-index: 2; }
 /* fill / stroke editor (paint-editor.ts): None · Color · Gradient · Pattern · Image, as VectorForge's color selector */
 .pe-modes{display:flex;align-items:center;gap:2px}
 .pe-mode{width:26px;height:22px;display:grid;place-items:center;border-radius:var(--r);color:var(--dim);cursor:pointer}

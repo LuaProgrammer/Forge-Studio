@@ -24,6 +24,7 @@ import { NodeBar } from '../tools/node-bar';
 import { pickShapeKind } from '../tools/tool-list';
 import { setCornerRadius } from '../view/corner-widgets';
 import { View } from '../view/viewport';
+import { SheetSplit } from '../sheet/sheet-split';
 import { dd } from './components/dropdown-field';
 import { NumberBox, type NumberBoxOptions } from './components/numbox';
 import { icon } from './icons';
@@ -120,7 +121,7 @@ export const ControlBar = {
   build() {
     const host = $('#cb'); host.innerHTML = ''; this.updaters = [];
     if (Docs.home) return;
-    if (S.mode === 'sheet') { host.append(h('span', { class: 'cb-label' }, 'Sprite sheet')); return; }
+    if (S.mode === 'sheet') { host.append(h('span', { class: 'cb-label' }, 'Sprite sheet'), h('span', { class: 'cb-sep' }), SheetSplit.switcher()); return; }
     const Ls = selLayers(), L = selLayer();
     const label = S.tool === 'node' ? 'Nodes' : Ls.length === 1 && L ? kindName(L) : Ls.length ? `${Ls.length} Layers` : 'No Selection';
     host.append(h('span', { class: 'cb-label' }, label));

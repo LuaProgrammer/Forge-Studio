@@ -8,7 +8,7 @@ import { S } from '../state/app-state';
 const column = (width: number, ...groups: string[][]) => ({ width, groups: groups.map((tabs) => ({ tabs, active: tabs[0] })) });
 const WORKSPACES: Record<'animate' | 'sheet', Layout> = {
   animate: { left: column(260), right: column(300, ['properties', 'easing']), bottom: column(255, ['timeline']), strip: [], open: [], floats: [] },
-  sheet: { left: column(260), right: column(320, ['sheet']), bottom: column(190, ['framestrip']), strip: [], open: [], floats: [] },
+  sheet: { left: column(260), right: column(320, ['sheet']), bottom: column(190), strip: [], open: [], floats: [] },
 };
 
 export let panels: PanelHost;
@@ -18,7 +18,6 @@ export function buildPanels(shell: Shell) {
     { id: 'properties', title: 'Properties', icon: 'properties', el: shell.panels.properties },
     { id: 'easing', title: 'Easing', icon: 'mfWiggle', el: shell.panels.easing },
     { id: 'sheet', title: 'Sprite sheet', icon: 'tileGrid', el: shell.panels.sheet },
-    { id: 'framestrip', title: 'Frame strip', icon: 'mfFrameStrip', el: shell.panels.framestrip, axis: 'row' },
     { id: 'timeline', title: 'Timeline', icon: 'mfFilm', el: shell.panels.timeline, axis: 'row' },
   ], WORKSPACES);
   // tools · left dock · canvas column (top dock, canvas, bottom dock) · panel strip · right dock — as in VectorForge,
@@ -44,9 +43,9 @@ function stripWrap(strip: HTMLElement) {
 /** The Window menu's entries: show or hide each panel, and put them back where they started. */
 export function panelCommands(): Record<string, { label: string; group: string; run: () => void; checked?: () => boolean; enabled?: () => boolean }> {
   const out: Record<string, { label: string; group: string; run: () => void; checked?: () => boolean; enabled?: () => boolean }> = {};
-  for (const [id, label] of [['properties', 'Properties'], ['easing', 'Easing'], ['sheet', 'Sprite sheet'], ['framestrip', 'Frame strip'], ['timeline', 'Timeline']]) {
-    // The Sheet panels (Sprite sheet, Frame strip) belong to Sheet mode, the others to Animate.
-    out[`window.${id}`] = { label, group: 'Window', run: () => panels.toggle(id), checked: () => panels.isOpen(id), enabled: () => (id === 'sheet' || id === 'framestrip') === (S.mode === 'sheet') };
+  for (const [id, label] of [['properties', 'Properties'], ['easing', 'Easing'], ['sheet', 'Sprite sheet'], ['timeline', 'Timeline']]) {
+    // The Sprite sheet panel belongs to Sheet mode, the others to Animate.
+    out[`window.${id}`] = { label, group: 'Window', run: () => panels.toggle(id), checked: () => panels.isOpen(id), enabled: () => (id === 'sheet') === (S.mode === 'sheet') };
   }
   out['window.reset'] = { label: 'Reset panel layout', group: 'Window', run: () => panels.resetWorkspace() };
   return out;
