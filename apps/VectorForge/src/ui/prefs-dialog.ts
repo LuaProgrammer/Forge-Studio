@@ -19,9 +19,10 @@ import { applyStatusHeight, applyUIScale, STATUS_HEIGHT } from './uiscale';
 import { pickFolder } from '../io/files';
 import { CHECKS_DARK, CHECKS_LIGHT } from './page-backdrop';
 import { duplicateSettings } from '../core/commands';
+import { clearCaches, visibleCaches } from '../io/cache';
 
 /** Edit › Preferences. */
-type Tab = 'interface' | 'keyboard' | 'editing' | 'files';
+type Tab = 'interface' | 'keyboard' | 'editing' | 'files' | 'cache';
 /** Rows a search can match, one level each. */
 const ROWS = '.prow, label.check, .key-row, .theme-sw, .slider-row';
 
@@ -35,6 +36,7 @@ export function preferencesDialog(keys: Keymap, onChange: () => void, tab: Tab =
     ['editing', 'Editing', () => editingPane(onChange)],
     ['keyboard', 'Keyboard', () => keyboardPane(keys, onChange)],
     ['files', 'Files', () => filesPane()],
+    ['cache', 'Cache', () => cachePane()],
   ];
   let cur = tab;
   const show = (id: Tab) => {
@@ -81,6 +83,34 @@ function filesPane(): HTMLElement[] {
     h('label', { class: 'check' }, st, h('span', {}, 'Show the Start screen when the app opens')),
     (() => { const c = h('input', { type: 'checkbox' }); c.checked = PREFS.unloadTabs !== false; c.onchange = () => setPrefs({ unloadTabs: c.checked }); return h('label', { class: 'check', title: 'Tabs behind the one you work on are packed into memory-light text and load again (instantly) when you click them. Right-click a tab to unload or reload it by hand.' }, c, h('span', {}, 'Keep only the document in front loaded (unload the other tabs)')); })(),
     rowSlider('Snapshots kept', 1, 12, 1, () => PREFS.snapshots ?? 6, (v) => setPrefs({ snapshots: v }), { suffix: ' per doc' }),
+  ];
+}
+
+/** Preferences › Cache: pick what to clear, or clear everything that can be rebuilt. */
+function cachePane(): HTMLElement[] {
+  const items = visibleCaches(), boxes = new Map<string, HTMLInputElement>(), sizes = new Map<string, HTMLElement>();
+  const list = h('div', { class: 'cache-list' });
+  for (const c of items) {
+    const box = h('input', { type: 'checkbox' }); box.checked = c.safe;
+    const size = h('span', { class: 'hint cache-size' }, '…');
+    boxes.set(c.id, box); sizes.set(c.id, size);
+    list.append(h('label', { class: 'check cache-row', title: c.note }, box, h('span', { class: 'cache-txt' }, h('b', {}, c.name), h('span', { class: 'hint' }, c.note)), size));
+  }
+  const measure = () => { for (const c of items) void c.size().then((s) => { sizes.get(c.id)!.textContent = s || 'empty'; }, () => { sizes.get(c.id)!.textContent = ''; }); };
+  const run = async (ids: string[]) => {
+    if (!ids.length) { notify('Tick what to clear first'); return; }
+    const bad = await clearCaches(ids);
+    notify(bad.length ? `Could not clear: ${bad.join(', ')}` : ids.length === 1 ? 'Cache cleared' : `${ids.length} caches cleared`, bad.length ? 'error' : 'ok');
+    measure();
+  };
+  measure();
+  return [
+    h('h3', {}, 'Cache'),
+    h('p', { class: 'hint' }, 'A cache is a copy the app keeps to be quicker. Clearing it never touches your documents, settings or shortcuts; the app just builds it again. Do it when something looks stale or an icon is wrong.'),
+    list,
+    h('div', { class: 'prow cache-btns' },
+      h('button', { class: 'btn small', onclick: () => void run(items.filter((c) => boxes.get(c.id)!.checked).map((c) => c.id)) }, 'Clear selected'),
+      h('button', { class: 'btn small', title: 'Everything above that is only a copy, not Recent files', onclick: () => void run(items.filter((c) => c.safe).map((c) => c.id)) }, 'Clear all caches')),
   ];
 }
 

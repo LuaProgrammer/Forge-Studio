@@ -2239,3 +2239,9 @@ body.theme-light .ce-bi { color: #a16207; } body.theme-light .ce-br { color: #37
 .font-reload { flex: none; }
 .font-reload.busy svg { animation: vf-spin .8s linear infinite; }
 @keyframes vf-spin { to { transform: rotate(360deg); } }
+.cache-list { display: flex; flex-direction: column; gap: 6px; }
+.cache-row { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; border: 1px solid var(--line, #444); border-radius: var(--r, 3px); }
+.cache-txt { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.cache-txt b { font-weight: 600; }
+.cache-size { white-space: nowrap; margin-left: auto; }
+.cache-btns { display: flex; gap: 8px; }
