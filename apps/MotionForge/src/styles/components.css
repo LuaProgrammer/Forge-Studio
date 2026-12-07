@@ -315,7 +315,7 @@ body.panel-dragging .dock.empty.near .dock-col { width: 26px; }
 .menubar .menu-btn { white-space: nowrap; }
 .cm-key kbd { border-bottom-width: 1px; }
 /* MotionForge's plain number inputs behave like the shared number box and look like it */
-input.inp.num { background: var(--field); border: 1px solid var(--vf-line); border-radius: var(--r); }
+input.inp.num { padding: 0 5px; }
 input.inp.num:hover { border-color: var(--vf-line-2); }
 input.inp.num:focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent-soft); }
 .dd { flex: none; max-width: 100%; min-width: 70px; }
