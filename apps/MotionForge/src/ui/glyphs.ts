@@ -455,6 +455,8 @@ export const ICONS = {
   mfFit: P_(rr(6.5, 6.5, 11, 11, 1.5), SOFT) + P_('M2.5 2.5h6.5v2.4H4.9V9H2.5ZM15 2.5h6.5V9h-2.4V4.9H15ZM2.5 15h2.4v4.1H9v2.4H2.5ZM19.1 15h2.4v6.5H15v-2.4h4.1Z'),
   // Film strip: solid sprocket rails, soft frame.
   mfFilm: P_(rr(2.5, 4, 19, 16, 2) + rr(7.5, 6, 9, 12, 0.5), SOFT + EO) + P_([6, 10.8, 15.6].map((y) => rr(3.8, y, 2.4, 2.4, 0.5) + rr(17.8, y, 2.4, 2.4, 0.5)).join('')),
+  // Play picked cells: a row of cells with the picked ones solid and the others soft, and a play triangle under them.
+  mfPlaySel: P_(rr(2, 3.5, 5.6, 8, 1.2), SOFT) + P_(rr(9.2, 3.5, 5.6, 8, 1.2) + rr(16.4, 3.5, 5.6, 8, 1.2)) + P_(pg(8, 14.2, 17.2, 18.6, 8, 23)),
   // Sheet views (Substance's 2D/3D switch): a frame split in two, the sheet (a grid of cells) and the preview (a play
   // triangle). Split shows both halves; each "only" view fills the frame with its own half, the other side soft.
   mfViewSplit: P_(rr(2, 4, 20, 16, 2) + rr(3.6, 5.6, 7.6, 12.8, 0.9) + rr(12.8, 5.6, 7.6, 12.8, 0.9), EO) + P_(rr(4.8, 7, 2.4, 2.4, 0.4) + rr(7.8, 7, 2.4, 2.4, 0.4) + rr(4.8, 10.4, 2.4, 2.4, 0.4) + rr(7.8, 10.4, 2.4, 2.4, 0.4) + rr(4.8, 13.8, 2.4, 2.4, 0.4) + rr(7.8, 13.8, 2.4, 2.4, 0.4), SOFT) + P_(pg(14.8, 8.6, 19.2, 12, 14.8, 15.4)),

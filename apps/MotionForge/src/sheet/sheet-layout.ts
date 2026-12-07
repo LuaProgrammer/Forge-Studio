@@ -11,5 +11,5 @@ export function fitFrameSize(N, sw, sh, max = 1024, pad = 1) {
 }
 export function defSheet() {
   const F = frames(), [fw0, fh0] = fitFrameSize(F, P.w, P.h);
-  return { source: 'comp', start: 0, end: F - 1, step: 1, fw: fw0, fh: fh0, lock: true, pad: 1, cols: 0, pow2: false, max: 1024, layout: 'grid', flipGrid: 8, flipSize: 1024, resample: true, split: true, grid: true, nums: true, previewBg: 'checker', page: 0, expSel: false, expRev: false, skip: [] as number[], hold: {} as Record<string, number>, clips: [] as { name: string; start: number; end: number; loop: boolean }[] };
+  return { source: 'comp', start: 0, end: F - 1, step: 1, fw: fw0, fh: fh0, lock: true, pad: 1, cols: 0, pow2: false, max: 1024, layout: 'grid', flipGrid: 8, flipSize: 1024, resample: true, split: true, grid: true, nums: true, previewBg: 'checker', page: 0, expSel: false, expRev: false, expFmt: 'png', expQ: 90, expBg: 'none', expSheet: true, expFrames: false, expLua: false, expJson: false, skip: [] as number[], hold: {} as Record<string, number>, clips: [] as { name: string; start: number; end: number; loop: boolean }[] };
 }

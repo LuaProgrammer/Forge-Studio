@@ -264,7 +264,10 @@ check('sheet panel shows', await W(() => !!document.querySelector('#sheetpanel')
 check('timeline hidden in sheet mode', await W(() => !document.querySelector('#timeline')?.getClientRects().length));
 await shot('05-sheet');
 await W(() => window.MF.runCmd('file.sheet')); await wait(1200);
-await W(() => [...document.querySelectorAll('button')].find((b) => /^Export sheet PNG/.test(b.textContent))?.click()); await wait(1200); await closeAll();
+await W(() => document.querySelector('.xp-open')?.click()); await wait(900);
+check('the Export window shows the sheet to be exported', await W(() => !!document.querySelector('.xp-canvas')?.getClientRects().length && /\d+ × \d+ px/.test(document.querySelector('.xp-info')?.textContent ?? '')), await W(() => document.querySelector('.xp-info')?.textContent));
+await shot('05b-export-window');
+await W(() => document.querySelector('.dlg.xp-dlg .df .btn.primary')?.click()); await wait(1200); await closeAll();
 await W(() => window.MF.setMode('animate')); await wait(300);
 check('timeline back in animate mode', await W(() => !!document.querySelector('#timeline')?.getClientRects().length));
 await W(() => window.MF.runCmd('file.frame')); await wait(600); await closeAll();

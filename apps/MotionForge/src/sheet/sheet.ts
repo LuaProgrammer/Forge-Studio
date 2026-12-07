@@ -23,6 +23,7 @@ import { accentA, cssVar } from '../ui/theme';
 import { UI } from '../ui/ui';
 import { KINDS, canPickFolders, openFiles } from '../io/files';
 import { SheetSplit } from './sheet-split';
+import { openExportPanel } from '../io/export-panel';
 
 
 /** What the big sheet can sit on. The checkerboard shows transparency; the plain colors show fringes and bleeding. */
@@ -160,7 +161,8 @@ export const Sheet = {
   /** Make `next` the picked cells (and refresh everything that shows or uses them). */
   pickCells(next: Set<number>, anchor?: number | null) {
     this.sel = next; if (anchor !== undefined) this.anchor = anchor; else if (!next.size) this.anchor = null;
-    this.selUI(); this.panelExport(); this.draw();
+    this.pl = null; if (this.pv?.selOnly) this.restartList();
+    this.selUI(); this.panelExport(); this.draw(); if (this.pvSetPB) this.pvSetPB();
   },
   /** Pick cells like a file manager: a plain click picks only that one; Ctrl+click adds or drops one; Shift+click picks everything
    *  from the cell picked last to this one (Ctrl+Shift+click adds that run to what is already picked). */
@@ -370,38 +372,30 @@ export const Sheet = {
     const ctl = SheetSplit.controls({
       playing: !!V.playing, loop: this.previewMode() !== 'once', loopTitle: this.pvClip() ? ' — changes the loop setting of the clip being played' : '',
       first: () => this.goEdge(false), prev: () => this.stepCell(-1), play: () => this.togglePlay(), next: () => this.stepCell(1), last: () => this.goEdge(true), toggleLoop: () => this.toggleLoop(),
+      togglePicked: () => this.togglePicked(),
       sheetZoom: { out: () => this.zoomStep(-1), in: () => this.zoomStep(1), fit: () => this.fit(), actual: () => this.actual(), set: (z) => this.zoomAt(z, this.vw / 2, this.vh / 2) },
       previewZoom: { out: () => this.pvZoomStep(-1), in: () => this.pvZoomStep(1), fit: () => this.pvFit(), actual: () => this.pvActual(), set: (z) => this.pvZoomAt(z, this.pvW / 2, this.pvH / 2) },
       onLink: () => this.pvZoomAt(this.view.z, this.pvW / 2, this.pvH / 2, true),
     });
     const stage = h('canvas', { id: 'sheetanim' }) as HTMLCanvasElement; this.bindPreview(stage);
     host.replaceChildren(h('div', { class: 'ss-stage' }, stage)); SheetSplit.barHost?.replaceChildren(ctl.bar);
-    const sync = () => { const P2 = this.pv || {}; ctl.play.innerHTML = icon(P2.playing ? 'pause' : 'play', 15); ctl.loop.classList.toggle('on', this.previewMode() !== 'once'); };
-    this.onPlay.clear(); this.onPlay.add(sync); this.pvSetPB = () => this.onPlay.forEach(f => f());
+    const sync = () => {
+      const P2 = this.pv || {}; ctl.play.innerHTML = icon(P2.playing ? 'pause' : 'play', 15); ctl.loop.classList.toggle('on', this.previewMode() !== 'once');
+      const has = this.sel.size > 0, on = !!P2.selOnly && has;
+      ctl.picked.classList.toggle('dis', !has); ctl.picked.classList.toggle('on', on);
+      ctl.picked.title = !has ? 'Play only the picked cells (pick cells on the sheet first)' : on ? `Playing the ${this.sel.size} picked cell${this.sel.size === 1 ? '' : 's'} — click to play them all again` : `Play only the ${this.sel.size} picked cell${this.sel.size === 1 ? '' : 's'}`;
+    };
+    this.onPlay.clear(); this.onPlay.add(sync); this.pvSetPB = () => this.onPlay.forEach(f => f()); sync();
     this.pvUI = { counter: ctl.counter, sheetZoom: ctl.sheetZoomBox, previewZoom: ctl.previewZoomBox };
   },
-  /** The Export section: what to export (all frames or the picked ones), in which order, then every format in one place. */
+  /** The Export section: one big button. It opens the Export window (io/export-panel.ts) with the sheet shown, and every option. */
   exportUI(host: HTMLElement) {
-    host.innerHTML = ''; const s = this.cfg(), held = Object.keys(s.hold).length, n = this.sel.size;
-    const row = (label: string, ...kids: any[]) => h('div', { class: 'prow', style: 'grid-template-columns:0 70px 1fr' }, h('span'), h('div', { class: 'pl' }, label), h('div', { class: 'pv', style: 'flex-wrap:wrap' }, ...kids));
-    const set = (k: 'expSel' | 'expRev', v: boolean) => { s[k] = v; commit('Export settings'); this.panelExport(); };
-    const what = dd([['all', 'All frames'], ['sel', n ? `Picked cells (${n})` : 'Picked cells']], s.expSel ? 'sel' : 'all', v => set('expSel', v === 'sel'), { style: 'width:150px', title: 'Export every frame on the sheet, or only the cells you picked on it' });
-    const order = dd([['fwd', 'Forwards'], ['rev', 'Backwards']], s.expRev ? 'rev' : 'fwd', v => set('expRev', v === 'rev'), { style: 'width:150px', title: 'Backwards writes the frames last to first: on the sheet, in the PNG sequence and in the Lua' });
-    const list = this.exportList(), count = list ? list.length : 0;
-    const note = !s.expSel || n ? `${count} frame${count === 1 ? '' : 's'}${s.expRev ? ', last to first' : ''}${held ? ' · held frames repeat' : ''}`
-      : 'Pick cells on the sheet first (click, Ctrl+click or Shift+click).';
-    const go = (fn: () => void) => () => { if (s.expSel && !this.sel.size) { toast('Pick cells on the sheet first'); return; } fn(); };
-    const kids = [
-      row('Frames', what), row('Order', order),
-      h('div', { class: 'okline' + (s.expSel && !n ? ' warn' : ''), style: 'margin:2px 0 6px' }, h('span', { class: 'b' }), h('span', null, note)),
-      row('Sheet', h('button', { class: 'btn primary', onclick: go(() => Exporter.sheets()) }, 'PNG…'), h('button', { class: 'btn', onclick: go(() => Exporter.luaDialog()) }, 'Roblox Lua…')),
-      row('Sequence', h('button', { class: 'btn', onclick: go(() => Exporter.sequence('zip')) }, 'PNGs (.zip)'), canPickFolders() ? h('button', { class: 'btn', onclick: go(() => Exporter.sequence('folder')) }, 'PNGs to folder…') : null),
-      h('div', { class: 'unit', style: 'margin-top:4px;line-height:1.4' }, 'The sequence uses the frame size above.'),
-    ];
-    host.append(Props.section('Export', 'sheet-export', kids));
+    host.innerHTML = '';
+    const big = h('button', { class: 'btn primary xp-open', title: 'Choose what to export, see the sheet, and save it (Ctrl+E)', onclick: () => openExportPanel() }, h('span', { html: icon('download', 16) }), 'Export…');
+    host.append(h('div', { class: 'xp-bar' }, big));
   },
-  /** Refresh the Export section (the picked cells or its options changed). */
-  panelExport() { const el = $('#sheetpanel .sp-export'); if (el) this.exportUI(el); },
+  /** The picked cells changed: the Export window reads them when it opens, so there is nothing to refresh here. */
+  panelExport() { /* the Export section is one button */ },
   /** The clip list: a name, its frames, whether it loops. */
   clipRows(row) {
     const s = this.cfg(), max = s.source === 'seq' ? Math.max(0, this.seq.length - 1) : frames() - 1, kids: any[] = [];
@@ -488,8 +482,16 @@ export const Sheet = {
   playList(): number[] {
     if (this.pl) return this.pl; const s = this.cfg(), p = this.plan; if (!p) return [];
     const V = this.pv || {}, c = V.clip && V.clip !== 'all' ? s.clips.find(k => k.name === V.clip) : null, range = c ? clipCells(c, p.frames) : null;
-    return (this.pl = playList(p.frames, p.mode === 'flipbook' ? { hold: {} } : s, range));
+    const all = playList(p.frames, p.mode === 'flipbook' ? { hold: {} } : s, range), only = V.selOnly && this.sel.size ? all.filter(i => this.sel.has(i)) : all;
+    return (this.pl = only.length ? only : all);
   },
+  /** Play only the picked cells (needs some picked), or all of them again. */
+  togglePicked() {
+    const V = this.pv = this.pv || {}; if (!this.sel.size) { toast('Pick cells on the sheet first'); return; }
+    V.selOnly = !V.selOnly; this.restartList(); if (this.pvSetPB) this.pvSetPB();
+  },
+  /** The list of cells that play changed: start it from its first cell. */
+  restartList() { const V = this.pv || {}; this.pl = null; V.frame = 0; V.pos = 0; V.acc = 0; V.t0 = null; const l = this.playList(); if (l.length) { this.pvCell = l[0]; this.draw(); } },
   /** The clip the preview is limited to, if any. */
   pvClip(): Clip | null { const V = this.pv || {}; return V.clip && V.clip !== 'all' ? this.cfg().clips.find(k => k.name === V.clip) || null : null; },
   togglePlay() {

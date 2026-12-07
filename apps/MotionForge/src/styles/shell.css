@@ -83,6 +83,8 @@ body.sheetmode #sheetsplit{display:flex}
 .ss-zl{margin-right:4px}
 #sheetsplit:not([data-view=split]) .ss-link{display:none}
 #sheetsplit[data-view=sheet] .ss-zoom[data-for=preview],#sheetsplit[data-view=preview] .ss-zoom[data-for=sheet]{visibility:hidden}
+.ss-picked.dis{opacity:.3;cursor:default}
+.ss-picked.dis:hover{background:none}
 .ss-count{margin-left:10px;min-width:60px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .ss-pages{position:absolute;left:8px;top:6px;display:flex;gap:4px;align-items:center}
 .ss-pages:empty{display:none}

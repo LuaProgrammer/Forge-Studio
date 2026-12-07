@@ -4,7 +4,8 @@ import { canvasBlob, h, safeName } from '../core/util';
 import { KINDS, canPickFolders, pickFolder, saveFile, type FileKind, type Folder } from './files';
 import { blobBytes, makeZip } from '../engine/zip';
 import { renderFrameCanvas } from '../render/draw';
-import { holdOf, luaClips } from '../sheet/frame-plan';
+import { clipCells, holdOf, luaClips } from '../sheet/frame-plan';
+import { IMG_FORMATS, encodeImage, imgBgColor, imgFormat } from './image-encode';
 import { Sheet } from '../sheet/sheet';
 import { S, fr, frames } from '../state/app-state';
 import { Dialog, frow, type DialogButton } from '../ui/components/dialog';
@@ -21,26 +22,65 @@ export const Exporter = {
     return { set(i: number, n: number, t?: string) { bar.style.width = (i / n * 100) + '%'; lbl.textContent = t || `${i} / ${n}`; }, close: () => d.close(null) };
   },
   seqSize() { const s = Sheet.cfg(), p = Sheet.layout(); return [p.fw, p.fh, s]; },
-  async sequence(kind) {
-    const frameList = Sheet.exportList(); if (!frameList?.length) return toast('No frames to export');
-    // A held frame is written once per tick, so the sequence lasts as long as the animation does.
-    const cfg = Sheet.cfg(), list = frameList.flatMap((f) => Array<number>(holdOf(cfg, f)).fill(f));
-    const [fw, fh] = this.seqSize(), base = safeName(P.name), pad = Math.max(4, String(list.length).length);
-    let dir: Folder | null = null;
-    if (kind === 'folder') { dir = await pickFolder('Save the PNG sequence into'); if (!dir) return; }
-    const pr = this.progress('Exporting PNG sequence'), files: any[] = [], blobs = new Map<number, Blob>();
-    try {
-      for (let i = 0; i < list.length; i++) {
-        let b = blobs.get(list[i]); if (!b) { b = await canvasBlob(Sheet.frameImage(list[i], fw, fh)) as Blob; blobs.set(list[i], b); if (blobs.size > 8) blobs.delete(blobs.keys().next().value as number); }
-        const name = `${base}_${String(i + 1).padStart(pad, '0')}.png`;
-        if (dir) await dir.write(name, b);
-        else files.push({ name, data: await blobBytes(b) });
-        pr.set(i + 1, list.length, `Frame ${i + 1} of ${list.length}`);
-        if (i % 4 === 0) await new Promise(r => setTimeout(r, 0));
+  /** Make every file the Export window has switched on, in the order of its settings. Null when there is nothing to write. */
+  async collect(pr: { set(i: number, n: number, t?: string): void }): Promise<{ name: string; blob: Blob }[] | null> {
+    const s = Sheet.cfg(), list = Sheet.exportList();
+    if (!list?.length) { toast(s.expSel ? 'Pick cells on the sheet first' : 'No frames to export'); return null; }
+    const fmt = imgFormat(s.expFmt), bg = imgBgColor(fmt.id, s.expBg), base = safeName(P.name), plan = Sheet.layout(list), out: { name: string; blob: Blob }[] = [];
+    const pic = (c: HTMLCanvasElement) => encodeImage(c, fmt.id, s.expQ, bg);
+    if (s.expSheet) {
+      const sheets = Sheet.renderSheets(plan);
+      for (let i = 0; i < sheets.length; i++) { pr.set(i, sheets.length, `Sheet ${i + 1} of ${sheets.length}`); out.push({ name: sheets.length > 1 ? `${base}_sheet${i + 1}.${fmt.ext}` : `${base}_sheet_${sheets[0].width}x${sheets[0].height}.${fmt.ext}`, blob: await pic(sheets[i]) }); }
+    }
+    if (s.expFrames) {
+      // A held frame is written once per tick, so the sequence lasts as long as the animation does.
+      const seq = list.flatMap((f) => Array<number>(holdOf(s, f)).fill(f)), pad = Math.max(4, String(seq.length).length), blobs = new Map<number, Blob>();
+      for (let i = 0; i < seq.length; i++) {
+        let b = blobs.get(seq[i]); if (!b) { b = await pic(Sheet.frameImage(seq[i], plan.fw, plan.fh)); blobs.set(seq[i], b); if (blobs.size > 8) blobs.delete(blobs.keys().next().value as number); }
+        out.push({ name: `${base}_${String(i + 1).padStart(pad, '0')}.${fmt.ext}`, blob: b });
+        pr.set(i + 1, seq.length, `Frame ${i + 1} of ${seq.length}`);
+        if (i % 4 === 0) await new Promise((r) => setTimeout(r, 0));
       }
-      pr.close();
-      if (dir) toast(`Saved ${list.length} PNGs to “${dir.name}”`);
-      else await this.save(makeZip(files), `${base}_${fw}x${fh}_png_sequence.zip`, KINDS.zip, `Exported ${list.length} PNGs`);
+    }
+    if (s.expLua) out.push({ name: `${base}.lua`, blob: new Blob([this.lua(fmt.ext)], { type: 'text/plain' }) });
+    if (s.expJson) out.push({ name: `${base}_atlas.json`, blob: new Blob([JSON.stringify(this.atlas(plan, fmt.ext), null, 2)], { type: 'application/json' }) });
+    return out;
+  },
+  /** Where every frame is on the sheet(s), for engines that read their own atlas data. Cells are 0-based, in export order. */
+  atlas(p: any, ext: string) {
+    const s = Sheet.cfg(), base = safeName(P.name), n = p.frames.length;
+    const fps = p.mode === 'flipbook' || s.source === 'seq' ? P.fps : P.fps / Math.max(1, s.step);
+    const { lines: _l, names: _n } = luaClips(s.clips, p.frames); void _l; void _n;
+    const clips: Record<string, { first: number; last: number; loop: boolean }> = {};
+    for (const c of s.clips) { const r = clipCells(c, p.frames); if (r) clips[c.name] = { first: r[0], last: r[1], loop: c.loop }; }
+    return {
+      meta: { app: 'MotionForge', name: P.name, format: ext, order: s.expRev ? 'backward' : 'forward', fps: Math.round(fps * 100) / 100, frameCount: n, frameSize: { w: p.fw, h: p.fh }, cellSize: { w: p.cellW, h: p.cellH }, padding: s.pad, layout: p.mode,
+        sheets: p.sheets.map((sh: any, i: number) => ({ file: p.sheets.length > 1 ? `${base}_sheet${i + 1}.${ext}` : `${base}_sheet_${p.W}x${p.H}.${ext}`, w: sh.w, h: sh.h })) },
+      frames: p.frames.map((f: number, i: number) => {
+        const si = Math.floor(i / p.perSheet), j = i % p.perSheet, col = j % p.cols, row = Math.floor(j / p.cols);
+        return { cell: i, frame: f, sheet: si, x: Math.round(col * p.cellW + (p.cellW - p.fw) / 2), y: Math.round(row * p.cellH + (p.cellH - p.fh) / 2), w: p.fw, h: p.fh, hold: p.mode === 'flipbook' ? 1 : holdOf(s, f) };
+      }),
+      clips,
+    };
+  },
+  /** Write what the Export window chose: one file as it is, several as a .zip, or all of them into a folder. */
+  async run(kind: 'zip' | 'folder') {
+    const s = Sheet.cfg();
+    if (!(s.expSheet || s.expFrames || s.expLua || s.expJson)) return toast('Choose at least one file to export');
+    if (s.expSel && !Sheet.sel.size) return toast('Pick cells on the sheet first');
+    let dir: Folder | null = null;
+    if (kind === 'folder') { dir = await pickFolder('Save the export into'); if (!dir) return; }
+    const pr = this.progress('Exporting');
+    try {
+      const files = await this.collect(pr); pr.close(); if (!files) return;
+      if (dir) { for (const f of files) await dir.write(f.name, f.blob); toast(`Saved ${files.length} file${files.length === 1 ? '' : 's'} to “${dir.name}”`); return; }
+      if (files.length === 1) {
+        const f = files[0], ext = f.name.split('.').pop() ?? '', img = IMG_FORMATS.find((x) => x.ext === ext);
+        await this.save(f.blob, f.name, ext === 'lua' ? KINDS.lua : ext === 'json' ? KINDS.json : { name: `${img?.label ?? ext.toUpperCase()} image`, ext: [ext], mime: img?.mime ?? 'application/octet-stream' }, 'Exported');
+        return;
+      }
+      const entries = []; for (const f of files) entries.push({ name: f.name, data: await blobBytes(f.blob) });
+      await this.save(makeZip(entries), `${safeName(P.name)}_export.zip`, KINDS.zip, `${files.length} files in a zip`);
     } catch (e) { pr.close(); console.error(e); toast('Export failed: ' + (e as Error).message, 3000); }
   },
   /** Ask where, write, and say so. */
@@ -50,20 +90,13 @@ export const Exporter = {
       if (saved) toast(done ? `${done} — ${saved}` : `Saved ${saved}`);
     } catch (e) { console.error(e); toast('Export failed: ' + (e as Error).message, 3000); }
   },
-  async sheets() {
-    const only = Sheet.exportList(); if (!only?.length) return toast('Nothing to export');
-    const sh = Sheet.renderSheets(Sheet.layout(only)); // the picked cells and the order are for the file; the sheet on screen stays as it is
-    const base = safeName(P.name);
-    if (sh.length === 1) await this.save(await canvasBlob(sh[0]) as Blob, `${base}_sheet_${sh[0].width}x${sh[0].height}.png`, KINDS.png);
-    else { const files: any[] = []; for (let i = 0; i < sh.length; i++) files.push({ name: `${base}_sheet${i + 1}.png`, data: await blobBytes(await canvasBlob(sh[i]) as Blob) }); await this.save(makeZip(files), `${base}_sheets.zip`, KINDS.zip, `${sh.length} sheets in a zip`); }
-  },
   async frame() { const c = renderFrameCanvas(S.t); await this.save(await canvasBlob(c) as Blob, `${safeName(P.name)}_frame${fr(S.t)}.png`, KINDS.png); },
-  lua() {
+  lua(ext = 'png') {
     const p = Sheet.layout(Sheet.exportList() ?? undefined), s = Sheet.cfg(), n = p.frames.length, base = safeName(P.name);
     const fps = s.source === 'seq' ? P.fps : Math.round(n / Math.max(1e-6, p.all.length * s.step / P.fps) * 100) / 100;
     if (p.mode === 'flipbook') {
       return `-- ${P.name} — particle flipbook (made with MotionForge)
--- 1) Upload ${base}_sheet_${p.W}x${p.H}.png to Roblox and paste the asset id below.
+-- 1) Upload ${base}_sheet_${p.W}x${p.H}.${ext} to Roblox and paste the asset id below.
 -- 2) Put this Script inside a ParticleEmitter (or set the properties by hand).
 local emitter = script.Parent
 
@@ -74,7 +107,7 @@ emitter.FlipbookFramerate = NumberRange.new(${fps})
 emitter.FlipbookStartRandom = false
 `;
     }
-    const sheets = p.sheets.map((_, i) => `\t\t"rbxassetid://0", -- ${p.sheets.length > 1 ? `${base}_sheet${i + 1}.png` : `${base}_sheet_${p.W}x${p.H}.png`}`).join('\n');
+    const sheets = p.sheets.map((_, i) => `\t\t"rbxassetid://0", -- ${p.sheets.length > 1 ? `${base}_sheet${i + 1}.${ext}` : `${base}_sheet_${p.W}x${p.H}.${ext}`}`).join('\n');
     // Cells held longer than one tick (0-based cell = ticks), and the named clips with their 0-based first / last cell.
     const holds = p.frames.map((f, i) => [i, holdOf(s, f)] as const).filter(([, k]) => k > 1).map(([i, k]) => `[${i}] = ${k}`);
     const { lines: clipLines, names } = luaClips(s.clips, p.frames);
@@ -86,7 +119,7 @@ if label:IsA("GuiButton") then
 ${hasHover ? `\tlabel.MouseEnter:Connect(function()\n\t\tplay("hover")\n\tend)\n\tlabel.MouseLeave:Connect(function()\n\t\t${back}\n\tend)\n` : ''}${hasClick ? `\tlabel.Activated:Connect(function()\n\t\tplay("click")\n\tend)\n` : ''}end
 ` : '';
     return `-- ${P.name} — sprite sheet player (made with MotionForge)
--- 1) Upload the sheet PNG${p.sheets.length > 1 ? 's' : ''} to Roblox and paste the asset id${p.sheets.length > 1 ? 's' : ''} below.
+-- 1) Upload the sheet image${p.sheets.length > 1 ? 's' : ''} to Roblox and paste the asset id${p.sheets.length > 1 ? 's' : ''} below.
 -- 2) Put this LocalScript inside an ImageLabel (or ImageButton).
 local RunService = game:GetService("RunService")
 
@@ -176,22 +209,11 @@ local function setProgress(p: number)
 end
 `;
   },
-  luaDialog() {
-    const code = this.lua(), pre = h('pre', { class: 'code' }, code);
+  luaDialog(back?: () => void) {
+    const code = this.lua(imgFormat(Sheet.cfg().expFmt).ext), pre = h('pre', { class: 'code' }, code);
     Dialog.open({
       title: 'Roblox Lua', width: 640, body: h('div', null, h('div', { class: 'unit', style: 'margin-bottom:6px' }, 'Paste your uploaded asset id(s) where it says rbxassetid://0.'), pre),
-      buttons: [{ label: 'Save .lua…', action: () => { void this.save(new Blob([code], { type: 'text/plain' }), safeName(P.name) + '.lua', KINDS.lua); return false; } }, { label: 'Copy', primary: true, action: () => { writeClipboard(code).then(() => toast('Copied')).catch(() => toast('Copy failed — select the text instead')); return false; } }, { label: 'Close' }]
+      buttons: [{ label: 'Save .lua…', action: () => { void this.save(new Blob([code], { type: 'text/plain' }), safeName(P.name) + '.lua', KINDS.lua); return false; } }, { label: 'Copy', primary: true, action: () => { writeClipboard(code).then(() => toast('Copied')).catch(() => toast('Copy failed — select the text instead')); return false; } }, { label: 'Close' }], onClose: () => back?.()
     });
-  },
-  seqDialog() {
-    const s = Sheet.cfg(), F = frames();
-    const st = numInput({ value: s.start, min: 0, max: F - 1, int: true, width: 54, dec: 0 }), en = numInput({ value: s.end, min: 0, max: F - 1, int: true, width: 54, dec: 0 }), stp = numInput({ value: s.step, min: 1, max: 60, int: true, width: 54, dec: 0 });
-    const w = numInput({ value: s.fw, min: 1, max: 4096, int: true, width: 54, dec: 0 }), hh = numInput({ value: s.fh, min: 1, max: 4096, int: true, width: 54, dec: 0 });
-    w.addEventListener('change', () => { hh.value = String(Math.max(1, Math.round(+w.value * P.h / P.w))); }); hh.addEventListener('change', () => { w.value = String(Math.max(1, Math.round(+hh.value * P.w / P.h))); });
-    const apply = () => { Object.assign(s, { source: 'comp', layout: s.layout, start: Math.min(+st.value, +en.value), end: Math.max(+st.value, +en.value), step: +stp.value, fw: +w.value, fh: +hh.value }); if (s.layout === 'flipbook') s.layout = 'grid'; commit('Export settings'); };
-    const btns: DialogButton[] = [{ label: 'Cancel' }];
-    if (canPickFolders()) btns.push({ label: 'Save to folder…', action: () => { apply(); setTimeout(() => this.sequence('folder'), 50); } });
-    btns.push({ label: 'Save as .zip…', primary: true, action: () => { apply(); setTimeout(() => this.sequence('zip'), 50); } });
-    Dialog.open({ title: 'Export PNG sequence', width: 400, body: h('div', null, frow('Frames', st, h('span', { class: 'unit' }, 'to'), en), frow('Every', stp, h('span', { class: 'unit' }, 'frame(s)')), frow('Size', w, h('span', { class: 'unit' }, '×'), hh, h('span', { class: 'unit' }, 'px')), h('div', { class: 'unit', style: 'margin-top:4px' }, 'Files are named name_0001.png, name_0002.png … so they sort correctly.')), buttons: btns });
   },
 };

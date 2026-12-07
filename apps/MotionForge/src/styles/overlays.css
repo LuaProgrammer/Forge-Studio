@@ -197,3 +197,27 @@ kbd{display:inline-block;padding:0 5px;border:1px solid var(--line);border-botto
 .cs-a { width: 40px !important; flex: none; }
 .cs-fields .cs-hex { width: 100%; font-family: ui-monospace, Consolas, monospace; font-size: 11px; text-transform: uppercase; }
 .cpop .cs-fmt { width: 112px; flex: none; }
+
+/* The Export window: the sheet that will be written (left) and the options (right) */
+.dlg.xp-dlg .db{padding:0;overflow:hidden}
+.xp{display:grid;grid-template-columns:minmax(0,1fr) 330px;height:min(620px,72vh)}
+.xp-view{display:flex;flex-direction:column;min-width:0;background:var(--paste);border-right:1px solid var(--line)}
+.xp-info{flex:none;padding:8px 12px;color:var(--dim);font-size:11px;min-height:16px;text-align:center}
+.xp-stage{position:relative;flex:1;min-height:0}
+.xp-canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.xp-empty{position:absolute;inset:0;display:grid;place-items:center;padding:30px;text-align:center;color:var(--dim);line-height:1.5;pointer-events:none}
+.xp-pages{flex:none;display:flex;gap:4px;align-items:center;justify-content:center;min-height:26px;padding:0 8px 6px}
+.xp-pages:empty{display:none}
+.xp-opts{overflow:auto;padding:4px 14px 12px}
+.xp-sec{padding:8px 0 10px;border-bottom:1px solid var(--line)}
+.xp-sec:last-child{border-bottom:0}
+.xp-sec h4{margin:0 0 8px;font-size:11px;font-weight:600;color:var(--dim);text-transform:uppercase;letter-spacing:.05em}
+.xp-row{display:grid;grid-template-columns:78px 1fr;align-items:center;gap:8px;margin-bottom:7px}
+.xp-row>label{color:var(--dim)}
+.xp-ctl{display:flex;gap:6px;align-items:center;min-width:0}
+.xp-note{margin-top:4px;line-height:1.4}
+.xp-sec .chkl{display:flex;margin:5px 0}
+.xp-inl{display:flex;align-items:center;justify-content:space-between;gap:8px}
+/* The sheet panel's one Export button */
+.xp-bar{padding:10px 12px;border-top:1px solid var(--border);background:var(--panel)}
+.xp-open{width:100%;height:36px;font-size:14px;display:flex;align-items:center;justify-content:center;gap:8px}

@@ -89,10 +89,12 @@ export const SheetSplit = {
   },
 
   /** The player's controls, under the preview: the same buttons as the timeline's bar, and nothing else. */
-  controls(o: { playing: boolean; loop: boolean; loopTitle: string; first: () => void; prev: () => void; play: () => void; next: () => void; last: () => void; toggleLoop: () => void; sheetZoom: ZoomActs; previewZoom: ZoomActs; onLink: () => void }) {
+  controls(o: { playing: boolean; loop: boolean; loopTitle: string; first: () => void; prev: () => void; play: () => void; next: () => void; last: () => void; toggleLoop: () => void; togglePicked: () => void; sheetZoom: ZoomActs; previewZoom: ZoomActs; onLink: () => void }) {
     const btn = (ic: string, title: string, fn: () => void, on = false) => h('div', { class: 'ibtn' + (on ? ' on' : ''), title, html: icon(ic, 15), onclick: fn });
     const play = btn(o.playing ? 'pause' : 'play', tip('Play / pause', 'play.toggle'), o.play);
     const loop = btn('loop', tip('Loop playback', 'play.loop') + o.loopTitle, o.toggleLoop, o.loop);
+    // Play picked cells: grayed out until cells are picked on the sheet (Sheet.player() keeps it up to date).
+    const picked = btn('mfPlaySel', '', o.togglePicked); picked.classList.add('ss-picked');
     const counter = h('span', { class: 'ss-count unit', id: 'sheetpvcount' });
     const sz = zoomGroup('sheet', 'Sheet', o.sheetZoom), pz = zoomGroup('preview', 'Preview', o.previewZoom);
     const link = btn(this.link ? 'link' : 'unlink', '', () => { this.setLink(!this.link); setLink(); if (this.link) o.onLink(); }, this.link);
@@ -101,9 +103,9 @@ export const SheetSplit = {
     const bar = h('div', { class: 'ss-ctl' },
       sz.el,
       h('div', { class: 'ss-transport' }, btn('first', tip('First frame', 'time.start'), o.first), btn('prev', tip('Previous frame', 'frame.prev'), o.prev), play,
-        btn('next', tip('Next frame', 'frame.next'), o.next), btn('last', tip('Last frame', 'time.end'), o.last), loop, counter),
+        btn('next', tip('Next frame', 'frame.next'), o.next), btn('last', tip('Last frame', 'time.end'), o.last), loop, picked, counter),
       h('div', { class: 'ss-right' }, link, pz.el));
-    return { bar, play, loop, counter, sheetZoomBox: sz.box, previewZoomBox: pz.box };
+    return { bar, play, loop, picked, counter, sheetZoomBox: sz.box, previewZoomBox: pz.box };
   },
 };
 

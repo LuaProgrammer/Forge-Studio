@@ -26,6 +26,7 @@ import { importFiles } from './import-files';
 import { aboutDialog } from './about';
 import { layerBounds, layerWorld, shapeToPath } from '../render/geometry';
 import { setMode } from '../sheet/mode';
+import { openExportPanel } from '../io/export-panel';
 import { Sheet } from '../sheet/sheet';
 import { EPS, S, layerById, selLayer, selLayers, topSelLayers } from '../state/app-state';
 import { Prefs, savePrefs } from '../state/prefs';
@@ -61,7 +62,7 @@ export const CMDS = {
   'file.close': { label: 'Close tab', run: () => Docs.close(Docs.active) },
   'file.import3d': { label: 'Import 3D model…', icon: 'model3d', run: () => importFiles('Import a 3D model (pick its textures too)', KINDS.models) },
   'file.import': { label: 'Import image, SVG or VectorForge drawing…', key: MODK + '+I', run: () => importFiles('Import an image, SVG or VectorForge drawing', KINDS.importable) },
-  'file.seq': { label: 'Export PNG sequence…', key: MODK + '+E', run: () => Exporter.seqDialog() },
+  'file.seq': { label: 'Export sprite sheet…', key: MODK + '+E', run: () => { if (S.mode !== 'sheet') setMode('sheet'); openExportPanel(); } },
   'file.frame': { label: 'Export current frame (PNG)', run: () => Exporter.frame() },
   'file.sheet': { label: 'Build sprite sheet…', key: MODK + '+Alt+S', run: () => setMode('sheet') },
   'file.demos': { label: 'Demos', sub: [{ label: 'Star fill (liquid + mask)', run: () => loadDemo('star') }, { label: 'Sci-fi dial (parenting + pop)', run: () => loadDemo('dial') }, { label: 'Spinner (trim paths)', run: () => loadDemo('spinner') }, { label: 'Loading bar (masks + stripes)', run: () => loadDemo('bar') }, { label: 'Typewriter text', run: () => loadDemo('type') }] },

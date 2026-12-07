@@ -14,6 +14,7 @@ export const KINDS = {
   png: { name: 'PNG image', ext: ['png'], mime: 'image/png' },
   zip: { name: 'ZIP archive', ext: ['zip'], mime: 'application/zip' },
   lua: { name: 'Luau script', ext: ['lua', 'luau'], mime: 'text/plain' },
+  json: { name: 'JSON data', ext: ['json'], mime: 'application/json' },
 } satisfies Record<string, FileKind>;
 
 const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', bmp: 'image/bmp', svg: 'image/svg+xml', mfproj: 'application/json', vforge: 'application/json', json: 'application/json' };
