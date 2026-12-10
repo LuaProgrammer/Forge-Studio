@@ -7,7 +7,7 @@ import { scaleNodes } from '../scale';
 import { applyWorld } from './edit-tools';
 import { offsetHandle } from '../extensions';
 import { COLORS, doubleArrow, fmt, label, resizeCursor, rotateCursor, rotateHandle, rotationCenter, skewHandle, offsetDiamond } from './draw';
-import { cornerDoubleClick, cornerDragTo, cornerPress, cornerRelease, cornerSel, cornerTargets, cornerWidgets, drawCornerArc, drawWidgets, hitWidget, cycleCornerStyle, type CornerDrag, type Widget } from './corner-widgets';
+import { cornerDoubleClick, cornerDragTo, cornerPress, cornerRelease, cornerSel, cornerTargets, cornerWidgets, drawCornerArc, drawWidgets, hitWidget, cornerCycleClick, drawCornerTip, type CornerDrag, type Widget } from './corner-widgets';
 import { dragBracket, drawBrackets, hitBracket, type Bracket } from './textpath-brackets';
 
 /** `b`: the box the handles sit on (visual or geometric, Preferences); `g`: the geometric box (for scaling right). */
@@ -169,7 +169,7 @@ export class SelectTool implements Tool {
     const cw = hitWidget(ed, this.widgets(), e.screen);
     if (cw) {
       const all = this.widgets();
-      if (held('corner.cycle', e)) { cycleCornerStyle(ed, cornerTargets(all, cw, false)); return; }
+      if (held('corner.cycle', e)) { cornerCycleClick(ed, all, cw); return; }
       if (e.clicks >= 2) { ed.hooks.cornerOptions?.(cornerDoubleClick(cw, all, cornerTargets(all, cw, false))); ed.requestRender(); return; }
       const cd = cornerPress(cw, all, held('sel.add', e));
       if (cd) this.drag = { kind: 'corner', ...cd };
@@ -580,7 +580,7 @@ export class SelectTool implements Tool {
     const d = this.drag;
     drawWidgets(ed, ctx, this.widgets(), d?.kind === 'corner' && d.moved ? d.w : null);
     drawBrackets(ed, ctx, d?.kind === 'bracket' ? d.b.which : undefined);
-    if (d?.kind === 'corner') drawCornerArc(ed, ctx, d.w, d.r);
+    if (d?.kind === 'corner') { drawCornerArc(ed, ctx, d.w, d.r); drawCornerTip(ed, ctx, d); }
     // Size label below the frame.
     const bottom = pts.reduce((a, b) => (b.y > a.y ? b : a));
     const cx = pts.reduce((s, p) => s + p.x, 0) / 4;

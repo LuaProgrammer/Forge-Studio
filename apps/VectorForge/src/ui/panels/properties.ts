@@ -449,19 +449,22 @@ export class PropertiesPanel extends Panel {
     }
     this.editPaints('stroke', (l) => { if (l[i]) l[i] = { ...l[i], ...patch }; return l; }, label);
   }
-  /** The object's markers and stroke order (Inkscape's Stroke style). */
+  /** The object's markers (Inkscape's Stroke style). */
   private strokeExtras(): HTMLElement {
     const redraw = () => this.schedule();
     return h('div', { class: 'pl-sgrid pl-extras' },
       h('span', { class: 'pl-lab' }, 'Markers'), markerPickers(this.ed, redraw),
       ...(activeStyle(this.ed).markerStart || activeStyle(this.ed).markerMid || activeStyle(this.ed).markerEnd
-        ? [h('span', { class: 'pl-lab' }, 'Size'), this.num('', () => (activeStyle(this.ed).markerScale ?? 1) * 100, (v, f) => setStyle(this.ed, { markerScale: Math.max(0.1, v / 100) }, f ? 'Marker size' : false), { min: 10, step: 10, suffix: '%', title: 'Marker size', width: 84, reset: 100 })] : []),
-      h('span', { class: 'pl-lab', title: 'Which of fill, stroke and markers is on top' }, 'Order'), orderButtons(this.ed, redraw));
+        ? [h('span', { class: 'pl-lab' }, 'Size'), this.num('', () => (activeStyle(this.ed).markerScale ?? 1) * 100, (v, f) => setStyle(this.ed, { markerScale: Math.max(0.1, v / 100) }, f ? 'Marker size' : false), { min: 10, step: 10, suffix: '%', title: 'Marker size', width: 84, reset: 100 })] : []));
+  }
+  /** The main stroke's order: six buttons for which of fill, stroke and markers is on top. */
+  private orderParts(): [HTMLElement, HTMLElement] {
+    return [h('span', { class: 'pl-lab', title: 'Which of fill, stroke and markers is on top' }, 'Order'), orderButtons(this.ed, () => this.schedule())];
   }
   /** Caps and corners as icon buttons, in one row (with the miter limit when corners are mitered). */
   private capJoinRow(i: number): HTMLElement {
     const { cap, join, limit } = this.capJoinParts(i);
-    return h('div', { class: 'row pl-capjoin' }, h('span', { class: 'pl-lab' }, 'Cap'), cap, h('span', { class: 'pl-lab' }, 'Corner'), join, limit);
+    return h('div', { class: 'row pl-capjoin' }, h('span', { class: 'pl-lab' }, 'Cap'), cap, h('span', { class: 'pl-lab' }, 'Corner'), join, limit, h('div', { class: 'pl-order' }, ...this.orderParts()));
   }
   private capJoinParts(i: number): { cap: HTMLElement; join: HTMLElement; limit: HTMLElement | null } {
     const seg = <T extends string>(opts: [T, IconName, string][], get: () => T, set: (v: T) => void) => h('div', { class: 'seg pl-seg' }, ...opts.map(([v, ic, t]) => {
@@ -493,9 +496,9 @@ export class PropertiesPanel extends Panel {
     return h('div', { class: 'pl-sset' },
       h('div', { class: 'pl-sgrid' },
         h('span', { class: 'pl-lab' }, 'Display'), wide(display),
-        // The main stroke's order is the six buttons under the strokes.
-        ...(i < 0 ? [] : [h('span', { class: 'pl-lab', title: 'Above or under the fill' }, 'Order'), wide(order)]),
         h('span', { class: 'pl-lab' }, 'Cap'), wide(cj.cap), h('span', { class: 'pl-lab' }, 'Corner'), wide(cj.join),
+        // Order sits right under the corners: six buttons for the main stroke, above / under the fill for the others.
+        ...(i < 0 ? this.orderParts().map((el, k) => (k ? wide(el) : el)) : [h('span', { class: 'pl-lab', title: 'Above or under the fill' }, 'Order'), wide(order)]),
         h('span', { class: 'pl-lab' }, 'Blur'), blur,
         ...(cj.limit ? [h('span', { class: 'pl-lab', title: 'Miter limit' }, 'Limit'), cj.limit] : [])));
   }

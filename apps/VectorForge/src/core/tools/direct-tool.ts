@@ -7,7 +7,7 @@ import { bakeNode, breakAt, editableAnchors, joinEndpoints, joinWithSegment, mak
 import { COLORS, doubleArrow, drawNode, resizeCursor, rotateCursor, rotateHandle, rotationCenter } from './draw';
 import { dragArcKnot, drawArcKnots, hitArcKnot, knotEllipses, pressArcKnot, releaseArcKnot, type ArcDrag } from './arc-knots';
 import { rectFrom } from './select-tool';
-import { cornerDoubleClick, cornerDragTo, cornerPress, cornerRelease, cornerSel, cornerTargets, cornerWidgets, drawCornerArc, drawWidgets, hitWidget, cycleCornerStyle, wkey, type CornerDrag, type Widget } from './corner-widgets';
+import { cornerDoubleClick, cornerDragTo, cornerPress, cornerRelease, cornerSel, cornerTargets, cornerWidgets, drawCornerArc, drawWidgets, hitWidget, cornerCycleClick, drawCornerTip, wkey, type CornerDrag, type Widget } from './corner-widgets';
 
 type Key = string; // `${nodeId}|${sub}|${index}`
 export const akey = (id: string, s: number, i: number) => `${id}|${s}|${i}`;
@@ -207,7 +207,7 @@ export class DirectTool implements Tool {
       const all = this.widgets();
       // Without selected nodes or corners a widget works on its own corner; with nodes selected, on all of theirs.
       const scope = this.sel.size ? all : [cw];
-      if (held('corner.cycle', e)) { cycleCornerStyle(ed, cornerTargets(scope, cw, false)); return; }
+      if (held('corner.cycle', e)) { cornerCycleClick(ed, all, cw); return; }
       if (e.clicks >= 2) { const onNodes = all.filter((w) => this.sel.has(akey(w.node, Math.max(0, w.sub), w.i))); ed.hooks.cornerOptions?.(cornerDoubleClick(cw, all, onNodes.length > 1 && onNodes.includes(cw) ? onNodes : cornerTargets(scope, cw, false))); ed.requestRender(); return; }
       const cd = cornerPress(cw, cornerSel.size || held('sel.add', e) ? all : scope, held('sel.add', e));
       if (cd) this.drag = { kind: 'corner', ...cd };
@@ -739,7 +739,7 @@ export class DirectTool implements Tool {
     const d = this.drag;
     const ws = this.widgets();
     drawWidgets(this.ed, ctx, ws, d?.kind === 'corner' && d.moved ? d.w : null);
-    if (d?.kind === 'corner') drawCornerArc(this.ed, ctx, d.w, d.r);
+    if (d?.kind === 'corner') { drawCornerArc(this.ed, ctx, d.w, d.r); drawCornerTip(this.ed, ctx, d); }
   }
 }
 

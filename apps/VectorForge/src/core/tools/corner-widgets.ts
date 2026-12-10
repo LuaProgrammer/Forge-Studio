@@ -33,7 +33,7 @@ const MIN_OFFSET = 16;
  */
 export const cornerSel = new Set<string>();
 export const wkey = (w: Pick<Widget, 'node' | 'sub' | 'i'>) => `${w.node}|${w.sub}|${w.i}`;
-export interface CornerDrag { w: Widget; targets: Widget[]; r0: number[]; relative: boolean; r: number; moved: boolean; selectOnClick: boolean }
+export interface CornerDrag { w: Widget; targets: Widget[]; r0: number[]; relative: boolean; r: number; moved: boolean; selectOnClick: boolean; at?: Vec }
 
 /** A press on widget `cw` (all = every widget on screen): what the drag will change. */
 export function cornerPress(cw: Widget, all: Widget[], shift: boolean): CornerDrag | null {
@@ -53,6 +53,7 @@ export function cornerPress(cw: Widget, all: Widget[], shift: boolean): CornerDr
 /** Follow the pointer: the dragged corner's radius, and the others by the same change (or the same radius). */
 export function cornerDragTo(ed: Editor, d: CornerDrag, world: Vec, round: boolean) {
   d.moved = true;
+  d.at = { ...world };
   d.r = radiusFromPointer(d.w, world);
   if (round) d.r = Math.round(d.r);
   if (!d.relative) { setCornerRadius(ed, d.targets, d.r); return; }
@@ -82,7 +83,7 @@ export function cornerDoubleClick(cw: Widget, all: Widget[], fallback: Widget[])
   return picked.length > 1 && cornerSel.has(k) ? picked : fallback;
 }
 
-/** The corners a double-click or Ctrl+click works on: the selected ones, else every one. */
+/** The corners a double-click works on: the selected ones, else every one. */
 export function cornerTargets(all: Widget[], cw: Widget, onlyThis: boolean) {
   if (onlyThis) return [cw];
   const t = all.filter((w) => cornerSel.has(wkey(w)));
@@ -203,6 +204,38 @@ export function setCornerRadius(ed: Editor, targets: Widget[], r: number, style?
   s.emit('change');
 }
 
+
+/**
+ * Ctrl+click on widget `cw`: the clicked corner is the one that changes. If it wasn't picked it becomes the only picked
+ * corner; if it is one of several picked ones, they all change with it.
+ */
+export function cornerCycleClick(ed: Editor, all: Widget[], cw: Widget) {
+  const k = wkey(cw);
+  if (!cornerSel.has(k)) { cornerSel.clear(); cornerSel.add(k); }
+  cycleCornerStyle(ed, [cw, ...all.filter((w) => cornerSel.has(wkey(w)) && wkey(w) !== k)]);
+  ed.requestRender();
+}
+
+/** While a corner is dragged: "Radius: n" in a dark box beside the pointer. */
+export function drawCornerTip(ed: Editor, ctx: CanvasRenderingContext2D, d: CornerDrag) {
+  if (!d.moved || !d.at) return;
+  const k = ed.dpr, p = ed.viewport.toScreen(d.at), text = `Radius: ${Math.round(d.r * 100) / 100}`;
+  ctx.save();
+  ctx.font = `600 ${12 * k}px Inter, system-ui, sans-serif`;
+  const w = ctx.measureText(text).width + 16 * k, h = 24 * k;
+  // Below and right of the pointer; flipped to the other side where it would leave the canvas.
+  let x = (p.x + 16) * k, y = (p.y + 18) * k;
+  if (x + w > ctx.canvas.width) x = (p.x - 12) * k - w;
+  if (y + h > ctx.canvas.height) y = (p.y - 12) * k - h;
+  ctx.fillStyle = '#1b1b1b';
+  ctx.beginPath();
+  ctx.roundRect(Math.round(x), Math.round(y), w, h, 4 * k);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,.18)'; ctx.lineWidth = k; ctx.stroke();
+  ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText(text, Math.round(x) + 8 * k, Math.round(y) + h / 2 + 0.5 * k);
+  ctx.restore();
+}
 
 /** Ctrl+click a corner widget (Illustrator): the next corner style — round → inverted → chamfer — on those corners. */
 export function cycleCornerStyle(ed: Editor, targets: Widget[]) {

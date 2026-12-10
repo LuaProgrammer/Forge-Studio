@@ -832,9 +832,10 @@ body.panel-dragging .dock.top .dock-gap, body.panel-dragging .dock.bottom .dock-
 .mk-custom { display: flex; align-items: center; gap: 4px; }
 .mk-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mk-row { display: flex; gap: 4px; flex-wrap: wrap; }
-.order-grid { display: grid; grid-template-columns: repeat(3, 34px); gap: 3px; }
-.order-grid .icon-btn { width: 34px; height: 34px; background: var(--field); border: 1px solid var(--line); }
-.order-grid .icon-btn.active { background: var(--accent-soft); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.order-grid { display: inline-flex; justify-self: start; gap: 1px; padding: 1px; border-radius: var(--r); background: var(--field); border: 1px solid var(--line); }
+.order-grid .icon-btn { width: 28px; height: 26px; }
+.order-grid .icon-btn.active { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.pl-capjoin > .pl-order { display: flex; align-items: center; gap: 4px; flex-basis: 100%; }
 .pl-sgrid.pl-extras { grid-template-columns: auto minmax(0, 1fr); padding-top: 6px; row-gap: 6px; }
 .mk-it { padding: 4px; border-radius: var(--r); color: var(--text); }
 .mk-it:hover { background: var(--hover); }

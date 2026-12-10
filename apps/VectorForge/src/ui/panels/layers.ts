@@ -247,6 +247,8 @@ export class LayersPanel {
     let out = '';
     const walk = (ids: string[]) => { for (const id of ids) { const n = s.get(id); if (!n) continue; out += `${id}:${n.name}|${n.visible ? 1 : 0}${n.locked ? 1 : 0}|${'expanded' in n ? n.expanded : ''}|${n.tag ?? ''}|${n.style.opacity}|${n.style.blendMode};`; if (isContainer(n) && n.expanded !== false) walk(n.children); } };
     walk(s.doc.root);
+    // The Measurements section's rows too: deleting or editing one changes no object.
+    for (const m of s.doc.measures ?? []) out += `${m.id}:${m.name}|${m.hidden ? 1 : 0}${m.locked ? 1 : 0}${m.guide ? 1 : 0}|${m.a.x},${m.a.y},${m.b.x},${m.b.y};`;
     return out;
   }
   private rowsChanged() { return this.signature() !== this.rowSig; }
