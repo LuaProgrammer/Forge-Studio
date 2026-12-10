@@ -8,7 +8,8 @@ import type { GroupNode } from '../model/types';
 import type { RingSet } from '../geometry/boolean';
 import type { CtxItem } from '../../ui/ctxmenu';
 import { apply, invert, type Vec } from '../math/matrix';
-import { arrange, faceAt, facesIn, facesOf, isIntertwine, memberRegions, selectedIntertwine, type Face, type Order } from '../intertwine';
+import { topLevelSelection } from '../commands';
+import { arrange, faceAt, facesIn, facesOf, intertwineAround, isIntertwine, makeIntertwine, memberRegions, selectedIntertwine, type Face, type Order } from '../intertwine';
 
 /** The fewest objects an overlap needs for the right-click menu that arranges one of them. */
 export const MENU_MEMBERS = 3;
@@ -49,7 +50,13 @@ export class IntertwineTool implements Tool {
   private start: Vec | null = null;
   constructor(private ed: Editor) {}
 
-  activate() { this.cache = null; this.hover = null; this.dragging = false; this.points = []; }
+  activate() {
+    this.cache = null; this.hover = null; this.dragging = false; this.points = [];
+    // Chosen straight from the tools with objects selected: make the group from them, as Object › Intertwine › Make does.
+    const s = this.ed.store;
+    if (!this.group() && topLevelSelection(s).length >= 2 && makeIntertwine(s)) { s.commit('Make Intertwine'); this.ed.status('Intertwine: made a group from the selection · click an overlap to swap which object is on top'); }
+    else if (!this.group()) this.ed.status('Intertwine: select two or more overlapping objects (then Object › Intertwine › Make), or click an object that is already intertwined');
+  }
   deactivate() { this.dragging = false; this.points = []; this.hover = null; }
   busy() { return this.dragging; }
 
@@ -81,7 +88,14 @@ export class IntertwineTool implements Tool {
 
   down(e: PointerInfo) {
     if (e.button !== 0) return;
-    if (!this.group()) { this.ed.status('Intertwine: select an Intertwine group first (Object › Intertwine › Make)'); return; }
+    if (!this.group()) {
+      // Nothing intertwined is selected: a click on an Intertwine group's object selects its group.
+      const leaf = this.ed.hitLeaf(e.world), g = leaf ? intertwineAround(this.ed.store, leaf) : null;
+      if (g) { this.ed.store.setSelection([g]); this.cache = null; this.ed.status('Intertwine: click an overlap to swap which object is on top'); }
+      else this.ed.status('Intertwine: select two or more overlapping objects and choose Object › Intertwine › Make');
+      this.ed.requestRender();
+      return;
+    }
     this.dragging = true; this.rect = e.shift; this.points = [e.world]; this.start = e.screen;
     this.startWorld = e.world;
   }
