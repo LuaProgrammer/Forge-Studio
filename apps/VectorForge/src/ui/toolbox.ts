@@ -83,8 +83,8 @@ const HOLD_MS = 250;
  * The user's buttons (`toolLayout`), unknown ids dropped. Tools that are neither on the panel nor taken off it
  * (`toolHidden`) — e.g. new in this version — get their own button at the end.
  */
-/** Tools that get no button of their own: the Mesh tool's work is in the Gradient tool; Intertwine is entered from Object › Intertwine (Make, Edit). */
-export const RETIRED_TOOLS = new Set<ToolId>(['mesh', 'intertwine']);
+/** Tools that no longer get a button (their work moved elsewhere): the Mesh tool's is in the Gradient tool. */
+export const RETIRED_TOOLS = new Set<ToolId>(['mesh']);
 export function toolGroups(): ToolId[][] {
   const known = new Set((Object.keys(TOOL_META) as ToolId[]).filter((id) => !RETIRED_TOOLS.has(id)));
   const hidden = new Set((PREFS.toolHidden ?? []).filter((id) => known.has(id as ToolId)));
@@ -377,7 +377,7 @@ export class Toolbox {
   private fillDrawer() {
     const d = this.drawer;
     if (!d) return;
-    const items = (Object.keys(TOOL_META) as ToolId[]).map((id) => {
+    const items = (Object.keys(TOOL_META) as ToolId[]).filter((id) => !RETIRED_TOOLS.has(id)).map((id) => {
       const on = this.onPanel(id), m = TOOL_META[id];
       const it = h('button', { class: `tx-tool${on ? ' on' : ''}${this.ed.tool?.id === id ? ' active' : ''}`, title: on ? `${m.name} — on the panel (drag onto All Tools to take it off)` : `${m.name} — click or drag onto the panel to add it` }, svgIcon(ICONS[m.icon], 18), h('span', {}, m.name));
       it.dataset.tool = id;
