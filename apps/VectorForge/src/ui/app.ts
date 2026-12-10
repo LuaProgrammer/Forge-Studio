@@ -45,6 +45,7 @@ import { Solid3DPanel } from './panels/solid3d';
 import { makeSolid3D, releaseSolid3D, removeSolid3D, selectedSolids, updateSolid3D } from '../core/solid3d';
 import type { Solid3DKind } from '../core/geometry/solid3d';
 import { objectsToSymbol } from '../core/symbols';
+import { markerFromObjects } from '../core/markermake';
 import { arrangeDialog } from './arrangedialog';
 import { snapshotsPanel, takeSnapshot } from './snapshots';
 import { historyPanel } from './history';
@@ -115,6 +116,8 @@ import { setRulersVisible } from './canvas-view';
 import { contextMenu, type CtxItem } from './ctxmenu';
 import { Keymap, type Action } from './keymap';
 import { alignNow } from './aligncontrols';
+import { scaleNodes } from '../core/scale';
+import { scaleRules } from './controlbar';
 import { MenuBar, type MenuItem } from './menubar';
 import { Toolbox, TOOL_META, RETIRED_TOOLS, COLUMN_NAMES, type ToolColumns } from './toolbox';
 import { ControlBar, loadSnapPrefs } from './controlbar';
@@ -232,7 +235,7 @@ export class App {
     ed.options.nudge = PREFS.nudge;
     ed.options.marqueeCorners = PREFS.marqueeCorners !== false;
     ed.visualBBox = PREFS.bbox !== 'geometric';
-    ed.options.scaleStroke = PREFS.scaleStroke !== false;
+    ed.options.scaleStroke = PREFS.scaleStroke === true;
     ed.options.scaleCorners = !!PREFS.scaleCorners;
     ed.keepStrokeWidth = !!PREFS.keepStrokeWidth;
     loadSnapPrefs(ed);
@@ -402,6 +405,7 @@ export class App {
       A('object.toPattern', 'Objects to Pattern', 'Object', () => { const e = objectsToPattern(ed); toast(e ? `“${e.name}” is now a pattern: find it in a fill or stroke’s Pattern list` : 'Select objects with a size to make a pattern'); }, sel),
       A('object.patternToObjects', 'Pattern to Objects', 'Object', () => { patternToObjects(ed); }, () => canPatternToObjects(s)),
       A('object.toSymbol', 'Objects to Symbol', 'Object', () => { if (objectsToSymbol(s)) s.commit('Objects to symbol'); }, sel),
+      A('object.toMarker', 'Objects to Marker', 'Object', () => { const k = markerFromObjects(s); toast(k ? 'Marker made: find it in a stroke’s Markers list' : 'Select shapes with a size to make a marker'); }, sel),
       A('object.arrange', 'Arrange…', 'Object', () => arrangeDialog(ed), () => cmd.topLevelSelection(s).length > 1),
       A('edit.unlinkClone', 'Unlink Clone', 'Edit', () => cmd.unlinkSelection(s), () => s.selection.some((id) => s.get(id)?.type === 'clone')),
       A('edit.selectOriginal', 'Select Original', 'Edit', () => cmd.selectOriginal(s), () => s.selection.some((id) => s.get(id)?.type === 'clone')),
@@ -559,7 +563,7 @@ export class App {
       'path.splitPath': 'splitPath', 'path.fracture': 'fracture', 'path.flatten': 'flatten', 'path.inset': 'inset', 'path.outset': 'outset', 'path.offset': 'outset',
       'path.simplify': 'simplify', 'path.reverse': 'reverse', 'path.expandCorners': 'roundrect', 'tool.builder': 'builder',
       'path.pf.divide': 'pfDivide', 'path.pf.trim': 'pfTrim', 'path.pf.merge': 'pfMerge', 'path.pf.crop': 'pfCrop', 'path.pf.outline': 'pfOutline', 'path.pf.minusBack': 'pfMinusBack',
-      'file.new': 'newDoc', 'file.open': 'folder', 'file.save': 'download', 'file.import': 'image', 'file.export': 'exportI', 'view.palette': 'search', 'edit.find': 'find', 'transform.scaleCorners': 'scaleCorners', 'transform.scaleStroke': 'scaleStroke', 'object.arrange': 'arrange', 'object.toSymbol': 'symbols', 'object.toPattern': 'pattern', 'object.patternToObjects': 'pattern', 'edit.clone': 'clone', 'edit.unlinkClone': 'unlink', 'edit.selectOriginal': 'select', 'file.snapshots': 'duplicate', 'file.takeSnapshot': 'duplicate', 'help.start': 'home', 'file.exportPNG': 'exportI', 'file.exportSVG': 'exportI', 'file.exportPDF': 'exportI', 'file.docProps': 'docSetup', 'file.prefs': 'settings',
+      'file.new': 'newDoc', 'file.open': 'folder', 'file.save': 'download', 'file.import': 'image', 'file.export': 'exportI', 'view.palette': 'search', 'edit.find': 'find', 'transform.scaleCorners': 'scaleCorners', 'transform.scaleStroke': 'scaleStroke', 'object.arrange': 'arrange', 'object.toSymbol': 'symbols', 'object.toMarker': 'markers', 'object.toPattern': 'pattern', 'object.patternToObjects': 'pattern', 'edit.clone': 'clone', 'edit.unlinkClone': 'unlink', 'edit.selectOriginal': 'select', 'file.snapshots': 'duplicate', 'file.takeSnapshot': 'duplicate', 'help.start': 'home', 'file.exportPNG': 'exportI', 'file.exportSVG': 'exportI', 'file.exportPDF': 'exportI', 'file.docProps': 'docSetup', 'file.prefs': 'settings',
       'edit.copy': 'copy', 'edit.cut': 'cut', 'edit.paste': 'paste', 'edit.pasteInPlace': 'paste', 'edit.pasteStyle': 'pasteStyle', 'edit.pasteEffects': 'pasteEffects', 'object.goTo': 'locate', 'object.ungroup': 'ungroup',
       'view.zoomSelection': 'zoomSel', 'view.zoomDrawing': 'zoomDrawing', 'view.zoomPage': 'zoomPage', 'view.zoomOut': 'zoomT',
       'panel.fillStroke': 'color', 'panel.layers': 'layers', 'panel.align': 'align', 'panel.transform': 'transform', 'panel.swatches': 'swatches', 'panel.pathfinder': 'pathfinder', 'panel.stroke': 'stroke', 'panel.gradient': 'gradient', 'panel.symbols': 'symbols', 'panel.effects': 'pathEffects', 'path.textOnPath': 'textPath', 'path.removeFromPath': 'textPath', 'panel.textPath': 'textPath', 'panel.history': 'history', 'select.sameDialog': 'select', 'file.saveAs': 'download', 'file.download': 'download', 'file.close': 'close',
@@ -586,7 +590,7 @@ export class App {
     return [
       ['File', ['file.new', 'file.open', { label: 'Open Recent', get sub() { return recentMenu(); } }, 'file.close', null, 'file.save', 'file.saveAs', 'file.download', { label: 'Template', sub: ['file.saveTemplate', 'file.clearTemplate'] }, null, 'file.import', null, 'file.export', 'file.exportPNG', 'file.exportSVG', 'file.exportPDF', 'file.exportInkscape', 'file.motion', null, { label: 'Snapshots', sub: ['file.takeSnapshot', 'file.snapshots'] }, null, 'file.docProps', 'file.install', 'file.svgApp']],
       ['Edit', ['edit.undo', 'edit.redo', 'panel.history', null, 'edit.cut', 'edit.copy', 'edit.paste', 'edit.pasteInPlace', 'edit.pasteStyle', 'edit.pasteEffects', 'edit.duplicate', { label: 'Clone', sub: ['edit.clone', 'edit.unlinkClone', 'edit.selectOriginal'] }, 'edit.repeatTransform', 'edit.delete', null, { label: 'Edit Colors', sub: ['edit.recolor'] }, 'edit.find', null, 'paint.swap', 'paint.default', null, 'file.prefs']],
-      ['Object', ['object.group', 'object.ungroup', null, { label: 'Blend', sub: ['object.blendMake', 'object.blendRelease', 'object.blendExpand'] }, { label: 'Order', sub: ['object.top', 'object.raise', 'object.lower', 'object.bottom'] }, 'object.arrange', 'object.toSymbol', { label: 'Pattern', sub: ['object.toPattern', 'object.patternToObjects'] },
+      ['Object', ['object.group', 'object.ungroup', null, { label: 'Blend', sub: ['object.blendMake', 'object.blendRelease', 'object.blendExpand'] }, { label: 'Order', sub: ['object.top', 'object.raise', 'object.lower', 'object.bottom'] }, 'object.arrange', 'object.toSymbol', 'object.toMarker', { label: 'Pattern', sub: ['object.toPattern', 'object.patternToObjects'] },
         { label: 'Align', sub: ['align.left', 'align.hcenter', 'align.right', null, 'align.top', 'align.vcenter', 'align.bottom'] },
         { label: 'Transform', sub: ['object.rotCW', 'object.rotCCW', 'object.rot90CW', 'object.rot90CCW', 'object.flipH', 'object.flipV', 'object.grow', 'object.shrink'] },
         null, { label: 'Clip', sub: ['object.clipSet', 'object.clipRelease'] }, { label: 'Mask', sub: ['object.maskSet', 'object.maskRelease'] },
@@ -780,7 +784,7 @@ export class App {
       { label: 'Transform', icon: 'transform', sub: ['object.flipH', 'object.flipV', null, 'object.rotCW', 'object.rotCCW', 'object.rot90CW', 'object.rot90CCW', null, 'edit.repeatTransform'] },
       { label: 'Path', icon: 'union', sub: ['path.toPath', 'path.strokeToPath', 'path.cleanUp', null, 'path.union', 'path.difference', 'path.intersection', 'path.exclusion', 'path.division', 'path.cutPath', null, 'path.combine', 'path.breakApart', 'path.splitPath', 'path.fracture', 'path.flatten', null, 'path.inset', 'path.outset', 'path.simplify', 'path.reverse'] }, 'path.cleanUp', null,
       { label: 'Pattern', icon: 'pattern', sub: ['object.toPattern', 'object.patternToObjects'] },
-      { label: 'Save As', icon: 'library', sub: [this.makeSwatchMenu(n ? n.id : ids[0]), 'object.saveToLibrary', 'object.toSymbol'] },
+      { label: 'Save As', icon: 'library', sub: [this.makeSwatchMenu(n ? n.id : ids[0]), 'object.saveToLibrary', 'object.toSymbol', 'object.toMarker'] },
       panels,
     ];
     contextMenu(x, y, items, this.keys, this.menuIcons());
@@ -1176,7 +1180,7 @@ export class App {
     if (!b || b.w <= 0 || b.h <= 0) return;
     const k = Math.max(0.01, (Math.max(b.w, b.h) + px) / Math.max(b.w, b.h));
     const M = about(scaleM(k, k), { x: b.x + b.w / 2, y: b.y + b.h / 2 });
-    for (const id of ids) s.setWorldMatrix(id, multiply(M, s.worldMatrix(id)));
+    scaleNodes(s, ids, M, scaleRules(this.editor));
     s.emit('change'); s.commit('Scale');
   }
 

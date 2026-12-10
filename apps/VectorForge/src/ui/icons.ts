@@ -25,6 +25,12 @@ const P_ = (d: string, extra = '') => `<path d="${d}"${extra}/>`;
 const EO = ' fill-rule="evenodd"';
 const SOFT = ' opacity=".45"';
 const FAINT = ' opacity=".25"';
+/** A stroke drawn as a band (soft inside, solid outline), its path dashed along the middle, and a node. */
+const sBand = (d: string) => `<path d="${d}" fill="currentColor" fill-opacity=".35" stroke="currentColor" stroke-width="1.8"/>`;
+const sDash = (d: string) => `<path d="${d}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="2.4 1.8"/>`;
+const sNode = (x: number, y: number) => `<rect x="${x - 2.2}" y="${y - 2.2}" width="4.4" height="4.4"/>`;
+/** The edge of a shape on the stroke-alignment icons: a square outline at `at`, `size` wide, in its own color. */
+const shapeEdge = (at: number, size: number) => `<rect x="${at}" y="${at}" width="${size}" height="${size}" fill="none" stroke="#f5b83d" stroke-width="2.2"/>`;
 /** A stroked line in the glyph style (round ends), for curves that can't be filled shapes. */
 const SK = (w: number, extra = '') => ` fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"${extra}`;
 const plusD = (cx: number, cy: number, len: number, t: number) => { const a = cx - t / 2, b = cy - len / 2, s = len / 2 - t / 2; return `M${f(a)} ${f(b)}h${t}v${f(s)}h${f(s)}v${t}h${f(-s)}v${f(s)}h${-t}v${f(-s)}h${f(-s)}v${-t}h${f(s)}Z`; };
@@ -345,16 +351,17 @@ export const ICONS = {
   swap: P_('M5 4.5h9.5a4.5 4.5 0 0 1 4.5 4.5v5.5h2.5L17.8 19l-3.7-4.5h2.5V9a2.1 2.1 0 0 0-2.1-2.1H5Z') + P_(pg(2.5, 5.7, 7, 1.8, 7, 9.6), SOFT),
   none: P_(ci(12, 12, 9) + ci(12, 12, 6.8), EO) + P_(rotRect(12, 12, -45, -9, -1.1, 18, 2.2)),
   edit: P_(rotRect(12, 12, -45, -7, -2.6, 13, 5.2)) + P_(pg(3, 21, 4.2, 15.8, 8.2, 19.8), SOFT) + P_(rotRect(12, 12, -45, 7.2, -2.6, 3, 5.2), SOFT),
-  // Stroke alignment: the outline (dashed area = the shape) and the stroke centered, inside or outside it.
-  alignStrokeC: P_(rr(5, 5, 14, 14, 1), FAINT) + P_(rr(3.5, 3.5, 17, 17, 2) + rr(6.5, 6.5, 11, 11, 0.5), EO),
-  alignStrokeI: P_(rr(3, 3, 18, 18, 1.5), FAINT) + P_(rr(3, 3, 18, 18, 1.5) + rr(6.5, 6.5, 11, 11, 0.5), EO),
-  alignStrokeO: P_(rr(6.5, 6.5, 11, 11, 1), FAINT) + P_(rr(3, 3, 18, 18, 2) + rr(6.5, 6.5, 11, 11, 0.5), EO),
-  capButt: P_(rr(2, 9, 12, 6, 0), SOFT) + P_(rr(14, 4, 2, 16, 1)) + P_(ci(14, 12, 1.6)),
-  capRound: P_('M2 9h12a3 3 0 0 1 0 6H2Z', SOFT) + P_(rr(13.4, 4, 1.6, 16, 0.8)),
-  capSquare: P_(rr(2, 9, 15, 6, 0), SOFT) + P_(rr(13.4, 4, 1.6, 16, 0.8)),
-  joinMiter: P_('M4 20V4h16v6H10v10Z', SOFT) + P_('M4 20V4h16v1.8H5.8V20Z'),
-  joinRound: P_('M4 20V11a7 7 0 0 1 7-7h9v6H11a1 1 0 0 0-1 1v9Z', SOFT) + P_('M4 20V11a7 7 0 0 1 7-7h9v1.8h-9A5.2 5.2 0 0 0 5.8 11v9Z'),
-  joinBevel: P_('M4 20V8l4-4h12v6H10v10Z', SOFT) + P_('M4 20V8l4-4h12v1.8H8.7L5.8 8.7V20Z'),
+  // Stroke alignment: the thick stroke (soft) and the shape's own edge (gold) in its middle, round it or inside it.
+  alignStrokeC: P_(rr(2.5, 2.5, 19, 19, 1.5) + rr(9.5, 9.5, 5, 5, 0.5), EO + SOFT) + shapeEdge(6, 12),
+  alignStrokeI: P_(rr(2.5, 2.5, 19, 19, 1.5) + rr(9.5, 9.5, 5, 5, 0.5), EO + SOFT) + shapeEdge(2.5, 19),
+  alignStrokeO: P_(rr(2.5, 2.5, 19, 19, 1.5) + rr(9.5, 9.5, 5, 5, 0.5), EO + SOFT) + shapeEdge(9.5, 5),
+  // Caps and corners like Inkscape's: the outlined stroke, its path dashed down the middle, the end node marked.
+  capButt: sBand('M6 22V12H18V22') + sDash('M12 22V12') + sNode(12, 12),
+  capRound: sBand('M6 22V12A6 6 0 0 1 18 12V22') + sDash('M12 22V12') + sNode(12, 12),
+  capSquare: sBand('M6 22V4H18V22') + sDash('M12 22V12') + sNode(12, 12),
+  joinMiter: sBand('M3 22V3H22V13H13V22') + sDash('M8 22V8H22'),
+  joinRound: sBand('M3 22V17A14 14 0 0 1 17 3H22V13H13V22') + sDash('M8 22V17A9 9 0 0 1 17 8H22'),
+  joinBevel: sBand('M3 22V15L15 3H22V13H13V22') + sDash('M8 22V14L14 8H22'),
   cornerTL: P_(rr(4, 4, 16, 16, 1), FAINT) + P_('M4 20V11a7 7 0 0 1 7-7h9v2.2h-9A4.8 4.8 0 0 0 6.2 11v9Z'),
   cornerInvTL: P_(rr(4, 4, 16, 16, 1), FAINT) + P_('M4 20V11a7 7 0 0 0 7-7h9v2.2h-6.8a9.2 9.2 0 0 1-7 7V20Z'),
   cornerChamTL: P_(rr(4, 4, 16, 16, 1), FAINT) + P_('M4 20V11l7-7h9v2.2h-8.1l-5.7 5.7V20Z'),
@@ -431,3 +438,18 @@ export const ICONS = {
 };
 
 export type IconName = keyof typeof ICONS;
+
+/**
+ * A stroke order button's picture, like Inkscape's: the fill (a dark square), the stroke (a band round its corner)
+ * and a marker (a pale disc), overlapped in the order they are painted. Own colors, so the three never blur together.
+ */
+export function orderIcon(parts: ('fill' | 'stroke' | 'markers')[]): SVGSVGElement {
+  const layer = {
+    fill: '<path d="M10.5 10.5H22.5V22.5H10.5Z" fill="#2f6aa8" stroke="#0d1219" stroke-width="1"/>',
+    stroke: '<path d="M5 22.5V5H22.5V13H13V22.5Z" fill="#7fb0e0" stroke="#0d1219" stroke-width="1.2"/><path d="M9 22.5V9H22.5" fill="none" stroke="#fff" stroke-width="1.4" stroke-dasharray="2 2"/>',
+    markers: '<circle cx="7.5" cy="7.5" r="6.5" fill="#f2c14e" stroke="#0d1219" stroke-width="1.2"/>',
+  };
+  const wrap = document.createElement('div');
+  wrap.innerHTML = `<svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true">${parts.map((p) => layer[p]).join('')}</svg>`;
+  return wrap.firstElementChild as SVGSVGElement;
+}

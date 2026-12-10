@@ -1,6 +1,7 @@
 import { identity, invert, matrixToTransform, multiply, transformToMatrix, type Mat, type Transform } from '../math/matrix';
 import { createDocument, createNode, nextRev, syncRevCounter } from './factory';
 import { registerCorner } from '../geometry/corners';
+import { keepMarkerInDoc, registerMarker } from '../geometry/markers';
 import { normalizeLayers } from './layers';
 import { isContainer, type ContainerNode, type Style, type VDocument, type VNode } from './types';
 
@@ -348,7 +349,14 @@ export class Store {
    */
   readonly beforeCommit: ((label: string, isNew: (id: string) => boolean) => void)[] = [];
   private inBeforeCommit = false;
+  /** The document keeps the custom markers an object uses (it may come from another document or an import). */
+  private keepMarkers(id: string) {
+    const st = this.doc.nodes[id]?.style;
+    if (st) for (const k of [st.markerStart, st.markerMid, st.markerEnd]) keepMarkerInDoc(this, k);
+  }
+
   commit(label: string) {
+    for (const id of Object.keys(this.doc.nodes)) if (!this.baseline.nodes.has(id)) this.keepMarkers(id);
     if (this.beforeCommit.length && !this.inBeforeCommit) {
       this.inBeforeCommit = true;
       try { for (const f of this.beforeCommit) f(label, (id) => !this.baseline.nodes.has(id)); } finally { this.inBeforeCommit = false; }
@@ -507,11 +515,16 @@ export class Store {
   /** Serialized form used to remember the saved state. */
   snapshotText() { return this.serialize(); }
 
+  /** Runs on a document as it is opened (core/scale.ts takes leftover scales out of its transforms). */
+  static settle: ((s: Store) => void) | null = null;
+
   load(doc: VDocument) {
     normalizeLayers(doc);
     this.doc = doc;
     syncRevCounter(doc);
     for (const [id, c] of Object.entries(doc.customCorners ?? {})) registerCorner(id, c);
+    for (const [id, m] of Object.entries(doc.customMarkers ?? {})) registerMarker(id, m);
+    for (const n of Object.values(doc.nodes)) this.keepMarkers(n.id);
     this.worldCache.clear();
     this.past = [];
     this.future = [];
@@ -520,6 +533,7 @@ export class Store {
     this.activeLayer = this.firstLayer();
     this.layerPicks.clear();
     this.frozenFrom.clear();
+    Store.settle?.(this);
     this.version++;
     this.baseline = this.freeze(null);
     this.emit('load');

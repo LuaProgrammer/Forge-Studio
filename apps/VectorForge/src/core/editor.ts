@@ -84,7 +84,7 @@ export const TOOL_OPTION_DEFAULTS: ToolOptions = { pencilSmooth: 50, polygonSide
     sprayMode: 'copy', sprayWidth: 60, sprayAmount: 3, sprayRotate: 0, sprayScale: 0, sprayScatter: 80,
     calliWidth: 14, calliThinning: 10, calliAngle: 30, calliFixation: 90, calliCaps: 0, calliMass: 2, calliTremor: 0,
     liqWidth: 100, liqHeight: 100, liqAngle: 0, liqIntensity: 50, liqDetail: 2, liqSimplify: 50, liqRate: 40, liqComplexity: 1, liqHorizontal: 0, liqVertical: 100,
-    pathEraserSize: 8, measureKeep: true, measureInspect: true, measureSegments: true, measureLegs: false, measureGuides: false, scaleStroke: true, scaleCorners: false, shapeKind: 'arrow', shapeParams: {} };
+    pathEraserSize: 8, measureKeep: true, measureInspect: true, measureSegments: true, measureLegs: false, measureGuides: false, scaleStroke: false, scaleCorners: false, shapeKind: 'arrow', shapeParams: {} };
 
 export interface PointerInfo {
   screen: Vec;

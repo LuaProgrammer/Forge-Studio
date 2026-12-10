@@ -1,4 +1,5 @@
 import type { GradientStop, ImagePaint, MeshPaint, Paint, PatternPaint, Style } from '../model/types';
+import { strokeUnder } from '../model/paintorder';
 import { meshPreview, rasterMesh } from '../paint/mesh';
 import { gradxBox, gradxCanvas, gradxColors, gradxCss, isGradX, type LinearPaint } from '../paint/gradx';
 import { patternCell, patternPlacement } from '../paint/patterns';
@@ -335,7 +336,7 @@ export function fillLayers(st: Style): PaintLayer[] {
 /** Every stroke, bottom to top, each with its settings filled in (an extra stroke's own, else the object's). */
 export function strokeLayers(st: Style): PaintLayer[] {
   const base = { width: st.strokeWidth, align: st.strokeAlign ?? 'center', cap: st.lineCap, join: st.lineJoin, miter: st.miterLimit };
-  return [{ paint: st.stroke, fx: st.strokeFx, ...base, under: st.paintOrder === 'stroke', main: true },
-    ...(st.strokes ?? []).filter((x) => !x.hidden && x.paint.type !== 'none').map((x) => ({ paint: x.paint, fx: x.fx, width: x.width ?? base.width, align: x.align ?? base.align, cap: x.cap ?? base.cap, join: x.join ?? base.join, miter: x.miter ?? base.miter, under: x.under ?? st.paintOrder === 'stroke' }))];
+  return [{ paint: st.stroke, fx: st.strokeFx, ...base, under: strokeUnder(st.paintOrder), main: true },
+    ...(st.strokes ?? []).filter((x) => !x.hidden && x.paint.type !== 'none').map((x) => ({ paint: x.paint, fx: x.fx, width: x.width ?? base.width, align: x.align ?? base.align, cap: x.cap ?? base.cap, join: x.join ?? base.join, miter: x.miter ?? base.miter, under: x.under ?? strokeUnder(st.paintOrder) }))];
 }
 

@@ -12,7 +12,7 @@ import { deg360 } from '../core/units';
 import { h, svgIcon } from './dom';
 import { ICONS } from './icons';
 import { PREFS, setPrefs } from './prefs';
-import { resizeSelection, selectionSize } from './controlbar';
+import { resizeSelection, scaleRules, selectionSize } from './controlbar';
 import type { Panel } from './widgets';
 
 const NAMES = ['Top left', 'Top', 'Top right', 'Left', 'Center', 'Right', 'Bottom left', 'Bottom', 'Bottom right'];
@@ -73,7 +73,7 @@ export function transformBlock(p: Panel, ed: Editor): HTMLElement[] {
     for (const id of ids) translateWorld(s, id, axis === 'x' ? d : 0, axis === 'y' ? d : 0);
     done('Move', f);
   };
-  const size = (axis: 'w' | 'h', v: number, f: boolean) => { if (v <= 0) return; pinned(ed, ids, () => resizeSelection(s, ids, axis, v, linked)); done('Resize', f); };
+  const size = (axis: 'w' | 'h', v: number, f: boolean) => { if (v <= 0) return; pinned(ed, ids, () => resizeSelection(s, ids, axis, v, linked, scaleRules(ed))); done('Resize', f); };
   const link = h('button', { class: `icon-btn xf-link${linked ? ' active' : ''}`, title: 'Constrain width and height proportions' }, svgIcon(linked ? ICONS.link : ICONS.unlink, 15));
   link.onclick = () => { linked = !linked; link.classList.toggle('active', linked); link.replaceChildren(svgIcon(linked ? ICONS.link : ICONS.unlink, 15)); };
 

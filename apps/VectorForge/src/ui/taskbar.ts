@@ -7,7 +7,7 @@ import { h, svgIcon } from './dom';
 import { ICONS, type IconName } from './icons';
 import type { Keymap } from './keymap';
 import { commandChooser, PROP_ITEMS } from './cmdchooser';
-import { resizeSelection, selectionSize } from './controlbar';
+import { resizeSelection, scaleRules, selectionSize } from './controlbar';
 import { translateWorld } from '../core/commands';
 import { deg360, fromUnit, toUnit, type Unit } from '../core/units';
 import { PREFS, setPrefs, type TaskbarPrefs } from './prefs';
@@ -410,7 +410,7 @@ export class TaskBar {
       if (!sel.length) return;
       const done = (label: string) => { if (final) s.commit(label); else s.emit('change'); };
       if (id === 'prop:x' || id === 'prop:y') { const b = wb(), d = fromUnit(v, unit()) - (id === 'prop:x' ? b.x : b.y); for (const x of sel) translateWorld(s, x, id === 'prop:x' ? d : 0, id === 'prop:y' ? d : 0); s.emit('change'); if (final) s.commit('Move'); }
-      else if (id === 'prop:w' || id === 'prop:h') { resizeSelection(s, sel, id === 'prop:w' ? 'w' : 'h', fromUnit(v, unit()), false); done('Resize'); }
+      else if (id === 'prop:w' || id === 'prop:h') { resizeSelection(s, sel, id === 'prop:w' ? 'w' : 'h', fromUnit(v, unit()), false, scaleRules(this.ed)); done('Resize'); }
       else if (id === 'prop:rot') { const n = one(); if (n) { s.update(n.id, { transform: { ...n.transform, rotation: deg360(v) } }); done('Rotate'); } }
       else if (id === 'prop:opacity') { for (const x of sel) s.update(x, { style: { ...s.get(x)!.style, opacity: Math.max(0, Math.min(100, v)) / 100 } }); done('Opacity'); }
       else if (id === 'prop:blur') { for (const x of sel) s.update(x, { style: { ...s.get(x)!.style, blur: Math.max(0, v) } }); done('Blur'); }

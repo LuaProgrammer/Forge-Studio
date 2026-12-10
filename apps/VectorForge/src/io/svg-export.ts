@@ -1,7 +1,8 @@
 import { gradxBox, gradxCanvas, gradxPixels, isGradX } from '../core/paint/gradx';
 import { hasRuns, pieceWeight, sameStyle, styledLines, type CharStyle } from '../core/geometry/richtext';
 import { rectCorner } from '../core/geometry/corners';
-import { markerD } from '../core/geometry/markers';
+import { CUSTOM_MARKERS, MARKER_REACH, markerParts } from '../core/geometry/markers';
+import { strokeUnder } from '../core/model/paintorder';
 import { invert, matrixToSVG, multiply, transformToMatrix, translate, type Mat, type Rect } from '../core/math/matrix';
 import type { Store } from '../core/model/store';
 import { withCloneStyles, wrapperStyle } from '../core/cloneown';
@@ -100,19 +101,26 @@ class Writer {
       a.push(this.paint(s.stroke, 'stroke'));
       if (s.stroke.type !== 'none') {
         a.push(`stroke-width="${n6(s.strokeWidth)}"`);
-        // Markers: one <marker> per shape and color, in stroke-width units like Inkscape's.
+        // Markers: one <marker> per shape and color, in stroke-width units like Inkscape's. data-vf-* bring them
+        // back as VectorForge markers when the file is opened again.
         for (const [k, at] of [[s.markerStart, 'start'], [s.markerMid, 'mid'], [s.markerEnd, 'end']] as const) {
           if (!k) continue;
+          const parts = markerParts(k);
+          if (!parts.length) continue;
           const col = paintColor(s.stroke);
-          const sc = s.markerScale ?? 1, mid = `vfm-${k}-${col.slice(1)}-${String(sc).replace('.', '_')}${at === 'start' ? '-s' : ''}`;
-          if (!this.defs.some((d) => d.includes(`id="${mid}"`))) this.defs.push(`<marker id="${mid}" markerUnits="strokeWidth" orient="${at === 'start' ? 'auto-start-reverse' : 'auto'}" markerWidth="${n6(8 * sc)}" markerHeight="${n6(8 * sc)}" viewBox="-4 -4 8 8" refX="0" refY="0" style="overflow:visible"><path d="${markerD(k)}" transform="scale(${n6(sc)})" fill="${col}"/></marker>`);
+          const sc = s.markerScale ?? 1, mid = `vfm-${k.replace(/[^\w-]/g, '_')}-${col.slice(1)}-${String(sc).replace('.', '_')}${at === 'start' ? '-s' : ''}`;
+          const custom = k.startsWith('custom:') ? CUSTOM_MARKERS.get(k.slice(7)) : undefined;
+          const keep = `data-vf-marker="${k}" data-vf-scale="${n6(sc)}"${custom ? ` data-vf-marker-def="${esc(JSON.stringify(custom))}"` : ''}`;
+          const shapes = parts.map((p) => `<path d="${p.d}" fill="${p.color ?? col}"${p.alpha !== undefined && p.alpha < 1 ? ` fill-opacity="${n6(p.alpha)}"` : ''}${p.evenOdd ? ' fill-rule="evenodd"' : ''}/>`).join('');
+          const size = MARKER_REACH * 2;
+          if (!this.defs.some((d) => d.includes(`id="${mid}"`))) this.defs.push(`<marker id="${mid}" ${keep} markerUnits="strokeWidth" orient="${at === 'start' ? 'auto-start-reverse' : 'auto'}" markerWidth="${n6(size * sc)}" markerHeight="${n6(size * sc)}" viewBox="${-MARKER_REACH} ${-MARKER_REACH} ${size} ${size}" refX="0" refY="0" style="overflow:visible">${shapes}</marker>`);
           a.push(`marker-${at}="url(#${mid})"`);
         }
         if (s.lineCap !== 'butt') a.push(`stroke-linecap="${s.lineCap}"`);
         if (s.lineJoin !== 'miter') a.push(`stroke-linejoin="${s.lineJoin}"`);
         if (s.miterLimit !== 4) a.push(`stroke-miterlimit="${n6(s.miterLimit)}"`);
         if (s.dash.length) a.push(`stroke-dasharray="${s.dash.map(n6).join(' ')}"`);
-        if (s.paintOrder === 'stroke') a.push('paint-order="stroke"');
+        if (s.paintOrder && s.paintOrder !== 'normal') a.push(`paint-order="${s.paintOrder}"`);
       }
       if (forceEvenOdd || s.fillRule === 'evenodd') a.push('fill-rule="evenodd"');
     }
@@ -226,21 +234,21 @@ class Writer {
       const fillSt = (p: Paint): Style => ({ ...st, fill: p, fills: undefined, stroke: { type: 'none' }, strokes: undefined, markerStart: undefined, markerMid: undefined, markerEnd: undefined, fillFx: undefined, strokeFx: undefined });
       const strokeSt = (p: Paint, markers: boolean, x?: StrokePaint): Style => ({ ...st, ...own(x), fill: { type: 'none' }, fills: undefined, stroke: p, strokes: undefined, paintOrder: undefined, fillFx: undefined, strokeFx: undefined, ...(markers ? {} : { markerStart: undefined, markerMid: undefined, markerEnd: undefined }) });
       const fills = [{ paint: st.fill, fx: st.fillFx }, ...exF].map((x, i) => ({ ...x, main: i === 0 })).filter((x) => x.paint.type !== 'none' || (x.main && colored)).map((x) => withFx(fillSt(x.paint), x.fx, x.main));
-      const list = [...(st.strokeWidth > 0 ? [{ paint: st.stroke, fx: st.strokeFx, main: true, x: undefined as StrokePaint | undefined, under: st.paintOrder === 'stroke' }] : []), ...exS.map((x) => ({ paint: x.paint, fx: x.fx, main: false, x, under: x.under ?? st.paintOrder === 'stroke' }))].filter((x) => x.paint.type !== 'none');
+      const list = [...(st.strokeWidth > 0 ? [{ paint: st.stroke, fx: st.strokeFx, main: true, x: undefined as StrokePaint | undefined, under: strokeUnder(st.paintOrder) }] : []), ...exS.map((x) => ({ paint: x.paint, fx: x.fx, main: false, x, under: x.under ?? strokeUnder(st.paintOrder) }))].filter((x) => x.paint.type !== 'none');
       const draw = (x: (typeof list)[number]) => withFx(strokeSt(x.paint, x.main, x.x), x.fx);
       parts = [...list.filter((x) => x.under).map(draw), ...fills, ...list.filter((x) => !x.under).map(draw)];
     } else if (!exF.length) {
       // Extra strokes only: the object with its main stroke, then a stroke-only copy per extra stroke.
       const base = as({ ...st, strokes: undefined, opacity: 1 }, true);
       // Strokes set under the fill go below the object, the others above it.
-      const under = exS.filter((x) => x.under ?? st.paintOrder === 'stroke'), over = exS.filter((x) => !(x.under ?? st.paintOrder === 'stroke'));
+      const under = exS.filter((x) => x.under ?? strokeUnder(st.paintOrder)), over = exS.filter((x) => !(x.under ?? strokeUnder(st.paintOrder)));
       parts = [...under.map((x) => strokeOnly(x.paint, false, x)), base, ...over.map((x) => strokeOnly(x.paint, false, x))];
     } else {
       // Extra fills: every fill as a fill-only copy, then every stroke as a stroke-only copy.
       const fillOnly = (p: Paint, main = false) => as({ ...st, fill: p, fills: undefined, stroke: { type: 'none' }, strokes: undefined, opacity: 1, markerStart: undefined, markerMid: undefined, markerEnd: undefined }, main);
       const fills = [fillOnly(st.fill, true), ...exF.map((x) => fillOnly(x.paint))];
       const strokes = [...(st.stroke.type !== 'none' && st.strokeWidth > 0 ? [strokeOnly(st.stroke, true)] : []), ...exS.map((x) => strokeOnly(x.paint, false))];
-      parts = st.paintOrder === 'stroke' ? [...strokes, ...fills] : [...fills, ...strokes];
+      parts = strokeUnder(st.paintOrder) ? [...strokes, ...fills] : [...fills, ...strokes];
     }
     return `<g ${idAttr}${this.opts.inkscape !== false ? ` inkscape:label="${esc(n.name)}"` : ''}${st.opacity < 1 ? ` opacity="${n6(st.opacity)}"` : ''} data-vf-paints="${exF.length + 1},${exS.length + 1}">${parts.join('')}</g>`;
   }
@@ -267,7 +275,7 @@ class Writer {
       this.runColors = false;
       const line = this.textElement(n, `${al === 'inside' ? 'clip-path' : 'mask'}="url(#${cid})"`, this.style({ ...n.style, ...none, fill: { type: 'none' }, strokeWidth: n.style.strokeWidth * 2, blur: 0, blurY: undefined, paintOrder: undefined }, true));
       this.runColors = was;
-      if (n.style.paintOrder === 'stroke') parts.unshift(line); else parts.push(line);
+      if (strokeUnder(n.style.paintOrder)) parts.unshift(line); else parts.push(line);
       return `<g ${common}${t}${n.style.opacity < 1 ? ` opacity="${n6(n.style.opacity)}"` : ''} data-vf-stroke="${al}">${parts.join('')}</g>`;
     }
     if (al && al !== 'center' && n.style.stroke.type !== 'none' && ['rect', 'ellipse', 'star', 'path', 'offset', 'boolean'].includes(n.type)) {
@@ -291,7 +299,7 @@ class Writer {
       const band = this.style({ ...n.style, fill: n.style.stroke, stroke: { type: 'none' }, opacity: 1, blur: 0 }, true, true);
       const face = n.type === 'text' && !textHasEffects(n) ? this.textElement(n, '', fillOnly) : `<path d="${pathToSVG(g)}" ${fillOnly}/>`;
       const parts = [face, `<path d="${od}" ${band}/>`];
-      if (n.style.paintOrder === 'stroke') parts.reverse();
+      if (strokeUnder(n.style.paintOrder)) parts.reverse();
       return `<g ${common}${t}${n.style.opacity < 1 ? ` opacity="${n6(n.style.opacity)}"` : ''} data-vf-width="${esc(JSON.stringify(n.style.widthProfile))}">${parts.join('')}</g>`;
     }
     // Path effects: the result, as a plain path.

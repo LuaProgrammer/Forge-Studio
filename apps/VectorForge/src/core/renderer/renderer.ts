@@ -1,8 +1,9 @@
 import { invert, multiply, transformRect, transformToMatrix, type Mat } from '../math/matrix';
+import { orderParts, strokeUnder } from '../model/paintorder';
 import type { Store } from '../model/store';
 import type { BlendMode, Paint, TextNode, VNode, WidthPoint } from '../model/types';
 import { hasFill, hasStroke, widestStroke } from '../model/types';
-import { markerD, markerSpots } from '../geometry/markers';
+import { markerParts, markerSpots } from '../geometry/markers';
 import { cloneDepth, geomKey, inkGeometry, metaballOf, metaballStyle, textBaseline, textHasEffects, leafWorldBounds, localBounds, nodeGeometry, radialInstances, worldBounds } from '../geometry/compute';
 import { textGlyphs, type GlyphRun, type TextGlyphs } from '../geometry/textglyphs';
 import { drawHalftone, hardMask } from '../paint/halftone';
@@ -411,7 +412,7 @@ export class Renderer {
     };
     // Every stroke in turn (the main one, then the extra ones), each with its own width, display, caps, corners and
     // order: strokes set under the fill are drawn first, the fill, then the rest on top.
-    const drawStroke = (L: (typeof strokesL)[number], si: number) => {
+    const drawStroke = (L: (typeof strokesL)[number]) => {
       const sp = L.paint, path = pathOf(L.fx), W = L.width ?? st.strokeWidth;
       const stroke = paintStyle(ctx, sp, env);
       if (!stroke || !(W > 0)) return;
@@ -446,14 +447,29 @@ export class Renderer {
         } else ctx.stroke(path);
       }
       ctx.setLineDash([]);
-      // Markers once, in the topmost stroke's paint.
-      if (si === strokesL.length - 1 && (st.markerStart || st.markerMid || st.markerEnd)) this.drawMarkers(ctx, n, m, stroke);
       if (reach) pixOff();
       ctx.globalAlpha = a0;
     };
-    strokesL.forEach((L, si) => { if (L.under) drawStroke(L, si); });
-    doFill();
-    strokesL.forEach((L, si) => { if (!L.under) drawStroke(L, si); });
+    // Markers once, in the topmost stroke's paint, where the stroke order puts them (below, between or on top).
+    const doMarkers = () => {
+      const L = strokesL[strokesL.length - 1];
+      const ink = (st.markerStart || st.markerMid || st.markerEnd) && (L.width ?? st.strokeWidth) > 0 ? paintStyle(ctx, L.paint, env) : null;
+      if (!ink) return;
+      ctx.globalAlpha = a0 * paintOpacity(L.paint);
+      blurOn(L.fx);
+      this.drawMarkers(ctx, n, m, ink);
+      pixOff();
+      ctx.globalAlpha = a0;
+    };
+    const order = orderParts(st.paintOrder), under = () => strokesL.forEach((L) => { if (L.under) drawStroke(L); }), over = () => strokesL.forEach((L) => { if (!L.under) drawStroke(L); });
+    // The stroke order's first of fill and stroke is the lower layer: markers “between” go right after it.
+    const lower = () => { under(); if (!strokeUnder(st.paintOrder)) doFill(); };
+    const upper = () => { if (strokeUnder(st.paintOrder)) doFill(); over(); };
+    if (order[0] === 'markers') doMarkers();
+    lower();
+    if (order[1] === 'markers') doMarkers();
+    upper();
+    if (order[2] === 'markers') doMarkers();
     ctx.globalAlpha = a0;
   }
 
@@ -563,21 +579,26 @@ export class Renderer {
   /** Every subpath closed (so inside / outside means something). */
   private closedShape(id: string) { const d = inkGeometry(this.store, id); return !!d?.length && d.every((sp) => sp.closed); }
 
+  /** Marker pieces ready to fill, by their path data. */
   private markerCache = new Map<string, Path2D>();
   private drawMarkers(ctx: Ctx, n: VNode, m: Mat, paint: string | CanvasGradient | CanvasPattern) {
     const d = inkGeometry(this.store, n.id);
     if (!d) return;
-    const st = n.style, k = st.strokeWidth * (st.markerScale ?? 1);
-    ctx.fillStyle = paint;
+    const st = n.style, k = st.strokeWidth * (st.markerScale ?? 1), alpha = ctx.globalAlpha;
     for (const sp of markerSpots(d)) {
       const kind = sp.at === 'start' ? st.markerStart : sp.at === 'mid' ? st.markerMid : st.markerEnd;
       if (!kind) continue;
-      let p = this.markerCache.get(kind);
-      if (!p) { p = new Path2D(markerD(kind)); this.markerCache.set(kind, p); }
       const c = Math.cos(sp.a) * k, s = Math.sin(sp.a) * k;
       ctx.setTransform(...multiply(m, [c, s, -s, c, sp.x, sp.y]));
-      ctx.fill(p);
+      for (const part of markerParts(kind)) {
+        let p = this.markerCache.get(part.d);
+        if (!p) { p = new Path2D(part.d); if (this.markerCache.size > 512) this.markerCache.clear(); this.markerCache.set(part.d, p); }
+        ctx.fillStyle = part.color ?? paint;
+        ctx.globalAlpha = alpha * (part.alpha ?? 1);
+        ctx.fill(p, part.evenOdd ? 'evenodd' : 'nonzero');
+      }
     }
+    ctx.globalAlpha = alpha;
     ctx.setTransform(...m);
   }
 

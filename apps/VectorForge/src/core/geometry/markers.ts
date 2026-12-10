@@ -1,24 +1,69 @@
-// Inkscape's markers: shapes at the start, middle nodes and end of a stroke (arrowheads and the like), filled with the
-// stroke's color and sized by the stroke width × the marker scale. Shapes are in stroke-width units with +x pointing
-// along the path; the end marker points forward, the start marker backward (SVG's auto-start-reverse).
+// Inkscape's markers: shapes at the start, middle nodes and end of a stroke (arrowheads and the like), sized by the
+// stroke width × the marker scale. Shapes are in stroke-width units with +x pointing along the path; the end marker
+// points forward, the start marker backward (SVG's auto-start-reverse). Besides the presets here, any objects can be
+// made into a marker (Object › Objects to Marker); those are kept in the document.
 import type { PathData } from '../model/types';
 
-export type MarkerKind = 'arrow' | 'triangle' | 'circle' | 'square' | 'diamond' | 'bar';
-export const MARKERS: [MarkerKind, string][] = [['arrow', 'Arrow'], ['triangle', 'Triangle'], ['circle', 'Dot'], ['square', 'Square'], ['diamond', 'Diamond'], ['bar', 'Bar']];
+export type MarkerPreset = 'arrow' | 'triangle' | 'concave' | 'rounded' | 'dart' | 'wide' | 'half' | 'open' | 'tail' | 'distance' | 'bar' | 'circle' | 'ring' | 'semicircle' | 'cup' | 'square' | 'openSquare' | 'diamond' | 'openDiamond' | 'stop' | 'cross';
+export type MarkerKind = MarkerPreset | `custom:${string}`;
+/** One filled piece of a marker; `color` null: the stroke's color. */
+export interface MarkerPart { d: string; color: string | null; alpha?: number; evenOdd?: boolean }
+/** A marker made from objects. `own`: it keeps the objects' colors instead of following the stroke's. */
+export interface CustomMarker { name: string; parts: MarkerPart[]; own?: boolean }
 
-/** The marker's outline as SVG path data (stroke-width units, tip at the node for arrows). */
-export function markerD(k: MarkerKind): string {
-  switch (k) {
-    case 'arrow': return 'M1 0L-3 2.4L-2 0L-3 -2.4Z';
-    case 'triangle': return 'M1.2 0L-2.6 2.2L-2.6 -2.2Z';
-    case 'circle': return 'M1.6 0A1.6 1.6 0 1 1 -1.6 0A1.6 1.6 0 1 1 1.6 0Z';
-    case 'square': return 'M1.5 1.5L-1.5 1.5L-1.5 -1.5L1.5 -1.5Z';
-    case 'diamond': return 'M2 0L0 2L-2 0L0 -2Z';
-    case 'bar': return 'M0.6 2.6L-0.6 2.6L-0.6 -2.6L0.6 -2.6Z';
+const PRESETS: [MarkerPreset, string, string][] = [
+  ['arrow', 'Arrow', 'M1 0L-3 2.4L-2 0L-3 -2.4Z'],
+  ['triangle', 'Triangle arrow', 'M1.2 0L-2.6 2.2L-2.6 -2.2Z'],
+  ['concave', 'Concave arrow', 'M2.2 0L-3 2.8Q-1 0 -3 -2.8Z'],
+  ['rounded', 'Rounded arrow', 'M1.4 0C1.4 0.4 -1.8 2.4 -2.4 2.4C-3 2.4 -3 1.9 -3 0C-3 -1.9 -3 -2.4 -2.4 -2.4C-1.8 -2.4 1.4 -0.4 1.4 0Z'],
+  ['dart', 'Dart', 'M3.2 0L-3 1.6L-1.8 0L-3 -1.6Z'],
+  ['wide', 'Wide arrow', 'M1.2 0L-2 3.2L-2.8 2.4L-0.4 0L-2.8 -2.4L-2 -3.2Z'],
+  ['half', 'Half arrow', 'M1.2 0L-3 -2.8L-1.9 0Z'],
+  ['open', 'Open triangle', 'M1.8 0L-2.8 2.8L-2.8 -2.8ZM0.1 0L-1.9 -1.2L-1.9 1.2Z'],
+  ['tail', 'Arrow tail', 'M-1 0L-2.6 2.4L-1.4 2.4L0.2 0L-1.4 -2.4L-2.6 -2.4ZM0.8 0L-0.8 2.4L0.4 2.4L2 0L0.4 -2.4L-0.8 -2.4Z'],
+  ['distance', 'Dimension end', 'M0 0L-3.2 1.5L-3.2 -1.5ZM0 -2.8L0.8 -2.8L0.8 2.8L0 2.8Z'],
+  ['bar', 'Bar', 'M0.6 2.6L-0.6 2.6L-0.6 -2.6L0.6 -2.6Z'],
+  ['circle', 'Dot', 'M1.6 0A1.6 1.6 0 1 1 -1.6 0A1.6 1.6 0 1 1 1.6 0Z'],
+  ['ring', 'Ring', 'M2 0A2 2 0 1 1 -2 0A2 2 0 1 1 2 0ZM1 0A1 1 0 1 1 -1 0A1 1 0 1 1 1 0Z'],
+  ['semicircle', 'Half dot', 'M0 -2A2 2 0 0 1 0 2Z'],
+  ['cup', 'Socket', 'M1.8 -2.4C-1.4 -2.4 -1.4 2.4 1.8 2.4L1.8 1.4C-0.1 1.4 -0.1 -1.4 1.8 -1.4Z'],
+  ['square', 'Square', 'M1.5 1.5L-1.5 1.5L-1.5 -1.5L1.5 -1.5Z'],
+  ['openSquare', 'Open square', 'M1.9 1.9L-1.9 1.9L-1.9 -1.9L1.9 -1.9ZM1 1L1 -1L-1 -1L-1 1Z'],
+  ['diamond', 'Diamond', 'M2 0L0 2L-2 0L0 -2Z'],
+  ['openDiamond', 'Open diamond', 'M2.5 0L0 2.5L-2.5 0L0 -2.5ZM1.3 0L0 -1.3L-1.3 0L0 1.3Z'],
+  ['stop', 'Stop', 'M2 0.83L0.83 2L-0.83 2L-2 0.83L-2 -0.83L-0.83 -2L0.83 -2L2 -0.83Z'],
+  ['cross', 'Cross', 'M-1.8 -1.2L-1.2 -1.8L0 -0.6L1.2 -1.8L1.8 -1.2L0.6 0L1.8 1.2L1.2 1.8L0 0.6L-1.2 1.8L-1.8 1.2L-0.6 0Z'],
+];
+export const MARKERS: [MarkerPreset, string][] = PRESETS.map(([k, name]) => [k, name]);
+
+/** Custom markers by id (`custom:<id>`): filled from each opened or imported document and from Objects to Marker. */
+export const CUSTOM_MARKERS = new Map<string, CustomMarker>();
+export function registerMarker(id: string, m: CustomMarker) { CUSTOM_MARKERS.set(id, m); }
+
+const customOf = (k: MarkerKind) => (k.startsWith('custom:') ? CUSTOM_MARKERS.get(k.slice(7)) : undefined);
+
+export const markerName = (k: MarkerKind) => (k.startsWith('custom:') ? customOf(k)?.name ?? 'Custom (missing)' : PRESETS.find((p) => p[0] === k)?.[1] ?? k);
+
+/** What a marker paints (nothing for a custom one this session doesn't know). */
+export function markerParts(k: MarkerKind): MarkerPart[] {
+  if (k.startsWith('custom:')) {
+    const m = customOf(k);
+    return m ? m.parts.map((p) => (m.own ? p : { ...p, color: null, alpha: undefined })) : [];
   }
+  const p = PRESETS.find((x) => x[0] === k);
+  return p ? [{ d: p[2], color: null, evenOdd: true }] : [];
 }
-/** How far a marker reaches from its node, in stroke widths (for export padding). */
-export const MARKER_REACH = 3.2;
+
+/** A document that uses a custom marker keeps a copy of it, so the file opens the same elsewhere. */
+export function keepMarkerInDoc(store: { doc: { customMarkers?: Record<string, CustomMarker> } }, k: MarkerKind | undefined) {
+  if (!k?.startsWith('custom:')) return;
+  const id = k.slice(7), m = CUSTOM_MARKERS.get(id);
+  if (!m || store.doc.customMarkers?.[id]) return;
+  store.doc.customMarkers = { ...(store.doc.customMarkers ?? {}), [id]: m };
+}
+
+/** How far a marker reaches from its node, in stroke widths (for export padding and visual bounds). */
+export const MARKER_REACH = 4;
 
 export interface MarkerSpot { x: number; y: number; a: number; at: 'start' | 'mid' | 'end' }
 

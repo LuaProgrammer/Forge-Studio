@@ -1,4 +1,7 @@
 import { apply, identity, matrixToTransform, multiply, rotate, scale, transformToMatrix, translate, type Mat, type Rect, type Vec } from '../core/math/matrix';
+import { settleScales } from '../core/scale';
+import { registerMarker, type CustomMarker, type MarkerKind } from '../core/geometry/markers';
+import { parsePaintOrder } from '../core/model/paintorder';
 import { createDocument, createNode, defaultStyle, none, solid, uid } from '../core/model/factory';
 import type { Store } from '../core/model/store';
 import type { BlendMode, GradientStop, LayerNode, Paint, PathData, Style, TextNode, VDocument, VNode } from '../core/model/types';
@@ -55,7 +58,7 @@ export function parseLength(v: string | null | undefined, ref = 100): number | n
 }
 
 type StyleMap = Record<string, string>;
-const INHERITED = ['fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-opacity', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'paint-order', 'stroke-dasharray', 'font-size', 'font-family', 'font-weight', 'font-style', 'text-anchor', 'letter-spacing', 'line-height', 'color', 'visibility', 'image-rendering'];
+const INHERITED = ['fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-opacity', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'paint-order', 'marker', 'marker-start', 'marker-mid', 'marker-end', 'stroke-dasharray', 'font-size', 'font-family', 'font-weight', 'font-style', 'text-anchor', 'letter-spacing', 'line-height', 'color', 'visibility', 'image-rendering'];
 const PROPS = [...INHERITED, 'opacity', 'display', 'mix-blend-mode', 'filter', 'stop-color', 'stop-opacity', 'text-decoration'];
 
 function parseStyleAttr(s: string | null): StyleMap {
@@ -210,7 +213,19 @@ function styleFrom(st: StyleMap, ctx: Ctx, bbox: Rect | null, offset: Vec): Styl
     if (gb) { const sd = (gb.getAttribute('stdDeviation') ?? '0').trim().split(/[\s,]+/).map(parseFloat); blur = sd[0] || 0; if (sd.length > 1 && sd[1] !== sd[0]) blurY = sd[1] || 0; }
   }
   const blend = (st['mix-blend-mode'] ?? 'normal') as BlendMode;
+  // Markers written by VectorForge (its <marker>s say which they are).
+  const markers: Partial<Style> = {};
+  for (const [key, attr] of [['markerStart', 'marker-start'], ['markerMid', 'marker-mid'], ['markerEnd', 'marker-end']] as const) {
+    const ref = refId(st[attr] ?? st['marker']), def = ref ? ctx.defs.get(ref) : null, kind = def?.getAttribute('data-vf-marker') as MarkerKind | null;
+    if (!def || !kind) continue;
+    const custom = def.getAttribute('data-vf-marker-def');
+    if (custom && kind.startsWith('custom:')) { try { registerMarker(kind.slice(7), JSON.parse(custom) as CustomMarker); } catch { continue; } }
+    markers[key] = kind;
+    const sc = parseFloat(def.getAttribute('data-vf-scale') ?? '1');
+    if (sc > 0 && sc !== 1) markers.markerScale = sc;
+  }
   return defaultStyle({
+    ...markers,
     fill: resolvePaint(st['fill'] ?? 'black', fo, ctx, bbox, offset, currentColor),
     stroke: resolvePaint(st['stroke'] ?? 'none', so, ctx, bbox, offset, currentColor),
     strokeWidth: parseLength(st['stroke-width']) ?? 1,
@@ -223,8 +238,7 @@ function styleFrom(st: StyleMap, ctx: Ctx, bbox: Rect | null, offset: Vec): Styl
     blendMode: blend,
     blur,
     ...(blurY !== undefined ? { blurY } : {}),
-    // paint-order: "stroke" (or "stroke fill …") puts the stroke under the fill.
-    ...(/^\s*stroke/.test(st['paint-order'] ?? '') ? { paintOrder: 'stroke' as const } : {}),
+    ...(parsePaintOrder(st['paint-order']) ? { paintOrder: parsePaintOrder(st['paint-order']) } : {}),
   });
 }
 
@@ -551,6 +565,8 @@ export function importSVGInto(store: Store, text: string, name = 'Imported SVG')
   group.children = [...doc.root];
   store.changed(group.id);
   finalizeImported(store, created.reverse());
+  // Scales the file carried go into the shapes, so their strokes aren't stretched.
+  settleScales(store, [group.id]);
   centerPivot(store, group.id);
   store.emit('structure');
   return group.id;

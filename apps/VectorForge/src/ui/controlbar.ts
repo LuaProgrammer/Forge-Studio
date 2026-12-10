@@ -14,7 +14,9 @@ import { allArtboards, artboardById, renameArtboard, setArtboardRect } from '../
 import { Dropdown } from './components/dropdown';
 import type { Store } from '../core/model/store';
 import { localBounds, selectionBounds, worldBounds } from '../core/geometry/compute';
-import { keepGradientFit, topLevelSelection, translateWorld } from '../core/commands';
+import { topLevelSelection, translateWorld } from '../core/commands';
+import { invert, multiply, scale } from '../core/math/matrix';
+import { scaleNodes, type ScaleRules } from '../core/scale';
 import { ANGLE_STEPS, SNAP_DEFAULTS, type SnapSettings } from '../core/snapping/snapper';
 import { h, svgIcon } from './dom';
 import { NumberBox } from './components/numbox';
@@ -50,20 +52,23 @@ export function selectionSize(s: Store, ids: string[], axis: 'w' | 'h') {
   return b ? (axis === 'w' ? b.w : b.h) : 0;
 }
 /** Resize the selection to a width or height, keeping its top-left corner (and proportions when linked). */
-export function resizeSelection(s: Store, ids: string[], axis: 'w' | 'h', v: number, linked: boolean) {
+export function resizeSelection(s: Store, ids: string[], axis: 'w' | 'h', v: number, linked: boolean, rules: ScaleRules = { stroke: false, corners: false }) {
   if (v <= 0) return;
   const before = selectionBounds(s, ids) ?? { x: 0, y: 0, w: 0, h: 0 }, ratio = v / (selectionSize(s, ids, axis) || 1);
   const rx = axis === 'w' || linked ? ratio : 1, ry = axis === 'h' || linked ? ratio : 1;
   const single = ids.length === 1;
   for (const id of ids) {
-    const n = s.get(id)!, b0 = worldBounds(s, id);
-    if (n.type === 'rect' || n.type === 'ellipse' || n.type === 'image') keepGradientFit(s, id, () => s.update(id, { w: n.w * rx, h: n.h * ry, transform: { pivotX: n.transform.pivotX * rx, pivotY: n.transform.pivotY * ry } } as Partial<VNode>, true));
-    else s.update(id, { transform: { scaleX: n.transform.scaleX * rx, scaleY: n.transform.scaleY * ry } }, true);
+    const b0 = worldBounds(s, id), W = s.worldMatrix(id);
+    // Along the object's own axes, so a turned object isn't skewed.
+    scaleNodes(s, [id], multiply(W, multiply(scale(rx, ry), invert(W))), rules);
     const b1 = worldBounds(s, id);
     if (b0 && b1) translateWorld(s, id, (single ? before.x : before.x + (b0.x - before.x) * rx) - b1.x, (single ? before.y : before.y + (b0.y - before.y) * ry) - b1.y);
   }
   s.emit('change');
 }
+
+/** The Commands bar's two resize toggles. */
+export const scaleRules = (ed: Editor): ScaleRules => ({ stroke: ed.options.scaleStroke, corners: ed.options.scaleCorners });
 
 /** Load the saved snapping options into the editor. */
 export function loadSnapPrefs(ed: Editor) { ed.snapper.settings = { ...SNAP_DEFAULTS, ...(PREFS.snap ?? {}) }; }
@@ -147,7 +152,7 @@ export class ControlBar extends Panel {
     const move = (axis: 'x' | 'y', v: number, f: boolean) => { const b = wb(), d = v - (axis === 'x' ? b.x : b.y); for (const id of ids) translateWorld(s, id, axis === 'x' ? d : 0, axis === 'y' ? d : 0); s.emit('change'); if (f) s.commit('Move'); };
     const link = h('button', { class: `icon-btn small cb-link${this.linked ? ' active' : ''}`, title: 'Constrain width and height proportions' }, svgIcon(this.linked ? ICONS.link : ICONS.unlink, 14));
     link.onclick = () => { this.linked = !this.linked; link.classList.toggle('active', this.linked); link.replaceChildren(svgIcon(this.linked ? ICONS.link : ICONS.unlink, 14)); };
-    const size = (axis: 'w' | 'h') => this.unum(axis === 'w' ? 'W' : 'H', () => selectionSize(s, ids, axis), (v, f) => { resizeSelection(s, ids, axis, v, this.linked); if (f) s.commit('Resize'); }, { min: 0.01, prop: axis });
+    const size = (axis: 'w' | 'h') => this.unum(axis === 'w' ? 'W' : 'H', () => selectionSize(s, ids, axis), (v, f) => { resizeSelection(s, ids, axis, v, this.linked, scaleRules(this.ed)); if (f) s.commit('Resize'); }, { min: 0.01, prop: axis });
     return [this.unum('X', () => wb().x, (v, f) => move('x', v, f), { prop: 'x' }), this.unum('Y', () => wb().y, (v, f) => move('y', v, f), { prop: 'y' }),
       size('w'), link, size('h'), this.unitSelect(),
       ...(single ? [this.num('', () => r2(deg360(single.transform.rotation)), (v, f) => { s.update(single.id, { transform: { rotation: deg360(v) } }); if (f) s.commit('Rotate'); }, { suffix: '°', title: 'Rotation (0–360°)', icon: 'rotateT', prop: 'rotation', width: 84 })] : [])];
@@ -203,8 +208,8 @@ export class ControlBar extends Panel {
     const setR = (i: number | null, v: number, f: boolean) => { const rad = [...r().radius] as [number, number, number, number]; if (i === null) rad.fill(Math.max(0, v)); else rad[i] = Math.max(0, v); s.update(single.id, { radius: rad } as Partial<VNode>); if (f) s.commit('Corners'); };
     const corner = (i: number, t: string) => this.num('', () => r().radius[i], (v, f) => setR(i, v, f), { min: 0, title: `${t} corner radius`, icon: 'cornerTL', iconRotate: i * 90, prop: (['radiusTL', 'radiusTR', 'radiusBR', 'radiusBL'] as const)[i], width: 62 });
     return [
-      [this.unum('W', () => r().w * Math.abs(r().transform.scaleX), (v, f) => { resizeSelection(s, [single.id], 'w', v, false); if (f) s.commit('Resize'); }, { min: 0.01, prop: 'w' }),
-        this.unum('H', () => r().h * Math.abs(r().transform.scaleY), (v, f) => { resizeSelection(s, [single.id], 'h', v, false); if (f) s.commit('Resize'); }, { min: 0.01, prop: 'h' })],
+      [this.unum('W', () => r().w * Math.abs(r().transform.scaleX), (v, f) => { resizeSelection(s, [single.id], 'w', v, false, scaleRules(this.ed)); if (f) s.commit('Resize'); }, { min: 0.01, prop: 'w' }),
+        this.unum('H', () => r().h * Math.abs(r().transform.scaleY), (v, f) => { resizeSelection(s, [single.id], 'h', v, false, scaleRules(this.ed)); if (f) s.commit('Resize'); }, { min: 0.01, prop: 'h' })],
       [this.num('', () => r().radius[0], (v, f) => setR(null, v, f), { min: 0, title: 'Corner radius (all corners)', icon: 'roundrect', prop: 'radius', width: 70 }),
         corner(0, 'Top left'), corner(1, 'Top right'), corner(2, 'Bottom right'), corner(3, 'Bottom left'),
         this.act('sharpCorners', 'Not rounded: make every corner sharp', () => setR(null, 0, true))],

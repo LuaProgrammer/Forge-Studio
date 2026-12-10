@@ -1,4 +1,6 @@
 import { liveShape, shapeDef } from '../../core/geometry/shapes';
+import { markerPickers, orderButtons } from '../components/strokecontrols';
+import { strokeUnder, withStrokeUnder } from '../../core/model/paintorder';
 import { shapeFields, shapePicker } from '../shapefields';
 import { expandRadialMenu, radialMenuOf, updateRadialMenu } from '../../core/radialmenu';
 import { radialDialog } from '../radialdialog';
@@ -362,7 +364,7 @@ export class PropertiesPanel extends Panel {
     if (order.length > 6) requestAnimationFrame(() => { const r7 = list.querySelectorAll<HTMLElement>(':scope > .pl-row')[6]; if (r7?.offsetTop) list.style.maxHeight = `${r7.offsetTop - 2}px`; });
     // Strokes: the main stroke's caps and corners right under the list (they're used all the time).
     // (When the main stroke's ▸ is open its settings show there already.)
-    return h('div', { class: 'pl' }, head, list, which === 'stroke' && !this.fxOpen.has('stroke:-1') ? this.capJoinRow(-1) : null, which === 'stroke' ? this.weightPoints() : null);
+    return h('div', { class: 'pl' }, head, list, which === 'stroke' && !this.fxOpen.has('stroke:-1') ? this.capJoinRow(-1) : null, which === 'stroke' ? this.strokeExtras() : null, which === 'stroke' ? this.weightPoints() : null);
   }
 
   /** Whether the Weight points list is open (kept while the panel rebuilds). */
@@ -440,12 +442,21 @@ export class PropertiesPanel extends Panel {
       if (patch.cap !== undefined) st.lineCap = patch.cap;
       if (patch.join !== undefined) st.lineJoin = patch.join;
       if (patch.miter !== undefined) st.miterLimit = patch.miter;
-      if (patch.under !== undefined) st.paintOrder = patch.under ? 'stroke' : undefined;
+      
       rememberStrokeWidth(this.ed, patch.width);
-      this.editStyles((s0) => ({ ...pinned(s0), ...st }), label);
+      this.editStyles((s0) => ({ ...pinned(s0), ...st, ...(patch.under !== undefined ? { paintOrder: withStrokeUnder(s0.paintOrder, patch.under) } : {}) }), label);
       return;
     }
     this.editPaints('stroke', (l) => { if (l[i]) l[i] = { ...l[i], ...patch }; return l; }, label);
+  }
+  /** The object's markers and stroke order (Inkscape's Stroke style). */
+  private strokeExtras(): HTMLElement {
+    const redraw = () => this.schedule();
+    return h('div', { class: 'pl-sgrid pl-extras' },
+      h('span', { class: 'pl-lab' }, 'Markers'), markerPickers(this.ed, redraw),
+      ...(activeStyle(this.ed).markerStart || activeStyle(this.ed).markerMid || activeStyle(this.ed).markerEnd
+        ? [h('span', { class: 'pl-lab' }, 'Size'), this.num('', () => (activeStyle(this.ed).markerScale ?? 1) * 100, (v, f) => setStyle(this.ed, { markerScale: Math.max(0.1, v / 100) }, f ? 'Marker size' : false), { min: 10, step: 10, suffix: '%', title: 'Marker size', width: 84, reset: 100 })] : []),
+      h('span', { class: 'pl-lab', title: 'Which of fill, stroke and markers is on top' }, 'Order'), orderButtons(this.ed, redraw));
   }
   /** Caps and corners as icon buttons, in one row (with the miter limit when corners are mitered). */
   private capJoinRow(i: number): HTMLElement {
@@ -454,7 +465,7 @@ export class PropertiesPanel extends Panel {
   }
   private capJoinParts(i: number): { cap: HTMLElement; join: HTMLElement; limit: HTMLElement | null } {
     const seg = <T extends string>(opts: [T, IconName, string][], get: () => T, set: (v: T) => void) => h('div', { class: 'seg pl-seg' }, ...opts.map(([v, ic, t]) => {
-      const b = h('button', { class: `icon-btn small${get() === v ? ' active' : ''}`, title: t }, svgIcon(ICONS[ic], 14));
+      const b = h('button', { class: `icon-btn small${get() === v ? ' active' : ''}`, title: t }, svgIcon(ICONS[ic], 20));
       b.onclick = () => { set(v); this.schedule(); };
       return b;
     }));
@@ -482,8 +493,9 @@ export class PropertiesPanel extends Panel {
     return h('div', { class: 'pl-sset' },
       h('div', { class: 'pl-sgrid' },
         h('span', { class: 'pl-lab' }, 'Display'), wide(display),
-        h('span', { class: 'pl-lab', title: 'Above or under the fill' }, 'Order'), wide(order),
-        h('span', { class: 'pl-lab' }, 'Cap'), cj.cap, h('span', { class: 'pl-lab' }, 'Corner'), cj.join,
+        // The main stroke's order is the six buttons under the strokes.
+        ...(i < 0 ? [] : [h('span', { class: 'pl-lab', title: 'Above or under the fill' }, 'Order'), wide(order)]),
+        h('span', { class: 'pl-lab' }, 'Cap'), wide(cj.cap), h('span', { class: 'pl-lab' }, 'Corner'), wide(cj.join),
         h('span', { class: 'pl-lab' }, 'Blur'), blur,
         ...(cj.limit ? [h('span', { class: 'pl-lab', title: 'Miter limit' }, 'Limit'), cj.limit] : [])));
   }
@@ -548,7 +560,7 @@ export class PropertiesPanel extends Panel {
     this.editStyles((st) => {
       // Each paint keeps its own effects wherever it goes (the main one's are kept beside the style's main paint), and
       // a stroke its own width, display, caps, corners and order: the main stroke's are the style's own fields.
-      const base: StrokePaint = which === 'stroke' ? { paint: st.stroke, width: st.strokeWidth, align: st.strokeAlign ?? 'center', cap: st.lineCap, join: st.lineJoin, miter: st.miterLimit, under: st.paintOrder === 'stroke' } : { paint: st.fill };
+      const base: StrokePaint = which === 'stroke' ? { paint: st.stroke, width: st.strokeWidth, align: st.strokeAlign ?? 'center', cap: st.lineCap, join: st.lineJoin, miter: st.miterLimit, under: strokeUnder(st.paintOrder) } : { paint: st.fill };
       const main0: StrokePaint = { ...base, fx: st[fxKey] };
       const stack = fn([main0, ...(JSON.parse(JSON.stringify(st[key] ?? [])) as StrokePaint[])]);
       const main = stack[0] ?? { paint: { type: 'none' as const } };
@@ -560,11 +572,11 @@ export class PropertiesPanel extends Panel {
           // A new main stroke: its settings become the style's; the others keep what they showed (the old main's
           // settings were what they inherited).
           const own = (k: typeof KS[number]) => (main[k] ?? base[k]) as never;
-          Object.assign(out, { strokeWidth: own('width'), strokeAlign: own('align') === 'center' ? undefined : own('align'), lineCap: own('cap'), lineJoin: own('join'), miterLimit: own('miter'), paintOrder: own('under') ? 'stroke' : undefined });
+          Object.assign(out, { strokeWidth: own('width'), strokeAlign: own('align') === 'center' ? undefined : own('align'), lineCap: own('cap'), lineJoin: own('join'), miterLimit: own('miter'), paintOrder: withStrokeUnder(st.paintOrder, own('under')) });
           rest = rest.map((x) => { const y = { ...x }; for (const k of KS) if (y[k] === undefined) (y as Record<string, unknown>)[k] = base[k]; return y; });
         }
         // An extra stroke that was the main one carries its settings explicitly; trim the ones equal to the new base.
-        const nb = { width: out.strokeWidth ?? base.width, align: (out.strokeAlign ?? (main !== main0 ? 'center' : base.align)), cap: out.lineCap ?? base.cap, join: out.lineJoin ?? base.join, miter: out.miterLimit ?? base.miter, under: main !== main0 ? out.paintOrder === 'stroke' : base.under } as StrokePaint;
+        const nb = { width: out.strokeWidth ?? base.width, align: (out.strokeAlign ?? (main !== main0 ? 'center' : base.align)), cap: out.lineCap ?? base.cap, join: out.lineJoin ?? base.join, miter: out.miterLimit ?? base.miter, under: main !== main0 ? strokeUnder(out.paintOrder) : base.under } as StrokePaint;
         // Every extra stroke keeps its settings explicitly (none inherit from the main one, so none change with it).
         rest = rest.map((x) => { const y = { ...x }; for (const k of KS) if (y[k] === undefined) (y as Record<string, unknown>)[k] = nb[k]; delete (y as { main?: unknown }).main; return y; });
       }

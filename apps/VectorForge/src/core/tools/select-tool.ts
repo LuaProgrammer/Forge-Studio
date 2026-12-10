@@ -2,7 +2,8 @@ import { held, modCombo } from '../bindings';
 import { about, apply, DEG, invert, movePivot, multiply, normAngle, rotate, scale, translate, type Mat, type Rect, type Transform, type Vec } from '../math/matrix';
 import type { Editor, PointerInfo, Tool } from '../editor';
 import { metaballOf, selectionBounds, worldBounds } from '../geometry/compute';
-import { applyScaleRules, normalizeScale, topLevelSelection, translateWorld } from '../commands';
+import { normalizeScale, topLevelSelection, translateWorld } from '../commands';
+import { scaleNodes } from '../scale';
 import { applyWorld } from './edit-tools';
 import { offsetHandle } from '../extensions';
 import { COLORS, doubleArrow, fmt, label, resizeCursor, rotateCursor, rotateHandle, rotationCenter, skewHandle, offsetDiamond } from './draw';
@@ -16,7 +17,7 @@ type Drag =
   | { kind: 'move'; start: Vec; r0: Rect; t0: Map<string, Transform>; moved: boolean; clickSelect: string | null; toggle?: boolean; /** The deep-select key was down: a click without a drag steps to what is underneath. */ under?: { at: Vec; deep: boolean } }
   | { kind: 'skew'; frame: Frame; u: number; v: number; q0: Vec; M: Mat; ids: string[] }
   | { kind: 'offset'; id: string; d0: number; y0: number }
-  | { kind: 'scale'; frame: Frame; u: number; v: number; w0: Map<string, Mat>; t0: Map<string, Transform>; baked?: boolean }
+  | { kind: 'scale'; frame: Frame; u: number; v: number; w0: Map<string, Mat>; t0: Map<string, Transform> }
   | { kind: 'rotate'; frame: Frame; a0: number; w0: Map<string, Mat>; t0: Map<string, Transform> }
   | { kind: 'pivot'; frame: Frame; t0: Map<string, Transform> }
   | { kind: 'marquee'; start: Vec; base: string[]; moved?: boolean }
@@ -442,23 +443,11 @@ export class SelectTool implements Tool {
       S = [X.k, 0, 0, Y.k, X.o, Y.o];
       fx = X.k; fy = Y.k;
     }
-    // Scaling a turned object unevenly along the page axes skews it: like Inkscape, apply it for real (as a path).
-    const uneven = Math.abs(Math.abs(fx) - Math.abs(fy)) > 1e-6;
-    const turned = [...d.w0.values()].some((w) => Math.abs(w[1]) > 1e-9 || Math.abs(w[2]) > 1e-9);
-    if (uneven && turned) {
-      s.revert();
-      applyWorld(ed, [...d.w0.keys()], S, false);
-      s.setSelection([...d.w0.keys()].filter((id) => s.get(id)));
-      d.baked = true;
-      applyScaleRules(s, [...d.w0.keys()], Math.sqrt(Math.abs(fx * fy)), { stroke: ed.options.scaleStroke, corners: ed.options.scaleCorners }, true);
-    } else {
-      // From the state the drag started in, every move: rectangles, ellipses and pictures take the new size as their
-      // width and height right away (as they will when let go), so their stroke keeps its width while dragging too.
-      s.revert(); d.baked = false;
-      for (const [id, w] of d.w0) { s.update(id, { transform: d.t0.get(id)! }, true); s.setWorldMatrix(id, multiply(S, w)); normalizeScale(s, id); }
-      // Stroke widths and rounded corners follow the Commands bar's two toggles (Inkscape's).
-      applyScaleRules(s, [...d.w0.keys()], Math.sqrt(Math.abs(fx * fy)), { stroke: ed.options.scaleStroke, corners: ed.options.scaleCorners });
-    }
+    // From the state the drag started in, every move: the new size goes into the geometry right away, so strokes are
+    // never stretched. Stroke widths and rounded corners follow the Commands bar's two toggles (Inkscape's).
+    s.revert();
+    scaleNodes(s, [...d.w0.keys()], S, { stroke: ed.options.scaleStroke, corners: ed.options.scaleCorners });
+    s.setSelection([...d.w0.keys()].filter((id) => s.get(id)));
     s.emit('change');
     ed.status(`${fmt(vis.w)} × ${fmt(vis.h)}`);
   }

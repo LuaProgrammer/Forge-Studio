@@ -644,40 +644,6 @@ function foldScale(store: Store, id: string) {
   } as Partial<VNode>, true);
 }
 
-/**
- * Inkscape's “Scale stroke width” and “Scale rounded corners” (the Commands bar's toggles), after a scale by k
- * (√ of the area change). `bakedAll`: the scale went into the geometry of everything (nothing keeps a scale in its
- * transform). Stroke widths and corner radii are set from the values the objects had before, so that what you see is
- * scaled with the object (toggle on) or stays as it was (toggle off). Rectangles, ellipses and pictures take a scale
- * as their new size, so they don't scale their stroke on their own; everything else (paths, groups and what is in
- * them) keeps the scale in its transform, which does.
- */
-export function applyScaleRules(store: Store, ids: string[], k: number, o: { stroke: boolean; corners: boolean }, bakedAll = false) {
-  if (!(k > 0) || Math.abs(k - 1) < 1e-9) return;
-  const visit = (id: string, top: boolean) => {
-    const n = store.get(id);
-    if (!n) return;
-    const baked = bakedAll || (top && (n.type === 'rect' || n.type === 'ellipse' || n.type === 'image' || !!liveShape(n)));
-    // What the object's own scale already does to its stroke and corners.
-    const seen = baked ? 1 : k;
-    const sf = (o.stroke ? k : 1) / seen, cf = (o.corners ? k : 1) / seen;
-    if (n.type !== 'group' && n.type !== 'layer' && Math.abs(sf - 1) > 1e-9 && n.style) {
-      const st = n.style;
-      const patch: Partial<Style> = { strokeWidth: st.strokeWidth * sf };
-      if (st.strokes?.length) patch.strokes = st.strokes.map((x) => (x.width !== undefined ? { ...x, width: x.width * sf } : x));
-      if (st.dash?.length) patch.dash = st.dash.map((v) => v * sf);
-      store.update(id, { style: patch } as Partial<VNode>, true);
-    }
-    if (Math.abs(cf - 1) > 1e-9) {
-      if (n.type === 'rect') store.update(id, { radius: n.radius.map((r) => r * cf) } as Partial<VNode>, true);
-      else if (n.type === 'star' && n.corner) store.update(id, { corner: n.corner * cf } as Partial<VNode>, true);
-      else { const ls = liveShape(n); if (ls?.p.round) store.update(id, shapeNode(ls.kind, ls.w, ls.h, { ...ls.p, round: ls.p.round * cf }) as Partial<VNode>, true); }
-    }
-    for (const c of store.childrenOf(id)) visit(c, false);
-  };
-  for (const id of ids) visit(id, true);
-}
-
 /** Reverse path direction (Inkscape Shift+R). */
 export function reversePaths(store: Store) {
   for (const id of topLevelSelection(store)) {

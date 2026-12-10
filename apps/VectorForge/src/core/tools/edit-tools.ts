@@ -5,7 +5,8 @@ import type { PathNode } from '../model/types';
 import { nodeGeometry } from '../geometry/compute';
 import { nearestOnPath, splitSegment } from '../geometry/path';
 import { bakeNode, breakAt, editableAnchors, topLevelSelection } from '../commands';
-import { bufferPolyline, cutRegionFrom, transformDestructive } from '../pathfinder';
+import { bufferPolyline, cutRegionFrom } from '../pathfinder';
+import { scaleNodes } from '../scale';
 import { COLORS } from './draw';
 import type { DirectTool } from './direct-tool';
 import { akey } from './direct-tool';
@@ -18,8 +19,9 @@ type TKind = 'rotate' | 'reflect' | 'scale' | 'shear';
 export function applyWorld(ed: Editor, ids: string[], M: Mat, liveOk: boolean) {
   const s = ed.store;
   const skewFree = Math.abs(M[0] * M[2] + M[1] * M[3]) < 1e-9 && Math.abs(Math.hypot(M[0], M[1]) - Math.hypot(M[2], M[3])) < 1e-9;
-  if (liveOk || skewFree) for (const id of ids) s.setWorldMatrix(id, multiply(M, s.worldMatrix(id)));
-  else transformDestructive(s, ids, M);
+  const rigid = skewFree && Math.abs(Math.hypot(M[0], M[1]) - 1) < 1e-9;
+  if (liveOk || rigid) for (const id of ids) s.setWorldMatrix(id, multiply(M, s.worldMatrix(id)));
+  else scaleNodes(s, ids, M, { stroke: ed.options.scaleStroke, corners: ed.options.scaleCorners });
   s.emit('change');
 }
 

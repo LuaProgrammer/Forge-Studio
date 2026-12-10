@@ -149,8 +149,8 @@ export interface Style {
   markerScale?: number;
   /** Where the stroke sits on a closed outline: centered (SVG), inside or outside (Illustrator). Open paths stay centered. */
   strokeAlign?: 'center' | 'inside' | 'outside';
-  /** Stroke order (SVG paint-order, Inkscape's Fill and Stroke › Stroke style › Order): 'stroke' draws the stroke under the fill. */
-  paintOrder?: 'normal' | 'stroke';
+  /** Stroke order (SVG paint-order, Inkscape's Fill and Stroke › Stroke style › Order): see model/paintorder.ts. */
+  paintOrder?: import('./paintorder').PaintOrder;
   /** Variable width (the Width tool, Illustrator's): points along the path (t 0…1 of its length) with the stroke's width there as a multiple of `strokeWidth`. */
   widthProfile?: WidthPoint[];
   /** Effect › Pixelate › Color Halftone (a raster effect drawn over the object's own pixels). */
@@ -348,6 +348,8 @@ export interface VDocument {
   seamless?: boolean;
   /** Custom corner profiles this document uses (so it opens the same anywhere). */
   customCorners?: Record<string, CustomCorner>;
+  /** Markers made from objects that this document uses or keeps for use. */
+  customMarkers?: Record<string, import('../geometry/markers').CustomMarker>;
   /** The document grid (View › Grid), drawn over the page and used by Snap to Grid. */
   grid?: DocGrid;
   assets: Record<string, string>; // assetId → data URL (immutable, excluded from history snapshots)

@@ -11,7 +11,7 @@ import { engine, type RingSet } from './boolean';
 import { applyLiveCorners } from './corners';
 import { CurveSource, rebuildRing, subCubic } from './curve-keep';
 import { fitRing } from './fit';
-import { markerD, markerSpots, type MarkerKind } from './markers';
+import { markerParts, markerSpots, type MarkerKind } from './markers';
 import { cubicAt, flattenPath, forEachSegment, transformPath } from './path';
 import { strokeOutline } from './stroke';
 import { parsePathData } from './svgpath';
@@ -312,7 +312,7 @@ function markerPaths(d: PathData, m: NonNullable<StrokeShape['markers']>): PathD
     const kind = spot.at === 'start' ? m.start : spot.at === 'mid' ? m.mid : m.end;
     if (!kind) continue;
     const c = Math.cos(spot.a) * m.width, s = Math.sin(spot.a) * m.width, M: Mat = [c, s, -s, c, spot.x, spot.y];
-    out.push(...transformPath(parsePathData(markerD(kind)), M));
+    for (const part of markerParts(kind)) out.push(...transformPath(parsePathData(part.d), M));
   }
   return out;
 }
