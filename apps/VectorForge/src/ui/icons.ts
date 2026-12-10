@@ -306,6 +306,7 @@ export const ICONS = {
   // Width tool: a stroke that swells in the middle and tapers to its ends, with its width handle across it.
   width: P_('M2.5 16C6 6.5 18 6.5 21.5 16 18 11 6 11 2.5 16Z') + P_(rr(11.3, 3, 1.4, 11, 0.7) + pg(12, 1.6, 14, 3.6, 12, 5.6, 10, 3.6) + pg(12, 11.4, 14, 13.4, 12, 15.4, 10, 13.4), SOFT),
   // Blend: a circle turning into a rounded square, the in-between steps in the softer tone.
+  intertwine: P_(rr(9, 9, 12, 12, 3) + rr(11.6, 11.6, 6.8, 6.8, 1.4), SOFT + EO) + P_(rr(3, 5, 12, 12, 3) + rr(5.6, 7.6, 6.8, 6.8, 1.4) + 'M9 14.4h2.6V17H9Z', EO),
   blend: P_(ci(5, 12, 3.6) + rr(15.5, 7.5, 7, 9, 2)) + P_(ci(9, 12, 3.7) + rr(11, 8.2, 7.4, 7.6, 3), SOFT),
   // Symmetry: one half drawn, its mirror image across the line.
   symmetry: P_('M10.8 3.5C6.5 3.5 3 7.2 3 11.6S6.5 20.5 10.8 20.5Z' + rr(11.4, 1.5, 1.2, 21, 0.6)) + P_('M13.2 3.5c4.3 0 7.8 3.7 7.8 8.1s-3.5 8.9-7.8 8.9Z', SOFT),

@@ -4,6 +4,7 @@
 // outline effects, clip groups, group opacity as transparency groups, pictures as images — and text as outlines.
 // What PDF can't draw the same way (pattern and mesh paints, blurs, masks, halftones, gradient strokes, styled or
 // path text) goes in as a picture of that object alone at high resolution, so the page always looks like the canvas.
+import { isIntertwine, raisedCopies } from '../core/weave';
 import { isGradX } from '../core/paint/gradx';
 import type { Editor } from '../core/editor';
 import type { Store } from '../core/model/store';
@@ -182,6 +183,15 @@ async function drawNode(c: Ctx, id: string, parent: Mat = [1, 0, 0, 1, 0, 0]) {
       for (const k of kids.slice(0, -1)) await drawNode(c, k, m);
       c.pg.ops.push('Q');
     } else for (const k of kids) await drawNode(c, k, m);
+    // Intertwine: a copy of each member over the others in the areas it passes over them.
+    if (isIntertwine(node)) {
+      for (const r of raisedCopies(s, node)) {
+        const pd: PathData = r.rings.map((ring) => ({ closed: true, nodes: ring.map((q) => ({ x: q.x, y: q.y, ix: q.x, iy: q.y, ox: q.x, oy: q.y })) }));
+        c.pg.ops.push('q', cmOf(m), `${pathOps(pd)} W* n`, cmOf(invertMat(m)));
+        await drawNode(c, r.id, m);
+        c.pg.ops.push('Q');
+      }
+    }
     if (faded) {
       const inner = c.pg; c.pg = outer;
       await formFrom(c, inner, st.opacity, BM[st.blendMode]);

@@ -1,4 +1,5 @@
 import { gradxBox, gradxCanvas, gradxPixels, isGradX } from '../core/paint/gradx';
+import { isIntertwine, raisedCopies, ringsToD } from '../core/weave';
 import { hasRuns, pieceWeight, sameStyle, styledLines, type CharStyle } from '../core/geometry/richtext';
 import { rectCorner } from '../core/geometry/corners';
 import { CUSTOM_MARKERS, MARKER_REACH, markerParts } from '../core/geometry/markers';
@@ -315,7 +316,13 @@ class Writer {
           this.defs.push(n.clip === 'clip' ? `<clipPath id="${cid}" clipPathUnits="userSpaceOnUse">${this.node(src)}</clipPath>` : `<mask id="${cid}" maskUnits="userSpaceOnUse" x="-100000" y="-100000" width="200000" height="200000">${this.node(src)}</mask>`);
           return `<g ${common}${t} ${this.style(n.style, false)}><g ${n.clip === 'clip' ? 'clip-path' : 'mask'}="url(#${cid})">${n.children.slice(0, -1).map((c) => this.node(c)).join('')}</g></g>`;
         }
-        return `<g ${common}${mode}${t} ${this.style(n.style, false)}>${n.children.map((c) => this.node(c)).join('')}</g>`;
+        // Intertwine: the members, then a copy of each over the others in the areas it passes over them (ids only once).
+        const raised = isIntertwine(n) ? raisedCopies(this.store, n).map((r) => {
+          const cid = `vfweave${++this.gid}`;
+          this.defs.push(`<clipPath id="${cid}" clipPathUnits="userSpaceOnUse"><path clip-rule="evenodd" d="${ringsToD(r.rings, n6)}"/></clipPath>`);
+          return `<g clip-path="url(#${cid})">${this.node(r.id).replace(/ id="[^"]*"/g, '')}</g>`;
+        }).join('') : '';
+        return `<g ${common}${mode}${t}${isIntertwine(n) ? ' data-vf-intertwine="1"' : ''} ${this.style(n.style, false)}>${n.children.map((c) => this.node(c)).join('')}${raised}</g>`;
       }
       case 'rect': {
         const [a, b, c, d] = n.radius;

@@ -275,6 +275,8 @@ export class Store {
     if (oldParent === parent && index !== undefined && oldIndex < index) idx--;
     list.splice(Math.max(0, Math.min(idx, list.length)), 0, id);
     n.parent = parent;
+    // The areas an object is drawn over the others of an Intertwine group in belong to that group.
+    if (oldParent !== parent && n.weave) delete n.weave;
     if (keepWorld && oldParent !== parent) {
       const pw = this.worldMatrix(parent);
       this.setWorldMatrix(id, world, pw);

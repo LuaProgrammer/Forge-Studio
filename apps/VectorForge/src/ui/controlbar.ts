@@ -34,6 +34,8 @@ import type { SymmetryTool } from '../core/tools/symmetry-tool';
 import type { SymmetryMode } from '../core/symmetry';
 import { WIDTH_PRESETS } from '../core/geometry/width';
 import { expandBlend, makeBlend, rebuildBlend, releaseBlend } from '../core/blend';
+import type { IntertwineTool } from '../core/tools/intertwine-tool';
+import { releaseIntertwine, selectedIntertwine } from '../core/intertwine';
 import { LIQUIFY_NAMES, type LiquifyKind, type LiquifyTool } from '../core/tools/liquify';
 import { pickScreenColor } from './components/screenpicker';
 import { WARP_STYLES, type EnvelopeWarpTool, type WarpStyle } from '../core/tools/envelope-warp';
@@ -541,6 +543,15 @@ export class ControlBar extends Panel {
           g ? h('button', { class: 'btn small cb-btn', title: 'Make the steps ordinary paths (no longer a blend)', onclick: () => { expandBlend(s, g.id); s.commit('Expand blend'); this.ed.hooks.toolOptionsChanged?.(); } }, 'Expand') : null,
           s.selection.length === 2 && !g ? h('button', { class: 'btn small primary cb-btn', title: 'Blend the two selected objects', onclick: () => { if (makeBlend(s, bt.steps)) s.commit('Blend'); this.ed.hooks.toolOptionsChanged?.(); } }, 'Blend selection') : null,
           h('span', { class: 'cb-hint' }, bt.first ? 'Now click the second object' : 'Click one object, then another'),
+        ].filter((x): x is HTMLElement => !!x));
+      }
+      case 'intertwine': {
+        const it = this.ed.tools.get('intertwine') as IntertwineTool | undefined, s = this.ed.store, gid = selectedIntertwine(s);
+        if (!it) return [];
+        return wrap([
+          h('button', { class: 'btn small primary cb-btn', title: 'Back to the previous tool (Esc or Enter)', onclick: () => it.done() }, 'Done'),
+          gid ? h('button', { class: 'btn small cb-btn', title: 'Give the objects back as they were: no more weaving', onclick: () => { it.done(); releaseIntertwine(s, gid); s.commit('Release Intertwine'); this.ed.hooks.toolOptionsChanged?.(); } }, 'Release') : null,
+          h('span', { class: 'cb-hint' }, gid ? 'Click an overlap: swap · drag a loop (Shift: box) around overlaps · right-click where 3+ overlap' : 'Select an Intertwine group (Object › Intertwine › Make)'),
         ].filter((x): x is HTMLElement => !!x));
       }
       case 'symmetry': {

@@ -11,6 +11,7 @@ import { isGradX } from '../paint/gradx';
 import { widthOutline } from '../geometry/width';
 import { toPath2D, tracePath } from '../geometry/path';
 import { withCloneStyles, wrapperStyle } from '../cloneown';
+import { isIntertwine, raisedCopies } from '../weave';
 import { fillLayers, onPaintReady, paintOpacity, paintStyle, strokeLayers, type PaintEnv } from './paint';
 import { fxBlur, fxChangesGeometry, fxGeometry, fxReach, fxShadow, type PaintFx } from '../paint/paintfx';
 
@@ -260,6 +261,7 @@ export class Renderer {
         // A metaball group is one shape, painted like its bottom shape.
         if (metaballOf(n)) { this.drawMetaball(ctx, n, m, opts); return; }
         for (const c of n.children) this.drawNode(ctx, c, m, opts, inc);
+        if (isIntertwine(n) && !opts.outlineMode) this.drawRaised(ctx, n, m, opts, inc);
         return;
       case 'radial':
         if (n.params.mode === 'clone') {
@@ -294,6 +296,24 @@ export class Renderer {
       case 'text':
         if (inc) this.drawShape(ctx, n, m, opts);
         return;
+    }
+  }
+
+  /** Intertwine: a copy of each member over the others in the areas it passes over them, clipped to its area. */
+  private weavePaths = new WeakMap<object, Path2D>();
+  private drawRaised(ctx: Ctx, g: Extract<VNode, { type: 'group' }>, m: Mat, opts: DrawOptions, inc: boolean) {
+    for (const r of raisedCopies(this.store, g)) {
+      let p = this.weavePaths.get(r.rings);
+      if (!p) {
+        p = new Path2D();
+        for (const ring of r.rings) { ring.forEach((q, i) => (i ? p!.lineTo(q.x, q.y) : p!.moveTo(q.x, q.y))); p.closePath(); }
+        this.weavePaths.set(r.rings, p);
+      }
+      ctx.save();
+      ctx.setTransform(...m);
+      ctx.clip(p, 'evenodd');
+      this.drawNode(ctx, r.id, m, opts, inc);
+      ctx.restore();
     }
   }
 

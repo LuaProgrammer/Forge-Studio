@@ -1,4 +1,4 @@
-import type { Transform } from '../math/matrix';
+import type { Transform, Vec } from '../math/matrix';
 
 /** A Bézier anchor. Handles are absolute local coordinates; a retracted handle equals the anchor. */
 export interface Anchor {
@@ -204,12 +204,19 @@ interface Base {
   effects?: import('../geometry/effects').PathEffect[];
   /** Made by a blend's steps (rebuilt from its ends), or a Symmetry copy of another object. */
   generated?: 'blend' | 'radial' | 'solid3d';
+  /**
+   * In an Intertwine group (core/intertwine.ts): the areas this object is drawn over the others in, by tier
+   * (`weave[0]` = tier 1…), as rings in the group's own space. Dropped when the object leaves the group.
+   */
+  weave?: Vec[][][];
 }
 
 export interface LayerNode extends Base { type: 'layer'; children: string[]; expanded?: boolean }
 /** A group; with `clip` its last (topmost) child clips or masks the others (Inkscape's Object › Clip / Mask). */
 export interface GroupNode extends Base {
   type: 'group'; children: string[]; expanded?: boolean; clip?: 'clip' | 'mask';
+  /** An Intertwine group (Object › Intertwine): its members pass over and under each other where their `weave` says. */
+  intertwine?: boolean;
   /** A blend (Illustrator's Object › Blend): `a` and `b` are its two ends, the children between them are made from them. */
   blend?: { steps: number; a: string; b: string };
   /** A live radial menu (Extensions › Roblox › Radial Menu…): its children are rebuilt from this recipe. */

@@ -23,6 +23,8 @@ import { fontField, fontCss } from '../fontpicker';
 import { RichText } from '../components/richtext';
 import { PairBox } from '../components/pairbox';
 import { expandBlend, rebuildBlend, releaseBlend } from '../../core/blend';
+import type { IntertwineTool } from '../../core/tools/intertwine-tool';
+import { releaseIntertwine } from '../../core/intertwine';
 import { applyLayout, LAYOUT_DEFAULT, layoutLua } from '../../core/autolayout';
 import { h, svgIcon } from '../dom';
 import { ICONS, type IconName } from '../icons';
@@ -66,6 +68,7 @@ export class PropertiesPanel extends Panel {
     if (nodes.length === 1 && n.type === 'group' && !n.clip) {
       if (n.radialMenu) { /* the Radial menu section above */ }
       else if (n.blend) this.blendSection(n);
+      else if (n.intertwine) this.intertwineSection(n);
       else this.layoutSection(n);
     }
     if (nodes.length === 1 && n.type === 'clone') this.cloneSection(n);
@@ -90,6 +93,15 @@ export class PropertiesPanel extends Panel {
         this.btn('Select menu', () => s.setSelection([id]), '', 'Select the whole menu'),
         this.btn('Expand', () => { expandRadialMenu(s, id); s.setSelection([id]); this.commit('Expand radial menu'); }, '', 'Keep the pieces as ordinary paths, text and groups')),
     );
+  }
+
+  /** An Intertwine group: pick the overlaps again (Edit) or give the objects back (Release). */
+  private intertwineSection(n: GroupNode) {
+    const s = this.ed.store;
+    this.sub('Intertwine',
+      this.hint('The objects pass over and under each other where you picked the overlaps.'),
+      this.row(this.btn('Edit', () => { s.setSelection([n.id]); (this.ed.tools.get('intertwine') as IntertwineTool).prev = this.ed.tool.id === 'intertwine' ? 'select' : this.ed.tool.id; this.ed.setTool('intertwine'); }, '', 'Pick overlaps and swap which object is on top (Object › Intertwine › Edit)'),
+        this.btn('Release', () => { releaseIntertwine(s, n.id); this.commit('Release Intertwine'); this.schedule(); }, '', 'Give the objects back as they were')));
   }
 
   /** A blend group: its steps (rebuilt at once), Update, Release, Expand. */

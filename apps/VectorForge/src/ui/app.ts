@@ -75,6 +75,8 @@ import { SymmetryTool } from '../core/tools/symmetry-tool';
 import { installSymmetry } from '../core/symmetry';
 import { installAutoLayout } from '../core/autolayout';
 import { expandBlend, isBlend, makeBlend, releaseBlend } from '../core/blend';
+import { IntertwineTool } from '../core/tools/intertwine-tool';
+import { makeIntertwine, releaseIntertwine, selectedIntertwine } from '../core/intertwine';
 import { MeshTool } from '../core/tools/mesh-tool';
 import { PathEraserTool } from '../core/tools/path-eraser';
 import { EnvelopeWarpTool } from '../core/tools/envelope-warp';
@@ -259,7 +261,7 @@ export class App {
       new PaintBucketTool(ed), new TweakTool(ed), new SprayTool(ed), new CalligraphyTool(ed),
       new GradientTool(ed), new PatternTool(ed), new EyedropperTool(ed), new MeasureTool(ed), new HandTool(ed), new ZoomTool(ed), new ArtboardTool(ed),
       new MeshTool(ed), new EnvelopeWarpTool(ed), new PerspectiveWarpTool(ed), new PathEraserTool(ed),
-      new LiquifyTool(ed), new WidthTool(ed), new BlendTool(ed), new SymmetryTool(ed),
+      new LiquifyTool(ed), new WidthTool(ed), new BlendTool(ed), new SymmetryTool(ed), new IntertwineTool(ed),
     ]) ed.register(t);
     installSymmetry(ed);
     installAutoLayout(this.store ?? ed.store);
@@ -439,6 +441,10 @@ export class App {
       A('object.blendMake', 'Make Blend', 'Object', () => { const bt = ed.tools.get('blend') as BlendTool | undefined; if (makeBlend(s, bt?.steps ?? 5)) s.commit('Blend'); }, () => cmd.topLevelSelection(s).length === 2),
       A('object.blendRelease', 'Release Blend', 'Object', () => { const g = cmd.topLevelSelection(s).find((id) => isBlend(s, id)); if (g) { releaseBlend(s, g); s.commit('Release blend'); } }, () => cmd.topLevelSelection(s).some((id) => isBlend(s, id))),
       A('object.blendExpand', 'Expand Blend', 'Object', () => { const g = cmd.topLevelSelection(s).find((id) => isBlend(s, id)); if (g) { expandBlend(s, g); s.commit('Expand blend'); } }, () => cmd.topLevelSelection(s).some((id) => isBlend(s, id))),
+      // Object › Intertwine (Illustrator's): make from two or more objects (and pick the overlaps), edit again, release.
+      A('object.intertwineMake', 'Make Intertwine', 'Object', () => { if (makeIntertwine(s)) { s.commit('Make Intertwine'); this.editIntertwine(); } }, () => cmd.topLevelSelection(s).length >= 2),
+      A('object.intertwineEdit', 'Edit Intertwine', 'Object', () => this.editIntertwine(), () => !!selectedIntertwine(s)),
+      A('object.intertwineRelease', 'Release Intertwine', 'Object', () => { const g = selectedIntertwine(s); if (g) { if (ed.tool.id === 'intertwine') (ed.tool as IntertwineTool).done(); releaseIntertwine(s, g); s.commit('Release Intertwine'); } }, () => !!selectedIntertwine(s)),
       A('object.ungroup', 'Ungroup', 'Object', () => cmd.ungroup(s), sel),
       A('object.raise', 'Raise / Bring Forward', 'Object', () => cmd.zOrder(s, 'raise'), sel),
       A('object.lower', 'Lower / Send Backward', 'Object', () => cmd.zOrder(s, 'lower'), sel),
@@ -563,7 +569,7 @@ export class App {
       'path.splitPath': 'splitPath', 'path.fracture': 'fracture', 'path.flatten': 'flatten', 'path.inset': 'inset', 'path.outset': 'outset', 'path.offset': 'outset',
       'path.simplify': 'simplify', 'path.reverse': 'reverse', 'path.expandCorners': 'roundrect', 'tool.builder': 'builder',
       'path.pf.divide': 'pfDivide', 'path.pf.trim': 'pfTrim', 'path.pf.merge': 'pfMerge', 'path.pf.crop': 'pfCrop', 'path.pf.outline': 'pfOutline', 'path.pf.minusBack': 'pfMinusBack',
-      'file.new': 'newDoc', 'file.open': 'folder', 'file.save': 'download', 'file.import': 'image', 'file.export': 'exportI', 'view.palette': 'search', 'edit.find': 'find', 'transform.scaleCorners': 'scaleCorners', 'transform.scaleStroke': 'scaleStroke', 'object.arrange': 'arrange', 'object.toSymbol': 'symbols', 'object.toMarker': 'markers', 'object.toPattern': 'pattern', 'object.patternToObjects': 'pattern', 'edit.clone': 'clone', 'edit.unlinkClone': 'unlink', 'edit.selectOriginal': 'select', 'file.snapshots': 'duplicate', 'file.takeSnapshot': 'duplicate', 'help.start': 'home', 'file.exportPNG': 'exportI', 'file.exportSVG': 'exportI', 'file.exportPDF': 'exportI', 'file.docProps': 'docSetup', 'file.prefs': 'settings',
+      'file.new': 'newDoc', 'file.open': 'folder', 'file.save': 'download', 'file.import': 'image', 'file.export': 'exportI', 'view.palette': 'search', 'edit.find': 'find', 'transform.scaleCorners': 'scaleCorners', 'transform.scaleStroke': 'scaleStroke', 'object.arrange': 'arrange', 'object.toSymbol': 'symbols', 'object.toMarker': 'markers', 'object.toPattern': 'pattern', 'object.intertwineMake': 'intertwine', 'object.intertwineEdit': 'intertwine', 'object.intertwineRelease': 'intertwine', 'object.patternToObjects': 'pattern', 'edit.clone': 'clone', 'edit.unlinkClone': 'unlink', 'edit.selectOriginal': 'select', 'file.snapshots': 'duplicate', 'file.takeSnapshot': 'duplicate', 'help.start': 'home', 'file.exportPNG': 'exportI', 'file.exportSVG': 'exportI', 'file.exportPDF': 'exportI', 'file.docProps': 'docSetup', 'file.prefs': 'settings',
       'edit.copy': 'copy', 'edit.cut': 'cut', 'edit.paste': 'paste', 'edit.pasteInPlace': 'paste', 'edit.pasteStyle': 'pasteStyle', 'edit.pasteEffects': 'pasteEffects', 'object.goTo': 'locate', 'object.ungroup': 'ungroup',
       'view.zoomSelection': 'zoomSel', 'view.zoomDrawing': 'zoomDrawing', 'view.zoomPage': 'zoomPage', 'view.zoomOut': 'zoomT',
       'panel.fillStroke': 'color', 'panel.layers': 'layers', 'panel.align': 'align', 'panel.transform': 'transform', 'panel.swatches': 'swatches', 'panel.pathfinder': 'pathfinder', 'panel.stroke': 'stroke', 'panel.gradient': 'gradient', 'panel.symbols': 'symbols', 'panel.effects': 'pathEffects', 'path.textOnPath': 'textPath', 'path.removeFromPath': 'textPath', 'panel.textPath': 'textPath', 'panel.history': 'history', 'select.sameDialog': 'select', 'file.saveAs': 'download', 'file.download': 'download', 'file.close': 'close',
@@ -590,7 +596,7 @@ export class App {
     return [
       ['File', ['file.new', 'file.open', { label: 'Open Recent', get sub() { return recentMenu(); } }, 'file.close', null, 'file.save', 'file.saveAs', 'file.download', { label: 'Template', sub: ['file.saveTemplate', 'file.clearTemplate'] }, null, 'file.import', null, 'file.export', 'file.exportPNG', 'file.exportSVG', 'file.exportPDF', 'file.exportInkscape', 'file.motion', null, { label: 'Snapshots', sub: ['file.takeSnapshot', 'file.snapshots'] }, null, 'file.docProps', 'file.install', 'file.svgApp']],
       ['Edit', ['edit.undo', 'edit.redo', 'panel.history', null, 'edit.cut', 'edit.copy', 'edit.paste', 'edit.pasteInPlace', 'edit.pasteStyle', 'edit.pasteEffects', 'edit.duplicate', { label: 'Clone', sub: ['edit.clone', 'edit.unlinkClone', 'edit.selectOriginal'] }, 'edit.repeatTransform', 'edit.delete', null, { label: 'Edit Colors', sub: ['edit.recolor'] }, 'edit.find', null, 'paint.swap', 'paint.default', null, 'file.prefs']],
-      ['Object', ['object.group', 'object.ungroup', null, { label: 'Blend', sub: ['object.blendMake', 'object.blendRelease', 'object.blendExpand'] }, { label: 'Order', sub: ['object.top', 'object.raise', 'object.lower', 'object.bottom'] }, 'object.arrange', 'object.toSymbol', 'object.toMarker', { label: 'Pattern', sub: ['object.toPattern', 'object.patternToObjects'] },
+      ['Object', ['object.group', 'object.ungroup', null, { label: 'Blend', sub: ['object.blendMake', 'object.blendRelease', 'object.blendExpand'] }, { label: 'Intertwine', sub: ['object.intertwineMake', 'object.intertwineEdit', 'object.intertwineRelease'] }, { label: 'Order', sub: ['object.top', 'object.raise', 'object.lower', 'object.bottom'] }, 'object.arrange', 'object.toSymbol', 'object.toMarker', { label: 'Pattern', sub: ['object.toPattern', 'object.patternToObjects'] },
         { label: 'Align', sub: ['align.left', 'align.hcenter', 'align.right', null, 'align.top', 'align.vcenter', 'align.bottom'] },
         { label: 'Transform', sub: ['object.rotCW', 'object.rotCCW', 'object.rot90CW', 'object.rot90CCW', 'object.flipH', 'object.flipV', 'object.grow', 'object.shrink'] },
         null, { label: 'Clip', sub: ['object.clipSet', 'object.clipRelease'] }, { label: 'Mask', sub: ['object.maskSet', 'object.maskRelease'] },
@@ -736,8 +742,20 @@ export class App {
   }
 
   /** Right-click on the canvas: what applies to the object under the pointer (selected first, like Inkscape). */
+  /** Object › Intertwine › Edit (and where Make leaves you): the Intertwine tool, for the selected group. */
+  private editIntertwine() {
+    const s = this.store, ed = this.editor, g = selectedIntertwine(s);
+    if (!g) { ed.status('Select an Intertwine group first'); return; }
+    s.setSelection([g]);
+    const t = ed.tools.get('intertwine') as IntertwineTool;
+    if (ed.tool.id !== 'intertwine') t.prev = ed.tool.id;
+    ed.setTool('intertwine');
+  }
+
   private canvasMenu(world: Vec, x: number, y: number) {
     const s = this.store, ed = this.editor;
+    // The Intertwine tool: where three or more objects overlap, the order of the one nearest the pointer.
+    if (ed.tool.id === 'intertwine') { const items = (ed.tool as IntertwineTool).contextItems(world); if (items) { contextMenu(x, y, items, this.keys, this.menuIcons()); return; } }
     const hit = ed.hit(world);
     if (hit && !s.selection.includes(hit)) s.setSelection([hit]);
     if (!hit && s.selection.length && !(selectionBounds(s) && this.inside(world))) s.setSelection([]);
@@ -784,6 +802,7 @@ export class App {
       { label: 'Transform', icon: 'transform', sub: ['object.flipH', 'object.flipV', null, 'object.rotCW', 'object.rotCCW', 'object.rot90CW', 'object.rot90CCW', null, 'edit.repeatTransform'] },
       { label: 'Path', icon: 'union', sub: ['path.toPath', 'path.strokeToPath', 'path.cleanUp', null, 'path.union', 'path.difference', 'path.intersection', 'path.exclusion', 'path.division', 'path.cutPath', null, 'path.combine', 'path.breakApart', 'path.splitPath', 'path.fracture', 'path.flatten', null, 'path.inset', 'path.outset', 'path.simplify', 'path.reverse'] }, 'path.cleanUp', null,
       { label: 'Pattern', icon: 'pattern', sub: ['object.toPattern', 'object.patternToObjects'] },
+      { label: 'Intertwine', icon: 'intertwine', sub: ['object.intertwineMake', 'object.intertwineEdit', 'object.intertwineRelease'] },
       { label: 'Save As', icon: 'library', sub: [this.makeSwatchMenu(n ? n.id : ids[0]), 'object.saveToLibrary', 'object.toSymbol', 'object.toMarker'] },
       panels,
     ];

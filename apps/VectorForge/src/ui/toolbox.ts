@@ -58,6 +58,7 @@ export const TOOL_META: Record<ToolId, ToolMeta> = {
   width: { id: 'width', name: 'Width', icon: 'width' },
   blend: { id: 'blend', name: 'Blend', icon: 'blend' },
   symmetry: { id: 'symmetry', name: 'Symmetry', icon: 'symmetry' },
+  intertwine: { id: 'intertwine', name: 'Intertwine', icon: 'intertwine' },
   pathEraser: { id: 'pathEraser', name: 'Path Eraser', icon: 'pathEraser' },
   zoom: { id: 'zoom', name: 'Zoom', icon: 'zoomT' },
   artboard: { id: 'artboard', name: 'Artboard', icon: 'artboard' },
@@ -82,8 +83,8 @@ const HOLD_MS = 250;
  * The user's buttons (`toolLayout`), unknown ids dropped. Tools that are neither on the panel nor taken off it
  * (`toolHidden`) — e.g. new in this version — get their own button at the end.
  */
-/** Tools that no longer get a button (their work moved elsewhere): the Mesh tool's is in the Gradient tool. */
-export const RETIRED_TOOLS = new Set<ToolId>(['mesh']);
+/** Tools that get no button of their own: the Mesh tool's work is in the Gradient tool; Intertwine is entered from Object › Intertwine (Make, Edit). */
+export const RETIRED_TOOLS = new Set<ToolId>(['mesh', 'intertwine']);
 export function toolGroups(): ToolId[][] {
   const known = new Set((Object.keys(TOOL_META) as ToolId[]).filter((id) => !RETIRED_TOOLS.has(id)));
   const hidden = new Set((PREFS.toolHidden ?? []).filter((id) => known.has(id as ToolId)));
