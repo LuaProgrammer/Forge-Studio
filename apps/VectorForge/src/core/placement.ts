@@ -1,14 +1,22 @@
 // Taking objects out of a document and putting them into one (the clipboard, the Library panel): every node of the
 // picked objects as JSON, where each picked object sits in the world, and the pictures they use.
 import type { Store } from './model/store';
-import type { VNode } from './model/types';
+import type { CustomCorner, VNode } from './model/types';
+import type { CustomMarker } from './geometry/markers';
+import { registerCorner } from './geometry/corners';
+import { registerMarker } from './geometry/markers';
 import { invert, matrixToTransform, multiply, type Mat } from './math/matrix';
 import { uid } from './model/factory';
 import { isContainer } from './model/types';
 import { selectionBounds } from './geometry/compute';
 import { byPaintOrder, topLevelSelection, translateWorld } from './commands';
 
-export interface NodeBundle { nodes: VNode[]; roots: { id: string; world: number[] }[]; assets: Record<string, string> }
+export interface NodeBundle {
+  nodes: VNode[]; roots: { id: string; world: number[] }[]; assets: Record<string, string>;
+  /** The custom corner profiles and markers of the document they came from, so they look the same in another one. */
+  customCorners?: Record<string, CustomCorner>;
+  customMarkers?: Record<string, CustomMarker>;
+}
 
 /** A copy of objects (with everything inside them and the pictures they use). */
 export function captureNodes(s: Store, ids = topLevelSelection(s)): NodeBundle {
@@ -21,12 +29,15 @@ export function captureNodes(s: Store, ids = topLevelSelection(s)): NodeBundle {
     if (n.type === 'image' && s.doc.assets[n.asset]) assets[n.asset] = s.doc.assets[n.asset];
     for (const p of [n.style.fill, n.style.stroke]) if (p.type === 'image' && s.doc.assets[p.asset]) assets[p.asset] = s.doc.assets[p.asset];
   }
-  return { nodes, roots: roots.map((id) => ({ id, world: [...s.worldMatrix(id)] })), assets };
+  return { nodes, roots: roots.map((id) => ({ id, world: [...s.worldMatrix(id)] })), assets, ...docExtras(s) };
 }
 
 /** Put a copy of a bundle into the document (new ids, the insertion layer). With `center`, centered there. */
 export function placeNodes(s: Store, b: NodeBundle, center?: { x: number; y: number }): string[] {
   Object.assign(s.doc.assets, b.assets);
+  // Custom corners and markers the objects may use: added to this document (its own of the same id win).
+  for (const [id, c] of Object.entries(b.customCorners ?? {})) if (!s.doc.customCorners?.[id]) { s.doc.customCorners = { ...(s.doc.customCorners ?? {}), [id]: c }; registerCorner(id, c); }
+  for (const [id, m] of Object.entries(b.customMarkers ?? {})) if (!s.doc.customMarkers?.[id]) { s.doc.customMarkers = { ...(s.doc.customMarkers ?? {}), [id]: m }; registerMarker(id, m); }
   const map = new Map(b.nodes.map((n) => [n.id, uid()]));
   const parent = s.insertionParent();
   const pinv = invert(s.worldMatrix(parent));
@@ -53,4 +64,48 @@ export function placeNodes(s: Store, b: NodeBundle, center?: { x: number; y: num
     if (bb) for (const id of created) translateWorld(s, id, Math.round(center.x - (bb.x + bb.w / 2)), Math.round(center.y - (bb.y + bb.h / 2)));
   }
   return created;
+}
+
+/** The document's custom corners and markers, for a bundle. */
+export function docExtras(s: Store): Pick<NodeBundle, 'customCorners' | 'customMarkers'> {
+  const out: Pick<NodeBundle, 'customCorners' | 'customMarkers'> = {};
+  if (s.doc.customCorners && Object.keys(s.doc.customCorners).length) out.customCorners = JSON.parse(JSON.stringify(s.doc.customCorners));
+  if (s.doc.customMarkers && Object.keys(s.doc.customMarkers).length) out.customMarkers = JSON.parse(JSON.stringify(s.doc.customMarkers));
+  return out;
+}
+
+// The clipboard between windows and documents: copied SVG carries the objects themselves (every property, live
+// corners, path effects, stroke settings) in a metadata element, so pasting into VectorForge anywhere gives the same
+// objects back, while other apps just see the SVG.
+const CLIP_TAG = 'vectorforge-clip';
+const CLIP_RE = new RegExp(`<${CLIP_TAG}[^>]*>([A-Za-z0-9+/=\\s]+)</${CLIP_TAG}>`);
+
+function toBase64(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+function fromBase64(b64: string): string {
+  const bin = atob(b64.replace(/\s+/g, ''));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+
+/** The SVG with the bundle tucked inside it (as metadata, ignored by other apps). */
+export function embedBundle(svg: string, b: NodeBundle): string {
+  const meta = `<metadata><${CLIP_TAG} xmlns="https://vectorforge.app/clip" version="1">${toBase64(JSON.stringify(b))}</${CLIP_TAG}></metadata>`;
+  const end = svg.lastIndexOf('</svg>');
+  return end >= 0 ? svg.slice(0, end) + meta + svg.slice(end) : svg + meta;
+}
+
+/** The bundle a copied SVG carries, if it came from VectorForge. */
+export function extractBundle(text: string): NodeBundle | null {
+  const m = CLIP_RE.exec(text);
+  if (!m) return null;
+  try {
+    const b = JSON.parse(fromBase64(m[1])) as NodeBundle;
+    return Array.isArray(b?.nodes) && Array.isArray(b?.roots) ? { ...b, assets: b.assets ?? {} } : null;
+  } catch { return null; }
 }

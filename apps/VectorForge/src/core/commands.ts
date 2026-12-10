@@ -254,7 +254,7 @@ export function booleanBlocked(store: Store, ids: string[]): string | null {
 }
 
 /** Replace a node with a path holding the given geometry (keeps id, transform, style, place). */
-function replaceWithPath(store: Store, id: string, d: PathData, evenodd = false, style?: Style) {
+function replaceWithPath(store: Store, id: string, d: PathData, evenodd = false, style?: Style, keepEffects = false) {
   const n = store.get(id)!;
   const st = style ? JSON.parse(JSON.stringify(style)) as Style : n.style;
   for (const c of [...store.childrenOf(id)]) store.remove(c);
@@ -263,6 +263,13 @@ function replaceWithPath(store: Store, id: string, d: PathData, evenodd = false,
     parent: n.parent, visible: n.visible, locked: n.locked, transform: { ...n.transform },
     style: { ...st, fillRule: evenodd ? 'evenodd' : st.fillRule }, rev: n.rev, d, slice: n.slice, exportScales: n.exportScales,
   };
+  // What the object carries besides its shape stays with it: its data, color tag, weave and where it came from, and
+  // (when the shape alone becomes a path, e.g. a turned rectangle resized into a parallelogram) its path effects.
+  if (n.data) path.data = n.data;
+  if (n.tag) path.tag = n.tag;
+  if (n.weave) path.weave = n.weave;
+  if (n.generated) path.generated = n.generated;
+  if (keepEffects && n.effects?.length) path.effects = n.effects;
   store.doc.nodes[id] = path;
   store.changed(id);
   store.emit('structure');
@@ -277,9 +284,25 @@ export function ringsToFittedPath(rings: { x: number; y: number }[][], src?: Cur
   return rings.filter((r) => r.length >= 3).map((r) => (src && rebuildRing(r, src)) || fitRing(engine().simplify(r, 0.04), true, 0.35));
 }
 
-export function bakeNode(store: Store, id: string): boolean {
+/**
+ * Turn an object into a plain path. With `shapeOnly`, only the shape becomes a path (a rectangle's or star's corners
+ * become live corners on it) and its path effects stay live: used when a resize or skew makes a shape something its
+ * own type can't hold, so nothing about its look is lost.
+ */
+export function bakeNode(store: Store, id: string, shapeOnly = false): boolean {
   const n = store.get(id);
   if (!n) return false;
+  if (shapeOnly) {
+    if (n.type === 'path') return false;
+    if (n.type === 'rect' || n.type === 'star' || n.type === 'ellipse') {
+      const fx = n.effects;
+      n.effects = undefined;
+      try { if (!bakeNode(store, id)) return false; } finally { if (store.get(id) === n) n.effects = fx; }
+      const p = store.get(id)!;
+      if (fx?.length) p.effects = fx;
+      return true;
+    }
+  }
   // A metaball group: one path, painted like its bottom shape, its shapes' own curves kept where the outline
   // runs along them.
   const mb = metaballOf(n);

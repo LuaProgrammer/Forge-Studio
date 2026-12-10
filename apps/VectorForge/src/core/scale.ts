@@ -42,7 +42,7 @@ export function foldScale(store: Store, id: string) {
   // Path effects have sizes of their own: while the scale is even (nothing is stretched), it stays outside them.
   if (hasEffects(n) && !uneven) return;
   if (n.type === 'rect' || n.type === 'ellipse' || n.type === 'image' || liveShape(n)) { normalizeScale(store, id); return; }
-  if (n.type === 'star' && uneven) { if (bakeNode(store, id)) foldScale(store, id); return; }
+  if (n.type === 'star' && uneven) { if (bakeNode(store, id, true)) foldScale(store, id); return; }
   if (n.type !== 'path' && n.type !== 'offset' && n.type !== 'star') return;
   const transform = {
     x: t.x + t.pivotX - ax * t.pivotX, y: t.y + t.pivotY - ay * t.pivotY, rotation: t.rotation,
@@ -86,7 +86,9 @@ function place(store: Store, id: string, W: Mat) {
   }
   const bakeable = n.type === 'path' || n.type === 'rect' || n.type === 'ellipse' || n.type === 'star' || n.type === 'offset';
   if (skew && bakeable) {
-    if (n.type !== 'path' || hasEffects(n)) bakeNode(store, id);
+    // The shape becomes a path (a rectangle's rounded corners carry over as live corners) and keeps its path
+    // effects and everything else; only an object with no path form of its own is flattened.
+    if (n.type !== 'path') bakeNode(store, id, true);
     const p = store.get<PathNode>(id)!;
     if (p.type === 'path') {
       keepGradientFit(store, id, () => store.update<PathNode>(id, { d: mapPath(p.d, local), transform: { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1, pivotX: 0, pivotY: 0 } }, true));

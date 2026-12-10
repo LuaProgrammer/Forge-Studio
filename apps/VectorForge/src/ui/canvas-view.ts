@@ -447,7 +447,13 @@ export class CanvasView {
     for (const dd of ed.overlay.distances) {
       const p1 = vp.toScreen({ x: dd.x1, y: dd.y1 }), p2 = vp.toScreen({ x: dd.x2, y: dd.y2 });
       ctx.strokeStyle = COLORS.snap; ctx.lineWidth = k;
-      ctx.beginPath(); ctx.moveTo(p1.x * k, p1.y * k); ctx.lineTo(p2.x * k, p2.y * k); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(p1.x * k, p1.y * k); ctx.lineTo(p2.x * k, p2.y * k);
+      if (dd.equal) {
+        // Equal-spacing snap: end ticks on each matched gap, so the equal gaps read as one set (Inkscape).
+        const dx = p2.x - p1.x, dy = p2.y - p1.y, L = Math.hypot(dx, dy) || 1, nx = (-dy / L) * 5, ny = (dx / L) * 5;
+        for (const q of [p1, p2]) { ctx.moveTo((q.x - nx) * k, (q.y - ny) * k); ctx.lineTo((q.x + nx) * k, (q.y + ny) * k); }
+      }
+      ctx.stroke();
       label(ctx, fmt(dd.value), { x: ((p1.x + p2.x) / 2) * k, y: ((p1.y + p2.y) / 2) * k }, k);
     }
     const tp = ed.overlay.touch;

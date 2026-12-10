@@ -60,8 +60,12 @@ export function transformPath(d: PathData, m: Mat): PathData {
   }));
 }
 
+/** Moved by (dx, dy). Live corners (`r`, `cs`) are kept: a move doesn't change their size. */
 export function translatePath(d: PathData, dx: number, dy: number): PathData {
-  return transformPath(d, [1, 0, 0, 1, dx, dy]);
+  return d.map((sp) => ({
+    closed: sp.closed,
+    nodes: sp.nodes.map((n) => ({ ...n, x: n.x + dx, y: n.y + dy, ix: n.ix + dx, iy: n.iy + dy, ox: n.ox + dx, oy: n.oy + dy })),
+  }));
 }
 
 /** Anything with moveTo/lineTo/bezierCurveTo/closePath (Path2D or CanvasRenderingContext2D). */

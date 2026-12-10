@@ -79,7 +79,7 @@ export function setLiveStore(fn: () => Store | null) { liveStore = fn; }
 export const lastCopied = () => copied;
 
 /** True when a paste carries the objects last copied in the app (not some text from elsewhere). */
-export function isObjectPaste(text: string) { return copied.length > 0 && (!text || text === copiedText); }
+export function isObjectPaste(text: string) { return copied.length > 0 && (!text || text === copiedText || text.replace(/\r/g, '') === copiedText.replace(/\r/g, '')); }
 
 /** How an object name is written in an expression: bare when it's a plain word, else in [brackets]. */
 export const refName = (name: string) => (/^[A-Za-z_][\w]*$/.test(name) ? name : `[${name.replace(/]/g, '')}]`);

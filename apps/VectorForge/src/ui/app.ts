@@ -107,7 +107,7 @@ import { NumberBox, installNumberInputs } from './components/numbox';
 import { openColorPopup } from './components/colorpopup';
 import { colorHost } from './components/painthost';
 import { noteCopied, setLiveStore } from './components/props';
-import { placeNodes } from '../core/placement';
+import { docExtras, embedBundle, extractBundle, placeNodes, type NodeBundle } from '../core/placement';
 import { goTo } from './goto';
 import { LibraryPanel, overLibrary } from './panels/library';
 import { hoverObjectZone, objectZoneAt } from './objdrop';
@@ -132,8 +132,8 @@ import { ICONS, type IconName } from './icons';
 import { applyTheme } from './theme';
 import { defaultFillStroke, swapFillStroke } from './widgets';
 
-interface ClipboardData {
-  nodes: VNode[]; roots: { id: string; world: number[] }[]; assets: Record<string, string>; svg: string;
+interface ClipboardData extends NodeBundle {
+  svg: string;
   /** Paste Style: the first copied object's whole appearance, its path effects and (text) its font. */
   style?: Style; effects?: PathEffect[]; font?: Pick<TextNode, 'fontFamily' | 'fontWeight' | 'fontStyle' | 'fontSize' | 'lineHeight' | 'letterSpacing'>;
 }
@@ -1222,6 +1222,10 @@ export class App {
       if (files.length) { for (const f of files) await this.openFile(f, true); return; }
       const text = dt?.getData('image/svg+xml') || dt?.getData('text/plain') || '';
       if (this.clipboard && text === this.clipboard.svg) { this.pasteInternal(false); return; }
+      // Copied in VectorForge (this window or another, this document or another): the objects themselves, not
+      // the SVG, so live corners, path effects, strokes and everything else come across unchanged.
+      const bundle = extractBundle(text);
+      if (bundle) { this.clipboard = this.clipFrom(bundle, text); this.pasteInternal(false); return; }
       if (/<svg[\s>]/i.test(text)) { await this.importSVGText(text, 'Pasted SVG'); return; }
       if (this.clipboard) this.pasteInternal(false);
     });
@@ -1239,19 +1243,26 @@ export class App {
       // Image fills (main and extra fills and strokes) keep their picture in the document's assets too.
       this.styleAssets(n.style, assets);
     }
-    const svg = this.svgCache?.(ids) ?? `<!-- vectorforge:${uid('clip')} -->`;
-    const first = ids[0] ? s.get(ids[0]) : undefined, clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
-    this.clipboard = {
-      nodes, roots: ids.map((id) => ({ id, world: s.worldMatrix(id) })), assets, svg,
+    const bundle: NodeBundle = { nodes, roots: ids.map((id) => ({ id, world: [...s.worldMatrix(id)] })), assets, ...docExtras(s) };
+    // The objects ride along inside the SVG, so a paste in another window or document gets them back exactly.
+    const svg = embedBundle(this.svgCache?.(ids) ?? `<svg xmlns="http://www.w3.org/2000/svg"><!-- vectorforge:${uid('clip')} --></svg>`, bundle);
+    this.clipboard = this.clipFrom(bundle, svg);
+    // Number boxes: Ctrl+V pastes the copied object's matching property (Rotation gets `Rect.rotation`).
+    noteCopied(s, ids, svg);
+    toast(`Copied ${ids.length} object${ids.length > 1 ? 's' : ''}`);
+    return svg;
+  }
+
+  /** Clipboard contents from copied objects: the objects, and the first one's look for Paste Style. */
+  private clipFrom(b: NodeBundle, svg: string): ClipboardData {
+    const firstId = b.roots[0]?.id, first = b.nodes.find((n) => n.id === firstId), clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
+    return {
+      ...b, svg,
       style: first ? clone(first.style) : undefined,
       // Warps are made from the source's own points: they mean nothing on another shape.
       effects: first?.effects?.filter((e) => !WARP_EFFECTS.has(e.kind)).map(clone),
       font: first?.type === 'text' ? { fontFamily: first.fontFamily, fontWeight: first.fontWeight, fontStyle: first.fontStyle, fontSize: first.fontSize, lineHeight: first.lineHeight, letterSpacing: first.letterSpacing } : undefined,
     };
-    // Number boxes: Ctrl+V pastes the copied object's matching property (Rotation gets `Rect.rotation`).
-    noteCopied(s, ids, svg);
-    toast(`Copied ${ids.length} object${ids.length > 1 ? 's' : ''}`);
-    return svg;
   }
 
   /** Paste: at the pointer (Inkscape) or in place. */

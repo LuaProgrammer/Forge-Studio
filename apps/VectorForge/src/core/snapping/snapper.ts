@@ -95,7 +95,8 @@ export interface DragSnapOpts {
   handle?: boolean;
 }
 export interface SnapLine { axis: 'x' | 'y'; pos: number; from: number; to: number }
-export interface SnapDistance { x1: number; y1: number; x2: number; y2: number; value: number }
+/** A gap measurement; `equal`: one of the gaps an equal-spacing snap matched (drawn highlighted). */
+export interface SnapDistance { x1: number; y1: number; x2: number; y2: number; value: number; equal?: boolean }
 export interface SnapResult { dx: number; dy: number; lines: SnapLine[]; distances: SnapDistance[]; hint?: SnapHint | null }
 
 interface Target { id: string; r: Rect }
@@ -519,6 +520,75 @@ export class Snapper {
     return want - a > 0 && Math.abs(want - cur) <= thr ? want - cur : null;
   }
 
+  /**
+   * Inkscape's distribution snapping: the moving box lands so that its gap to the neighbor on one side equals a gap
+   * already there between objects in the same row (or column), e.g. the gap between the last two objects when a third
+   * is lined up after them. Also centering between two neighbors. Returns the move along `axis` and the gaps that
+   * match (drawn with their measurements), or null.
+   */
+  equalSpacing(r: Rect, axis: 'x' | 'y', thr: number): { delta: number; dists: SnapDistance[] } | null {
+    if (!this.settings.spacing) return null;
+    const X = axis === 'x';
+    const s0 = (b: Rect) => (X ? b.x : b.y), s1 = (b: Rect) => (X ? b.x + b.w : b.y + b.h);
+    const o0 = (b: Rect) => (X ? b.y : b.x), o1 = (b: Rect) => (X ? b.y + b.h : b.x + b.w);
+    // The row: objects that share some of the moving box's span on the other axis.
+    const row = this.targets.filter((t) => !t.id.startsWith('__artboard') && o0(t.r) < o1(r) && o0(r) < o1(t.r)).map((t) => t.r);
+    if (!row.length) return null;
+    const rs = s0(r), re = s1(r), len = re - rs;
+    // The nearest neighbor on each side (where the box could sit right after / before it).
+    let lo: Rect | null = null, hi: Rect | null = null;
+    for (const b of row) {
+      if (s1(b) <= rs + thr && s0(b) < rs && (!lo || s1(b) > s1(lo))) lo = b;
+      if (s0(b) >= re - thr && s1(b) > re && (!hi || s0(b) < s0(hi))) hi = b;
+    }
+    if (!lo && !hi) return null;
+    // A chain outward from a neighbor: each next object across a clear gap; its gaps are the ones to match.
+    const chain = (start: Rect, dir: 1 | -1, max = 12) => {
+      const out: [Rect, Rect][] = [];
+      let cur = start;
+      for (let i = 0; i < max; i++) {
+        let next: Rect | null = null;
+        for (const b of row) {
+          if (b === cur) continue;
+          if (dir < 0 ? s1(b) <= s0(cur) + 1e-9 && (!next || s1(b) > s1(next)) : s0(b) >= s1(cur) - 1e-9 && (!next || s0(b) < s0(next))) next = b;
+        }
+        if (!next) break;
+        out.push(dir < 0 ? [next, cur] : [cur, next]);
+        cur = next;
+      }
+      return out;
+    };
+    const pairs: [Rect, Rect][] = [...(lo ? chain(lo, -1) : []), ...(hi ? chain(hi, 1) : [])];
+    const gapOf = (p: [Rect, Rect]) => s0(p[1]) - s1(p[0]);
+    const cands: { want: number; gap: number }[] = [];
+    for (const p of pairs) {
+      const g = gapOf(p);
+      if (g <= 0.01) continue;
+      if (lo) cands.push({ want: s1(lo) + g, gap: g });
+      if (hi) cands.push({ want: s0(hi) - g - len, gap: g });
+    }
+    // Centered between the two neighbors: both gaps equal.
+    if (lo && hi) { const want = (s1(lo) + s0(hi) - len) / 2; if (want > s1(lo)) cands.push({ want, gap: want - s1(lo) }); }
+    let best: { want: number; gap: number } | null = null;
+    for (const c of cands) if (Math.abs(c.want - rs) <= thr && (!best || Math.abs(c.want - rs) < Math.abs(best.want - rs) - 1e-9)) best = c;
+    if (!best) return null;
+    const placed = X ? { ...r, x: best.want } : { ...r, y: best.want };
+    // Every gap of that size along the row (the moving box's own included), each with its measurement.
+    const all: [Rect, Rect][] = [...pairs];
+    if (lo) all.push([lo, placed]);
+    if (hi) all.push([placed, hi]);
+    const tol = Math.max(1e-3, best.gap * 1e-4);
+    const dists: SnapDistance[] = [];
+    for (const [a, b] of all) {
+      const g = s0(b) - s1(a);
+      if (Math.abs(g - best.gap) > tol) continue;
+      const m = (Math.max(o0(a), o0(b)) + Math.min(o1(a), o1(b))) / 2;
+      const mid = Number.isFinite(m) && Math.min(o1(a), o1(b)) > Math.max(o0(a), o0(b)) ? m : (o0(placed) + o1(placed)) / 2;
+      dists.push(X ? { x1: s1(a), y1: mid, x2: s0(b), y2: mid, value: g, equal: true } : { x1: mid, y1: s1(a), x2: mid, y2: s0(b), value: g, equal: true });
+    }
+    return dists.length >= 2 ? { delta: best.want - rs, dists } : null;
+  }
+
   snapRect(r: Rect, zoom: number, bypass = false): SnapResult {
     const res = this.snapRectInner(r, zoom, bypass);
     this.hint = res.hint ?? null;
@@ -548,16 +618,35 @@ export class Snapper {
       for (const q of refs) { const g = this.gridPoint(q), d = Math.hypot(g.x - q.x, g.y - q.y); if (d <= Math.max(thr, this.grid.spacing / 2) && (!bestG || d < bestG.d)) bestG = { dx: g.x - q.x, dy: g.y - q.y, d }; }
       if (bestG) { res.dx = bestG.dx; res.dy = bestG.dy; if (this.settings.spacing) res.distances = this.distances({ x: r.x + res.dx, y: r.y + res.dy, w: r.w, h: r.h }); return res; }
     }
-    const bx = this.best([r.x, r.x + r.w / 2, r.x + r.w], 'x', thr);
-    const by = this.best([r.y, r.y + r.h / 2, r.y + r.h], 'y', thr);
-    const ex = bx ? null : this.between(r, 'x', thr), ey = by ? null : this.between(r, 'y', thr);
-    res.dx = bx ? bx.delta : ex ?? this.fallback(r.x) - r.x;
-    res.dy = by ? by.delta : ey ?? this.fallback(r.y) - r.y;
+    let bx = this.best([r.x, r.x + r.w / 2, r.x + r.w], 'x', thr);
+    let by = this.best([r.y, r.y + r.h / 2, r.y + r.h], 'y', thr);
+    // Equal spacing along each axis, in the row the box sits in once the other axis has snapped (an alignment wins
+    // when it is the nearer of the two).
+    const ry = by ? { ...r, y: r.y + by.delta } : r;
+    let qx = this.equalSpacing(ry, 'x', thr);
+    if (qx && bx && Math.abs(bx.delta) <= Math.abs(qx.delta)) qx = null;
+    if (qx) bx = null;
+    const rx = bx ? { ...r, x: r.x + bx.delta } : qx ? { ...r, x: r.x + qx.delta } : r;
+    let qy = this.equalSpacing(rx, 'y', thr);
+    if (qy && by && Math.abs(by.delta) <= Math.abs(qy.delta)) qy = null;
+    if (qy) by = null;
+    const ex = bx || qx ? null : this.between(r, 'x', thr), ey = by || qy ? null : this.between(r, 'y', thr);
+    res.dx = bx ? bx.delta : qx ? qx.delta : ex ?? this.fallback(r.x) - r.x;
+    res.dy = by ? by.delta : qy ? qy.delta : ey ?? this.fallback(r.y) - r.y;
     const fr = { x: r.x + res.dx, y: r.y + res.dy, w: r.w, h: r.h };
     if (bx) res.lines.push(...this.linesAt('x', bx.v, fr));
     if (by) res.lines.push(...this.linesAt('y', by.v, fr));
     if (bx || by) res.hint = this.alignHint(bx, by, { x: bx ? bx.v : fr.x, y: by ? by.v : fr.y });
-    if (this.settings.spacing) res.distances = this.distances(fr);
+    if (qx || qy) {
+      const g = (qx ?? qy)!.dists[0].value, what = qx && qy ? 'Equal spacing across and down' : 'Equal spacing';
+      res.hint = { p: { x: fr.x + fr.w / 2, y: fr.y + fr.h / 2 }, text: res.hint ? `${res.hint.text} · ${what.toLowerCase()} ${fmtGap(g)}` : `${what} ${fmtGap(g)}` };
+    }
+    if (this.settings.spacing) {
+      const eq = [...(qx?.dists ?? []), ...(qy?.dists ?? [])];
+      const same = (a: SnapDistance, b: SnapDistance) => (a.y1 === a.y2) === (b.y1 === b.y2) && (a.y1 === a.y2 ? Math.abs(a.x1 - b.x1) < 1e-6 && Math.abs(a.x2 - b.x2) < 1e-6 : Math.abs(a.y1 - b.y1) < 1e-6 && Math.abs(a.y2 - b.y2) < 1e-6);
+      const near = this.distances(fr).filter((d) => !eq.some((e) => same(e, d)));
+      res.distances = [...eq, ...near];
+    }
     return res;
   }
 
@@ -781,6 +870,8 @@ export class Snapper {
     return out.filter((d) => d.value > 0.01 && d.value < 2000);
   }
 }
+
+const fmtGap = (v: number) => `${Math.round(v * 100) / 100}`;
 
 /** The part of the infinite line through a and b inside box r (null when it misses the box). */
 function clipLine(a: Vec, b: Vec, r: Rect): [Vec, Vec] | null {
