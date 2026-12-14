@@ -1,6 +1,7 @@
 // A Levels editor like Substance's / Photoshop's: the input's histogram drawn as filled waves, a black-to-white input bar
 // with black point, midtone (gamma) and white point handles, and an output bar with its two handles. Every value can
 // also be typed in. Drag the handles; double-click one to put it back.
+import { accentColor } from './theme';
 import { h } from '../util';
 
 export interface LevelsVals { inMin: number; gamma: number; inMax: number; outMin: number; outMax: number }
@@ -33,7 +34,7 @@ export function levelsEditor(o: LevelsOpts): HTMLElement {
   const yIn = H_HIST + 4, yOut = yIn + BAR + TRI + GAP;
   function tri(g: CanvasRenderingContext2D, x: number, y: number, fill: string, hot: boolean) {
     g.beginPath(); g.moveTo(x, y); g.lineTo(x - 6, y + TRI); g.lineTo(x + 6, y + TRI); g.closePath();
-    g.fillStyle = fill; g.fill(); g.lineWidth = hot ? 2 : 1; g.strokeStyle = hot ? '#4b95ee' : '#9a9a9a'; g.stroke();
+    g.fillStyle = fill; g.fill(); g.lineWidth = hot ? 2 : 1; g.strokeStyle = hot ? accentColor() : '#9a9a9a'; g.stroke();
   }
   let hot: string | null = null;
   function draw() {

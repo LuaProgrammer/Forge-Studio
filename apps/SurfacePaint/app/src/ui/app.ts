@@ -55,7 +55,7 @@ import { mountBake } from '../baking/bakemode';
 import { initDock, togglePanel, showPanel, closePanel, panelList, WORKSPACES, applyWorkspace, saveWorkspace, deleteWorkspace, savedWorkspaces, currentWorkspace } from './dock';
 import { mountShelf, findAsset } from '../library/shelf';
 import { startScreen, startScreenWindow } from './startscreen';
-import { THEMES, themeSwatch } from './theme';
+import { allThemes, themeSwatch } from './theme';
 import { confirmDiscard, newProjectDialog, openProjectDialog, exportDialog, shortcutsDialog, robloxHelp, libraryHelp, aboutDialog, addHighPolyDialog, preferencesDialog } from './dialogs';
 import { clipboardInfo } from '../layers/multi';
 import { DEC } from '../decals/decals';
@@ -331,7 +331,7 @@ function buildMenubar(bar: HTMLElement) {
     Window: () => [
       ...panelList().map((p) => ({ label: p.title, checked: p.open, key: p.inBar ? 'side bar' : '', run: () => (p.open ? closePanel(p.id) : showPanel(p.id)) })),
       { sep: true },
-      { label: 'Theme', sub: () => THEMES.map((t) => ({ label: t.name, checked: (PREFS.theme || 'default') === t.id, swatch: themeSwatch(t).panel, run: () => setPrefs({ theme: t.id }) })) },
+      { label: 'Theme', sub: () => allThemes().map((t) => ({ label: t.name, checked: (PREFS.theme || 'default') === t.id, swatch: themeSwatch(t).panel, run: () => setPrefs({ theme: t.id }) })) },
       { label: 'Workspace', sub: () => [
         ...Object.keys(WORKSPACES).map((n) => ({ label: n, checked: currentWorkspace() === n, run: () => applyWorkspace(n) })),
         ...(Object.keys(savedWorkspaces()).length ? [{ sep: true } as MenuItem, ...Object.keys(savedWorkspaces()).map((n) => ({ label: n, checked: currentWorkspace() === n, run: () => applyWorkspace(n) }))] : []),

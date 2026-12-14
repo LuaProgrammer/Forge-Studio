@@ -484,7 +484,7 @@ function toolSection() {
     const howTo = () => h('div', {},
       tips(['<b>Click</b> the model to place points: a dashed preview shows the next stretch of curve.',
         '<b>Enter</b> finishes the path. It stays live; <b>click its line</b> to edit it again and carry on from its last point.',
-        'Hover the <b>first point</b> (it turns orange) and click to close the loop.',
+        'Hold <b>Ctrl</b> over the <b>first point</b> (it turns orange) and click to close the loop; a plain click there only moves it.',
         'Click <b>on the line</b> to add a point; drag points to reshape.',
         'Down to two points, a closed path opens again and you can keep drawing.',
         'Change the brush, alpha or material while a path is selected to restyle it.',

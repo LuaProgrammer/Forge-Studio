@@ -2528,3 +2528,14 @@ body:has(.modal-back) .pk-pop, body:has(.modal-back) .gw, body:has(.modal-back) 
 .cache-txt b { font-weight: 600; }
 .cache-size { white-space: nowrap; margin-left: auto; }
 .cache-btns { display: flex; gap: 8px; }
+
+/* Custom themes (Preferences › Interface): the Custom… tile, a pencil on your own, the editor under the swatches. */
+.theme-sw { position: relative; }
+.theme-sw.add .theme-pv.plus { display: grid; place-items: center; background: transparent; border: 1px dashed #555; color: var(--muted); }
+.theme-sw.add:hover .theme-pv.plus { color: var(--text-hi); border-color: var(--accent); }
+.theme-edit { position: absolute; top: 6px; right: 6px; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 4px; background: rgba(0, 0, 0, .55); color: #fff; opacity: 0; }
+.theme-sw:hover .theme-edit, .theme-sw.on .theme-edit { opacity: 1; }
+.theme-edit:hover { background: var(--accent); }
+.theme-editor:empty { display: none; }
+.theme-editor { display: grid; gap: 4px; padding: 8px; border: 1px solid #3a3a3a; border-radius: 6px; background: rgba(0, 0, 0, .12); }
+.theme-ed-btns { display: flex; justify-content: flex-end; gap: 6px; margin-top: 4px; }

@@ -425,13 +425,22 @@ function pathPick(x: number, y: number) {
   }
   return { anchor: -1, seg: -1, at: null, other: null };
 }
+/** Ctrl (⌘) held under the pointer: on the first point of an open path, a click closes it. */
+let pathCtrl = false, pathAt: { x: number; y: number; alt: boolean } | null = null;
+// Pressing or letting go of Ctrl without moving: the pointer and its hint change at once.
+for (const ev of ['keydown', 'keyup'] as const) window.addEventListener(ev, (e) => {
+  if ((e.key !== 'Control' && e.key !== 'Meta') || S.tool !== 'path' || !pathAt || gesture) return;
+  const on = ev === 'keydown';
+  if (on === pathCtrl) return;
+  pathCtrl = on; setPathHover(pathAt.x, pathAt.y); pathTip(pathAt.x, pathAt.y, pathAt.alt);
+});
 function setPathHover(x: number, y: number) {
   const h = S.tool === 'path' ? pathPick(x, y) : { anchor: -1, seg: -1, at: null, other: null };
   if (h.anchor !== pathHover.anchor || h.seg !== pathHover.seg || h.other !== pathHover.other || (h.at && (!pathHover.at || h.at.distanceToSquared(pathHover.at) > 1e-10))) {
     Object.assign(pathHover, h); rebuildPathVisual();
   }
   const xh = S.tool === 'path' ? xformHit(x, y) : null;
-  const closable = h.anchor === 0 && canClose();
+  const closable = h.anchor === 0 && canClose() && pathCtrl;
   setPreview(S.tool === 'path' && !xh && !arcPlace.on && !xsel.on && h.anchor < 0 && h.seg < 0 && !h.other ? x : null, y);
   canvas.style.cursor = S.tool !== 'path' ? '' : xh ? XF_CURSOR[xh] : arcPlace.on ? 'crosshair' : closable ? PEN_CLOSE : h.anchor >= 0 ? 'grab' : h.seg >= 0 ? (arcOf() ? 'move' : PEN_ADD) : h.other ? 'pointer' : PEN;
 }
@@ -1204,7 +1213,7 @@ export function showTip(text: string | null, x = 0, y = 0) {
 function pathTip(x: number, y: number, alt: boolean) {
   if (S.tool !== 'path' || S.mode === 'bake' || gesture) { showTip(null); return; }
   const pk = pathPick(x, y);
-  if (pk.anchor === 0 && path.anchors.length >= 3 && !S.path.closed && !arcOf() && !alt) showTip('Click to close the path', x, y);
+  if (pk.anchor === 0 && path.anchors.length >= 3 && !S.path.closed && !arcOf() && !alt) showTip(pathCtrl ? 'Click to close the path' : 'Ctrl+click to close the path · Drag to move', x, y);
   else if (pk.anchor >= 0) { const a = path.anchors[pk.anchor]; showTip(alt ? (a.sharp ? 'Alt+click: make it a curve' : 'Alt+click: make it a corner') : 'Drag to move · Alt+click: curve / corner · Ctrl+click: delete', x, y); }
   else if (pk.seg >= 0) showTip('Click to add a point · Shift+drag moves the whole path', x, y);
   else showTip(null);
@@ -1366,8 +1375,9 @@ function onPointerDown(e: PointerEvent) {
       const hit = raycastAt(x, y); if (!hit) { pathBefore = null; return; }
       gesture = { kind: 'movepath', id: e.pointerId }; pathGate.dragging = true; movePrev = hit.local.clone(); canvas.setPointerCapture(e.pointerId); canvas.style.cursor = 'move'; return;
     }
-    // back on the first point of an open path (3 points or more): it closes, and stays selected to edit (like a pen tool)
-    if (pk.anchor === 0 && canClose() && !e.shiftKey && !(e.ctrlKey || e.metaKey)) {
+    // Ctrl+click on the first point of an open path (3 points or more): it closes, and stays selected to edit. A plain
+    // click there only grabs the point, so you can't close a path by accident.
+    if (pk.anchor === 0 && canClose() && !e.shiftKey && (e.ctrlKey || e.metaKey)) {
       const ps = pathEdit.ps;
       S.path.closed = true; if (ps) { pathEdit.fresh = false; schedulePaths(pathEdit.layer); }   // the path takes it with its settings (one undo step)
       bus.emit('path'); commitPathEdit(pathBefore, 'close path'); pathBefore = null;
@@ -1551,7 +1561,7 @@ function onPointerMove(e: PointerEvent) {
   }
   // snapping on: show where a click would land
   if (e.buttons === 0) { if (S.snap.on && (BRUSH_TOOLS.includes(S.tool) || S.tool === 'path' || S.tool === 'decal')) snapScreen(e.clientX, e.clientY); else hideSnapDot(); }
-  if (e.buttons === 0) { updateCursor(e.clientX, e.clientY); moveCursor2D(e.clientX, e.clientY); if (S.tool === 'path') { setPathHover(e.clientX, e.clientY); pathTip(e.clientX, e.clientY, e.altKey); } polyHover(e.clientX, e.clientY); geoHover(e.clientX, e.clientY); hideHover(e.clientX, e.clientY); if (S.tool === 'decal') { if (gizmoHover(e.clientX, e.clientY)) canvas.style.cursor = 'pointer'; else decalMove(e.clientX, e.clientY, e); } }
+  if (e.buttons === 0) { updateCursor(e.clientX, e.clientY); moveCursor2D(e.clientX, e.clientY); if (S.tool === 'path') { pathCtrl = e.ctrlKey || e.metaKey; pathAt = { x: e.clientX, y: e.clientY, alt: e.altKey }; setPathHover(e.clientX, e.clientY); pathTip(e.clientX, e.clientY, e.altKey); } polyHover(e.clientX, e.clientY); geoHover(e.clientX, e.clientY); hideHover(e.clientX, e.clientY); if (S.tool === 'decal') { if (gizmoHover(e.clientX, e.clientY)) canvas.style.cursor = 'pointer'; else decalMove(e.clientX, e.clientY, e); } }
 }
 function onPointerUp(e: PointerEvent) {
   orbiting = false; controls.enabled = true;

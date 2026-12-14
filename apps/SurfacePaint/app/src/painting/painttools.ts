@@ -1,4 +1,5 @@
 // Properties and on-screen parts of the extra painting tools: projection (stencil), clone, smudge and particles.
+import { accentColor } from '../ui/theme';
 import { S, S0 } from '../core/state';
 import { view, requestRender } from '../core/core';
 import { PT } from './stroke';
@@ -201,7 +202,7 @@ export function pressureCurveEditor(): HTMLElement {
     for (let i = 1; i < 4; i++) { const [x] = toPx(i / 4, 0); const [, y] = toPx(0, i / 4); g.beginPath(); g.moveTo(x, 8); g.lineTo(x, H - 8); g.moveTo(8, y); g.lineTo(W - 8, y); g.stroke(); }
     const p = pts(); const [x0, y0] = toPx(0, 0), [x1, y1] = toPx(p[0], p[1]), [x2, y2] = toPx(p[2], p[3]), [x3, y3] = toPx(1, 1);
     g.strokeStyle = '#555'; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.moveTo(x3, y3); g.lineTo(x2, y2); g.stroke(); g.setLineDash([]);
-    g.strokeStyle = '#4b95ee'; g.lineWidth = 2; g.beginPath(); g.moveTo(x0, y0); g.bezierCurveTo(x1, y1, x2, y2, x3, y3); g.stroke();
+    g.strokeStyle = accentColor(); g.lineWidth = 2; g.beginPath(); g.moveTo(x0, y0); g.bezierCurveTo(x1, y1, x2, y2, x3, y3); g.stroke();
     g.fillStyle = '#f2f2f2'; for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 5, 0, Math.PI * 2); g.fill(); }
   };
   let drag = -1;

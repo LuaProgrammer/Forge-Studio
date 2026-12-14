@@ -13,8 +13,8 @@ import { exportRoblox, exportGLB, MAPS, exportBase, exportTarget, saveExportTarg
 import { VAR, forEachVariant } from '../layers/variants';
 import { library, loadLibrary } from '../io/library';
 import { h, esc, fmtAgo, fmtBytes, bus } from '../util';
-import { modal, btn, colorRow, slider, sub, note, tips, selectRow, toggleRow } from './widgets';
-import { THEMES, themeSwatch } from './theme';
+import { modal, btn, colorRow, slider, sub, note, tips, selectRow, toggleRow, textRow } from './widgets';
+import { allThemes, themeSwatch, type Theme } from './theme';
 import { PREFS, PREFS_DEFAULT, setPrefs, resetPrefs } from '../core/prefs';
 import { commands, keysOf, shortcutEditor, resetKeys } from './shortcuts';
 import { icon } from './icons';
@@ -415,13 +415,37 @@ function filterFlat(box: HTMLElement, q: string): boolean {
   return any || !q;
 }
 /** The theme choices as small swatch buttons (window, panel, text and accent colors). */
+/** Preferences › Interface › Theme: the built-in themes, yours (with a pencil to edit), and Custom… to make one. The
+ *  editor below the swatches changes the theme live: tint hue and strength of the grays, lightness, accent, light. */
 function themePicker() {
   const wrap = h('div.theme-pick', { role: 'radiogroup', 'aria-label': 'Theme' });
-  const draw = () => wrap.replaceChildren(...THEMES.map((t) => { const c = themeSwatch(t); const on = (PREFS.theme || 'default') === t.id;
-    return h('button.theme-sw' + (on ? '.on' : ''), { type: 'button', role: 'radio', 'aria-checked': String(on), title: t.name, onclick: () => { setPrefs({ theme: t.id }); draw(); } },
-      h('span.theme-pv', { style: `background:${c.win}` }, h('span', { style: `background:${c.panel}` }, h('i', { style: `background:${c.text}` }), h('i', { style: `background:${c.text};width:50%` }), h('b', { style: `background:${c.accent}` }))), h('span.theme-nm', { text: t.name })); }));
-  draw(); return h('div.row.theme-row', {}, h('label.sl-lab', { text: 'Theme' }), wrap);
+  const edWrap = h('div.theme-editor', {});
+  const draw = () => wrap.replaceChildren(...allThemes().map((t) => { const c = themeSwatch(t); const on = (PREFS.theme || 'default') === t.id;
+    const b = h('button.theme-sw' + (on ? '.on' : ''), { type: 'button', role: 'radio', 'aria-checked': String(on), title: t.name, onclick: () => { setPrefs({ theme: t.id }); draw(); } },
+      h('span.theme-pv', { style: `background:${c.win}` }, h('span', { style: `background:${c.panel}` }, h('i', { style: `background:${c.text}` }), h('i', { style: `background:${c.text};width:50%` }), h('b', { style: `background:${c.accent}` }))), h('span.theme-nm', { text: t.name }));
+    if (t.custom) b.append(h('span.theme-edit', { title: 'Edit this theme', html: icon('rename', 12), onclick: (e: Event) => { e.stopPropagation(); editor(t); } }));
+    return b; }),
+    h('button.theme-sw.add', { type: 'button', title: 'Make your own theme', onclick: () => editor(null) }, h('span.theme-pv.plus', { html: icon('plus', 18) }), h('span.theme-nm', { text: 'Custom…' })));
+  const editor = (t: Theme | null) => {
+    const now = themeOf0();
+    const cur: Theme = t ? { ...t } : { id: 'custom-' + Date.now().toString(36), name: 'My theme', hue: now.hue ?? 210, sat: now.sat ?? 0.12, lift: now.lift ?? 0, accent: now.accent ?? '#2f80e0', light: !!now.light, custom: true };
+    const save = () => { setPrefs({ customThemes: [...(PREFS.customThemes ?? []).filter((x) => x.id !== cur.id), { ...cur, custom: true }], theme: cur.id }); draw(); };
+    edWrap.replaceChildren(
+      sub(t ? 'Edit theme' : 'New theme'),
+      textRow('Name', () => cur.name, (v) => { cur.name = v.trim() || 'Custom'; save(); }),
+      slider({ label: 'Tint hue', min: 0, max: 360, step: 1, def: 210, get: () => cur.hue ?? 0, set: (v) => { cur.hue = Math.round(v); save(); }, fmt: (v) => Math.round(v) + '°', title: 'The color the panels, fields and lines lean towards' }),
+      slider({ label: 'Tint strength', min: 0, max: 0.5, step: 0.01, def: 0.12, get: () => cur.sat ?? 0, set: (v) => { cur.sat = v; save(); }, fmt: (v) => Math.round(v * 200) + ' %', title: 'How much of that color: 0 is plain gray' }),
+      slider({ label: 'Lightness', min: -0.08, max: 0.12, step: 0.005, def: 0, get: () => cur.lift ?? 0, set: (v) => { cur.lift = v; save(); }, fmt: (v) => (v > 0 ? '+' : '') + Math.round(v * 500), title: 'Darker or lighter panels (a light theme turns this around)' }),
+      colorRow('Accent', () => cur.accent ?? '#2f80e0', (v) => { cur.accent = v; save(); }, { def: '#2f80e0', title: 'The theme color: buttons, the active tool, selections, sliders and every blue in the interface take it' }),
+      toggleRow('Light theme', () => !!cur.light, (v) => { cur.light = v; save(); }, 'Dark text on light panels'),
+      h('div.row.theme-ed-btns', {},
+        t ? btn('Delete theme', () => { setPrefs({ customThemes: (PREFS.customThemes ?? []).filter((x) => x.id !== cur.id), theme: 'default' }); edWrap.replaceChildren(); draw(); }, 'small ghost') : null,
+        btn('Done', () => edWrap.replaceChildren(), 'small')));
+    save();
+  };
+  draw(); return h('div.row.theme-row', {}, h('label.sl-lab', { text: 'Theme' }), wrap, edWrap);
 }
+const themeOf0 = () => allThemes().find((t) => t.id === (PREFS.theme || 'default')) ?? allThemes()[0];
 /** Preferences › Cache: copies the app keeps to be quicker. Clearing one never touches projects, settings or shortcuts. */
 function cacheRows(): HTMLElement[] {
   const items: { id: string; name: string; note: string; size: () => string; clear: () => void }[] = [

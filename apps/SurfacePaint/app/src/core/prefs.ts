@@ -15,6 +15,8 @@ export const PREFS = {
   uiBrightness: 0,
   /** Interface theme (ui/theme.ts THEMES): 'default', dark tints, or light ones. */
   theme: 'default' as string,
+  /** Themes you made (Preferences › Interface › Custom…): tint hue and strength, lightness, accent, light or dark. */
+  customThemes: [] as import('../ui/theme').Theme[],
   /** Corner radius of the interface in px (3: as designed, 0: square), menu borders, and UI scale (ui/appearance.ts). */
   uiRadius: 3, menuBorders: false, uiScale: 1,
   /** Height of the tool bar under the menus, in pixels. */
