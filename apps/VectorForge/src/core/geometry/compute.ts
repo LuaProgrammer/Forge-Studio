@@ -8,7 +8,7 @@ import { hasStroke, widestStroke } from '../model/types';
 import { fxReach } from '../paint/paintfx';
 import { engine, type RingSet } from './boolean';
 import { anchor, arcAnchors, ellipseArcPath, ellipsePath, flattenPath, pathBounds, rectPath, transformPath } from './path';
-import { runEffects, type PathEffect } from './effects';
+import { runEffects, SOURCED, type PathEffect } from './effects';
 import { metaballRings } from './metaball';
 import { applyLiveCorners, rectCorner, starPath } from './corners';
 import { fitRing } from './fit';
@@ -33,7 +33,7 @@ const boundsCache = new Map<string, { rev: string | number; r: Rect | null }>();
 export function geomKey(store: Store, id: string): string | number {
   const n = store.get(id);
   if (!n) return -1;
-  const fx = n.effects?.filter((e) => e.on && e.kind === 'pattern' && e.source);
+  const fx = n.effects?.filter((e) => e.on && SOURCED.has(e.kind) && e.source);
   if (fx?.length) return `${baseKey(store, id)}|${fx.map((e) => { const o = store.get(e.source!); return o ? `${geomKey(store, e.source!)}:${o.transform.rotation},${o.transform.scaleX},${o.transform.scaleY}` : 'x'; }).join(';')}`;
   return baseKey(store, id);
 }

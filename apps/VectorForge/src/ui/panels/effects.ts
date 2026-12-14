@@ -2,7 +2,7 @@
 // + adds one; each has an eye, up / down, delete and its settings. Apply bakes them (Object to Path).
 import type { Editor } from '../../core/editor';
 import type { VNode } from '../../core/model/types';
-import { ADDABLE, defaultEffect, EFFECTS, FILL_TO_STROKE, psPoints, STROKE_TO_FILL, withPoints, type Cap, type EffectKind, type Interp, type PathEffect } from '../../core/geometry/effects';
+import { ADDABLE, defaultEffect, EFFECTS, FILL_TO_STROKE, psPoints, STROKE_TO_FILL, withPoints, type Cap, type EffectKind, type EllipseMethod, type Interp, type KochPreset, type MirrorAxis, type PathEffect, type RulerBorder, type RulerSide } from '../../core/geometry/effects';
 import { bakeNode } from '../../core/commands';
 import { localBounds } from '../../core/geometry/compute';
 import type { MetaballQuality, MetaballStyle } from '../../core/geometry/metaball';
@@ -176,6 +176,49 @@ export class EffectsPanel extends Panel {
         this.select<MetaballStyle>('Melt', [['liquid', 'Liquid'], ['round', 'Round']], () => cur(e).melt ?? 'liquid', (v) => upd(e, { melt: v }, true), false)),
         this.row(this.select<MetaballQuality>('Detail', [['draft', 'Draft (fastest)'], ['normal', 'Normal'], ['fine', 'Fine']], () => cur(e).quality ?? 'normal', (v) => upd(e, { quality: v }, true), false)),
         h('p', { class: 'hint' }, isGroup(n) ? 'Shapes closer than the blend melt together. Double-click the group to move its shapes; they stay live.' : 'The parts of this path closer than the blend melt together.'));
+      // A picked object's outline: the stitch for Stitch Sub-Paths, the generator for Von Koch.
+      const sourcePick = (label: string, none: string) => this.select(label, [['', none], ...this.candidates(n).map((c) => [c.id, c.name] as [string, string])], () => cur(e).source ?? '', (v) => upd(e, { source: v || undefined }, true));
+      const needs = (k: number, what: string) => h('p', { class: 'hint' }, `Uses the first ${k} ${what} of the path.`);
+      if (e.kind === 'stitch') rows.push(sourcePick('Stitch', 'Straight line'),
+        this.row(num('Stitches', 'count', { integer: true, min: 2, max: 500, step: 1 }), num('Width', 'scale', { min: 0, step: 0.1, k: 100, suffix: '%' })),
+        this.row(num('Start edge', 'startEdge', { min: 0, max: 100, k: 100, suffix: '%' }), num('Start spacing', 'startSpacing', { min: 0, max: 100, k: 100, suffix: '%' })),
+        this.row(num('End edge', 'endEdge', { min: 0, max: 100, k: 100, suffix: '%' }), num('End spacing', 'endSpacing', { min: 0, max: 100, k: 100, suffix: '%' })),
+        this.row(chk('Width by length', 'relative', 'Scale the stitch\'s width with its length'), num('Seed', 'seed', { integer: true, min: 1, step: 1 })),
+        h('p', { class: 'hint' }, 'Stitches run between the subpaths: select two paths and Combine them (Ctrl+K) first.'));
+      if (e.kind === 'interpolate') rows.push(this.row(num('Steps', 'steps', { integer: true, min: 2, max: 500, step: 1 })),
+        h('p', { class: 'hint' }, 'Blends the first subpath into the second: Combine (Ctrl+K) the two shapes first.'));
+      if (e.kind === 'rotatecopies') rows.push(this.row(num('Copies', 'copies', { integer: true, min: 1, max: 360, step: 1 }), num('Angle', 'rotAngle', { suffix: '°' })),
+        this.row(num('Origin X', 'ox', { suffix: 'px' }), num('Origin Y', 'oy', { suffix: 'px' })),
+        this.row(chk('Mirror copies', 'mirrorCopies', 'Every other copy is a mirror image'), chk('Fuse', 'fuse', 'Melt the copies into one shape')),
+        cur(e).mirrorCopies ? this.row(num('Start angle', 'startAngle', { suffix: '°' })) : null);
+      if (e.kind === 'mirror') rows.push(this.row(this.select<MirrorAxis>('Line', [['vertical', 'Vertical'], ['horizontal', 'Horizontal'], ['free', 'Free angle']], () => cur(e).axis ?? 'vertical', (v) => upd(e, { axis: v }, true), false),
+        cur(e).axis === 'free' ? num('Angle', 'angle', { suffix: '°' }) : num('Offset', 'axisOffset', { suffix: 'px' })),
+        cur(e).axis === 'free' ? this.row(num('Offset', 'axisOffset', { suffix: 'px' })) : null,
+        this.row(chk('Fuse paths', 'fuse', 'Fuse the original and its mirror image into one shape'), cur(e).fuse ? chk('Other side', 'opposite', 'Keep the part on the other side of the line') : chk('Mirror only', 'discard', 'Keep only the mirror image')));
+      if (e.kind === 'knot') rows.push(this.row(num('Gap', 'gap', { min: 0, suffix: 'px' })),
+        this.row(chk('Gaps in both', 'both', 'Both strands get a gap where they cross'), chk('Swap', 'swap', 'Swap which strand passes over')));
+      if (e.kind === 'vonkoch') rows.push(this.row(num('Generations', 'generations', { integer: true, min: 0, max: 8, step: 1 }), chk('Draw all', 'drawAll', 'Draw every generation, not only the last')),
+        sourcePick('Generator', 'Built-in'),
+        cur(e).source ? h('p', { class: 'hint' }, 'Each straight segment of the generator is one copy; its box\'s horizontal midline is the reference.')
+          : this.select<KochPreset>('Shape', [['koch', 'Koch curve'], ['cantor', 'Cantor dust'], ['levy', 'Lévy C curve'], ['sierpinski', 'Sierpinski'], ['tree', 'Tree']], () => cur(e).preset ?? 'koch', (v) => upd(e, { preset: v }, true)));
+      if (e.kind === 'extrude') rows.push(this.row(num('X', 'dx', { suffix: 'px' }), num('Y', 'dy', { suffix: 'px' })));
+      if (e.kind === 'bspline') rows.push(this.row(num('Weight', 'weight', { min: 0, max: 50, k: 100, suffix: '%' })));
+      if (e.kind === 'simplify') rows.push(this.row(num('Threshold', 'threshold', { min: 0, step: 0.5 }), num('Repeat', 'repeats', { integer: true, min: 1, max: 10, step: 1 })));
+      if (e.kind === 'ruler') rows.push(this.row(num('Distance', 'markDistance', { min: 0.5, suffix: 'px' }), num('Major every', 'majorSteps', { integer: true, min: 1, step: 1 })),
+        this.row(num('Major', 'major', { min: 0, suffix: 'px' }), num('Minor', 'minor', { min: 0, suffix: 'px' })),
+        this.row(num('Offset', 'markOffset', { suffix: 'px' }), num('Shift', 'shift', { integer: true, min: 0, step: 1 })),
+        this.row(this.select<RulerSide>('Side', [['right', 'Right'], ['left', 'Left'], ['both', 'Both']], () => cur(e).side ?? 'right', (v) => upd(e, { side: v }, true), false), num('Angle', 'markAngle', { min: -180, max: 180, suffix: '°' })),
+        this.select<RulerBorder>('Border marks', [['none', 'None'], ['start', 'Start'], ['end', 'End'], ['both', 'Both']], () => cur(e).border ?? 'both', (v) => upd(e, { border: v }, true)));
+      if (e.kind === 'grid') rows.push(this.row(num('Size X', 'nx', { integer: true, min: 1, max: 500, step: 1 }), num('Size Y', 'ny', { integer: true, min: 1, max: 500, step: 1 })), needs(3, 'nodes (a corner in the middle)'));
+      if (e.kind === 'handles') rows.push(this.row(chk('Nodes', 'showNodes'), chk('Handles', 'showHandles')), this.row(chk('Path', 'showPath'), num('Size', 'nodeSize', { min: 0.1, suffix: 'px' })));
+      if (e.kind === 'gears') rows.push(this.row(num('Teeth', 'teeth', { integer: true, min: 3, max: 400, step: 1 }), num('Phi', 'phi', { min: 1, max: 60, suffix: '°' })),
+        this.row(num('Min radius', 'minRadius', { min: 0.1, suffix: 'px' })),
+        h('p', { class: 'hint' }, 'Node 2 is the first gear\'s center, node 3 sets its size, and every node after that is the center of the next gear.'));
+      if (e.kind === 'circle3') rows.push(needs(3, 'nodes'));
+      if (e.kind === 'circleradius') rows.push(h('p', { class: 'hint' }, 'The first node is the center; the last one is on the circle.'));
+      if (e.kind === 'ellipse5') rows.push(needs(5, 'nodes'));
+      if (e.kind === 'pts2ellipse') rows.push(this.select<EllipseMethod>('Method', [['auto', 'Auto ellipse'], ['circle', 'Force circle'], ['steiner', 'Steiner ellipse'], ['inellipse', 'Steiner inellipse']], () => cur(e).method ?? 'auto', (v) => upd(e, { method: v }, true)),
+        this.row(chk('Source path', 'keepSource', 'Draw the original path too')));
       if (e.kind === 'envelope') rows.push(this.row(this.btn('Edit mesh', () => this.ed.setTool('envelope'), '', 'Reshape the mesh with the Envelope Warp tool')));
       if (e.kind === 'perspective') rows.push(this.row(this.btn('Edit corners', () => this.ed.setTool('perspective'), '', 'Drag the corners with the Perspective Warp tool')));
       if (e.kind === 'pattern') {
