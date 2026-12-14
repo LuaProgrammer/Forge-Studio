@@ -1130,7 +1130,7 @@ body.sec-dragging, body.sec-dragging * { cursor: grabbing !important; }
 .toolbox[data-cols="1"] .fs-widget.big { --fs-top: 14px; }
 .toolbox[data-cols="1"] .fs-swap { right: 0; top: 0; }
 .toolbox[data-cols="1"] .fs-default { left: 0; top: 1px; bottom: auto; }
-.tx-all { width: var(--tx-btn); height: 16px; flex: none; display: grid; place-items: center; color: var(--muted); border-radius: var(--r); margin-top: 4px; }
+.tx-all { width: 100%; height: 16px; flex: none; display: grid; place-items: center; color: var(--muted); border-radius: var(--r); margin-top: 4px; }
 .tx-all:hover, .tx-all.on { color: var(--text-hi); background: var(--hover); }
 /* All Tools: on the panel = theme color; not on it = 25 % less than white. */
 .tx-drawer { position: fixed; z-index: 92; width: 300px; max-height: 80vh; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line-2); border-radius: calc(var(--r) + 2px); box-shadow: 0 8px 26px var(--shadow); }
@@ -2266,25 +2266,34 @@ body.theme-light .ce-bi { color: #a16207; } body.theme-light .ce-br { color: #37
 .pl-extras .mk-row:not(.mk-adj) { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
 .pl-extras .mk-row:not(.mk-adj) > .mk-btn { width: 100%; justify-content: space-between; min-width: 0; }
 
-/* ───── Fill & Stroke widget (toolbox): stacked, 5 px apart ───── */
+/* ───── Fill & Stroke widget (toolbox) ─────
+   Collapsed (1 column): stacked, 5 px apart. Expanded and Extended: fill and stroke side by side as squares with the
+   swap between them, turned to point at them. The two buttons on top always share the full width, half each. */
 .fsx { display: flex; flex-direction: column; align-items: stretch; gap: 5px; width: 100%; padding: 2px 3px 4px; box-sizing: border-box; }
-.fsx-top { display: flex; justify-content: space-between; gap: 2px; }
-.fsx-tool { width: 18px; height: 18px; padding: 0; display: grid; place-items: center; border-radius: var(--r); color: var(--muted); border: 1px solid transparent; background: none; }
+.fsx-top { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; }
+.fsx-tool { width: 100%; height: 24px; padding: 0; display: grid; place-items: center; border-radius: var(--r); color: var(--muted); border: 1px solid transparent; background: none; }
+.fsx-tool svg { width: 18px; height: 18px; }
 .fsx-tool:hover { background: var(--hover); color: var(--text-hi); }
-/* Keep last used: on is the tool highlight (the accent), with its ring; off is a dim outline. */
+/* Keep last used: on is the tool highlight (the accent), with its ring; off is dim. */
 .fsx-keep.on { color: var(--accent); background: rgba(0, 0, 0, .2); border-color: color-mix(in srgb, var(--accent) 70%, transparent); }
 .fsx-fill, .fsx-stroke { position: relative; display: block; width: 100%; height: 22px; padding: 0; border: 1px solid #9a9a9a; border-radius: 3px; overflow: hidden; background: transparent; cursor: pointer; }
 .fsx-paint { position: absolute; inset: 0; }
 /* The stroke is a frame; its hole is only a picture (pointer-events: none), so the whole swatch takes the click. */
 .fsx-hole { position: absolute; inset: 5px; background: var(--panel); border: 1px solid #9a9a9a; border-radius: 1px; pointer-events: none; }
 .fsx-fill.none .fsx-paint, .fsx-stroke.none .fsx-paint { background: #fff linear-gradient(to top right, transparent 46%, var(--danger) 46%, var(--danger) 54%, transparent 54%) !important; }
-.fsx-stroke.none .fsx-hole { inset: 5px; }
 .fsx-fill.front, .fsx-stroke.front { outline: 2px solid var(--accent); outline-offset: 1px; }
 .fsx-fill:not(.front):hover, .fsx-stroke:not(.front):hover { border-color: var(--text-hi); }
 .fsx-swap { height: 14px; width: 100%; padding: 0; display: grid; place-items: center; color: var(--muted); background: none; border: 0; border-radius: var(--r); }
 .fsx-swap:hover { color: var(--text-hi); background: var(--hover); }
-.toolbox[data-cols="1"] .fsx-tool { width: 15px; height: 15px; }
-.toolbox[data-cols="1"] .fsx-tool svg { width: 12px; height: 12px; }
+.toolbox[data-cols="1"] .fsx-tool { height: 20px; }
+.toolbox[data-cols="1"] .fsx-tool svg { width: 16px; height: 16px; }
+/* Side by side: [fill] [⇄] [stroke], the swap filling the gap between two squares. */
+.toolbox:not([data-cols="1"]) .fsx { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; column-gap: 5px; row-gap: 6px; }
+.toolbox:not([data-cols="1"]) .fsx-top { grid-column: 1 / -1; }
+.toolbox:not([data-cols="1"]) .fsx-fill, .toolbox:not([data-cols="1"]) .fsx-stroke { height: auto; aspect-ratio: 1 / 1; }
+.toolbox:not([data-cols="1"]) .fsx-stroke .fsx-hole { inset: 22%; }
+.toolbox:not([data-cols="1"]) .fsx-swap { width: 14px; height: 100%; min-height: 22px; }
+.toolbox:not([data-cols="1"]) .fsx-swap svg { transform: rotate(90deg); }
 
 /* ───── Frame constraints (Figma's diagram) and their Roblox values ───── */
 .cons-row { display: flex; gap: 8px; align-items: center; }
