@@ -1,4 +1,5 @@
 import { colorsOnly } from '../core/model/factory';
+import { keepSummary } from '../core/keepstyle';
 import type { Editor } from '../core/editor';
 import type { Paint, Style } from '../core/model/types';
 import { topLevelSelection } from '../core/commands';
@@ -149,9 +150,11 @@ export function setStyle(ed: Editor, patch: Partial<Style>, commit: string | fal
     for (const id of targets) ed.store.update(id, { style: patch }, true);
     rememberStrokeWidth(ed, patch.strokeWidth);
     // Keep last used (the Fill & Stroke widget's lock): the paints just given to objects are the next new object's.
-    if (ed.keepLastUsed && ('fill' in patch || 'stroke' in patch)) {
-      ed.currentStyle = { ...ed.currentStyle, ...('fill' in patch ? { fill: patch.fill! } : {}), ...('stroke' in patch ? { stroke: patch.stroke! } : {}) };
-      ed.currentBoxes = { ...ed.currentBoxes, ...('fill' in patch ? { fill: DEFAULT_FIT_BOX } : {}), ...('stroke' in patch ? { stroke: DEFAULT_FIT_BOX } : {}) };
+    // (Other kept properties, the stroke width among them, are taken from any style change by Store.afterStyle.)
+    const kf = 'fill' in patch && ed.keepProps.includes('fill'), ks = 'stroke' in patch && ed.keepProps.includes('stroke');
+    if (ed.keepLastUsed && (kf || ks)) {
+      ed.currentStyle = { ...ed.currentStyle, ...(kf ? { fill: patch.fill! } : {}), ...(ks ? { stroke: patch.stroke! } : {}) };
+      ed.currentBoxes = { ...ed.currentBoxes, ...(kf ? { fill: DEFAULT_FIT_BOX } : {}), ...(ks ? { stroke: DEFAULT_FIT_BOX } : {}) };
     }
     ed.store.emit('change');
     if (commit) ed.store.commit(commit);
@@ -207,8 +210,8 @@ export function fillStrokeWidget(ed: Editor, size: 'big' | 'small' = 'big', onPi
     stroke.classList.toggle('front', ed.paintTarget === 'stroke');
     keep.classList.toggle('on', ed.keepLastUsed);
     keep.title = ed.keepLastUsed
-      ? 'Keep last used fill & stroke: on. New objects take the fill and stroke you last gave an object (click to turn off)'
-      : 'Keep last used fill & stroke: off. New objects take the fill and stroke set with nothing selected (click to turn on)';
+      ? `Keep last used: on. New objects take the ${keepSummary(ed.keepProps)} you last gave an object (click to turn off; choose what is kept in Preferences › Editing)`
+      : 'Keep last used: off. New objects take the fill and stroke set with nothing selected (click to turn on)';
   };
   fill.onclick = () => { ed.paintTarget = 'fill'; ed.paintIndex = -1; paint(); ed.store.emit('change'); onPick?.('fill'); };
   stroke.onclick = () => { ed.paintTarget = 'stroke'; ed.paintIndex = -1; paint(); ed.store.emit('change'); onPick?.('stroke'); };

@@ -36,20 +36,28 @@ let openPop: ListPop | null = null;
 /** The list that is open now, if any. */
 export const currentList = () => openPop;
 
-export function openList(anchor: HTMLElement, items: ListItem[], o: { selected?: string | null; pick: (v: string) => void; onClose?: () => void; minWidth?: number; keys?: boolean; cls?: string }): ListPop {
+/** With `checked`, the list is a set of switches: each row shows its own check and a click toggles it without closing. */
+export function openList(anchor: HTMLElement, items: ListItem[], o: { selected?: string | null; checked?: (v: string) => boolean; pick: (v: string) => void; onClose?: () => void; minWidth?: number; keys?: boolean; cls?: string }): ListPop {
   openPop?.close();
   const r = anchor.getBoundingClientRect();
   const rows: { item: ListItem; el: HTMLElement }[] = [];
   let hotV: string | null = o.selected ?? null;
   const els = items.map((it) => {
     if (it.group || it.value === undefined) return h('div', { class: 'dd-group' }, it.label);
-    const b = h('button', { class: `dd-item${it.value === o.selected ? ' on' : ''}${it.disabled ? ' disabled' : ''}`, tabindex: '-1' },
-      h('i', { class: 'dd-check' }, it.value === o.selected ? svgIcon(ICONS.check, 12) : it.icon ? svgIcon(ICONS[it.icon], 14) : null),
+    const isOn = () => (o.checked ? o.checked(it.value!) : it.value === o.selected);
+    const mark0 = () => (isOn() ? svgIcon(ICONS.check, 12) : !o.checked && it.icon ? svgIcon(ICONS[it.icon], 14) : null);
+    const chk = h('i', { class: 'dd-check' }, mark0());
+    const b = h('button', { class: `dd-item${isOn() ? ' on' : ''}${it.disabled ? ' disabled' : ''}${o.checked ? ' dd-multi' : ''}`, tabindex: '-1' },
+      chk,
       it.swatch ? h('b', { class: 'dd-sw', style: { background: it.swatch } }) : null,
       h('span', it.font ? { class: 'dd-font', style: { fontFamily: it.font } } : {}, it.label), it.note ? h('em', { class: 'dd-note' }, it.note) : null);
     b.addEventListener('pointerdown', (e) => e.preventDefault());
     b.onpointerenter = () => { hotV = it.value!; mark(); };
-    b.onclick = () => { if (it.disabled) return; pop.close(); o.pick(it.value!); };
+    b.onclick = () => {
+      if (it.disabled) return;
+      if (o.checked) { o.pick(it.value!); { const m = mark0(); if (m) chk.replaceChildren(m); else chk.replaceChildren(); } b.classList.toggle('on', isOn()); return; }
+      pop.close(); o.pick(it.value!);
+    };
     rows.push({ item: it, el: b });
     return b;
   });

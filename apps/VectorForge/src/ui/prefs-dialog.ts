@@ -1,6 +1,8 @@
 import { displayKey } from './keyname';
 import { NumberBox } from './components/numbox';
 import { Dropdown } from './components/dropdown';
+import { DropButton } from './components/dropbutton';
+import { KEEP_DEFAULT, KEEP_PROPS } from '../core/keepstyle';
 import { LOOK_NAMES, type HandleLook, type LookKind, type LookMode } from '../core/tools/draw';
 import { Slider } from './components/slider';
 import { ColorInput } from './components/colorinput';
@@ -426,6 +428,20 @@ function editingPane(onChange: () => void): HTMLElement[] {
     h('h3', {}, 'Editing'),
     h('div', { class: 'prow' }, h('label', {}, 'Arrow keys move by'), nudge, h('span', { class: 'pv' }, 'px (Shift ×10, Alt: 1 screen pixel)')),
     (() => { const c = h('input', { type: 'checkbox' }); c.checked = !!PREFS.keepStrokeWidth; c.onchange = () => { setPrefs({ keepStrokeWidth: c.checked }); onChange(); }; return h('label', { class: 'check', title: 'On: new objects take the stroke width you last set, on a selected object or with nothing selected. Off (default): new objects get a 1 px stroke.' }, c, h('span', {}, 'Keep the stroke width when creating new objects')); })(),
+    (() => {
+      // Keep last used (the Fill & Stroke widget's lock): which properties it carries to new objects.
+      const cur = () => PREFS.keepProps ?? [...KEEP_DEFAULT];
+      const db = new DropButton({
+        items: () => KEEP_PROPS.map((p) => ({ value: p.id, label: p.label })),
+        value: () => null,
+        checked: (v) => cur().includes(v),
+        pick: (v) => { const c = cur(); setPrefs({ keepProps: c.includes(v) ? c.filter((x) => x !== v) : KEEP_PROPS.map((p) => p.id).filter((id) => id === v || c.includes(id)) }); onChange(); db.sync(); },
+        label: () => { const n = cur().length; return n === 0 ? 'Nothing' : n <= 3 ? KEEP_PROPS.filter((p) => cur().includes(p.id)).map((p) => p.label).join(', ') : `${n} properties`; },
+        title: 'What the Fill & Stroke widget’s Keep last used toggle carries to new objects',
+        cls: 'pf-keep', minWidth: 260,
+      });
+      return h('div', { class: 'prow' }, h('label', {}, 'Keep last used'), db.el, h('span', { class: 'pv' }, 'kept for new objects while the toggle is on'));
+    })(),
     h('div', { class: 'prow' }, h('label', {}, 'Scrolling limit'), limit, h('span', { class: 'pv' }, 'from the page center; also the farthest zoom out (0: none)')),
     h('div', { class: 'prow' }, h('label', {}, 'Pixel grid'), h('div', { class: 'row' }, h('label', { class: 'check' }, pgOn, h('span', {}, 'Show from')), pgZoom, h('span', { class: 'pv' }, 'zoom'))),
     h('div', { class: 'prow' }, h('label', {}, 'Canvas edges'), new Dropdown({ options: [{ value: 'smooth', label: 'Smooth (CPU anti-aliasing, default)' }, { value: 'fast', label: 'Fast (GPU, can look jagged)' }], value: PREFS.canvasEdges ?? 'smooth', editable: false, cls: 'pf-edges', title: 'How the art on the canvas is drawn', onChange: (v) => { setPrefs({ canvasEdges: v === 'smooth' ? undefined : 'fast' }); onChange(); } }).el),

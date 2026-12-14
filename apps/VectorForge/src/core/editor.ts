@@ -1,3 +1,4 @@
+import { KEEP_DEFAULT, keptKeys } from './keepstyle';
 import type { Mat, Rect, Vec } from './math/matrix';
 import type { Unit } from './units';
 import type { Widget } from './tools/corner-widgets';
@@ -169,12 +170,20 @@ export class Editor {
    * are remembered: whatever else is set on it is dropped, so a new object never picks up a blur, an effect, a width…
    */
   get currentStyle(): Style { return this.forNew; }
-  set currentStyle(st: Style) { this.forNew = colorsOnly(st, this.keepStrokeWidth); }
+  set currentStyle(st: Style) {
+    // The fill and stroke (and, kept, the stroke width), plus whatever else Keep last used carries.
+    const keep = this.keepLastUsed ? keptKeys(this.keepProps) : [];
+    const base = colorsOnly(st, this.keepStrokeWidth || keep.includes('strokeWidth')) as unknown as Record<string, unknown>;
+    for (const k of keep) if (k !== 'fill' && k !== 'stroke' && k !== 'strokeWidth' && st[k] !== undefined) base[k] = JSON.parse(JSON.stringify(st[k]));
+    this.forNew = base as unknown as Style;
+  }
   /** New objects keep their stroke width too (a preference; off: 1 px). */
   keepStrokeWidth = false;
   /** Keep last used fill & stroke (the Fill & Stroke widget's lock): giving objects a fill or stroke also makes it
    *  the one new objects start with. Off: new objects take what's set with nothing selected. */
   keepLastUsed = false;
+  /** What Keep last used carries over (ids of core/keepstyle.ts `KEEP_PROPS`; Preferences › Editing). */
+  keepProps: string[] = [...KEEP_DEFAULT];
   /** Turns Keep last used on or off and remembers it (set by the app). */
   setKeepLastUsed?: (on: boolean) => void;
   /** The boxes the gradients of `currentStyle` are laid in (a gradient picked with nothing selected: the usual 100 × 100). */

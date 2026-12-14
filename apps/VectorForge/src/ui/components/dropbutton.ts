@@ -11,6 +11,8 @@ export interface DropButtonOptions {
   items: () => ListItem[];
   /** The value shown as chosen (checked in the list). */
   value: () => string | null;
+  /** A list of switches instead of one choice: which values are on (a pick toggles one and keeps the list open). */
+  checked?: (value: string) => boolean;
   /** Something was picked. */
   pick: (value: string) => void;
   /** What the button says for the chosen value. */
@@ -31,7 +33,7 @@ export class DropButton {
     this.el.onclick = (e) => {
       e.stopPropagation();
       if (this.pop) { this.pop.close(); return; }
-      this.pop = openList(this.el, o.items(), { selected: o.value(), minWidth: o.minWidth ?? 160, pick: (v) => { o.pick(v); this.sync(); }, onClose: () => { this.pop = null; this.el.classList.remove('open'); } });
+      this.pop = openList(this.el, o.items(), { selected: o.value(), checked: o.checked, minWidth: o.minWidth ?? 160, pick: (v) => { o.pick(v); this.sync(); }, onClose: () => { this.pop = null; this.el.classList.remove('open'); } });
       this.el.classList.add('open');
     };
     this.sync();

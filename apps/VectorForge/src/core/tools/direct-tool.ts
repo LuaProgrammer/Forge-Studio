@@ -39,7 +39,7 @@ const NODE_KEYS: [string, NodeAction][] = [['node.cusp', 'cusp'], ['node.smooth'
 export class DirectTool implements Tool {
   id = 'direct' as const;
   cursor = 'default';
-  hint = 'Drag nodes/handles (handle + Shift: same direction, Ctrl: 15° steps, Alt: break) · Drag a segment to bend it · Shift: add · Ctrl+click: cusp⇄smooth · Dbl-click segment: add node · Corner circles: round · Shift+C cusp · Shift+S smooth · Shift+Y symmetric · Shift+L lines · Shift+U curves · Ins add · Shift+J join · Shift+B break · Del delete';
+  hint = 'Drag nodes/handles (handle + Shift: same direction, Ctrl: 15° steps, Alt: break) · Drag a segment to bend it · Shift: add · Ctrl+click: cusp⇄smooth (every selected node) · Dbl-click segment: add node · Corner circles: round · Shift+C cusp · Shift+S smooth · Shift+Y symmetric · Shift+L lines · Shift+U curves · Ins add · Shift+J join · Shift+B break · Del delete';
   sel = new Set<Key>();
   private drag: Drag | null = null;
 
@@ -238,9 +238,13 @@ export class DirectTool implements Tool {
       // Ctrl+click toggles cusp/smooth, Ctrl+Alt+click deletes (both rebindable).
       const del = held('node.delete', e);
       if (del || held('node.type', e)) {
-        this.sel = new Set([a]);
-        if (del) this.deleteSelected();
-        else this.editSelected('Toggle node type', (d, list) => { for (const q of list) { const n = d[q.s].nodes[q.i]; if (n.smooth || n.ix !== n.x || n.ox !== n.x) retract(n); else autoSmooth(d[q.s], q.i); } });
+        if (del) { this.sel = new Set([a]); this.deleteSelected(); return; }
+        // On one of several selected nodes, every selected node gets the type the clicked one switches to.
+        if (!this.sel.has(a)) this.sel = new Set([a]);
+        const q0 = parseKey(a), n0 = this.geom(q0.id)?.[q0.s]?.nodes[q0.i];
+        const toCusp = !!n0 && (!!n0.smooth || n0.ix !== n0.x || n0.iy !== n0.y || n0.ox !== n0.x || n0.oy !== n0.y);
+        this.editSelected(toCusp ? 'Make nodes cusp' : 'Make nodes smooth', (d, list) => { for (const q of list) { const n = d[q.s].nodes[q.i]; if (toCusp) retract(n); else autoSmooth(d[q.s], q.i); } });
+        ed.requestRender();
         return;
       }
       // Clicking a node that is already selected (with others) flips the handles around them: scale ⇄ rotate.

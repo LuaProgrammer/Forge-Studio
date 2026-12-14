@@ -113,6 +113,8 @@ export interface Prefs {
   keepStrokeWidth?: boolean;
   /** The Fill & Stroke widget's Keep last used toggle. */
   keepLastUsed?: boolean;
+  /** What Keep last used carries over to new objects (core/keepstyle.ts `KEEP_PROPS` ids; unset: fill, stroke, stroke width). */
+  keepProps?: string[];
   /** Show the Start screen when the app opens. */
   startScreen?: boolean;
   /** Only the document in front stays loaded; the other tabs are packed away until clicked (default on). */

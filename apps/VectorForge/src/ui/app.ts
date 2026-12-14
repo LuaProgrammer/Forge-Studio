@@ -109,6 +109,7 @@ import { colorHost } from './components/painthost';
 import { noteCopied, setLiveStore } from './components/props';
 import { docExtras, embedBundle, extractBundle, placeNodes, type NodeBundle } from '../core/placement';
 import { goTo } from './goto';
+import { KEEP_DEFAULT, keepSummary, keptKeys } from '../core/keepstyle';
 import { LibraryPanel, libraryActions, overLibrary } from './panels/library';
 import { hoverObjectZone, objectZoneAt } from './objdrop';
 import { initTooltips } from './tooltip';
@@ -243,7 +244,22 @@ export class App {
     ed.options.scaleCorners = !!PREFS.scaleCorners;
     ed.keepStrokeWidth = !!PREFS.keepStrokeWidth;
     ed.keepLastUsed = !!PREFS.keepLastUsed;
-    ed.setKeepLastUsed = (on) => { ed.keepLastUsed = on; setPrefs({ keepLastUsed: on }); ed.status(on ? 'Keep last used fill & stroke: on' : 'Keep last used fill & stroke: off'); };
+    ed.keepProps = PREFS.keepProps ?? [...KEEP_DEFAULT];
+    ed.setKeepLastUsed = (on) => { ed.keepLastUsed = on; setPrefs({ keepLastUsed: on }); ed.currentStyle = { ...ed.currentStyle }; ed.status(on ? `Keep last used: on (${keepSummary(ed.keepProps)})` : 'Keep last used: off'); };
+    onPrefs((c) => { if (!('keepProps' in c)) return; ed.keepProps = PREFS.keepProps ?? [...KEEP_DEFAULT]; ed.currentStyle = { ...ed.currentStyle }; ed.store.emit('change'); });
+    // Keep last used: a kept property given to a selected object (or one inside a selected group), by any panel or
+    // tool, becomes the next new object's. Fill and stroke paints go through setStyle (it also resets their boxes).
+    Store.afterStyle = (store, id, style) => {
+      if (store !== ed.store || !ed.keepLastUsed) return;
+      let sel = false;
+      for (let n = store.get(id); n && !sel; n = n.parent ? store.get(n.parent) : undefined) sel = store.selection.includes(n.id);
+      if (!sel) return;
+      const keys = keptKeys(ed.keepProps).filter((k) => k !== 'fill' && k !== 'stroke' && k in style);
+      if (!keys.length) return;
+      const next = { ...ed.currentStyle } as unknown as Record<string, unknown>;
+      for (const k of keys) { const v = (style as Record<string, unknown>)[k]; if (v === undefined) delete next[k]; else next[k] = v; }
+      ed.currentStyle = next as unknown as typeof ed.currentStyle;
+    };
     loadSnapPrefs(ed);
     cmd.duplicateSettings.place = PREFS.duplicatePlace ?? 'top';
     Object.assign(ed.cues, PREFS.canvas ?? {});
