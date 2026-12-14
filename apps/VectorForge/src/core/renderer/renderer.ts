@@ -179,12 +179,18 @@ export class Renderer {
       const layer = new OffscreenCanvas(cw, ch);
       // Drawn like the canvas it lands on (a CPU canvas for smooth edges: see canvas-view's scene).
       const lctx = layer.getContext('2d', { willReadFrequently: softwareCtx(ctx) } as CanvasRenderingContext2DSettings)!;
-      this.drawContents(lctx, n, m, opts, inc);
+      const blurred = st.blur > 0 || (st.blurY ?? 0) > 0;
+      const blur = blurred ? blurFilter(st, Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]))) : undefined;
+      // A clip / mask group's blur goes on its art before the clip (SVG and Inkscape order: filter, then clip), so
+      // the clip's edge stays hard and the blur doesn't leave a see-through fringe inside it.
+      const clipGroup = n.type === 'group' && !!n.clip && n.children.length > 1;
+      if (clipGroup) this.drawClipped(lctx, n as Extract<VNode, { type: 'group' }>, m, opts, inc, blur);
+      else this.drawContents(lctx, n, m, opts, inc);
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalAlpha *= st.opacity;
       ctx.globalCompositeOperation = BLEND[st.blendMode] ?? 'source-over';
-      if (st.blur > 0 || (st.blurY ?? 0) > 0) ctx.filter = blurFilter(st, Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])));
+      if (blur && !clipGroup) ctx.filter = blur;
       ctx.drawImage(layer, 0, 0);
       ctx.restore();
       return;
@@ -339,24 +345,37 @@ export class Renderer {
   }
 
   /** Inkscape clip / mask: the last child clips (by its outline) or masks (by its luminance) the others. */
-  private drawClipped(ctx: Ctx, n: Extract<VNode, { type: 'group' }>, m: Mat, opts: DrawOptions, inc: boolean) {
+  private drawClipped(ctx: Ctx, n: Extract<VNode, { type: 'group' }>, m: Mat, opts: DrawOptions, inc: boolean, blur?: string) {
     const src = n.children[n.children.length - 1], rest = n.children.slice(0, -1);
+    const W = ctx.canvas.width, H = ctx.canvas.height;
+    const mk = (): [HTMLCanvasElement | OffscreenCanvas, CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D] => {
+      if (typeof document !== 'undefined') { const c = document.createElement('canvas'); c.width = W; c.height = H; return [c, c.getContext('2d', { willReadFrequently: !!blur })!]; }
+      const c = new OffscreenCanvas(W, H); return [c, c.getContext('2d', { willReadFrequently: !!blur })!];
+    };
+    // The group's art, unclipped, with the group's blur on it (the blur comes before the clip / mask).
+    const drawArt = (to: Ctx) => {
+      if (!blur) { for (const c of rest) this.drawNode(to, c, m, opts, inc); return; }
+      const [raw, rctx] = mk();
+      for (const c of rest) this.drawNode(rctx as Ctx, c, m, opts, inc);
+      to.save();
+      to.setTransform(1, 0, 0, 1, 0, 0);
+      to.filter = blur;
+      to.drawImage(raw as CanvasImageSource, 0, 0);
+      to.restore();
+    };
     if (n.clip === 'clip') {
+      const region = this.regionPath(src, m);
+      if (blur) { this.drawClipBlurred(ctx, n, src, rest, region, m, opts, inc, blur, mk); return; }
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clip(this.regionPath(src, m), 'nonzero');
-      for (const c of rest) this.drawNode(ctx, c, m, opts, inc);
+      ctx.clip(region, 'nonzero');
+      drawArt(ctx);
       ctx.restore();
       return;
     }
     // Mask: draw the art and the mask on layers, turn the mask's luminance into alpha, keep the art where it's light.
-    const W = ctx.canvas.width, H = ctx.canvas.height;
-    const mk = (): [HTMLCanvasElement | OffscreenCanvas, CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D] => {
-      if (typeof document !== 'undefined') { const c = document.createElement('canvas'); c.width = W; c.height = H; return [c, c.getContext('2d')!]; }
-      const c = new OffscreenCanvas(W, H); return [c, c.getContext('2d')!];
-    };
     const [art, actx] = mk(), [mask, mctx] = mk();
-    for (const c of rest) this.drawNode(actx as Ctx, c, m, opts, inc);
+    drawArt(actx as Ctx);
     this.drawNode(mctx as Ctx, src, m, { ...opts, hidden: new Set([...(opts.hidden ?? []), src]) }, true);
     actx.setTransform(1, 0, 0, 1, 0, 0);
     actx.globalCompositeOperation = 'destination-in';
@@ -365,6 +384,50 @@ export class Renderer {
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(art as CanvasImageSource, 0, 0);
+    ctx.restore();
+  }
+
+  /**
+   * A blurred clip group: the blur only takes in what is inside the clip, and is evened out where part of it would
+   * fall outside (each pixel divided by how much of the blur landed inside the clip). Art that fills the clip stays
+   * solid to the clip's edge, like Inkscape shows it, with no see-through fringe; art smaller than the clip blurs as usual.
+   */
+  private drawClipBlurred(ctx: Ctx, n: VNode, src: string, rest: string[], region: Path2D, m: Mat, opts: DrawOptions, inc: boolean, blur: string,
+    mk: () => [HTMLCanvasElement | OffscreenCanvas, CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D]) {
+    const W = ctx.canvas.width, H = ctx.canvas.height;
+    const [art, actx] = mk(), [cov, cctx] = mk(), [, baCtx] = mk(), [, bcCtx] = mk();
+    actx.save();
+    actx.setTransform(1, 0, 0, 1, 0, 0);
+    actx.clip(region, 'nonzero');
+    for (const c of rest) this.drawNode(actx as Ctx, c, m, opts, inc);
+    actx.restore();
+    cctx.setTransform(1, 0, 0, 1, 0, 0);
+    cctx.fillStyle = '#ffffff';
+    cctx.fill(region, 'nonzero');
+    baCtx.filter = blur; baCtx.drawImage(art as CanvasImageSource, 0, 0);
+    bcCtx.filter = blur; bcCtx.drawImage(cov as CanvasImageSource, 0, 0);
+    // Only the clip's box (on screen) is worked on.
+    const wb = worldBounds(this.store, src);
+    if (!wb) return;
+    const d = transformRect(multiply(m, invert(this.store.worldMatrix(n.id))), wb);
+    const x0 = Math.max(0, Math.floor(d.x) - 1), y0 = Math.max(0, Math.floor(d.y) - 1);
+    const x1 = Math.min(W, Math.ceil(d.x + d.w) + 1), y1 = Math.min(H, Math.ceil(d.y + d.h) + 1);
+    const w = x1 - x0, h = y1 - y0;
+    if (w <= 0 || h <= 0) return;
+    const A = baCtx.getImageData(x0, y0, w, h), a = A.data;
+    const C = bcCtx.getImageData(x0, y0, w, h).data, K = cctx.getImageData(x0, y0, w, h).data;
+    for (let i = 3; i < a.length; i += 4) {
+      const k = K[i];
+      if (!k) { a[i] = 0; continue; }
+      // Colors are straight (not premultiplied), so only the alpha needs evening out; then the clip's own edge.
+      const c = C[i];
+      a[i] = c ? Math.min(255, Math.round((a[i] * 255 / c) * k / 255)) : 0;
+    }
+    const [out, octx] = mk();
+    octx.putImageData(A, x0, y0);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(out as CanvasImageSource, 0, 0);
     ctx.restore();
   }
 

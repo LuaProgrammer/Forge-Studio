@@ -314,7 +314,12 @@ class Writer {
           // Clip / mask: the last child goes into <clipPath>/<mask> (in the group's own space), the rest stays in the group.
           const cid = `vf${n.clip}${++this.gid}`, src = n.children[n.children.length - 1];
           this.defs.push(n.clip === 'clip' ? `<clipPath id="${cid}" clipPathUnits="userSpaceOnUse">${this.node(src)}</clipPath>` : `<mask id="${cid}" maskUnits="userSpaceOnUse" x="-100000" y="-100000" width="200000" height="200000">${this.node(src)}</mask>`);
-          return `<g ${common}${t} ${this.style(n.style, false)}><g ${n.clip === 'clip' ? 'clip-path' : 'mask'}="url(#${cid})">${n.children.slice(0, -1).map((c) => this.node(c)).join('')}</g></g>`;
+          // The group's blur goes on its art inside the clip (filter, then clip), as the canvas draws it.
+          const blurred = n.style.blur > 0 || (n.style.blurY ?? 0) > 0;
+          const outer = this.style(blurred ? { ...n.style, blur: 0, blurY: undefined } : n.style, false);
+          const art = n.children.slice(0, -1).map((c) => this.node(c)).join('');
+          const inner = blurred ? `<g ${this.style({ ...n.style, opacity: 1, blendMode: 'normal' }, false)}>${art}</g>` : art;
+          return `<g ${common}${t} ${outer}><g ${n.clip === 'clip' ? 'clip-path' : 'mask'}="url(#${cid})">${inner}</g></g>`;
         }
         // Intertwine: the members, then a copy of each over the others in the areas it passes over them (ids only once).
         const raised = isIntertwine(n) ? raisedCopies(this.store, n).map((r) => {
