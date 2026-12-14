@@ -8,6 +8,8 @@ import { isContainer, type Paint, type PathData, type PathNode, type Style, type
 import { bakeNode, keepGradientFit, normalizePathOrigin, normalizeScale } from './commands';
 import { liveShape, shapeNode } from './geometry/shapes';
 import { followFrame, isFrame } from './frames';
+import type { GroupNode } from './model/types';
+import { frameLayout } from './autolayout';
 import { liveSpiral, pathSig } from './geometry/spiral';
 
 const EPS = 1e-9;
@@ -87,6 +89,7 @@ function place(store: Store, id: string, W: Mat) {
     if (frameResize) {
       // Its world matrix now has no scale; the children's are worked out in the old (unscaled) frame space.
       for (const [c, w] of followFrame(store, id, sx, sy, store.worldMatrix(id))) place(store, c, w);
+      if ((store.get(id) as GroupNode).layout) frameLayout(store, id);
       return;
     }
     for (const [c, w] of kids) place(store, c, w);

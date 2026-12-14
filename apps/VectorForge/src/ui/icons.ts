@@ -420,6 +420,11 @@ export const ICONS = {
   // A gradient in two tones: solid stripes thinning out across a soft square.
   gradLinear: P_(rr(3, 3, 18, 18, 2), SOFT) + P_(rr(3, 3, 5, 18, 1.2) + rr(9.4, 3, 3.4, 18, 0.2) + rr(14.4, 3, 2.1, 18, 0.2) + rr(18, 3, 0.9, 18, 0.2)),
   gradRadial: P_(ci(12, 12, 9.5), SOFT) + P_(ci(12, 12, 6.4) + ci(12, 12, 4.8), EO) + P_(ci(12, 12, 2.6)),
+  // Auto layout types (dual tone): a stack of bars, wrapped rows, a grid of cells, Windows 10 tiles.
+  layout_stack: P_(rr(2.5, 4, 19, 16, 2.5), SOFT) + P_(rr(5, 7, 4.5, 10, 1.2) + rr(10.75, 7, 4.5, 10, 1.2) + rr(16.5, 7, 2.5, 10, 1.2)),
+  layout_wrap: P_(rr(2.5, 3, 19, 18, 2.5), SOFT) + P_(rr(5, 5.5, 6, 5.5, 1.2) + rr(12.5, 5.5, 6.5, 5.5, 1.2) + rr(5, 13, 8, 5.5, 1.2)),
+  layout_grid: P_(rr(2.5, 2.5, 19, 19, 2.5), SOFT) + P_(rr(5, 5, 4, 4, 1) + rr(10, 5, 4, 4, 1) + rr(15, 5, 4, 4, 1) + rr(5, 10, 4, 4, 1) + rr(10, 10, 4, 4, 1) + rr(15, 10, 4, 4, 1) + rr(5, 15, 4, 4, 1) + rr(10, 15, 4, 4, 1)),
+  layout_tiles: P_(rr(2.5, 2.5, 19, 19, 2), SOFT) + P_(rr(4.5, 4.5, 7, 7, 0.8) + rr(12.5, 4.5, 3, 3, 0.6) + rr(16.5, 4.5, 3, 3, 0.6) + rr(12.5, 8.5, 7, 3, 0.6) + rr(4.5, 12.5, 15, 7, 0.8)),
   // Frame (Figma's #): a soft panel with solid frame corners extending past it.
   frame: P_(rr(5.5, 5.5, 13, 13, 1.5), SOFT) + P_('M7 1.5h2.2v21H7ZM14.8 1.5H17v21h-2.2ZM1.5 7v2.2h21V7ZM1.5 14.8V17h21v-2.2Z'),
   artboard: P_(rr(5.5, 5.5, 13, 13, 0.8), SOFT) + P_('M5.5 1.5h2.2v20h-2.2ZM16.3 1.5h2.2v20h-2.2ZM1.5 5.5v2.2h20v-2.2ZM1.5 16.3v2.2h20v-2.2Z'),

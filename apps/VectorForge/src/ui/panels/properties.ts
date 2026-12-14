@@ -1,4 +1,6 @@
-import { constraintsOf, DEVICES, resizeFrame, robloxPlacement, ROBLOX_TOPBAR, toggleFrame, udim2Text } from '../../core/frames';
+import { LAYOUT_KINDS } from '../../core/autolayout';
+import { childBounds } from '../../core/geometry/compute';
+import { constraintsOf, DEVICES, resizeFrame, robloxPlacement, SAFE_ZONES, toggleFrame, udim2Text, zonesOf } from '../../core/frames';
 import { scaleNodes } from '../../core/scale';
 import { releaseFromShape } from '../../core/textinshape';
 import { liveShape, shapeDef } from '../../core/geometry/shapes';
@@ -8,7 +10,7 @@ import { shapeFields, shapePicker } from '../shapefields';
 import { expandRadialMenu, radialMenuOf, updateRadialMenu } from '../../core/radialmenu';
 import { radialDialog } from '../radialdialog';
 import { INKSCAPE_OPS } from './arrange';
-import type { Constraints, HConstraint, VConstraint } from '../../core/model/types';
+import type { Constraints, HConstraint, LayoutItem, VConstraint } from '../../core/model/types';
 import type { Editor } from '../../core/editor';
 import type { BooleanOp, CornerStyle, ImageNode, RadialNode, RadialParams, RectNode, StarNode, StrokePaint, Style, TextNode, VNode, GroupNode, AutoLayout, WidthPoint } from '../../core/model/types';
 import { widthAt, WIDTH_PRESETS } from '../../core/geometry/width';
@@ -72,7 +74,12 @@ export class PropertiesPanel extends Panel {
     if (nodes.length === 1 && n.type === 'group' && n.frame) this.frameSection(n);
     // In a frame: how each follows when the frame is resized, and what that is in Roblox.
     const inFrame = nodes.filter((x) => { const p = x.parent ? this.ed.store.get(x.parent) : undefined; return p?.type === 'group' && !!p.frame; });
-    if (inFrame.length && inFrame.length === nodes.length) this.constraintsSection(inFrame);
+    // In an auto-layout frame the layout places them (unless left out of it): their sizing instead of constraints.
+    const laid = inFrame.filter((x) => { const p = this.ed.store.get(x.parent!) as GroupNode; return !!p.layout && !x.layoutItem?.absolute; });
+    if (inFrame.length && inFrame.length === nodes.length) {
+      if (inFrame.some((x) => (this.ed.store.get(x.parent!) as GroupNode).layout)) this.layoutItemSection(inFrame);
+      if (!laid.length) this.constraintsSection(inFrame);
+    }
     if (nodes.length === 1 && n.type === 'group' && !n.clip) {
       if (n.radialMenu) { /* the Radial menu section above */ }
       else if (n.blend) this.blendSection(n);
@@ -142,10 +149,32 @@ export class PropertiesPanel extends Panel {
         this.num('H', () => F().h, (v, f) => resize(F().w, v, undefined, f), { min: 1, suffix: 'px', title: 'Height: the children follow their constraints' })),
       this.row(this.num('Radius', () => F().radius ?? 0, (v, f) => { s.update(n.id, { frame: { ...F(), radius: Math.max(0, v) || undefined } } as Partial<VNode>); s.emit('change'); if (f) this.commit('Frame corners'); }, { min: 0, suffix: 'px', title: 'Corner radius (UICorner)', reset: 0 }),
         this.check('Clip content', () => F().clip, (v) => { s.update(n.id, { frame: { ...F(), clip: v } } as Partial<VNode>); s.emit('change'); this.commit(v ? 'Clip content' : 'Show overflow'); }, 'Hide what sticks out of the frame (ClipsDescendants)')),
-      F().device ? this.check('Show Roblox top bar', () => F().topbar !== false, (v) => { s.update(n.id, { frame: { ...F(), topbar: v } } as Partial<VNode>); s.emit('change'); this.ed.requestRender(); }, `The ${ROBLOX_TOPBAR} px Roblox keeps for its own buttons (not exported)`) : null as unknown as HTMLElement,
+      this.safeAreasButton(n.id),
       this.row(this.btn('Swap W / H', () => { resize(F().h, F().w, undefined, true); this.schedule(); }, '', 'Turn the frame between landscape and portrait (the children follow)'),
         this.btn('Remove frame', () => { toggleFrame(s, n.id); this.schedule(); }, '', 'Make it a plain group again (its children stay where they are)')),
       this.hint('Pick a device or change W / H to preview: each object inside keeps to its constraints.'));
+  }
+
+  /** The frame's safe areas: a dropdown of Roblox's own UI to keep clear (shown on the canvas, never exported). */
+  private safeAreasButton(id: string): HTMLElement {
+    const s = this.ed.store, F = () => (s.get(id) as GroupNode).frame!;
+    const on = () => zonesOf(F());
+    const label = () => { const z = on(); return z.length ? `Safe areas: ${z.length === 1 ? SAFE_ZONES.find((x) => x.id === z[0])?.name : `${z.length} shown`}` : 'Safe areas: none'; };
+    const b = h('button', { class: 'btn safe-btn', title: 'Roblox\'s own interface to keep your UI clear of: top bar, its buttons, chat, the phone keyboard, touch controls, the notch. Only shown here, never exported.' }, h('span', {}, label()), svgIcon(ICONS.chevronDown, 12));
+    const set = (z: string[]) => { s.update(id, { frame: { ...F(), zones: z } } as Partial<VNode>); s.emit('change'); this.ed.requestRender(); (b.firstChild as HTMLElement).textContent = label(); };
+    b.onclick = () => {
+      const r = b.getBoundingClientRect();
+      contextMenu(r.left, r.bottom + 2, [
+        { head: 'Show on this frame' },
+        ...SAFE_ZONES.map((z) => ({ label: z.name, check: on().includes(z.id), keep: true, run: () => { const cur = on(); set(cur.includes(z.id) ? cur.filter((x) => x !== z.id) : [...cur, z.id]); } })),
+        null,
+        { label: 'Computer', run: () => set(['topbar', 'buttons', 'chat']) },
+        { label: 'Phone', run: () => set(['topbar', 'buttons', 'touch', 'device']) },
+        { label: 'Phone, chat open', run: () => set(['topbar', 'buttons', 'chatPhone', 'device']) },
+        { label: 'None', run: () => set([]) },
+      ]);
+    };
+    return b;
   }
 
   /** Figma's constraints for objects in a frame, with the Roblox AnchorPoint, Position and Size they give. */
@@ -199,7 +228,8 @@ export class PropertiesPanel extends Panel {
       this.hint('Left / Top keep the distance to that edge, Left & Right stretch, Center stays centered, Scale grows with the frame (Roblox scale). Each axis mixes scale and offset as Roblox does.'));
   }
 
-  /** Auto layout (a group): row / column, gap, padding, alignment; Copy Roblox Lua. */
+  /** Auto layout: on a frame its type (stack, wrap, grid, tiles), spacing, padding, hugging; Remove; Copy Roblox Lua.
+   *  A plain group with a layout (older files) keeps the simple stack controls. */
   private layoutSection(n: GroupNode) {
     const s = this.ed.store, cur = () => (s.get(n.id) as GroupNode).layout;
     const put = (p: Partial<AutoLayout> | null, f: boolean, label = 'Auto layout') => {
@@ -209,19 +239,88 @@ export class PropertiesPanel extends Panel {
     };
     if (!cur()) {
       if (!n.frame) this.sub('Frame', this.row(this.btn('Make frame', () => { toggleFrame(s, n.id); this.schedule(); }, '', 'Give the group a box of its own (fill, stroke, clip) that its objects keep to when resized')));
-      this.sub('Auto layout', this.row(this.btn('Add auto layout', () => { put({}, true); this.schedule(); }, 'primary', 'Keep the children stacked in a row or column, with a gap and padding')),
-        this.hint('Stacks the children in a row or a column, in their Layers order, and keeps them that way.'));
+      this.sub('Auto layout', this.row(this.btn('Add auto layout', () => {
+        // Auto layout lives on frames (Figma): a plain group becomes one first, fitting its contents.
+        if (!(s.get(n.id) as GroupNode).frame) toggleFrame(s, n.id, true);
+        put({ hugW: true, hugH: true, kind: 'stack' }, true); this.schedule();
+      }, 'primary', 'Lay the children out: a stack, rows that wrap, a grid or tiles')),
+        this.hint('Lays the children out in their Layers order and keeps them that way: a stack, rows that wrap, a grid, or Windows 10 style tiles.'));
       return;
     }
     const L = () => cur() ?? LAYOUT_DEFAULT;
-    this.sub('Auto layout',
-      this.row(this.select('Direction', [['row', 'Row (left to right)'], ['column', 'Column (top to bottom)']], () => L().dir, (v) => put({ dir: v }, true), false),
-        this.select('', [['start', 'Start'], ['center', 'Center'], ['end', 'End']], () => L().align, (v) => put({ align: v }, true), false)),
-      this.row(this.num('Gap', () => L().gap, (v, f) => put({ gap: v }, f), { suffix: 'px', title: 'Space between the children' }),
-        this.num('Padding', () => L().pad[0], (v, f) => put({ pad: [v, v, v, v] }, f), { min: 0, suffix: 'px', title: 'Space inside the frame (all sides)' })),
-      this.row(this.btn('Copy Roblox Lua', () => { void navigator.clipboard?.writeText(layoutLua(s, n.id)).then(() => this.ed.status('Copied: a Frame with UIListLayout and UIPadding')); }, '', 'A Frame with UIListLayout + UIPadding and an ImageLabel per child'),
-        this.btn('Remove', () => { put(null, true, 'Remove auto layout'); this.schedule(); }, '', 'Stop laying the children out (they stay where they are)')),
-      this.hint('Reorder the children in Layers; the layout follows at once.'));
+    const remove = this.btn('Remove auto layout', () => { put(null, true, 'Remove auto layout'); this.schedule(); }, '', 'Stop laying the children out (they stay where they are)');
+    const lua = this.btn('Copy Roblox Lua', () => { void navigator.clipboard?.writeText(layoutLua(s, n.id)).then(() => this.ed.status('Copied: the frame as Roblox Lua')); }, '', 'A Frame with its layout objects and an ImageLabel per child');
+    if (!n.frame) {
+      this.sub('Auto layout',
+        this.row(this.select('Direction', [['row', 'Row (left to right)'], ['column', 'Column (top to bottom)']], () => L().dir, (v) => put({ dir: v }, true), false),
+          this.select('', [['start', 'Start'], ['center', 'Center'], ['end', 'End']], () => L().align as 'start', (v) => put({ align: v }, true), false)),
+        this.row(this.num('Gap', () => L().gap, (v, f) => put({ gap: v }, f), { suffix: 'px', title: 'Space between the children' }),
+          this.num('Padding', () => L().pad[0], (v, f) => put({ pad: [v, v, v, v] }, f), { min: 0, suffix: 'px', title: 'Space inside (all sides)' })),
+        this.row(lua, remove));
+      return;
+    }
+    const kind = L().kind ?? 'stack';
+    // The type: four buttons with their pictures.
+    const kinds = h('div', { class: 'al-kinds' }, ...LAYOUT_KINDS.map(([k, name, t]) =>
+      h('button', { class: `al-kind${kind === k ? ' on' : ''}`, title: `${name}: ${t}`, onclick: () => { put({ kind: k, ...(k === 'tiles' ? { hugH: true, cols: L().cols ?? 6 } : k === 'grid' ? { cols: L().cols ?? 3 } : {}) }, true, `Auto layout: ${name}`); this.schedule(); } },
+        svgIcon(ICONS[`layout_${k}` as IconName], 18), h('span', {}, name))));
+    const pad = (i: 0 | 1 | 2 | 3, label: string) => this.num(label, () => L().pad[i], (v, f) => { const p = [...L().pad] as AutoLayout['pad']; p[i] = Math.max(0, v); put({ pad: p }, f); }, { min: 0, suffix: 'px', title: `Padding ${['top', 'right', 'bottom', 'left'][i]}` });
+    const sizing = (axis: 'W' | 'H') => this.select<'fixed' | 'hug'>(axis === 'W' ? 'Width' : 'Height', [['fixed', 'Fixed'], ['hug', 'Hug contents']], () => (L()[`hug${axis}`] ? 'hug' : 'fixed'), (v) => put({ [`hug${axis}`]: v === 'hug' } as Partial<AutoLayout>, true), false);
+    const rows: (HTMLElement | null)[] = [kinds];
+    if (kind === 'stack' || kind === 'wrap') {
+      rows.push(
+        this.row(this.select('Direction', [['row', kind === 'wrap' ? 'Rows' : 'Row'], ['column', kind === 'wrap' ? 'Columns' : 'Column']], () => L().dir, (v) => put({ dir: v }, true), false),
+          this.select('Spread', [['start', 'Start'], ['center', 'Center'], ['end', 'End'], ['between', 'Space between']], () => L().justify ?? 'start', (v) => put({ justify: v }, true), false)),
+        this.row(this.select('Align', [['start', 'Start'], ['center', 'Center'], ['end', 'End'], ['stretch', 'Stretch']], () => L().align, (v) => put({ align: v }, true), false),
+          this.num('Gap', () => L().gap, (v, f) => put({ gap: v }, f), { suffix: 'px', title: 'Space between the children (Space between spreads them instead)' })),
+        kind === 'wrap' ? this.row(this.num('Line gap', () => L().gapCross ?? L().gap, (v, f) => put({ gapCross: v }, f), { suffix: 'px', title: 'Space between the lines' })) : null);
+    } else if (kind === 'grid') {
+      rows.push(
+        this.row(this.num('Columns', () => L().cols ?? 3, (v, f) => put({ cols: Math.max(1, Math.round(v)) }, f), { min: 1, step: 1, title: 'Cells across' }),
+          this.select('Fill', [['row', 'Across first'], ['column', 'Down first']], () => L().dir, (v) => put({ dir: v }, true), false)),
+        this.row(this.num('Cell H', () => L().cellH ?? 0, (v, f) => put({ cellH: Math.max(0, v) || undefined }, f), { min: 0, suffix: 'px', title: 'Cell height (0: square cells)', reset: 0 }),
+          this.num('Gap', () => L().gap, (v, f) => put({ gap: v }, f), { suffix: 'px', title: 'Space between the columns' })),
+        this.row(this.num('Row gap', () => L().gapCross ?? L().gap, (v, f) => put({ gapCross: v }, f), { suffix: 'px', title: 'Space between the rows' })));
+    } else {
+      rows.push(
+        this.row(this.num('Units', () => L().cols ?? 6, (v, f) => put({ cols: Math.max(1, Math.round(v)) }, f), { min: 1, step: 1, title: 'Grid units across (a small tile is one unit, a medium two, wide and large four)' }),
+          this.num('Gap', () => L().gap, (v, f) => put({ gap: v, gapCross: v }, f), { suffix: 'px', title: 'Space between the tiles' })),
+        this.hint('Each tile picks its size in its own Layout section: Small 1×1, Medium 2×2, Wide 4×2, Large 4×4. They pack from the top-left like the Windows 10 Start menu.'));
+    }
+    rows.push(
+      h('div', { class: 'al-pad' }, h('span', { class: 'pl-lab' }, 'Padding'), pad(0, 'T'), pad(1, 'R'), pad(2, 'B'), pad(3, 'L')),
+      this.row(sizing('W'), sizing('H')),
+      this.row(lua, remove),
+      this.hint('Reorder the children in Layers; the layout follows at once. Each child has a Layout section: Fixed or Fill, limits, locked aspect, or leave it out of the layout.'));
+    this.sub('Auto layout', ...rows.filter((x): x is HTMLElement => !!x));
+  }
+
+  /** A child of an auto-layout frame: Fixed or Fill each way, how much it grows, its limits, a locked aspect, its tile
+   *  size, or out of the layout (then its constraints apply). */
+  private layoutItemSection(list: VNode[]) {
+    const s = this.ed.store, ids = list.map((x) => x.id), first = () => s.get(ids[0])!;
+    const it = () => first().layoutItem ?? {};
+    const parent = s.get(first().parent!) as GroupNode, kind = parent.layout?.kind ?? 'stack';
+    const set = (p: Partial<LayoutItem>, f: boolean, label = 'Layout') => {
+      for (const id of ids) { const n = s.get(id); if (!n) continue; const v = { ...(n.layoutItem ?? {}), ...p }; for (const k of Object.keys(v) as (keyof LayoutItem)[]) if (v[k] === undefined) delete v[k]; s.update(id, { layoutItem: Object.keys(v).length ? v : undefined } as Partial<VNode>, true); }
+      applyLayout(s, parent.id); s.emit('change'); this.ed.requestRender();
+      if (f) { this.commit(label); this.schedule(); }
+    };
+    const out = !!it().absolute;
+    const rows: (HTMLElement | null)[] = [];
+    if (!out) {
+      if (kind === 'stack' || kind === 'wrap') rows.push(this.row(
+        this.select<'fixed' | 'fill'>('Width', [['fixed', 'Fixed'], ['fill', 'Fill']], () => it().w ?? 'fixed', (v) => set({ w: v === 'fill' ? 'fill' : undefined }, true), false),
+        this.select<'fixed' | 'fill'>('Height', [['fixed', 'Fixed'], ['fill', 'Fill']], () => it().h ?? 'fixed', (v) => set({ h: v === 'fill' ? 'fill' : undefined }, true), false)),
+        (it().w === 'fill' || it().h === 'fill') ? this.row(this.num('Grow', () => it().grow ?? 1, (v, f) => set({ grow: Math.max(0, v) === 1 ? undefined : Math.max(0, v) }, f), { min: 0, step: 0.5, title: 'Share of the room left (UIFlexItem GrowRatio)', reset: 1 })) : null,
+        this.row(this.num('Min W', () => it().minW ?? 0, (v, f) => set({ minW: v > 0 ? v : undefined }, f), { min: 0, suffix: 'px', reset: 0 }), this.num('Max W', () => it().maxW ?? 0, (v, f) => set({ maxW: v > 0 ? v : undefined }, f), { min: 0, suffix: 'px', title: '0: no limit', reset: 0 })),
+        this.row(this.num('Min H', () => it().minH ?? 0, (v, f) => set({ minH: v > 0 ? v : undefined }, f), { min: 0, suffix: 'px', reset: 0 }), this.num('Max H', () => it().maxH ?? 0, (v, f) => set({ maxH: v > 0 ? v : undefined }, f), { min: 0, suffix: 'px', title: '0: no limit', reset: 0 })),
+        this.check('Lock aspect ratio', () => !!it().aspect, (v) => { const b = childBounds(s, ids[0]); set({ aspect: v && b && b.h > 0 ? b.w / b.h : undefined }, true, 'Lock aspect'); }, 'Keep its width to height (UIAspectRatioConstraint)'));
+      if (kind === 'tiles') rows.push(this.select<NonNullable<LayoutItem['tile']>>('Tile size', [['small', 'Small (1 × 1)'], ['medium', 'Medium (2 × 2)'], ['wide', 'Wide (4 × 2)'], ['large', 'Large (4 × 4)']], () => it().tile ?? 'medium', (v) => set({ tile: v === 'medium' ? undefined : v }, true, 'Tile size')));
+      if (kind === 'grid') rows.push(this.hint('Grid cells are all the same size: set it on the frame.'));
+    }
+    rows.push(this.check('Leave out of auto layout', () => out, (v) => set({ absolute: v || undefined }, true, v ? 'Leave out of layout' : 'Back in layout'), 'Place it freely in the frame (its constraints apply), like Figma\'s absolute position'));
+    this.sub('Layout', ...rows.filter((x): x is HTMLElement => !!x));
   }
 
   /** Ellipse arc (Inkscape): start and end angles, slice / arc / chord, make whole. Also the diamonds in the Node tool. */

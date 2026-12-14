@@ -1,4 +1,4 @@
-import { ROBLOX_TOPBAR } from '../core/frames';
+import { SAFE_ZONES, zonesOf } from '../core/frames';
 import { held } from '../core/bindings';
 import { beginTextWidth, drawTextWidth, hitTextWidth, moveTextWidth, pointText, textWidthState, type TextWidthDrag } from '../core/tools/textwidth';
 import { deskChecks, paintPageBackdrop } from './page-backdrop';
@@ -354,13 +354,34 @@ export class CanvasView {
         const m = s.worldMatrix(id), p = vp.toScreen({ x: m[4], y: m[5] });
         ctx.fillStyle = s.selection.includes(id) ? '#4c8dff' : 'rgba(200,200,200,.85)';
         ctx.fillText(`${n.name}  ${Math.round(n.frame!.w)} × ${Math.round(n.frame!.h)}`, p.x * k, (p.y - 3) * k);
-        if (n.frame!.device && n.frame!.topbar !== false) {
-          const a = vp.toScreen({ x: m[4], y: m[5] }), b = vp.toScreen({ x: m[0] * n.frame!.w + m[2] * ROBLOX_TOPBAR + m[4], y: m[1] * n.frame!.w + m[3] * ROBLOX_TOPBAR + m[5] });
-          const x = Math.min(a.x, b.x) * k, y = Math.min(a.y, b.y) * k, w = Math.abs(b.x - a.x) * k, hh = Math.abs(b.y - a.y) * k;
-          ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.fillRect(x, y, w, hh);
-          ctx.strokeStyle = 'rgba(255,120,40,.8)'; ctx.setLineDash([4 * k, 3 * k]); ctx.lineWidth = k;
-          ctx.beginPath(); ctx.moveTo(x, y + hh + 0.5); ctx.lineTo(x + w, y + hh + 0.5); ctx.stroke(); ctx.setLineDash([]);
-          if (hh > 14 * k) { ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.textBaseline = 'middle'; ctx.fillText(`Roblox top bar · ${ROBLOX_TOPBAR} px`, x + 8 * k, y + hh / 2); ctx.textBaseline = 'bottom'; }
+        // Its safe areas: Roblox's own UI to keep clear (bands, buttons, chat, keyboard, touch controls, notch).
+        const zones = zonesOf(n.frame!);
+        if (zones.length) {
+          ctx.save();
+          const toS = (x: number, y: number) => { const q = vp.toScreen({ x: m[0] * x + m[2] * y + m[4], y: m[1] * x + m[3] * y + m[5] }); return { x: q.x * k, y: q.y * k }; };
+          for (const z of SAFE_ZONES) {
+            if (!zones.includes(z.id)) continue;
+            for (const sh of z.shapes(n.frame!)) {
+              const a = toS(sh.x, sh.y), b = toS(sh.x + sh.w, sh.y + sh.h);
+              const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y), w = Math.abs(b.x - a.x), hh = Math.abs(b.y - a.y);
+              ctx.beginPath();
+              if (sh.kind === 'circle') ctx.ellipse(x + w / 2, y + hh / 2, w / 2, hh / 2, 0, 0, Math.PI * 2);
+              else if (sh.kind === 'button') ctx.roundRect(x, y, w, hh, Math.min(w, hh) * 0.22);
+              else ctx.rect(x, y, w, hh);
+              ctx.fillStyle = sh.kind === 'band' ? 'rgba(0,0,0,.22)' : sh.kind === 'button' ? 'rgba(20,20,20,.55)' : 'rgba(255,120,40,.12)';
+              ctx.fill();
+              ctx.strokeStyle = 'rgba(255,120,40,.85)'; ctx.lineWidth = k; ctx.setLineDash(sh.kind === 'button' ? [] : [4 * k, 3 * k]);
+              if (sh.kind === 'band') { ctx.beginPath(); ctx.moveTo(x, y + hh + 0.5); ctx.lineTo(x + w, y + hh + 0.5); }
+              ctx.stroke(); ctx.setLineDash([]);
+              if (sh.label && hh > 12 * k && w > 24 * k) {
+                ctx.fillStyle = 'rgba(255,255,255,.8)'; ctx.font = `${Math.max(8, Math.min(11, hh / k / 3)) * k}px Inter, system-ui, sans-serif`;
+                ctx.textBaseline = 'middle'; ctx.textAlign = sh.kind === 'band' ? 'left' : 'center';
+                ctx.fillText(sh.label, sh.kind === 'band' ? x + (zones.includes('buttons') ? 180 * vp.zoom * k : 8 * k) : x + w / 2, y + hh / 2);
+              }
+            }
+          }
+          ctx.restore();
+          ctx.font = `${11 * k}px Inter, system-ui, sans-serif`; ctx.textBaseline = 'bottom'; ctx.textAlign = 'left';
         }
       }
       ctx.restore();

@@ -191,9 +191,15 @@ whole `vf` API, the object model, rules and a complete example) — paste it int
 assistant, describe the extension you want, and paste the code it gives back with **Paste**. The example in that file
 is run by the tests, so it stays working.
 
-### Auto layout, Edit Colors
+### Frames, constraints, auto layout (Figma-style, for Roblox UI)
 
-* **Auto layout** (Figma's): a group's Properties have *Auto layout*: turn it on and the children line up in a row or column with a gap, padding and alignment; move, add or resize a child and the group lays itself out again after each change. *Copy Roblox Lua* gives the matching `UIListLayout` / `UIPadding` settings.
+* **Frames**: the **Frame tool** (Shift+A) draws one (a click makes one the size of the last device picked), **Ctrl+Alt+G** frames the selection, Object › *Make / Remove Frame* turns a group into one. A frame has its own fill, stroke, corner radius and *Clip content*; top-level frames show their name and size above them (click it to pick the frame), one click picks what's inside, and what you draw over a frame goes into it. Objects in a frame snap to its edges, corners and middle.
+* **Devices and safe areas**: the frame's *Device* menu sizes it for Roblox (desktop, laptop, tablet, phones, console). *Safe areas* (a dropdown) shows Roblox's own UI to keep clear, on the canvas only: the 58 px **top bar**, its **buttons** (Menu, Chat, More: 44 px squares, 12 px from the edge and apart), the **chat window** on a computer, **chat open on a phone** (the window and the keyboard), the **touch controls** (thumbstick and jump), and a phone's **notch / home bar** insets; plus presets for Computer, Phone and Phone with chat open. The sizes Roblox doesn't publish are approximations in `ROBLOX_UI` (core/frames.ts).
+* **Constraints** (objects in a frame): Left, Right, Left & Right, Center or Scale on each axis, set on Figma's diagram; resizing the frame (or picking a device) moves and sizes each one by them. The section shows the Roblox **AnchorPoint, Position and Size** (scale + offset) it gives.
+* **Auto layout** (a frame's Properties): **Stack** (a row or column; UIListLayout), **Wrap** (rows that wrap; UIListLayout Wraps), **Grid** (equal cells, a set number of columns; UIGridLayout) or **Tiles** (Windows 10 Start-menu tiles packed on a unit grid). Spread (start, center, end, space between), align (start, center, end, stretch), gap and line gap, padding per side, and the frame's width / height **Fixed or Hug contents**; *Remove auto layout* takes it off. Each child has a **Layout** section: width and height **Fixed or Fill** (with a grow share), min / max sizes, **lock aspect ratio**, its **tile size** (small 1×1, medium 2×2, wide 4×2, large 4×4), or *Leave out of auto layout* (then its constraints apply). Resizing a frame re-lays it out; a side you drag stops hugging. *Copy Roblox Lua* writes the frame with UIListLayout / UIGridLayout, UIFlexItem, UIAspectRatioConstraint and UIPadding. A plain group with an older auto layout keeps working as before.
+
+### Edit Colors
+
 * **Edit › Edit Colors › Recolor Artwork…** (Illustrator's, as a hue changer): drag **Hue**, **Saturation** and **Lightness** to shift every color of the selection at once (fills, strokes, gradient stops), or **Colorize** to one hue; each original color is listed with its result and can be set on its own. Shown live; Apply or Cancel.
 
 ### Extensions (Inkscape's menu)

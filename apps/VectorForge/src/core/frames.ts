@@ -31,6 +31,50 @@ export const DEVICES: Device[] = [
 /** Height of Roblox's reserved top bar (GuiService's TopbarInset), in px. */
 export const ROBLOX_TOPBAR = 58;
 
+/**
+ * Roblox's own UI, as areas to keep clear (shown on frames, never exported). Sizes in px at the screen's size; the
+ * ones Roblox doesn't publish (chat window, touch controls) are measured approximations, kept here to edit.
+ */
+export const ROBLOX_UI = {
+  /** Top bar buttons: 44 px squares, centered in the 58 px bar, 12 px from the left and 12 px apart. */
+  button: 44, buttonPadX: 12, buttonGap: 12,
+  /** Text chat window under the top bar (window + input bar) on a computer. */
+  chat: { x: 12, y: 66, w: 400, h: 268 },
+  /** On a phone with the chat open: the window, and the on-screen keyboard over the bottom part of the screen. */
+  chatPhone: { x: 12, y: 66, wFrac: 0.5, maxW: 420, keyboardFrac: 0.5 },
+  /** Touch controls: thumbstick and jump button, small screens (shorter side ≤ 500 px) and large. */
+  touch: { smallMax: 500, jumpSmall: 70, jumpLarge: 120, stickSmall: 90, stickLarge: 120 },
+  /** A phone's own safe insets (notch, rounded corners, home bar): landscape left / right, portrait top / bottom. */
+  device: { side: 44, top: 47, bottom: 34 },
+};
+export interface SafeShape { kind: 'band' | 'button' | 'area' | 'circle'; x: number; y: number; w: number; h: number; label?: string }
+export interface SafeZone { id: string; name: string; tip: string; shapes: (f: FrameBox) => SafeShape[] }
+const small = (f: FrameBox) => Math.min(f.w, f.h) <= ROBLOX_UI.touch.smallMax;
+export const SAFE_ZONES: SafeZone[] = [
+  { id: 'topbar', name: 'Top bar', tip: `The ${ROBLOX_TOPBAR} px band Roblox keeps for its buttons (GuiService TopbarInset)`, shapes: (f) => [{ kind: 'band', x: 0, y: 0, w: f.w, h: ROBLOX_TOPBAR, label: `Roblox top bar · ${ROBLOX_TOPBAR} px` }] },
+  { id: 'buttons', name: 'Top bar buttons', tip: 'The Roblox menu, chat and more buttons on the left of the top bar', shapes: () => {
+    const { button: b, buttonPadX: px, buttonGap: g } = ROBLOX_UI, y = (ROBLOX_TOPBAR - b) / 2;
+    return ['Menu', 'Chat', 'More'].map((label, i) => ({ kind: 'button' as const, x: px + i * (b + g), y, w: b, h: b, label }));
+  } },
+  { id: 'chat', name: 'Chat window (computer)', tip: 'The text chat window and its input bar under the top bar', shapes: () => [{ kind: 'area', ...ROBLOX_UI.chat, label: 'Chat' }] },
+  { id: 'chatPhone', name: 'Chat open (phone)', tip: 'A phone with chat open: the chat window and the on-screen keyboard over the bottom of the screen', shapes: (f) => {
+    const c = ROBLOX_UI.chatPhone, kh = Math.round(f.h * c.keyboardFrac);
+    return [{ kind: 'area', x: c.x, y: c.y, w: Math.min(c.maxW, Math.round(f.w * c.wFrac)), h: Math.max(40, f.h - kh - c.y - 8), label: 'Chat' }, { kind: 'area', x: 0, y: f.h - kh, w: f.w, h: kh, label: 'Keyboard' }];
+  } },
+  { id: 'touch', name: 'Touch controls', tip: 'The thumbstick and the jump button on phones and tablets', shapes: (f) => {
+    const t = ROBLOX_UI.touch, sm = small(f), j = sm ? t.jumpSmall : t.jumpLarge, st = sm ? t.stickSmall : t.stickLarge;
+    const jy = sm ? f.h - j - 20 : f.h - j * 1.75, sy = sm ? f.h - st - 20 : f.h - st * 1.75;
+    return [{ kind: 'circle', x: f.w - (j * 1.5 - 10), y: jy, w: j, h: j, label: 'Jump' }, { kind: 'circle', x: sm ? 20 : st / 2 - 10, y: sy, w: st, h: st, label: 'Move' }];
+  } },
+  { id: 'device', name: 'Device safe area', tip: 'A phone\'s notch, rounded corners and home bar (ScreenInsets.DeviceSafeInsets)', shapes: (f) => {
+    const d = ROBLOX_UI.device;
+    return f.w >= f.h ? [{ kind: 'area', x: 0, y: 0, w: d.side, h: f.h }, { kind: 'area', x: f.w - d.side, y: 0, w: d.side, h: f.h }]
+      : [{ kind: 'area', x: 0, y: 0, w: f.w, h: d.top }, { kind: 'area', x: 0, y: f.h - d.bottom, w: f.w, h: d.bottom }];
+  } },
+];
+/** The safe areas a frame shows (older files: the top bar on device frames unless it was turned off). */
+export const zonesOf = (f: FrameBox): string[] => f.zones ?? (f.device && f.topbar !== false ? ['topbar', 'buttons'] : []);
+
 export const DEFAULT_CONSTRAINTS: Constraints = { h: 'left', v: 'top' };
 export const constraintsOf = (n: VNode): Constraints => n.constraints ?? DEFAULT_CONSTRAINTS;
 
@@ -72,6 +116,13 @@ export function followFrame(store: Store, id: string, sx: number, sy: number, Wn
   if (!isFrame(n)) return [];
   const f0 = { w: n.frame.w, h: n.frame.h }, f1 = { w: n.frame.w * sx, h: n.frame.h * sy };
   const out: [string, Mat][] = [];
+  // With auto layout the layout places the children (scale.ts runs it next); a side you resize stops hugging.
+  if (n.layout) {
+    for (const c of n.children) out.push([c, multiply(Wnew, multiply(invert(store.worldMatrix(id)), store.worldMatrix(c)))]);
+    const lay = { ...n.layout, hugW: Math.abs(sx - 1) > 1e-9 ? false : n.layout.hugW, hugH: Math.abs(sy - 1) > 1e-9 ? false : n.layout.hugH };
+    store.update(id, { frame: { ...n.frame, w: f1.w, h: f1.h }, layout: lay } as Partial<VNode>, true);
+    return out;
+  }
   for (const c of n.children) {
     const child = store.get(c);
     if (!child) continue;
@@ -164,10 +215,10 @@ export function frameSelection(store: Store): string | null {
 }
 
 /** Turn a selected group into a frame (its box fits the children) or a frame back into a plain group. */
-export function toggleFrame(store: Store, id: string) {
+export function toggleFrame(store: Store, id: string, quiet = false) {
   const n = store.get(id);
   if (!n || n.type !== 'group') return;
-  if (n.frame) { store.update(id, { frame: undefined } as Partial<VNode>, true); store.commit('Remove frame'); return; }
+  if (n.frame) { store.update(id, { frame: undefined } as Partial<VNode>, true); if (!quiet) store.commit('Remove frame'); return; }
   const b = selectionBounds(store, n.children);
   if (!b) return;
   // The group's origin moves to the box's top-left, so the box is (0, 0, w, h) in its space.
@@ -177,5 +228,5 @@ export function toggleFrame(store: Store, id: string) {
   store.setWorldMatrix(id, multiply(W, [1, 0, 0, 1, tl.x, tl.y]));
   for (const [c, m] of worlds) store.setWorldMatrix(c, m);
   store.update(id, { frame: { w: b.w, h: b.h, clip: false }, style: { ...n.style, fill: { type: 'none' }, stroke: { type: 'none' } } } as Partial<VNode>, true);
-  store.commit('Make frame');
+  if (!quiet) store.commit('Make frame');
 }

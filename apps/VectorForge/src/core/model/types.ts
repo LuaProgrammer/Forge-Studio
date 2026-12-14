@@ -216,6 +216,8 @@ interface Base {
   /** In a frame made too small for it (a Left & Right or Top & Bottom size below 1 px): the size it really has, so it
    *  comes back exactly when the frame grows again. Kept by core/frames.ts. */
   frameSize?: { w?: number; h?: number };
+  /** In an auto-layout frame: how it's sized and placed by the layout (core/autolayout.ts). */
+  layoutItem?: LayoutItem;
 }
 
 /** Figma's constraints, per axis: kept from the left / right / both edges, centered, or scaled with the frame. */
@@ -227,7 +229,7 @@ export interface Constraints { h: HConstraint; v: VConstraint }
  * group's fill and stroke, rounded by `radius`, and clipping its children when `clip` is on. Resizing it moves and
  * sizes the children by their constraints. `device` names the preset it was sized to.
  */
-export interface FrameBox { w: number; h: number; clip: boolean; radius?: number; device?: string; /** Show Roblox's top bar on a device frame (default on). */ topbar?: boolean }
+export interface FrameBox { w: number; h: number; clip: boolean; radius?: number; device?: string; /** Show Roblox's top bar on a device frame (default on; older files). */ topbar?: boolean; /** The safe areas shown on it (core/frames.ts SAFE_ZONES ids); unset: the top bar and its buttons on device frames. */ zones?: string[] }
 
 export interface LayerNode extends Base { type: 'layer'; children: string[]; expanded?: boolean }
 /** A group; with `clip` its last (topmost) child clips or masks the others (Inkscape's Object › Clip / Mask). */
@@ -247,7 +249,25 @@ export interface GroupNode extends Base {
   solid3d?: import('../solid3d').Solid3DState;
 }
 /** Auto layout of a group: direction, gap between children, padding inside the frame, cross-axis alignment. */
-export interface AutoLayout { dir: 'row' | 'column'; gap: number; pad: [number, number, number, number]; align: 'start' | 'center' | 'end'; wrap?: number }
+/**
+ * Auto layout. On a frame (core/autolayout.ts `frameLayout`): `kind` stack (a row or column; Roblox UIListLayout),
+ * wrap (rows that wrap; UIListLayout Wraps), grid (equal cells, `cols` across; UIGridLayout) or tiles (Windows 10
+ * Start-menu tiles on a grid of `cols` units: each child small 1×1, medium 2×2, wide 4×2 or large 4×4). `justify`
+ * spreads the children along the main axis (between: Roblox's SpaceBetween), `align` places them across it; `hugW` /
+ * `hugH` make the frame fit its contents on that axis. On a plain group (older files) only a stack, sized to the
+ * children plus the padding.
+ */
+export interface AutoLayout {
+  dir: 'row' | 'column'; gap: number; pad: [number, number, number, number]; align: 'start' | 'center' | 'end' | 'stretch'; wrap?: number;
+  kind?: 'stack' | 'wrap' | 'grid' | 'tiles'; justify?: 'start' | 'center' | 'end' | 'between';
+  /** Gap between rows (wrap, grid, tiles); `gap` when unset. */ gapCross?: number;
+  /** Grid columns, or tile units across. */ cols?: number;
+  /** Grid cell height (px); square cells when unset. */ cellH?: number;
+  hugW?: boolean; hugH?: boolean;
+}
+/** A child of an auto-layout frame: how it's sized (Fixed keeps its size, Fill takes the room left, shared by `grow`),
+ *  its limits and locked aspect (width ÷ height), its tile size, or `absolute` to stay out of the layout. */
+export interface LayoutItem { w?: 'fixed' | 'fill'; h?: 'fixed' | 'fill'; grow?: number; minW?: number; maxW?: number; minH?: number; maxH?: number; aspect?: number; absolute?: boolean; tile?: 'small' | 'medium' | 'wide' | 'large' }
 export interface PathNode extends Base { type: 'path'; d: PathData; /** Inkscape's spiral recipe (core/geometry/spiral.ts): editable with its handles while `sig` matches `d`. */ spiral?: import('../geometry/spiral').LiveSpiral;
   /** A live basic shape's recipe (core/geometry/shapes.ts): its settings stay editable while `sig` matches `d`. */
   shape?: import('../geometry/shapes').LiveShape }

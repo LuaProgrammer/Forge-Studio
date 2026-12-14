@@ -2312,3 +2312,13 @@ body.theme-light .ce-bi { color: #a16207; } body.theme-light .ce-br { color: #37
 .cons-roblox > div { display: flex; justify-content: space-between; gap: 8px; }
 .cons-roblox span { color: var(--muted); }
 .cons-roblox code { color: var(--text-hi); font-family: ui-monospace, Consolas, monospace; }
+
+/* ───── Auto layout (frames): the four types, and the padding row ───── */
+.al-kinds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.al-kind { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 5px 2px 4px; border: 1px solid var(--line); border-radius: var(--r); background: var(--field); color: var(--muted); font-size: 11px; }
+.al-kind:hover { color: var(--text-hi); border-color: var(--line-2); }
+.al-kind.on { color: var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--field)); }
+.al-pad { display: grid; grid-template-columns: auto repeat(4, minmax(0, 1fr)); gap: 4px; align-items: center; }
+.al-pad .pl-lab { margin-right: 2px; }
+.al-pad .nb { min-width: 0; width: 100% !important; }
+.safe-btn { display: flex; justify-content: space-between; align-items: center; gap: 6px; width: 100%; }
