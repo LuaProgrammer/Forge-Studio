@@ -100,7 +100,10 @@ export function textPathLayout(store: Store, t: TextNode): TextPathLayout | null
   });
   const total = advs.reduce((a, b) => a + b, 0) - (chars.length ? t.letterSpacing : 0);
   const s0 = (Math.max(0, Math.min(100, op.start)) / 100) * f.L, s1 = (Math.max(0, Math.min(100, op.end)) / 100) * f.L;
-  const startS = Math.min(s0, s1), endS = Math.max(s0, s1), room = endS - startS;
+  // A closed outline with its end bracket at 100%: the text goes on round past the seam, a whole lap from the start
+  // (clicking a shape's outline with the Text tool starts the text where you click).
+  const wrap = f.closed && op.end >= 100 && op.start > 0 && op.start < 100;
+  const startS = wrap ? s0 : Math.min(s0, s1), endS = wrap ? s0 + f.L : Math.max(s0, s1), room = endS - startS;
   let extra = 0, from: number;
   if (op.fit && chars.length > 1) { extra = (room - total) / (chars.length - 1); from = startS; }
   else from = t.align === 'middle' ? (startS + endS) / 2 - total / 2 : t.align === 'end' ? endS - total : startS;

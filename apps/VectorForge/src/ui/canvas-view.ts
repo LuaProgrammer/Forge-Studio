@@ -3,11 +3,11 @@ import { beginTextWidth, drawTextWidth, hitTextWidth, moveTextWidth, pointText, 
 import { deskChecks, paintPageBackdrop } from './page-backdrop';
 import { allArtboards, artboardById, artboardOf, PAGE } from '../core/artboards';
 import { selectionBounds as selectionBoundsOf } from '../core/geometry/compute';
-import { apply, type Vec } from '../core/math/matrix';
+import { apply, rectUnion, type Vec } from '../core/math/matrix';
 import type { Editor, PointerInfo } from '../core/editor';
 import { uid } from '../core/model/factory';
 import type { DocGrid, Guide, TextNode } from '../core/model/types';
-import { localBounds, textBaseline } from '../core/geometry/compute';
+import { localBounds, textBaseline, worldBounds } from '../core/geometry/compute';
 import { COLORS, fmt, label } from '../core/tools/draw';
 import { h, svgIcon } from './dom';
 import { ICONS } from './icons';
@@ -1174,6 +1174,7 @@ export class CanvasView {
     const key = `${vp.zoom}|${vp.panX}|${vp.panY}|${m.join()}|${n.fontSize}|${n.letterSpacing}|${n.boxWidth ?? ''}|${n.transform.rotation}`;
     if (key === this.placedAt) return;
     this.placedAt = key;
+    if (n.inShape || n.onPath) { this.placeSideEditor(ta, e.id); return; }
     const p = vp.toScreen(apply(m, { x: 0, y: 0 }));
     const sc = Math.hypot(m[0], m[1]) * vp.zoom;
     Object.assign(ta.style, {
@@ -1181,6 +1182,19 @@ export class CanvasView {
       transform: `rotate(${n.transform.rotation}deg) translateY(${baselineShift(n) * sc}px)`,
     });
     if (n.boxWidth && n.boxWidth > 0) ta.style.width = `${n.boxWidth * sc}px`;
+  }
+
+  /** The side box for text inside a shape or along a path: under the text and its object, in view. */
+  private placeSideEditor(ta: HTMLElement, id: string) {
+    const s = this.ed.store, n = s.get<TextNode>(id)!, vp = this.ed.viewport;
+    const ref = n.inShape?.ref ?? n.onPath?.ref;
+    const b = rectUnion(worldBounds(s, id), ref ? worldBounds(s, ref) : null);
+    if (!b) return;
+    const a = vp.toScreen({ x: b.x, y: b.y + b.h }), c = vp.toScreen({ x: b.x + b.w, y: b.y + b.h });
+    const W = this.el.clientWidth, H = this.el.clientHeight, w = 260;
+    const x = Math.max(8, Math.min(W - w - 8, Math.min(a.x, c.x)));
+    const y = Math.max(8, Math.min(H - 90, Math.max(a.y, c.y) + 12));
+    Object.assign(ta.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, transform: 'none' });
   }
 
   openTextEditor(id: string, isNew: boolean) {
@@ -1205,6 +1219,19 @@ export class CanvasView {
       onBlur: () => this.commitText(),
     });
     const ta = rich.el;
+    // Inside a shape or along a path the letters don't sit where a box would put them: you type in a small box beside
+    // the object and the canvas shows the text flowing as you go.
+    if (n.inShape || n.onPath) {
+      ta.classList.add('side-edit');
+      this.el.append(ta);
+      this.textEditor = ta;
+      this.editing = { id, isNew };
+      this.placedAt = '';
+      this.placeEditor();
+      textWidthState.editing = id;
+      requestAnimationFrame(() => rich.focus(true));
+      return;
+    }
     // Edited in place: the box is see-through and its letters invisible, so what shows is the text itself, drawn
     // on the canvas as you type (its real font, fill, stroke and effects); the box only adds the caret and the
     // selected letters' highlight.

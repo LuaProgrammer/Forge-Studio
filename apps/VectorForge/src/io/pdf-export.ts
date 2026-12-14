@@ -150,7 +150,7 @@ function needsPicture(n0: VNode, st: Style): boolean {
   if ([...layersF, ...layersS].some((L) => !flat(L.paint) || fxBlur(L.fx) > 0 || !!fxShadow(L.fx))) return true;
   if (layersS.some((L) => L.paint.type === 'linear' || L.paint.type === 'radial')) return true;
   if ([...layersF, ...layersS].some((L) => (L.paint.type === 'linear' || L.paint.type === 'radial') && L.paint.stops.some((x) => x.alpha < 1))) return true;
-  if (n0.type === 'text') { const t = n0 as TextNode; return !!t.onPath || (hasRuns(t) && !textHasEffects(t)); }
+  if (n0.type === 'text') { const t = n0 as TextNode; return !!t.onPath || !!t.inShape || (hasRuns(t) && !textHasEffects(t)); }
   if (n0.type === 'group' && n0.clip === 'mask') return true;
   return false;
 }

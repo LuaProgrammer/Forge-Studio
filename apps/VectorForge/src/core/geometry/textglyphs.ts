@@ -6,6 +6,7 @@ import type { TextNode } from '../model/types';
 import { fontString, pieceWidth, textBaseline, textLayout } from './compute';
 import { hasRuns, pieceFont, styledLines } from './richtext';
 import { textPathBounds, textPathLayout } from './textpath';
+import { shapeTextLayout } from './textshape';
 
 export interface GlyphRun {
   /** The letters drawn in one call (empty: only an underline). */
@@ -44,6 +45,21 @@ export function textGlyphs(store: Store | null, t: TextNode): TextGlyphs {
     });
     const box = textPathBounds(tp, t.fontSize) ?? { x: 0, y: 0, w: 0, h: 0 };
     return { runs, align: 'left', letterSpacing: 0, box, placed: true };
+  }
+  const ts = store && t.inShape ? shapeTextLayout(store, t) : null;
+  if (ts) {
+    // Inside a shape: each span from its own left edge, piece by piece.
+    const runs: GlyphRun[] = [], plain = fontString(t);
+    for (const sp of ts.spans) {
+      let x = sp.x;
+      for (const p of sp.pieces) {
+        const pw = pieceWidth(t, p);
+        const own = p.cs.bold !== undefined || p.cs.italic !== undefined;
+        runs.push({ text: p.text, x, y: sp.y, font: own ? pieceFont(t, p.cs) : plain, color: p.cs.color, under: p.cs.under ? { x, y: sp.y + t.fontSize * 0.1, w: pw - t.letterSpacing, h: underH } : undefined });
+        x += pw;
+      }
+    }
+    return { runs, align: 'left', letterSpacing: t.letterSpacing, box: ts.box, placed: false };
   }
   const L = textLayout(t), runs: GlyphRun[] = [];
   const ax = t.align === 'middle' ? L.width / 2 : t.align === 'end' ? L.width : 0;

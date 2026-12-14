@@ -18,7 +18,7 @@ export const INKSCAPE: Scheme = {
   'tool.lasso': [], 'tool.artboard': ['Shift+O'], 'tool.line': ['\\'], 'tool.bucket': ['U', 'Shift+F7'], 'tool.tweak': ['W', 'Shift+F2'], 'tool.spray': ['A', 'Shift+F3'], 'tool.calligraphy': ['C', 'Ctrl+F6'], 'tool.hand': [], 'tool.scissors': [], 'tool.knife': [], 
   'tool.curvature': [], 'tool.polygon': [], 'tool.roundrect': [], 'tool.arc': [], 
   'tool.envelope': [], 'tool.perspective': [], 'tool.pathEraser': [], 'tool.liquify': [], 'tool.width': [], 'tool.blend': [], 'tool.symmetry': [], 'tool.intertwine': [],
-  'edit.undo': ['Ctrl+Z'], 'edit.redo': ['Ctrl+Shift+Z', 'Ctrl+Y'], 'edit.duplicate': ['Ctrl+D'], 'edit.delete': ['Delete', 'Backspace'],
+  'edit.undo': ['Ctrl+Z'], 'edit.redo': ['Ctrl+Shift+Z', 'Ctrl+Y'], 'edit.duplicate': ['Ctrl+D'], 'path.flowIntoShape': ['Alt+W'], 'edit.delete': ['Delete', 'Backspace'],
   'edit.pasteInPlace': ['Ctrl+Alt+V'], 'edit.pasteStyle': ['Ctrl+Shift+V'], 'edit.pasteEffects': ['Ctrl+7'], 'object.goTo': ['F'],
   'select.all': ['Ctrl+A'], 'select.allLayers': ['Ctrl+Alt+A'], 'select.invert': ['!'], 'select.next': ['Tab'], 'select.prev': ['Shift+Tab'], 'select.sameDialog': [],
   'edit.recolor': [], 'object.group': ['Ctrl+G'], 'object.blendMake': ['Ctrl+Alt+B'], 'object.blendRelease': ['Ctrl+Alt+Shift+B'], 'object.ungroup': ['Ctrl+Shift+G', 'Ctrl+U'], 'object.raise': ['PageUp'], 'object.lower': ['PageDown'], 'object.top': ['Home'], 'object.bottom': ['End'],

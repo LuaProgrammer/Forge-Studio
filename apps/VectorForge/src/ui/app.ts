@@ -1,3 +1,4 @@
+import { flowIntoShape, releaseFromShape, textAndShape, textsInShape } from '../core/textinshape';
 import { ShapesTool } from '../core/tools/shapes-tool';
 import { PatternTool } from '../core/tools/pattern-tool';
 import { recolorDialog } from './recolor';
@@ -127,6 +128,7 @@ import { PanelHost, type BarKey, type Layout, type ToolsSlot } from './workspace
 import { Documents } from './documents';
 import { CombinedPanel } from './panels/combined';
 import { TaskBar } from './taskbar';
+import { PageBar } from './pagebar';
 import { onPrefs, PREFS, setPrefs, grabSensitivity, doubleClickMs } from './prefs';
 import { ICONS, type IconName } from './icons';
 import { applyTheme } from './theme';
@@ -172,6 +174,7 @@ export class App {
   private control!: ControlBar;
   readonly docs: Documents;
   taskbar!: TaskBar;
+  pagebar!: PageBar;
   private status!: HTMLSpanElement;
   private coords!: HTMLSpanElement;
   private zoomNB!: NumberBox;
@@ -493,6 +496,8 @@ export class App {
       // Greyed out until exactly one text and one path (or shape) are selected.
       A('path.textOnPath', 'Text Along a Path', 'Path', () => { if (putOnPath(s)) this.openPanel('textpath'); }, () => !!textAndPath(s)),
       A('path.removeFromPath', 'Remove Text from Path', 'Path', () => removeFromPath(s), () => textsOnPath(s).length > 0),
+      A('path.flowIntoShape', 'Flow Text into Shape', 'Path', () => flowIntoShape(s), () => !!textAndShape(s)),
+      A('path.releaseFromShape', 'Release Text from Shape', 'Path', () => releaseFromShape(s), () => textsInShape(s).length > 0),
       A('panel.textPath', 'Text on Path panel', 'Window', () => this.openPanel('textpath')),
       A('panel.history', 'History panel', 'Window', () => this.openPanel('history')),
       // Inkscape: arrows move by the nudge distance, Shift ×10, Alt one screen pixel (each rebindable).
@@ -572,7 +577,7 @@ export class App {
       'file.new': 'newDoc', 'file.open': 'folder', 'file.save': 'download', 'file.import': 'image', 'file.export': 'exportI', 'view.palette': 'search', 'edit.find': 'find', 'transform.scaleCorners': 'scaleCorners', 'transform.scaleStroke': 'scaleStroke', 'object.arrange': 'arrange', 'object.toSymbol': 'symbols', 'object.toMarker': 'markers', 'object.toPattern': 'pattern', 'object.intertwineMake': 'intertwine', 'object.intertwineEdit': 'intertwine', 'object.intertwineRelease': 'intertwine', 'object.patternToObjects': 'pattern', 'edit.clone': 'clone', 'edit.unlinkClone': 'unlink', 'edit.selectOriginal': 'select', 'file.snapshots': 'duplicate', 'file.takeSnapshot': 'duplicate', 'help.start': 'home', 'file.exportPNG': 'exportI', 'file.exportSVG': 'exportI', 'file.exportPDF': 'exportI', 'file.docProps': 'docSetup', 'file.prefs': 'settings',
       'edit.copy': 'copy', 'edit.cut': 'cut', 'edit.paste': 'paste', 'edit.pasteInPlace': 'paste', 'edit.pasteStyle': 'pasteStyle', 'edit.pasteEffects': 'pasteEffects', 'object.goTo': 'locate', 'object.ungroup': 'ungroup',
       'view.zoomSelection': 'zoomSel', 'view.zoomDrawing': 'zoomDrawing', 'view.zoomPage': 'zoomPage', 'view.zoomOut': 'zoomT',
-      'panel.fillStroke': 'color', 'panel.layers': 'layers', 'panel.align': 'align', 'panel.transform': 'transform', 'panel.swatches': 'swatches', 'panel.pathfinder': 'pathfinder', 'panel.stroke': 'stroke', 'panel.gradient': 'gradient', 'panel.symbols': 'symbols', 'panel.effects': 'pathEffects', 'path.textOnPath': 'textPath', 'path.removeFromPath': 'textPath', 'panel.textPath': 'textPath', 'panel.history': 'history', 'select.sameDialog': 'select', 'file.saveAs': 'download', 'file.download': 'download', 'file.close': 'close',
+      'panel.fillStroke': 'color', 'panel.layers': 'layers', 'panel.align': 'align', 'panel.transform': 'transform', 'panel.swatches': 'swatches', 'panel.pathfinder': 'pathfinder', 'panel.stroke': 'stroke', 'panel.gradient': 'gradient', 'panel.symbols': 'symbols', 'panel.effects': 'pathEffects', 'path.textOnPath': 'textPath', 'path.removeFromPath': 'textPath', 'path.flowIntoShape': 'textInShape', 'path.releaseFromShape': 'textInShape', 'panel.textPath': 'textPath', 'panel.history': 'history', 'select.sameDialog': 'select', 'file.saveAs': 'download', 'file.download': 'download', 'file.close': 'close',
       'edit.undo': 'undo', 'edit.redo': 'redo', 'edit.duplicate': 'duplicate', 'object.saveToLibrary': 'library', 'edit.delete': 'trash', 'object.group': 'group', 'object.lock': 'lock', 'object.hide': 'eyeOff',
       'object.flipH': 'flipH', 'object.flipV': 'flipV', 'object.radial': 'radial', 'object.newLayer': 'newLayer',
       'object.clipSet': 'clipMask', 'object.maskSet': 'clipMask', 'edit.repeatTransform': 'duplicate',
@@ -604,7 +609,7 @@ export class App {
       ['Path', ['path.toPath', 'path.strokeToPath', 'path.cleanUp', null, 'path.union', 'path.difference', 'path.intersection', 'path.exclusion', 'path.division', 'path.cutPath', null,
         'path.combine', 'path.breakApart', 'path.splitPath', 'path.fracture', 'path.flatten', null, 'path.inset', 'path.outset', 'path.offset', null,
         { label: 'Pathfinder', sub: ['path.pf.divide', 'path.pf.trim', 'path.pf.merge', 'path.pf.crop', 'path.pf.outline', 'path.pf.minusBack'] },
-        'path.simplify', 'path.reverse', 'path.expandCorners', null, 'path.textOnPath', 'path.removeFromPath', null, 'tool.builder']],
+        'path.simplify', 'path.reverse', 'path.expandCorners', null, 'path.textOnPath', 'path.removeFromPath', 'path.flowIntoShape', 'path.releaseFromShape', null, 'tool.builder']],
       ['Select', ['select.all', 'select.allLayers', 'select.none', 'select.invert', null, 'select.next', 'select.prev', null, { label: 'Same', sub: SAME_MENU }]],
       ['Effect', [{ label: '3D and Materials', sub: ['effect.extrude', 'effect.revolve', 'effect.inflate', 'effect.rotate3d', null, 'effect.materials'] }, null, 'effect.release3d', 'effect.remove3d']],
       ['View', ['view.zoomIn', 'view.zoomOut', 'view.zoom100', 'view.zoomSelection', 'object.goTo', 'view.zoomDrawing', 'view.zoomPage', null,
@@ -718,6 +723,8 @@ export class App {
     this.taskbar.build();
     this.taskbar.onHide = () => this.host.setFlag('taskBar', false);
     this.canvas.afterRender.push(() => this.taskbar.place());
+    this.pagebar = new PageBar(ed, this.canvas.el);
+    this.canvas.afterRender.push(() => this.pagebar.place());
     this.canvas.onCursor = (w: Vec) => { const u = this.editor.unit, f = UNITS[u], r = (v: number) => (u === 'px' ? Math.round(v) : Math.round((v / f) * 100) / 100); this.coords.textContent = `X: ${r(w.x)} ${u}   Y: ${r(w.y)} ${u}`; };
     this.canvas.onContextMenu = (pi, x, y) => this.canvasMenu(pi.world, x, y);
     this.host.onLayout = (l) => this.applyLayout(l);
@@ -932,6 +939,7 @@ export class App {
     this.control.schedule();
     this.applyBarSizes();
     this.taskbar.enabled = l.taskBar;
+    this.pagebar.enabled = l.taskBar;
     this.taskbar.place();
     this.toolbox.setColumns(this.host.toolsColumns());
   }

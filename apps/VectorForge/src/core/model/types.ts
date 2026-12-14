@@ -249,6 +249,11 @@ export interface TextNode extends Base {
    * text's own space). Unset: point text, lines break only where Enter was pressed.
    */
   boxWidth?: number;
+  /**
+   * Text inside a shape (Inkscape's flowed text into a frame, SVG 2's shape-inside): the lines fill the inside of
+   * another object (`ref`: a shape, path or group), kept `padding` away from its edge (see core/geometry/textshape.ts).
+   */
+  inShape?: { ref: string; padding: number };
 }
 /** A stretch of letters with its own color, bold, italic or underline (unset = the text's own). */
 export interface TextRun { s: number; e: number; color?: string; bold?: boolean; italic?: boolean; under?: boolean }

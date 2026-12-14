@@ -2255,3 +2255,6 @@ body.theme-light .ce-bi { color: #a16207; } body.theme-light .ce-br { color: #37
 .cache-txt b { font-weight: 600; }
 .cache-size { white-space: nowrap; margin-left: auto; }
 .cache-btns { display: flex; gap: 8px; }
+
+/* Typing text that sits inside a shape or along a path: a small box beside the object (the canvas shows the flow). */
+.rt-edit.text-editor.side-edit { font: 14px/1.4 var(--font, system-ui), sans-serif !important; letter-spacing: normal !important; white-space: pre-wrap; overflow-wrap: anywhere; min-height: 24px; max-height: 160px; overflow: auto; padding: 6px 8px; background: var(--panel); color: var(--text-hi); border: 1px solid var(--accent); border-radius: calc(var(--r) + 2px); box-shadow: 0 6px 20px var(--shadow); text-align: left !important; }

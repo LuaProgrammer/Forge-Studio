@@ -1,5 +1,5 @@
 import { held } from '../bindings';
-import { apply, invert, type Vec } from '../math/matrix';
+import { apply, invert, type Mat, type Vec } from '../math/matrix';
 import { dragArcKnot, drawArcKnots, hitArcKnot, pressArcKnot, releaseArcKnot, type ArcDrag, type ArcKnot } from './arc-knots';
 import type { Editor, PointerInfo, Tool } from '../editor';
 import { createNode, solid } from '../model/factory';
@@ -8,6 +8,11 @@ import { anchor } from '../geometry/path';
 import { normalizePathOrigin } from '../commands';
 import { COLORS, fmt, label } from './draw';
 import { clearHoverSnap, hoverSnap } from './hover-snap';
+import { flattenPath } from '../geometry/path';
+import { nodeGeometry, worldBounds } from '../geometry/compute';
+import { canHoldText } from '../geometry/textshape';
+import { defaultTextOnPath } from '../geometry/textpath';
+import { CURSOR_TEXT_IN_SHAPE, CURSOR_TEXT_ON_PATH } from './textcursors';
 
 /** Convert a world point to the local space of the insertion parent. */
 function toParent(ed: Editor, parent: string | null, p: Vec): Vec {
@@ -313,26 +318,82 @@ export const SAMPLE_TEXT = 'Sample Text';
  * flowed text: lines also wrap at the box's width). Click existing text to edit it. New text starts as “Sample
  * Text”, selected, so typing replaces it.
  */
+type TextTarget = { kind: 'none' | 'edit' } | { kind: 'shape'; id: string } | { kind: 'path'; id: string; at: number };
+
 export class TextTool implements Tool {
   id = 'text' as const;
   cursor = 'text';
-  hint = 'Click to add text · Drag to draw a text box (lines wrap) · Click existing text to edit · Enter: new line · Esc to finish';
-  private start: { world: Vec; screen: Vec; snapped: Vec } | null = null;
+  hint = 'Click to add text · Click inside a shape: text inside it · Click its outline: text along it · Drag to draw a text box (lines wrap) · Click existing text to edit · Esc to finish';
+  private start: { world: Vec; screen: Vec; snapped: Vec; target: TextTarget } | null = null;
   private box: { a: Vec; b: Vec } | null = null;
   constructor(private ed: Editor) {}
 
   busy() { return !!this.start; }
 
+  /** Outlines on the page, flattened in world space, for finding the one under the pointer. */
+  private outlines = new Map<string, { key: string; rings: { pts: Vec[]; cum: number[] }[] }>();
+  private outline(id: string) {
+    const s = this.ed.store, m = s.worldMatrix(id), key = `${s.version}|${m.join()}`;
+    const hit = this.outlines.get(id);
+    if (hit && hit.key === key) return hit.rings;
+    const d = nodeGeometry(s, id);
+    const rings = d ? flattenPath(d, 0.25, m as Mat).filter((r) => r.pts.length > 1).map((r) => {
+      const pts = r.closed ? [...r.pts, r.pts[0]] : r.pts, cum = [0];
+      for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+      return { pts, cum };
+    }) : [];
+    if (this.outlines.size > 400) this.outlines.clear();
+    this.outlines.set(id, { key, rings });
+    return rings;
+  }
+
+  /** What's under the pointer: existing text (edit it), an outline (text along it) or a shape's inside (text in it). */
+  private targetAt(world: Vec): TextTarget {
+    const ed = this.ed, s = ed.store;
+    if (ed.hitLeaf(world, (id) => s.get(id)?.type === 'text')) return { kind: 'edit' };
+    // On an outline (within a few pixels): the nearest one, topmost first when they tie.
+    const tol = 5 / ed.viewport.zoom;
+    let best: TextTarget = { kind: 'none' }, bd = tol;
+    const order = s.orderedIds();
+    for (let k = order.length - 1; k >= 0; k--) {
+      const id = order[k], n = s.get(id);
+      if (!n || !['path', 'rect', 'ellipse', 'star', 'boolean', 'offset'].includes(n.type) || !s.isVisible(id) || s.isLocked(id)) continue;
+      const b = worldBounds(s, id);
+      if (!b || world.x < b.x - tol || world.x > b.x + b.w + tol || world.y < b.y - tol || world.y > b.y + b.h + tol) continue;
+      // Only the first ring: text runs along a path's first subpath.
+      const r = this.outline(id)[0];
+      if (!r) continue;
+      for (let i = 1; i < r.pts.length; i++) {
+        const a = r.pts[i - 1], c = r.pts[i], dx = c.x - a.x, dy = c.y - a.y, L2 = dx * dx + dy * dy || 1;
+        const u = Math.max(0, Math.min(1, ((world.x - a.x) * dx + (world.y - a.y) * dy) / L2));
+        const dd = Math.hypot(a.x + dx * u - world.x, a.y + dy * u - world.y);
+        if (dd < bd) { bd = dd; const total = r.cum[r.cum.length - 1] || 1; best = { kind: 'path', id, at: ((r.cum[i - 1] + Math.sqrt(L2) * u) / total) * 100 }; }
+      }
+    }
+    if (best.kind === 'path') return best;
+    // Inside a shape (or a group of them), as the Selection tool would pick it.
+    const under = ed.levelStack(world, s.scope)[0];
+    const n = under ? s.get(under) : undefined;
+    if (n && canHoldText(n) && !(n.type === 'group' && n.clip)) return { kind: 'shape', id: under! };
+    return { kind: 'none' };
+  }
+
+  private setTarget(t: TextTarget) {
+    const c = t.kind === 'shape' ? CURSOR_TEXT_IN_SHAPE : t.kind === 'path' ? CURSOR_TEXT_ON_PATH : 'text';
+    if (c !== this.cursor) { this.cursor = c; this.ed.setCursor(c); }
+    this.ed.status(t.kind === 'shape' ? 'Click: type inside this shape' : t.kind === 'path' ? 'Click: type along this outline' : this.hint);
+  }
+
   down(e: PointerInfo) {
     const ed = this.ed, s = ed.store;
     const hit = ed.hitLeaf(e.world, (id) => s.get(id)?.type === 'text');
     if (hit) { s.setSelection([hit]); ed.editText(hit, false); return; }
-    this.start = { world: e.world, screen: e.screen, snapped: ed.snapper.snapPoint(e.world, ed.viewport.zoom, !!e.free).p };
+    this.start = { world: e.world, screen: e.screen, snapped: ed.snapper.snapPoint(e.world, ed.viewport.zoom, !!e.free).p, target: this.targetAt(e.world) };
     this.box = null;
   }
 
   move(e: PointerInfo, dragging: boolean) {
-    if (!dragging && !this.start) hoverSnap(this.ed, e);
+    if (!dragging && !this.start) { hoverSnap(this.ed, e); this.setTarget(this.targetAt(e.world)); }
     if (!this.start || !dragging) return;
     const far = Math.hypot(e.screen.x - this.start.screen.x, e.screen.y - this.start.screen.y) > 6;
     this.box = far ? { a: this.start.snapped, b: this.ed.snapper.snapPoint(e.world, this.ed.viewport.zoom, !!e.free).p } : null;
@@ -348,17 +409,25 @@ export class TextTool implements Tool {
     const node = createNode({ type: 'text', text: SAMPLE_TEXT });
     node.style = ed.newStyle();
     if (node.style.fill.type === 'none') node.style.fill = solid('#000000');
+    const tg = box ? { kind: 'none' as const } : st.target;
     if (box) {
       // A text box: its top-left corner and width in the parent's space.
       const a = toParent(ed, parent, { x: Math.min(box.a.x, box.b.x), y: Math.min(box.a.y, box.b.y) });
       const b = toParent(ed, parent, { x: Math.max(box.a.x, box.b.x), y: Math.max(box.a.y, box.b.y) });
       node.boxWidth = Math.max(node.fontSize, b.x - a.x);
       node.transform = { ...node.transform, x: a.x, y: a.y };
+    } else if (tg.kind === 'shape') {
+      node.inShape = { ref: tg.id, padding: 0 };
+    } else if (tg.kind === 'path') {
+      node.onPath = { ...defaultTextOnPath(tg.id), start: Math.max(0, Math.min(99, tg.at)) };
     } else {
       const p = toParent(ed, parent, st.snapped);
       node.transform = { ...node.transform, x: p.x, y: p.y - node.fontSize * 0.8 };
     }
     s.insert(node, parent);
+    // Inside a shape or along a path: the text sits where the object is (only its place, so the letters keep their
+    // size and shape) and follows it from now on.
+    if (tg.kind === 'shape' || tg.kind === 'path') { const w = s.worldMatrix(tg.id); s.setWorldMatrix(node.id, [1, 0, 0, 1, w[4], w[5]]); }
     s.setSelection([node.id]);
     ed.requestRender();
     ed.editText(node.id, true);

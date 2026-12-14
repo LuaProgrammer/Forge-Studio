@@ -57,7 +57,7 @@ const wrapCache = new WeakMap<TextNode, { key: string; text: string }>();
  */
 export function shownText(t: TextNode): string {
   const W = t.boxWidth;
-  if (!(W && W > 0) || t.onPath) return t.text;
+  if (!(W && W > 0) || t.onPath || t.inShape) return t.text;
   const key = JSON.stringify([t.text, t.runs, W, t.fontFamily, t.fontSize, t.fontWeight, t.fontStyle, t.letterSpacing]);
   const hit = wrapCache.get(t);
   if (hit && hit.key === key) return hit.text;

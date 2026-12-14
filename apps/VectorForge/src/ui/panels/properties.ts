@@ -1,3 +1,4 @@
+import { releaseFromShape } from '../../core/textinshape';
 import { liveShape, shapeDef } from '../../core/geometry/shapes';
 import { markerPickers, orderButtons } from '../components/strokecontrols';
 import { strokeUnder, withStrokeUnder } from '../../core/model/paintorder';
@@ -252,8 +253,11 @@ export class PropertiesPanel extends Panel {
       this.row(this.num('Size', () => get().fontSize, (v, f) => set({ fontSize: Math.max(1, v) }, f), { min: 1, suffix: 'px', reset: TEXT_DEFAULTS.fontSize }),
         this.select('', [['100', 'Thin'], ['200', 'Extra Light'], ['300', 'Light'], ['400', 'Regular'], ['500', 'Medium'], ['600', 'Semibold'], ['700', 'Bold'], ['800', 'Extra Bold'], ['900', 'Black']], () => String(get().fontWeight) as '400', (v) => { set({ fontWeight: +v }, true); rich.refresh(); }, false)),
       this.row(this.num('↕', () => get().lineHeight, (v, f) => set({ lineHeight: v }, f), { step: 0.05, title: 'Line height', reset: TEXT_DEFAULTS.lineHeight }), this.num('↔', () => get().letterSpacing, (v, f) => set({ letterSpacing: v }, f), { step: 0.5, title: 'Tracking' })),
+      // Inside a shape: how far the lines keep from its edge, and a way out.
+      n.inShape ? this.row(this.num('Padding', () => get().inShape?.padding ?? 0, (v, f) => { const t = get(); if (t.inShape) set({ inShape: { ...t.inShape, padding: Math.max(0, v) } }, f); }, { min: 0, suffix: 'px', reset: 0, title: 'How far the lines keep from the edge of the shape' }),
+        this.btn('Release', () => { releaseFromShape(this.ed.store); this.schedule(); }, '', 'Take the text out of the shape: it becomes a text box as wide as the shape')) : null,
       // Text box: lines wrap at this width (0 = point text, lines break only where Enter was pressed).
-      this.row(this.num('Wrap', () => get().boxWidth ?? 0, (v, f) => set({ boxWidth: v > 0 ? v : undefined }, f), { min: 0, suffix: 'px', reset: 0, title: 'Text box width: lines wrap at it. 0 = point text (lines break only where you press Enter). Drag with the Type tool to draw a box.' }),
+      n.inShape ? null : this.row(this.num('Wrap', () => get().boxWidth ?? 0, (v, f) => set({ boxWidth: v > 0 ? v : undefined }, f), { min: 0, suffix: 'px', reset: 0, title: 'Text box width: lines wrap at it. 0 = point text (lines break only where you press Enter). Drag with the Type tool to draw a box.' }),
         get().boxWidth ? this.btn('Point text', () => { set({ boxWidth: undefined }, true); this.schedule(); }, '', 'Stop wrapping: lines break only where you press Enter') : this.btn('Text box', () => { const t = get(); set({ boxWidth: Math.max(t.fontSize, Math.round(textLayout(t).width)) }, true); this.schedule(); }, '', 'Wrap lines at the current width (then set Wrap to change it)')),
     );
   }

@@ -8,6 +8,7 @@ import { hasStroke, widestStroke } from '../model/types';
 import { fxReach } from '../paint/paintfx';
 import { engine, type RingSet } from './boolean';
 import { anchor, arcAnchors, ellipseArcPath, ellipsePath, flattenPath, pathBounds, rectPath, transformPath } from './path';
+import { shapeTextLayout } from './textshape';
 import { runEffects, SOURCED, type PathEffect } from './effects';
 import { metaballRings } from './metaball';
 import { applyLiveCorners, rectCorner, starPath } from './corners';
@@ -46,6 +47,14 @@ function baseKey(store: Store, id: string): string | number {
     if (!p) return `${n.rev}|gone`;
     const f = (m: Mat) => m.map((v) => v.toFixed(4)).join(',');
     return `${n.rev}|p${geomKey(store, n.onPath.ref)}|${f(store.worldMatrix(n.onPath.ref))}|${f(store.worldMatrix(id))}`;
+  }
+  // Text inside a shape follows the shape (its own layout caches what it depends on, see textshape.ts).
+  if (n.type === 'text' && n.inShape) {
+    const p = store.get(n.inShape.ref);
+    if (!p) return `${n.rev}|gone`;
+    const f = (m: Mat) => m.map((v) => v.toFixed(4)).join(',');
+    const deep = (id: string): string => { const c = store.get(id); return c ? `${geomKey(store, id)}@${f(store.worldMatrix(id))}${c.type === 'group' ? `[${c.children.map(deep).join(';')}]` : ''}` : 'x'; };
+    return `${n.rev}|s${deep(n.inShape.ref)}|${f(store.worldMatrix(id))}`;
   }
   if (n.type !== 'offset' || !n.source) return n.rev;
   const src = store.get(n.source);
@@ -388,6 +397,8 @@ export function localBounds(store: Store, id: string): Rect | null {
       if (textHasEffects(n)) { r = pathBounds(nodeGeometry(store, id) ?? []); break; }
       const tp = n.onPath ? textPathLayout(store, n) : null;
       if (tp) { r = textPathBounds(tp, n.fontSize); break; }
+      const ts = n.inShape ? shapeTextLayout(store, n) : null;
+      if (ts) { r = ts.box; break; }
       const l = textLayout(n); r = { x: 0, y: 0, w: l.width, h: l.height }; break;
     }
     case 'path': case 'boolean': case 'star': case 'offset': {

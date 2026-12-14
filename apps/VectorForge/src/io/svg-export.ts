@@ -1,3 +1,4 @@
+import { shapeTextLayout } from '../core/geometry/textshape';
 import { gradxBox, gradxCanvas, gradxPixels, isGradX } from '../core/paint/gradx';
 import { isIntertwine, raisedCopies, ringsToD } from '../core/weave';
 import { hasRuns, pieceWeight, sameStyle, styledLines, type CharStyle } from '../core/geometry/richtext';
@@ -149,11 +150,19 @@ class Writer {
       if (op.effect === 'rainbow') {
         // An SVG textPath on a copy of the path in the text's own coordinates (already turned around when flipped).
         const pid = `${n.id}-path`;
-        if (!this.defs.some((d) => d.startsWith(`<path id="${esc(pid)}"`))) this.defs.push(`<path id="${esc(pid)}" d="M${tp.frame.pts.map((q) => `${n6(q.x)} ${n6(q.y)}`).join('L')}"/>`);
+        // Text that goes on round a closed outline past its seam: the path copy starts where the text does.
+        const wrap = tp.endS > tp.frame.L + 1e-6;
+        let pts = tp.frame.pts;
+        if (wrap) {
+          const f = tp.frame, i = f.cum.findIndex((c) => c > tp.startS), k = Math.max(1, i), u = (tp.startS - f.cum[k - 1]) / ((f.cum[k] - f.cum[k - 1]) || 1);
+          const a = f.pts[k - 1], b = f.pts[k], p0 = { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u };
+          pts = [p0, ...f.pts.slice(k, -1), ...f.pts.slice(0, k), p0];
+        }
+        if (!this.defs.some((d) => d.startsWith(`<path id="${esc(pid)}"`))) this.defs.push(`<path id="${esc(pid)}" d="M${pts.map((q) => `${n6(q.x)} ${n6(q.y)}`).join('L')}"/>`);
         const fit = op.fit && tp.glyphs.length > 1;
         const anchor = fit ? 'start' : n.align;
-        const off = fit || n.align === 'start' ? op.start : n.align === 'end' ? op.end : (op.start + op.end) / 2;
-        const len = fit ? ` textLength="${n6(((op.end - op.start) / 100) * tp.frame.L)}" lengthAdjust="spacing"` : '';
+        const off = wrap ? (fit || n.align === 'start' ? 0 : n.align === 'end' ? 100 : 50) : fit || n.align === 'start' ? op.start : n.align === 'end' ? op.end : (op.start + op.end) / 2;
+        const len = fit ? ` textLength="${n6(tp.endS - tp.startS)}" lengthAdjust="spacing"` : '';
         // Rich text: one tspan per stretch of letters sharing a style.
         const runAttrs = (cs: CharStyle) => [cs.color && this.runColors ? `fill="${esc(cs.color)}"` : '', cs.bold !== undefined ? `font-weight="${pieceWeight(n, cs)}"` : '', cs.italic !== undefined ? `font-style="${cs.italic ? 'italic' : 'normal'}"` : '', cs.under ? 'text-decoration="underline"' : ''].filter(Boolean).join(' ');
         let body = '';
@@ -169,6 +178,15 @@ class Writer {
       // Skew, 3D Ribbon, Stair Step and Gravity have no SVG equivalent: each letter is placed on its own.
       const glyphs = tp.glyphs.filter((g) => g.ch.trim()).map((g) => { const a = [g.cs.color && this.runColors ? `fill="${esc(g.cs.color)}"` : '', g.cs.bold !== undefined ? `font-weight="${pieceWeight(n, g.cs)}"` : '', g.cs.italic !== undefined ? `font-style="${g.cs.italic ? 'italic' : 'normal'}"` : '', g.cs.under ? 'text-decoration="underline"' : ''].filter(Boolean).join(' '); return `<text transform="${matrixToSVG(g.m)}"${a ? ` ${a}` : ''}>${esc(g.ch)}</text>`; }).join('');
       return `<g ${attrs} xml:space="preserve" ${font} ${style}>${glyphs}</g>`;
+    }
+    const ts = n.inShape ? shapeTextLayout(this.store, n) : null;
+    if (ts) {
+      // Inside a shape: every span placed where VectorForge laid it out, so it looks the same everywhere (SVG 2's
+      // shape-inside isn't drawn by browsers). data-vf-shape keeps the link for VectorForge.
+      const font = `font-family="${esc(n.fontFamily)}" font-size="${n6(n.fontSize)}" font-weight="${n.fontWeight}"${n.fontStyle === 'italic' ? ' font-style="italic"' : ''}${n.letterSpacing ? ` letter-spacing="${n6(n.letterSpacing)}"` : ''}`;
+      const runAttrs = (cs: CharStyle) => [cs.color && this.runColors ? `fill="${esc(cs.color)}"` : '', cs.bold !== undefined ? `font-weight="${pieceWeight(n, cs)}"` : '', cs.italic !== undefined ? `font-style="${cs.italic ? 'italic' : 'normal'}"` : '', cs.under ? 'text-decoration="underline"' : ''].filter(Boolean).join(' ');
+      const spans = ts.spans.map((sp) => `<tspan x="${n6(sp.x)}" y="${n6(sp.y)}">${sp.pieces.map((p) => { const a = runAttrs(p.cs); return a ? `<tspan ${a}>${esc(p.text)}</tspan>` : esc(p.text); }).join('')}</tspan>`).join('');
+      return `<text ${attrs} xml:space="preserve" data-vf-shape="${esc(n.inShape!.ref)}" data-vf-padding="${n6(n.inShape!.padding)}" ${font} ${style}>${spans}</text>`;
     }
     const layout = textLayout(n);
     const ax = n.align === 'middle' ? layout.width / 2 : n.align === 'end' ? layout.width : 0;

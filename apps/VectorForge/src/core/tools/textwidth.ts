@@ -17,7 +17,7 @@ export function textWidthTarget(ed: Editor): { id: string; n: TextNode; at: Vec 
   const id = textWidthState.editing ?? (ed.tool?.id === 'text' && s.selection.length === 1 ? s.selection[0] : null);
   if (!id) return null;
   const n = s.get<TextNode>(id);
-  if (!n || n.type !== 'text' || n.onPath || n.locked || s.isLocked?.(id)) return null;
+  if (!n || n.type !== 'text' || n.onPath || n.inShape || n.locked || s.isLocked?.(id)) return null;
   const b = localBounds(s, id);
   if (!b) return null;
   return { id, n, at: apply(s.worldMatrix(id), { x: b.x + b.w, y: b.y + b.h / 2 }) };

@@ -296,6 +296,11 @@ export const ICONS = {
   calligraphy: P_('M14.4 2.6l7 7-8.6 8.6-7-7Z', SOFT) + P_('M5.1 12.6l6.3 6.3-6.7 2.5a1.2 1.2 0 0 1-1.6-1.6Z') + P_('M15.2 1.8a1.5 1.5 0 0 1 2.1 0l4.9 4.9a1.5 1.5 0 0 1 0 2.1l-.8.8-7-7Z'),
   spray: P_(rr(5, 9, 9, 13, 2)) + P_(rr(7.5, 5.5, 4, 3.5, 0.8), SOFT) + P_(ci(17.5, 5, 1.2) + ci(20.5, 3, 1) + ci(20.5, 7.5, 1.1) + ci(17.8, 9.5, .9) + ci(21.6, 10.8, .8), SOFT),
   // Text along a path: the path (soft) and letters standing on it, turning with it.
+  // Text inside a shape: a soft rounded shape with a solid T and two lines of text in it.
+  textInShape: P_(rr(2.5, 3, 19, 18, 5), SOFT) + P_('M6.5 6.8h8v2.4h-2.8v8.3H9.3V9.2H6.5Z' + rr(13.5, 12, 5.5, 2, 1) + rr(13.5, 15.5, 4, 2, 1)),
+  // Pages: a soft sheet behind a solid one (duplicate), a soft sheet with a solid plus (new).
+  pageDuplicate: P_(rr(2.5, 1.5, 12.5, 16, 1.4), SOFT) + P_(rr(9, 6.5, 12.5, 16, 1.4) + plusD(15.25, 14.5, 7, 2), EO),
+  pageNew: P_(rr(3.5, 1.5, 15, 20, 1.4), SOFT) + P_(plusD(17.5, 17.5, 9, 2.6)),
   textPath: P_('M2.2 20.5C5 11 12 6.5 21.8 6.8l-.1 2C13 8.6 7.4 12.5 4.2 21Z', SOFT) + P_(rotRect(5.6, 13.8, -62, -2.2, -6, 4.4, 5.2) + rotRect(10.6, 8.6, -35, -2.2, -6, 4.4, 5.2) + rotRect(17, 6, -8, -2.2, -6, 4.4, 5.2)),
   // Mesh gradient: a soft patch with curved mesh lines and two mesh points.
   mesh: P_(rr(2.5, 2.5, 19, 19, 3), SOFT) + P_(band(cubicPts(2.8, 10.2, 8.4, 7.8, 15, 11.8, 21.2, 9.8), 1.3) + band(cubicPts(9.4, 2.8, 7.4, 8.6, 11.4, 15.2, 9.4, 21.2), 1.3) + band(cubicPts(2.8, 15.6, 8.8, 13.6, 15, 16.8, 21.2, 15), 1.3) + band(cubicPts(15.2, 2.8, 16.8, 8.8, 13.4, 15, 15.2, 21.2), 1.3) + ci(9.3, 9.9, 2) + ci(15.3, 10.6, 2)),
