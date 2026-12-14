@@ -320,6 +320,9 @@ function convertEl(el: Element, ctx: Ctx, parentStyle: StyleMap, isRootLevel: bo
         if (n) { n.parent = g.id; kids.push(n.id); }
       }
       g.children = kids;
+      // A linked Library copy (data-vf-lib="item|version|name").
+      const lib = el.getAttribute('data-vf-lib');
+      if (lib && g.type === 'group') { const [item, ver, ...nm] = lib.split('|'); if (item) g.libLink = { item, ver: Number(ver) || 1, ...(nm.length ? { name: nm.join('|') } : {}) }; }
       return finish(g);
     }
     case 'use': {

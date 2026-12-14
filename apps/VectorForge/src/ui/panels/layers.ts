@@ -374,7 +374,9 @@ export class LayersPanel {
     const s = this.s, par = n.parent ? s.get(n.parent) : null;
     const clipSrc = par?.type === 'group' && par.clip && par.children[par.children.length - 1] === n.id;
     const label = n.type === 'layer' || n.name ? n.name : `<${TYPE_NAMES[n.type]}>`;
-    return h('span', { class: 'name', title: label }, clipSrc ? h('i', { class: 'ly-clip', title: par!.type === 'group' && par.clip === 'mask' ? 'Mask' : 'Clipping path' }, svgIcon(ICONS.clipMask, 12)) : null, label);
+    const linked = n.type === 'group' && n.libLink;
+    return h('span', { class: 'name', title: label }, clipSrc ? h('i', { class: 'ly-clip', title: par!.type === 'group' && par.clip === 'mask' ? 'Mask' : 'Clipping path' }, svgIcon(ICONS.clipMask, 12)) : null,
+      linked ? h('i', { class: 'ly-clip', title: 'Linked Library copy' }, svgIcon(ICONS.link, 12)) : null, label);
   }
 
   /** The three switches on the right (blend & opacity, lock, visibility); inert inside a locked layer. */

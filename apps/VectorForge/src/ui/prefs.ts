@@ -37,6 +37,9 @@ export interface Prefs {
   /** Libraries panel: the library shown, and list view instead of thumbnails. */
   library?: string;
   libraryList?: boolean;
+  /** Libraries panel: thumbnail size (px) and folded sections / groups (`sec:<kind>`, `grp:<library>:<group>`). */
+  libraryThumb?: number;
+  libraryClosed?: string[];
   /** Home tab: list view instead of cards. */
   homeList?: boolean;
   /** Galleries (Path Effects' Add effect…): list view instead of pictures, and the picture size, per gallery. */

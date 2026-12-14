@@ -349,7 +349,8 @@ class Writer {
           this.defs.push(`<clipPath id="${cid}" clipPathUnits="userSpaceOnUse"><path clip-rule="evenodd" d="${ringsToD(r.rings, n6)}"/></clipPath>`);
           return `<g clip-path="url(#${cid})">${this.node(r.id).replace(/ id="[^"]*"/g, '')}</g>`;
         }).join('') : '';
-        return `<g ${common}${mode}${t}${isIntertwine(n) ? ' data-vf-intertwine="1"' : ''} ${this.style(n.style, false)}>${n.children.map((c) => this.node(c)).join('')}${raised}</g>`;
+        const lib = n.type === 'group' && n.libLink ? ` data-vf-lib="${esc(`${n.libLink.item}|${n.libLink.ver}|${n.libLink.name ?? ''}`)}"` : '';
+        return `<g ${common}${mode}${t}${lib}${isIntertwine(n) ? ' data-vf-intertwine="1"' : ''} ${this.style(n.style, false)}>${n.children.map((c) => this.node(c)).join('')}${raised}</g>`;
       }
       case 'rect': {
         const [a, b, c, d] = n.radius;

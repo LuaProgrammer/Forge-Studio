@@ -109,7 +109,7 @@ import { colorHost } from './components/painthost';
 import { noteCopied, setLiveStore } from './components/props';
 import { docExtras, embedBundle, extractBundle, placeNodes, type NodeBundle } from '../core/placement';
 import { goTo } from './goto';
-import { LibraryPanel, overLibrary } from './panels/library';
+import { LibraryPanel, libraryActions, overLibrary } from './panels/library';
 import { hoverObjectZone, objectZoneAt } from './objdrop';
 import { initTooltips } from './tooltip';
 import { installAppShell } from './appshell';
@@ -289,6 +289,7 @@ export class App {
     // Transform lives in Properties (and its own panel); this one is only Align and Distribute now.
     this.xfAlign = new CombinedPanel('transformalign', [sec('align', 'Align and Distribute', 'align', new AlignPanel(ed).el)]);
     this.library = new LibraryPanel(ed);
+    { const reveal = libraryActions.reveal; libraryActions.reveal = (id) => { this.host?.open('library'); reveal?.(id); }; }
     this.find = findPanel(ed);
     this.panels = {
       properties: { title: 'Properties', icon: 'properties', el: props.el },

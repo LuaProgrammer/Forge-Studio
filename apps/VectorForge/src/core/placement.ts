@@ -32,15 +32,18 @@ export function captureNodes(s: Store, ids = topLevelSelection(s)): NodeBundle {
   return { nodes, roots: roots.map((id) => ({ id, world: [...s.worldMatrix(id)] })), assets, ...docExtras(s) };
 }
 
-/** Put a copy of a bundle into the document (new ids, the insertion layer). With `center`, centered there. */
-export function placeNodes(s: Store, b: NodeBundle, center?: { x: number; y: number }): string[] {
+/**
+ * Put a copy of a bundle into the document (new ids, the insertion layer). With `center`, centered there. With `into`,
+ * the copies go inside that container instead, each at `offset × its saved world matrix` in the container's own space.
+ */
+export function placeNodes(s: Store, b: NodeBundle, center?: { x: number; y: number }, into?: { parent: string; offset: Mat }): string[] {
   Object.assign(s.doc.assets, b.assets);
   // Custom corners and markers the objects may use: added to this document (its own of the same id win).
   for (const [id, c] of Object.entries(b.customCorners ?? {})) if (!s.doc.customCorners?.[id]) { s.doc.customCorners = { ...(s.doc.customCorners ?? {}), [id]: c }; registerCorner(id, c); }
   for (const [id, m] of Object.entries(b.customMarkers ?? {})) if (!s.doc.customMarkers?.[id]) { s.doc.customMarkers = { ...(s.doc.customMarkers ?? {}), [id]: m }; registerMarker(id, m); }
   const map = new Map(b.nodes.map((n) => [n.id, uid()]));
-  const parent = s.insertionParent();
-  const pinv = invert(s.worldMatrix(parent));
+  const parent = into?.parent ?? s.insertionParent();
+  const pinv = into ? into.offset : invert(s.worldMatrix(parent));
   const created: string[] = [];
   for (const src of b.nodes) {
     const n = JSON.parse(JSON.stringify(src)) as VNode;

@@ -225,6 +225,11 @@ export interface GroupNode extends Base {
   radialMenu?: import('../radialmenu').RadialMenuSpec;
   /** A live 3D solid (Effect › 3D and Materials): its children are the shaded faces, rebuilt from this recipe. */
   solid3d?: import('../solid3d').Solid3DState;
+  /**
+   * A linked copy of a Library item (core/liblink.ts): its children are the item's objects, centered on the group's
+   * origin, and are replaced when the item is updated (`ver` is the item version they came from).
+   */
+  libLink?: { item: string; ver: number; name?: string };
 }
 export interface PathNode extends Base { type: 'path'; d: PathData; /** Inkscape's spiral recipe (core/geometry/spiral.ts): editable with its handles while `sig` matches `d`. */ spiral?: import('../geometry/spiral').LiveSpiral;
   /** A live basic shape's recipe (core/geometry/shapes.ts): its settings stay editable while `sig` matches `d`. */

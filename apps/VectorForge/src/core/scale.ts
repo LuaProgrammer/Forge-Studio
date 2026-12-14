@@ -14,7 +14,7 @@ const sizeOf = (m: Mat) => Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;
 const skewed = (m: Mat) => Math.abs(m[0] * m[2] + m[1] * m[3]) > 1e-7 * (Math.hypot(m[0], m[1]) * Math.hypot(m[2], m[3]) || 1);
 const hasEffects = (n: VNode) => !!n.effects?.some((e) => e.on);
 /** Groups that rebuild their children from a recipe: they keep their own scale. */
-const rebuilt = (n: VNode) => n.type === 'group' && !!(n.radialMenu || n.solid3d);
+const rebuilt = (n: VNode) => n.type === 'group' && !!(n.radialMenu || n.solid3d || n.libLink);
 
 /** The anchors through a matrix, keeping their live corners (transformPath drops them). */
 function mapPath(d: PathData, m: Mat): PathData {

@@ -1573,11 +1573,34 @@ body.vf-home .swatchbar, body.vf-home .float-layer, body.vf-home .taskbar, body.
 .lib-pick .dropdown, .lib-pick .lib-dd { width: 100%; }
 .lib-list { flex: 1; min-height: 60px; overflow: auto; border-radius: var(--r); }
 .lib-panel.drop .lib-list { box-shadow: inset 0 0 0 2px var(--accent); background: var(--accent-soft); }
-.lib-sec { font-size: 11px; color: var(--muted); padding: 2px 2px 6px; }
-.lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; }
+.lib-sec, .lib-gh { display: flex; align-items: center; gap: 5px; width: 100%; font-size: 11px; color: var(--muted); padding: 4px 2px; margin: 2px 0 4px; background: none; border: 0; border-radius: var(--r); text-align: left; cursor: pointer; }
+.lib-sec:hover, .lib-gh:hover { color: var(--text-hi); background: var(--hover); }
+.lib-sec svg:first-child, .lib-gh svg:first-child { flex: none; transition: transform .12s; }
+.lib-sec.shut svg:first-child, .lib-gh.shut svg:first-child { transform: rotate(-90deg); }
+.lib-gh { color: var(--text); padding-left: 6px; }
+.lib-gname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-n { margin-left: auto; color: var(--faint); font-size: 10px; }
+.lib-sec.drop, .lib-gh.drop { box-shadow: inset 0 0 0 2px var(--accent); background: var(--accent-soft); color: var(--text-hi); }
+.lib-ingroup { padding-left: 10px; }
+.lib-gempty { font-size: 11px; padding: 2px 0 6px 22px; margin: 0; }
+.lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--lib-size, 64px), 1fr)); gap: 6px; margin-bottom: 6px; }
+.lib-sizerow { padding: 0 2px; }
+.lib-tile { position: relative; }
+.lib-tile.drop-before::before, .lib-tile.drop-after::after { content: ''; position: absolute; z-index: 2; background: var(--accent); border-radius: 2px; pointer-events: none; }
+.lib-grid .lib-tile.drop-before::before, .lib-styles .lib-tile.drop-before::before, .lib-colors .lib-tile.drop-before::before, .lib-texts .lib-tile.drop-before::before { left: -4px; top: 0; bottom: 0; width: 2px; }
+.lib-grid .lib-tile.drop-after::after, .lib-styles .lib-tile.drop-after::after, .lib-colors .lib-tile.drop-after::after, .lib-texts .lib-tile.drop-after::after { right: -4px; top: 0; bottom: 0; width: 2px; }
+.lib-rows .lib-tile.drop-before::before { left: 0; right: 0; top: -2px; height: 2px; }
+.lib-rows .lib-tile.drop-after::after { left: 0; right: 0; bottom: -2px; height: 2px; }
+.lib-tile.flash .lib-thumb, .lib-tile.flash .lib-style-sw { outline: 2px solid var(--accent); outline-offset: 1px; }
+.lib-thumb { position: relative; }
+.lib-used { position: absolute; top: 2px; right: 2px; min-width: 15px; height: 15px; padding: 0 3px; display: grid; place-items: center; font-size: 10px; line-height: 1; color: #fff; background: var(--accent); border-radius: 8px; pointer-events: none; }
+.lib-colors, .lib-texts { display: grid; grid-template-columns: repeat(auto-fill, minmax(34px, 1fr)); gap: 6px; padding: 4px 8px 8px; }
+.lib-color-sw { box-shadow: inset 0 0 0 1px var(--line); }
+.lib-text-sw { display: grid; place-items: center; font-size: 15px; color: var(--text-hi); background: var(--field); border: 1px solid var(--line); overflow: hidden; }
 .lib-rows { display: flex; flex-direction: column; gap: 2px; }
 .lib-item { display: flex; flex-direction: column; align-items: stretch; padding: 0; border-radius: var(--r); background: transparent; cursor: grab; }
 .lib-grid .lib-thumb { aspect-ratio: 1; }
+.lib-rows .lib-thumb .lib-used { top: -4px; right: -4px; }
 .lib-thumb { display: grid; place-items: center; background: var(--field); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
 .lib-thumb img { max-width: 86%; max-height: 86%; object-fit: contain; pointer-events: none; }
 .lib-item:hover .lib-thumb { border-color: var(--accent); }

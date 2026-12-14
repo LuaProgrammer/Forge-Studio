@@ -7,6 +7,9 @@ import { expandRadialMenu, radialMenuOf, updateRadialMenu } from '../../core/rad
 import { radialDialog } from '../radialdialog';
 import { INKSCAPE_OPS } from './arrange';
 import type { Editor } from '../../core/editor';
+import { findItem } from '../../io/library';
+import { refreshCopy, unlink } from '../../core/liblink';
+import { libraryActions } from './library';
 import type { BooleanOp, CornerStyle, ImageNode, RadialNode, RadialParams, RectNode, StarNode, StrokePaint, Style, TextNode, VNode, GroupNode, WidthPoint } from '../../core/model/types';
 import { widthAt, WIDTH_PRESETS } from '../../core/geometry/width';
 import { bakeSelection, createBoolean, releaseClip } from '../../core/commands';
@@ -66,6 +69,7 @@ export class PropertiesPanel extends Panel {
     const menu = nodes.length === 1 ? radialMenuOf(this.ed.store, n.id) : null;
     if (menu) this.radialMenuSection(menu);
     if (nodes.length === 1 && n.type === 'group' && !n.clip) {
+      if (n.libLink) this.libLinkSection(n);
       if (n.radialMenu) { /* the Radial menu section above */ }
       else if (n.blend) this.blendSection(n);
       else if (n.intertwine) this.intertwineSection(n);
@@ -104,6 +108,19 @@ export class PropertiesPanel extends Panel {
   }
 
   /** A blend group: its steps (rebuilt at once), Update, Release, Expand. */
+  /** A linked Library copy: which item, whether it is current, and updating either way or unlinking. */
+  private libLinkSection(n: GroupNode) {
+    const s = this.ed.store, link = n.libLink!, f = findItem(link.item);
+    const state = !f ? 'The library item is gone: this copy keeps its objects.' : (f.item.ver ?? 1) > link.ver ? 'The library has a newer version.' : `Up to date with ${f.lib.name}.`;
+    this.sub('Library link',
+      this.hint(`${f?.item.name ?? link.name ?? 'Item'}: ${state}`),
+      this.row(
+        this.btn('Update item', () => libraryActions.updateFrom?.(n.id), '', 'Save this copy’s objects into the library item (every linked copy follows)'),
+        this.btn('Reset', () => { if (!f) return; refreshCopy(s, n.id, { id: f.item.id, name: f.item.name, ver: f.item.ver ?? 1, data: f.item.data }); this.commit('Reset to library'); }, '', 'Bring back the library item’s objects (drops edits made to this copy)'),
+        this.btn('Unlink', () => { unlink(s, [n.id]); this.commit('Unlink'); this.schedule(); }, '', 'Make this an ordinary group that no longer follows the item')),
+      ...(f ? [this.row(this.btn('Show in Library', () => libraryActions.reveal?.(link.item), '', 'Open the Libraries panel at this item'))] : []));
+  }
+
   private blendSection(n: GroupNode) {
     const s = this.ed.store, cur = () => s.get(n.id) as GroupNode;
     this.sub('Blend',
