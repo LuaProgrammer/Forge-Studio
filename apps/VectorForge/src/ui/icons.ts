@@ -420,6 +420,8 @@ export const ICONS = {
   // A gradient in two tones: solid stripes thinning out across a soft square.
   gradLinear: P_(rr(3, 3, 18, 18, 2), SOFT) + P_(rr(3, 3, 5, 18, 1.2) + rr(9.4, 3, 3.4, 18, 0.2) + rr(14.4, 3, 2.1, 18, 0.2) + rr(18, 3, 0.9, 18, 0.2)),
   gradRadial: P_(ci(12, 12, 9.5), SOFT) + P_(ci(12, 12, 6.4) + ci(12, 12, 4.8), EO) + P_(ci(12, 12, 2.6)),
+  // Frame (Figma's #): a soft panel with solid frame corners extending past it.
+  frame: P_(rr(5.5, 5.5, 13, 13, 1.5), SOFT) + P_('M7 1.5h2.2v21H7ZM14.8 1.5H17v21h-2.2ZM1.5 7v2.2h21V7ZM1.5 14.8V17h21v-2.2Z'),
   artboard: P_(rr(5.5, 5.5, 13, 13, 0.8), SOFT) + P_('M5.5 1.5h2.2v20h-2.2ZM16.3 1.5h2.2v20h-2.2ZM1.5 5.5v2.2h20v-2.2ZM1.5 16.3v2.2h20v-2.2Z'),
   // Focus the main artboard: a soft artboard inside four solid corner brackets (the view snapping onto it).
   focusArtboard: P_(rr(7, 6, 10, 12, 1), SOFT) + P_('M2 2h7v2.4H4.4V9H2ZM22 2h-7v2.4h4.6V9H22ZM2 22h7v-2.4H4.4V15H2ZM22 22h-7v-2.4h4.6V15H22Z'),

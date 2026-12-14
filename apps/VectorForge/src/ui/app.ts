@@ -1,3 +1,5 @@
+import { FrameTool } from '../core/tools/frame-tool';
+import { frameSelection, toggleFrame } from '../core/frames';
 import { flowIntoShape, releaseFromShape, textAndShape, textsInShape } from '../core/textinshape';
 import { ShapesTool } from '../core/tools/shapes-tool';
 import { PatternTool } from '../core/tools/pattern-tool';
@@ -264,7 +266,7 @@ export class App {
       new EraserTool(ed), new ScissorsTool(ed), new KnifeTool(ed),
       new ShapeBuilderTool(ed),
       new PaintBucketTool(ed), new TweakTool(ed), new SprayTool(ed), new CalligraphyTool(ed),
-      new GradientTool(ed), new PatternTool(ed), new EyedropperTool(ed), new MeasureTool(ed), new HandTool(ed), new ZoomTool(ed), new ArtboardTool(ed),
+      new GradientTool(ed), new PatternTool(ed), new EyedropperTool(ed), new MeasureTool(ed), new HandTool(ed), new ZoomTool(ed), new ArtboardTool(ed), new FrameTool(ed),
       new MeshTool(ed), new EnvelopeWarpTool(ed), new PerspectiveWarpTool(ed), new PathEraserTool(ed),
       new LiquifyTool(ed), new WidthTool(ed), new BlendTool(ed), new SymmetryTool(ed), new IntertwineTool(ed),
     ]) ed.register(t);
@@ -442,6 +444,8 @@ export class App {
       A('select.sameOriginal', 'Same Original (Clones)', 'Select', () => selectSame(ed, ['original']), sel),
       A('edit.recolor', 'Recolor Artwork…', 'Edit', () => recolorDialog(ed), sel),
       A('object.group', 'Group', 'Object', () => cmd.group(s), sel),
+      A('object.frameSelection', 'Frame Selection', 'Object', () => frameSelection(s), sel),
+      A('object.toggleFrame', 'Make / Remove Frame', 'Object', () => { const id = s.selection[0]; if (id) toggleFrame(s, id); }, () => s.selection.length === 1 && s.get(s.selection[0])?.type === 'group'),
       // Object › Blend (Illustrator's): make from two objects, release, expand.
       A('object.blendMake', 'Make Blend', 'Object', () => { const bt = ed.tools.get('blend') as BlendTool | undefined; if (makeBlend(s, bt?.steps ?? 5)) s.commit('Blend'); }, () => cmd.topLevelSelection(s).length === 2),
       A('object.blendRelease', 'Release Blend', 'Object', () => { const g = cmd.topLevelSelection(s).find((id) => isBlend(s, id)); if (g) { releaseBlend(s, g); s.commit('Release blend'); } }, () => cmd.topLevelSelection(s).some((id) => isBlend(s, id))),
@@ -580,7 +584,7 @@ export class App {
       'edit.copy': 'copy', 'edit.cut': 'cut', 'edit.paste': 'paste', 'edit.pasteInPlace': 'paste', 'edit.pasteStyle': 'pasteStyle', 'edit.pasteEffects': 'pasteEffects', 'object.goTo': 'locate', 'object.ungroup': 'ungroup',
       'view.zoomSelection': 'zoomSel', 'view.zoomDrawing': 'zoomDrawing', 'view.zoomPage': 'zoomPage', 'view.zoomOut': 'zoomT',
       'panel.fillStroke': 'color', 'panel.layers': 'layers', 'panel.align': 'align', 'panel.transform': 'transform', 'panel.swatches': 'swatches', 'panel.pathfinder': 'pathfinder', 'panel.stroke': 'stroke', 'panel.gradient': 'gradient', 'panel.symbols': 'symbols', 'panel.effects': 'pathEffects', 'path.textOnPath': 'textPath', 'path.removeFromPath': 'textPath', 'path.flowIntoShape': 'textInShape', 'path.releaseFromShape': 'textInShape', 'panel.textPath': 'textPath', 'panel.history': 'history', 'select.sameDialog': 'select', 'file.saveAs': 'download', 'file.download': 'download', 'file.close': 'close',
-      'edit.undo': 'undo', 'edit.redo': 'redo', 'edit.duplicate': 'duplicate', 'object.saveToLibrary': 'library', 'edit.delete': 'trash', 'object.group': 'group', 'object.lock': 'lock', 'object.hide': 'eyeOff',
+      'edit.undo': 'undo', 'edit.redo': 'redo', 'edit.duplicate': 'duplicate', 'object.saveToLibrary': 'library', 'edit.delete': 'trash', 'object.group': 'group', 'object.frameSelection': 'frame', 'object.toggleFrame': 'frame', 'object.lock': 'lock', 'object.hide': 'eyeOff',
       'object.flipH': 'flipH', 'object.flipV': 'flipV', 'object.radial': 'radial', 'object.newLayer': 'newLayer',
       'object.clipSet': 'clipMask', 'object.maskSet': 'clipMask', 'edit.repeatTransform': 'duplicate',
       'align.left': 'alignL', 'align.hcenter': 'alignHC', 'align.right': 'alignR', 'align.top': 'alignT', 'align.vcenter': 'alignVC', 'align.bottom': 'alignB',
@@ -603,7 +607,7 @@ export class App {
     return [
       ['File', ['file.new', 'file.open', { label: 'Open Recent', get sub() { return recentMenu(); } }, 'file.close', null, 'file.save', 'file.saveAs', 'file.download', { label: 'Template', sub: ['file.saveTemplate', 'file.clearTemplate'] }, null, 'file.import', null, 'file.export', 'file.exportPNG', 'file.exportSVG', 'file.exportPDF', 'file.exportInkscape', 'file.motion', null, { label: 'Snapshots', sub: ['file.takeSnapshot', 'file.snapshots'] }, null, 'file.docProps', 'file.install', 'file.svgApp']],
       ['Edit', ['edit.undo', 'edit.redo', 'panel.history', null, 'edit.cut', 'edit.copy', 'edit.paste', 'edit.pasteInPlace', 'edit.pasteStyle', 'edit.pasteEffects', 'edit.duplicate', { label: 'Clone', sub: ['edit.clone', 'edit.unlinkClone', 'edit.selectOriginal'] }, 'edit.repeatTransform', 'edit.delete', null, { label: 'Edit Colors', sub: ['edit.recolor'] }, 'edit.find', null, 'paint.swap', 'paint.default', null, 'file.prefs']],
-      ['Object', ['object.group', 'object.ungroup', null, { label: 'Blend', sub: ['object.blendMake', 'object.blendRelease', 'object.blendExpand'] }, { label: 'Intertwine', sub: ['object.intertwineMake', 'object.intertwineEdit', 'object.intertwineRelease'] }, { label: 'Order', sub: ['object.top', 'object.raise', 'object.lower', 'object.bottom'] }, 'object.arrange', 'object.toSymbol', 'object.toMarker', { label: 'Pattern', sub: ['object.toPattern', 'object.patternToObjects'] },
+      ['Object', ['object.group', 'object.ungroup', 'object.frameSelection', 'object.toggleFrame', null, { label: 'Blend', sub: ['object.blendMake', 'object.blendRelease', 'object.blendExpand'] }, { label: 'Intertwine', sub: ['object.intertwineMake', 'object.intertwineEdit', 'object.intertwineRelease'] }, { label: 'Order', sub: ['object.top', 'object.raise', 'object.lower', 'object.bottom'] }, 'object.arrange', 'object.toSymbol', 'object.toMarker', { label: 'Pattern', sub: ['object.toPattern', 'object.patternToObjects'] },
         { label: 'Align', sub: ['align.left', 'align.hcenter', 'align.right', null, 'align.top', 'align.vcenter', 'align.bottom'] },
         { label: 'Transform', sub: ['object.rotCW', 'object.rotCCW', 'object.rot90CW', 'object.rot90CCW', 'object.flipH', 'object.flipV', 'object.grow', 'object.shrink'] },
         null, { label: 'Clip', sub: ['object.clipSet', 'object.clipRelease'] }, { label: 'Mask', sub: ['object.maskSet', 'object.maskRelease'] },

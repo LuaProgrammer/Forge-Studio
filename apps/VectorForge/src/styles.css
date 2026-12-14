@@ -2285,3 +2285,17 @@ body.theme-light .ce-bi { color: #a16207; } body.theme-light .ce-br { color: #37
 .fsx-swap:hover { color: var(--text-hi); background: var(--hover); }
 .toolbox[data-cols="1"] .fsx-tool { width: 15px; height: 15px; }
 .toolbox[data-cols="1"] .fsx-tool svg { width: 12px; height: 12px; }
+
+/* ───── Frame constraints (Figma's diagram) and their Roblox values ───── */
+.cons-row { display: flex; gap: 8px; align-items: center; }
+.cons-box { width: 64px; height: 64px; flex: none; }
+.cons-box .cons-frame { fill: var(--field); stroke: var(--line-2); stroke-width: 1; }
+.cons-box .cons-inner { fill: none; stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 2; }
+.cons-box .cons-hit { stroke: var(--faint, #777); stroke-width: 2.4; stroke-linecap: round; cursor: pointer; }
+.cons-box .cons-hit:hover { stroke: var(--text-hi); }
+.cons-box .cons-hit.on { stroke: var(--accent); stroke-width: 3; }
+.cons-sel { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.cons-roblox { display: grid; gap: 2px; padding: 6px 8px; margin-top: 4px; background: var(--field); border: 1px solid var(--line); border-radius: var(--r); font-size: 11px; }
+.cons-roblox > div { display: flex; justify-content: space-between; gap: 8px; }
+.cons-roblox span { color: var(--muted); }
+.cons-roblox code { color: var(--text-hi); font-family: ui-monospace, Consolas, monospace; }

@@ -62,13 +62,14 @@ export const TOOL_META: Record<ToolId, ToolMeta> = {
   pathEraser: { id: 'pathEraser', name: 'Path Eraser', icon: 'pathEraser' },
   zoom: { id: 'zoom', name: 'Zoom', icon: 'zoomT' },
   artboard: { id: 'artboard', name: 'Artboard', icon: 'artboard' },
+  frame: { id: 'frame', name: 'Frame', icon: 'frame' },
 };
 
 /** Default buttons, top to bottom; the first tool of each is the one shown. */
 export const TOOL_GROUPS: ToolId[][] = [
   ['select'], ['direct', 'lasso'],
   ['pen', 'curvature'], ['pencil', 'calligraphy'],
-  ['line', 'arc', 'spiral'], ['rect', 'roundrect', 'ellipse', 'polygon', 'star', 'shapes'], ['text'],
+  ['line', 'arc', 'spiral'], ['rect', 'roundrect', 'ellipse', 'polygon', 'star', 'shapes'], ['frame'], ['text'],
   ['eraser', 'pathEraser', 'scissors', 'knife'], ['width'], ['liquify', 'envelope', 'perspective'],
   ['tweak', 'spray'], ['builder'], ['blend', 'symmetry'], ['gradient', 'bucket'], ['eyedropper', 'measure'], ['artboard'], ['hand', 'zoom'],
 ];

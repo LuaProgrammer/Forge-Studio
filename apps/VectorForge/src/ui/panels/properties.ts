@@ -1,3 +1,5 @@
+import { constraintsOf, DEVICES, resizeFrame, robloxPlacement, ROBLOX_TOPBAR, toggleFrame, udim2Text } from '../../core/frames';
+import { scaleNodes } from '../../core/scale';
 import { releaseFromShape } from '../../core/textinshape';
 import { liveShape, shapeDef } from '../../core/geometry/shapes';
 import { markerPickers, orderButtons } from '../components/strokecontrols';
@@ -6,6 +8,7 @@ import { shapeFields, shapePicker } from '../shapefields';
 import { expandRadialMenu, radialMenuOf, updateRadialMenu } from '../../core/radialmenu';
 import { radialDialog } from '../radialdialog';
 import { INKSCAPE_OPS } from './arrange';
+import type { Constraints, HConstraint, VConstraint } from '../../core/model/types';
 import type { Editor } from '../../core/editor';
 import type { BooleanOp, CornerStyle, ImageNode, RadialNode, RadialParams, RectNode, StarNode, StrokePaint, Style, TextNode, VNode, GroupNode, AutoLayout, WidthPoint } from '../../core/model/types';
 import { widthAt, WIDTH_PRESETS } from '../../core/geometry/width';
@@ -66,6 +69,10 @@ export class PropertiesPanel extends Panel {
     }
     const menu = nodes.length === 1 ? radialMenuOf(this.ed.store, n.id) : null;
     if (menu) this.radialMenuSection(menu);
+    if (nodes.length === 1 && n.type === 'group' && n.frame) this.frameSection(n);
+    // In a frame: how each follows when the frame is resized, and what that is in Roblox.
+    const inFrame = nodes.filter((x) => { const p = x.parent ? this.ed.store.get(x.parent) : undefined; return p?.type === 'group' && !!p.frame; });
+    if (inFrame.length && inFrame.length === nodes.length) this.constraintsSection(inFrame);
     if (nodes.length === 1 && n.type === 'group' && !n.clip) {
       if (n.radialMenu) { /* the Radial menu section above */ }
       else if (n.blend) this.blendSection(n);
@@ -115,6 +122,83 @@ export class PropertiesPanel extends Panel {
         this.btn('Expand', () => { expandBlend(s, n.id); this.commit('Expand blend'); this.schedule(); }, '', 'Make the steps ordinary paths')));
   }
 
+  /** A frame: device size, width and height (the children follow their constraints), corners, clip, top bar. */
+  private frameSection(n: GroupNode) {
+    const s = this.ed.store, cur = () => s.get(n.id) as GroupNode;
+    const F = () => cur().frame!;
+    const shortName = (id?: string) => (id ? DEVICES.find((d) => d.id === id)?.name.replace(/ \d.*$/, '') : undefined);
+    const resize = (w: number, h: number, device: string | undefined, f: boolean) => {
+      resizeFrame(s, n.id, Math.max(1, w), Math.max(1, h), (st, ids, M) => scaleNodes(st, ids, M, { stroke: false, corners: false }));
+      // A frame still named after its device takes the new device's name.
+      const old = cur().name, named = old === 'Frame' || DEVICES.some((d) => shortName(d.id) === old);
+      s.update(n.id, { frame: { ...F(), device }, ...(named && device ? { name: shortName(device) } : {}) } as Partial<VNode>);
+      s.emit('change');
+      if (f) this.commit('Resize frame');
+    };
+    const devs: [string, string][] = [['', 'Custom size'], ...DEVICES.map((d) => [d.id, d.name] as [string, string])];
+    this.sub('Frame',
+      this.select('Device', devs, () => F().device ?? '', (v) => { const d = DEVICES.find((x) => x.id === v); if (d) { resize(d.w, d.h, d.id, true); const ft = this.ed.tools.get('frame') as unknown as { device: string } | undefined; if (ft) ft.device = d.id; } else { s.update(n.id, { frame: { ...F(), device: undefined } } as Partial<VNode>); this.commit('Frame size'); } this.schedule(); }),
+      this.row(this.num('W', () => F().w, (v, f) => resize(v, F().h, undefined, f), { min: 1, suffix: 'px', title: 'Width: the children follow their constraints' }),
+        this.num('H', () => F().h, (v, f) => resize(F().w, v, undefined, f), { min: 1, suffix: 'px', title: 'Height: the children follow their constraints' })),
+      this.row(this.num('Radius', () => F().radius ?? 0, (v, f) => { s.update(n.id, { frame: { ...F(), radius: Math.max(0, v) || undefined } } as Partial<VNode>); s.emit('change'); if (f) this.commit('Frame corners'); }, { min: 0, suffix: 'px', title: 'Corner radius (UICorner)', reset: 0 }),
+        this.check('Clip content', () => F().clip, (v) => { s.update(n.id, { frame: { ...F(), clip: v } } as Partial<VNode>); s.emit('change'); this.commit(v ? 'Clip content' : 'Show overflow'); }, 'Hide what sticks out of the frame (ClipsDescendants)')),
+      F().device ? this.check('Show Roblox top bar', () => F().topbar !== false, (v) => { s.update(n.id, { frame: { ...F(), topbar: v } } as Partial<VNode>); s.emit('change'); this.ed.requestRender(); }, `The ${ROBLOX_TOPBAR} px Roblox keeps for its own buttons (not exported)`) : null as unknown as HTMLElement,
+      this.row(this.btn('Swap W / H', () => { resize(F().h, F().w, undefined, true); this.schedule(); }, '', 'Turn the frame between landscape and portrait (the children follow)'),
+        this.btn('Remove frame', () => { toggleFrame(s, n.id); this.schedule(); }, '', 'Make it a plain group again (its children stay where they are)')),
+      this.hint('Pick a device or change W / H to preview: each object inside keeps to its constraints.'));
+  }
+
+  /** Figma's constraints for objects in a frame, with the Roblox AnchorPoint, Position and Size they give. */
+  private constraintsSection(list: VNode[]) {
+    const s = this.ed.store, ids = list.map((x) => x.id);
+    const get = () => constraintsOf(s.get(ids[0])!);
+    const set = (c: Partial<Constraints>) => {
+      for (const id of ids) { const n = s.get(id); if (n) s.update(id, { constraints: { ...constraintsOf(n), ...c } } as Partial<VNode>, true); }
+      s.emit('change'); this.commit('Constraints'); this.schedule();
+    };
+    // The diagram: a box with a bar to each edge and two center lines; click to pin, Shift+click a second edge for both.
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const box = document.createElementNS(svgNS, 'svg');
+    box.setAttribute('viewBox', '0 0 64 64'); box.setAttribute('class', 'cons-box');
+    const c = get();
+    const bar = (x1: number, y1: number, x2: number, y2: number, on: boolean, title: string, click: (e: MouseEvent) => void) => {
+      const hit = document.createElementNS(svgNS, 'line');
+      for (const [k, v] of [['x1', x1], ['y1', y1], ['x2', x2], ['y2', y2]] as const) hit.setAttribute(k, String(v));
+      hit.setAttribute('class', `cons-hit${on ? ' on' : ''}`);
+      const t = document.createElementNS(svgNS, 'title'); t.textContent = title; hit.append(t);
+      hit.addEventListener('click', click);
+      box.append(hit);
+    };
+    const frameR = document.createElementNS(svgNS, 'rect');
+    for (const [k, v] of [['x', 2], ['y', 2], ['width', 60], ['height', 60], ['rx', 4]] as const) frameR.setAttribute(k, String(v));
+    frameR.setAttribute('class', 'cons-frame'); box.append(frameR);
+    const inner = document.createElementNS(svgNS, 'rect');
+    for (const [k, v] of [['x', 22], ['y', 22], ['width', 20], ['height', 20], ['rx', 2]] as const) inner.setAttribute(k, String(v));
+    inner.setAttribute('class', 'cons-inner'); box.append(inner);
+    const hPick = (side: 'left' | 'right') => (e: MouseEvent) => { const cur = get().h; set({ h: e.shiftKey && (cur === 'left' || cur === 'right') && cur !== side ? 'leftRight' : side }); };
+    const vPick = (side: 'top' | 'bottom') => (e: MouseEvent) => { const cur = get().v; set({ v: e.shiftKey && (cur === 'top' || cur === 'bottom') && cur !== side ? 'topBottom' : side }); };
+    bar(6, 32, 20, 32, c.h === 'left' || c.h === 'leftRight', 'Left (Shift+click Right too: Left & Right)', hPick('left'));
+    bar(44, 32, 58, 32, c.h === 'right' || c.h === 'leftRight', 'Right (Shift+click Left too: Left & Right)', hPick('right'));
+    bar(32, 6, 32, 20, c.v === 'top' || c.v === 'topBottom', 'Top (Shift+click Bottom too: Top & Bottom)', vPick('top'));
+    bar(32, 44, 32, 58, c.v === 'bottom' || c.v === 'topBottom', 'Bottom (Shift+click Top too: Top & Bottom)', vPick('bottom'));
+    bar(26, 32, 38, 32, c.h === 'center', 'Center horizontally', () => set({ h: 'center' }));
+    bar(32, 26, 32, 38, c.v === 'center', 'Center vertically', () => set({ v: 'center' }));
+    const H: [HConstraint, string][] = [['left', 'Left'], ['right', 'Right'], ['leftRight', 'Left & Right'], ['center', 'Center'], ['scale', 'Scale']];
+    const V: [VConstraint, string][] = [['top', 'Top'], ['bottom', 'Bottom'], ['topBottom', 'Top & Bottom'], ['center', 'Center'], ['scale', 'Scale']];
+    const selects = h('div', { class: 'cons-sel' },
+      this.select<HConstraint>('', H, () => get().h, (v) => set({ h: v }), true),
+      this.select<VConstraint>('', V, () => get().v, (v) => set({ v: v }), true));
+    const rp = robloxPlacement(s, ids[0]);
+    const fmtA = (a: [number, number]) => `${a[0]}, ${a[1]}`;
+    this.sub('Constraints',
+      h('div', { class: 'cons-row' }, box, selects),
+      rp && ids.length === 1 ? h('div', { class: 'cons-roblox', title: 'What this object gets in Roblox (Phase 4 export): scale + offset on each axis' },
+        h('div', {}, h('span', {}, 'AnchorPoint'), h('code', {}, fmtA(rp.anchor))),
+        h('div', {}, h('span', {}, 'Position'), h('code', {}, udim2Text(rp.pos))),
+        h('div', {}, h('span', {}, 'Size'), h('code', {}, udim2Text(rp.size)))) : null as unknown as HTMLElement,
+      this.hint('Left / Top keep the distance to that edge, Left & Right stretch, Center stays centered, Scale grows with the frame (Roblox scale). Each axis mixes scale and offset as Roblox does.'));
+  }
+
   /** Auto layout (a group): row / column, gap, padding, alignment; Copy Roblox Lua. */
   private layoutSection(n: GroupNode) {
     const s = this.ed.store, cur = () => (s.get(n.id) as GroupNode).layout;
@@ -124,6 +208,7 @@ export class PropertiesPanel extends Panel {
       if (f) this.commit(label);
     };
     if (!cur()) {
+      if (!n.frame) this.sub('Frame', this.row(this.btn('Make frame', () => { toggleFrame(s, n.id); this.schedule(); }, '', 'Give the group a box of its own (fill, stroke, clip) that its objects keep to when resized')));
       this.sub('Auto layout', this.row(this.btn('Add auto layout', () => { put({}, true); this.schedule(); }, 'primary', 'Keep the children stacked in a row or column, with a gap and padding')),
         this.hint('Stacks the children in a row or a column, in their Layers order, and keeps them that way.'));
       return;

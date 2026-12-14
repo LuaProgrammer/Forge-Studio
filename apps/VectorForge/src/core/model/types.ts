@@ -211,7 +211,23 @@ interface Base {
    * (`weave[0]` = tier 1…), as rings in the group's own space. Dropped when the object leaves the group.
    */
   weave?: Vec[][][];
+  /** Inside a frame: how it follows when the frame is resized (Figma's constraints; see core/frames.ts). */
+  constraints?: Constraints;
+  /** In a frame made too small for it (a Left & Right or Top & Bottom size below 1 px): the size it really has, so it
+   *  comes back exactly when the frame grows again. Kept by core/frames.ts. */
+  frameSize?: { w?: number; h?: number };
 }
+
+/** Figma's constraints, per axis: kept from the left / right / both edges, centered, or scaled with the frame. */
+export type HConstraint = 'left' | 'right' | 'leftRight' | 'center' | 'scale';
+export type VConstraint = 'top' | 'bottom' | 'topBottom' | 'center' | 'scale';
+export interface Constraints { h: HConstraint; v: VConstraint }
+/**
+ * A frame (Figma's; a Roblox Frame): a group with a box of its own, `w` × `h` from its origin, painted with the
+ * group's fill and stroke, rounded by `radius`, and clipping its children when `clip` is on. Resizing it moves and
+ * sizes the children by their constraints. `device` names the preset it was sized to.
+ */
+export interface FrameBox { w: number; h: number; clip: boolean; radius?: number; device?: string; /** Show Roblox's top bar on a device frame (default on). */ topbar?: boolean }
 
 export interface LayerNode extends Base { type: 'layer'; children: string[]; expanded?: boolean }
 /** A group; with `clip` its last (topmost) child clips or masks the others (Inkscape's Object › Clip / Mask). */
@@ -223,6 +239,8 @@ export interface GroupNode extends Base {
   blend?: { steps: number; a: string; b: string };
   /** A live radial menu (Extensions › Roblox › Radial Menu…): its children are rebuilt from this recipe. */
   radialMenu?: import('../radialmenu').RadialMenuSpec;
+  /** A frame: the group has a box, a fill and a stroke of its own (core/frames.ts). */
+  frame?: FrameBox;
   /** Auto layout (Figma's): the children stacked in a row or column with a gap and padding, kept that way. */
   layout?: AutoLayout;
   /** A live 3D solid (Effect › 3D and Materials): its children are the shaded faces, rebuilt from this recipe. */

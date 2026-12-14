@@ -113,6 +113,12 @@ export function visualWorldBounds(store: Store, id: string): Rect | null {
       return x2 > x && y2 > y ? { x, y, w: x2 - x, h: y2 - y } : null;
     }
     let r: Rect | null = null;
+    // A frame: its box (and stroke); what's in it too unless it clips.
+    if (n.type === 'group' && n.frame) {
+      r = worldBounds(store, id);
+      if (r && hasStroke(n.style) && n.style.strokeWidth > 0) { const m = store.worldMatrix(id), p = (n.style.strokeWidth / 2) * (Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1); r = { x: r.x - p, y: r.y - p, w: r.w + 2 * p, h: r.h + 2 * p }; }
+      if (n.frame.clip) return r;
+    }
     for (const c of n.children) r = rectUnion(r, visualWorldBounds(store, c));
     return r;
   }

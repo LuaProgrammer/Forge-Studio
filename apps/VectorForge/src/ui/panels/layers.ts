@@ -47,7 +47,7 @@ function kindIcon(n: VNode): IconName {
     case 'star': return 'star';
     case 'text': return 'text';
     case 'image': return 'image';
-    case 'group': return 'group';
+    case 'group': return n.frame ? 'frame' : 'group';
     case 'boolean': return 'boolean';
     case 'radial': return 'radial';
     case 'clone': return 'clone';

@@ -1,3 +1,4 @@
+import { frameGeometry } from '../frames';
 import { invert, multiply, transformRect, transformToMatrix, type Mat } from '../math/matrix';
 import { orderParts, strokeUnder } from '../model/paintorder';
 import type { Store } from '../model/store';
@@ -132,10 +133,10 @@ export class Renderer {
   path2D(id: string): Path2D | null {
     const n = this.store.get(id);
     if (!n) return null;
-    const key = geomKey(this.store, id);
+    const key0 = geomKey(this.store, id), key = n.type === 'group' && n.frame ? `${key0}|${n.frame.w},${n.frame.h},${n.frame.radius ?? 0}` : key0;
     const hit = this.paths.get(id);
     if (hit && hit.rev === key) return hit.p;
-    const d = nodeGeometry(this.store, id);
+    const d = n.type === 'group' && n.frame ? frameGeometry(n.frame) : nodeGeometry(this.store, id);
     if (!d) return null;
     const p = toPath2D(d);
     this.paths.set(id, { rev: key, p });
@@ -264,6 +265,15 @@ export class Renderer {
     switch (n.type) {
       case 'layer': case 'group':
         if (n.type === 'group' && n.clip && n.children.length > 1 && !opts.outlineMode) { this.drawClipped(ctx, n, m, opts, inc); return; }
+        // A frame: its box (fill and stroke) under the children, which it clips when asked.
+        if (n.type === 'group' && n.frame) {
+          if (inc) { ctx.save(); this.drawShape(ctx, n, m, opts); ctx.restore(); }
+          ctx.save();
+          if (n.frame.clip && !opts.outlineMode) { const p = this.path2D(n.id); if (p) { ctx.setTransform(...m); ctx.clip(p); } }
+          for (const c of n.children) this.drawNode(ctx, c, m, opts, inc);
+          ctx.restore();
+          return;
+        }
         // A metaball group is one shape, painted like its bottom shape.
         if (metaballOf(n)) { this.drawMetaball(ctx, n, m, opts); return; }
         for (const c of n.children) this.drawNode(ctx, c, m, opts, inc);

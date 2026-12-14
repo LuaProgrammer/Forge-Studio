@@ -124,7 +124,8 @@ export function styleTargets(ed: Editor): string[] {
   // not the objects being cut up.
   if (ed.tool?.id === 'builder' && (ed.tool as unknown as { active?: boolean }).active) return [];
   const out: string[] = [];
-  const walk = (id: string) => { const n = s.get(id); if (!n) return; if ((n.type === 'group' || n.type === 'layer') && n.children.length) n.children.forEach(walk); else out.push(id); };
+  // A frame's fill and stroke are its own (its box), not its children's.
+  const walk = (id: string) => { const n = s.get(id); if (!n) return; if ((n.type === 'group' || n.type === 'layer') && n.children.length && !(n.type === 'group' && n.frame)) n.children.forEach(walk); else out.push(id); };
   topLevelSelection(s).forEach(walk);
   return out;
 }
