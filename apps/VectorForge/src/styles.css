@@ -147,7 +147,7 @@ svg.ic { display: block; flex: none; }
 .doc-x:hover { background: var(--hover); color: var(--text-hi); }
 .doc-new { flex: none; width: 24px; height: 22px; margin: 0 0 2px 4px; display: grid; place-items: center; border-radius: var(--r); color: var(--muted); }
 .doc-new:hover { background: var(--hover); color: var(--text-hi); }
-.canvas-wrap { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--pasteboard, #4c4c4c); }
+.canvas-wrap { position: relative; flex: 1; min-height: 0; overflow: hidden; overflow: clip; background: var(--pasteboard, #4c4c4c); }
 .canvas-wrap.drop::after { content: 'Drop SVG, PNG or .vforge'; position: absolute; inset: 12px; display: grid; place-items: center; border: 2px dashed var(--accent); background: var(--accent-soft); color: var(--text-hi); font-size: 14px; pointer-events: none; }
 /* Buttons never show the browser's own focus box; keyboard focus gets a ring in the theme color instead. */
 button:focus { outline: none; }

@@ -106,6 +106,11 @@ export class CanvasView {
     // Where the two scroll bars meet: a button that fits the main artboard (the first one) in the window.
     this.corner = h('button', { class: 'cv-corner', tabindex: '-1', title: 'Focus the main artboard', onclick: () => this.fitArtboard(PAGE) }, svgIcon(ICONS.focusArtboard, 10));
     this.el = h('div', { class: 'canvas-wrap' }, this.canvas, this.hBar, this.vBar, this.corner);
+    // The canvas area never scrolls: a focused text box past its edge would otherwise make the browser slide the whole
+    // canvas (and the boxes around it) over to show the caret. The view pans instead (followCaret).
+    const unscroll = (el: HTMLElement) => { if (el.scrollLeft || el.scrollTop) { el.scrollLeft = 0; el.scrollTop = 0; } };
+    this.el.addEventListener('scroll', () => unscroll(this.el));
+    document.addEventListener('scroll', (e) => { const t = e.target; if (t instanceof HTMLElement && t !== this.el && t.contains(this.el)) unscroll(t); }, true);
     this.bindScrollbars();
     this.el.style.overflow = 'hidden';
     this.ctx = this.canvas.getContext('2d', { alpha: false, willReadFrequently: PREFS.canvasEdges !== 'fast' } as CanvasRenderingContext2DSettings)!;
@@ -1250,7 +1255,42 @@ export class CanvasView {
     this.placedAt = '';
     this.placeEditor();
     textWidthState.editing = id;
+    // The view follows the caret (Inkscape's): typing past the edge pans the canvas instead of leaving it behind.
+    const follow = () => requestAnimationFrame(() => this.followCaret());
+    ta.addEventListener('input', follow);
+    ta.addEventListener('keyup', follow);
     requestAnimationFrame(() => rich.focus(true));
+  }
+
+  /** Pan the view so the text caret stays inside the canvas (a margin from its edges). */
+  private followCaret() {
+    const ta = this.textEditor;
+    if (!ta || !this.editing || document.activeElement !== ta) return;
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount || !ta.contains(sel.focusNode)) return;
+    const range = sel.getRangeAt(0).cloneRange();
+    range.collapse(false);
+    let c = range.getBoundingClientRect();
+    // A caret at the end of a line can give an empty box: use the last letter's, or the box's own right edge.
+    if (!c.width && !c.height) {
+      const rects = Array.from(sel.getRangeAt(0).getClientRects());
+      const last = rects[rects.length - 1];
+      const b = ta.getBoundingClientRect();
+      c = last ?? new DOMRect(b.right, b.top, 0, b.height);
+    }
+    const r = this.canvas.getBoundingClientRect(), M = 40, back = 120;
+    let dx = 0, dy = 0;
+    if (c.right > r.right - M) dx = c.right - (r.right - back);
+    else if (c.left < r.left + M) dx = c.left - (r.left + back);
+    if (c.bottom > r.bottom - M) dy = c.bottom - (r.bottom - back);
+    else if (c.top < r.top + M) dy = c.top - (r.top + back);
+    if (!dx && !dy) return;
+    const vp = this.ed.viewport;
+    vp.panX -= dx; vp.panY -= dy;
+    vp.clamp();
+    this.ed.store.emit('view');
+    this.ed.requestRender();
+    this.placeEditor();
   }
 
   commitText() {
