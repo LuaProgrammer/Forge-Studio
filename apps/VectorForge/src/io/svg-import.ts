@@ -1,4 +1,3 @@
-import type { Constraints } from '../core/model/types';
 import { apply, identity, matrixToTransform, multiply, rotate, scale, transformToMatrix, translate, type Mat, type Rect, type Vec } from '../core/math/matrix';
 import { settleScales } from '../core/scale';
 import { registerMarker, type CustomMarker, type MarkerKind } from '../core/geometry/markers';
@@ -298,8 +297,6 @@ function convertEl(el: Element, ctx: Ctx, parentStyle: StyleMap, isRootLevel: bo
   const locked = (el.getAttributeNS(SODI, 'insensitive') ?? el.getAttribute('sodipodi:insensitive')) === 'true';
   const finish = (n: VNode) => {
     if (label) n.name = label;
-    const cons = el.getAttribute('data-vf-constraints')?.split(',');
-    if (cons?.length === 2) n.constraints = { h: cons[0] as Constraints['h'], v: cons[1] as Constraints['v'] };
     n.visible = !hidden;
     n.locked = locked;
     ctx.nodes.push(n);
@@ -318,20 +315,7 @@ function convertEl(el: Element, ctx: Ctx, parentStyle: StyleMap, isRootLevel: bo
       if (tag === 'svg') mm = multiply(translate(L('x'), L('y')), m);
       assignTransform(g, mm);
       const kids: string[] = [];
-      // A VectorForge frame: its box rect gives the frame's fill and stroke; a clip wrapper is unwrapped.
-      const fr = el.getAttribute('data-vf-frame');
-      let frameKids = Array.from(el.children);
-      if (fr && g.type === 'group') {
-        try { g.frame = JSON.parse(fr); } catch { /* not a frame */ }
-        const boxEl = frameKids.find((c) => c.getAttribute('data-vf-frame-box'));
-        if (boxEl && g.frame) {
-          const b = convert(boxEl, ctx, st, false, useDepth);
-          if (b) { g.style = { ...b.style, opacity: g.style.opacity, blendMode: g.style.blendMode, blur: g.style.blur, blurY: g.style.blurY }; ctx.nodes.splice(ctx.nodes.indexOf(b), 1); }
-          frameKids = frameKids.filter((c) => c !== boxEl);
-          if (frameKids.length === 1 && frameKids[0].localName === 'g' && frameKids[0].getAttribute('clip-path') && !frameKids[0].getAttribute('id')) frameKids = Array.from(frameKids[0].children);
-        }
-      }
-      for (const c of frameKids) {
+      for (const c of Array.from(el.children)) {
         const n = convert(c, ctx, st, false, useDepth);
         if (n) { n.parent = g.id; kids.push(n.id); }
       }

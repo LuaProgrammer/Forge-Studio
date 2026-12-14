@@ -372,12 +372,9 @@ export class TextTool implements Tool {
     }
     if (best.kind === 'path') return best;
     // Inside a shape (or a group of them), as the Selection tool would pick it.
-    let under: string | undefined = ed.levelStack(world, s.scope)[0];
-    // Inside frames: the shape under the pointer in them (the frame itself only takes ordinary text).
-    for (let i = 0; i < 16 && under && s.get(under)?.type === 'group' && (s.get(under) as { frame?: unknown }).frame; i++) under = ed.levelStack(world, under)[0];
+    const under = ed.levelStack(world, s.scope)[0];
     const n = under ? s.get(under) : undefined;
-    // (A frame isn't a shape to fill: text typed on it is ordinary text that goes into the frame.)
-    if (n && canHoldText(n) && !(n.type === 'group' && (n.clip || n.frame))) return { kind: 'shape', id: under! };
+    if (n && canHoldText(n) && !(n.type === 'group' && n.clip)) return { kind: 'shape', id: under! };
     return { kind: 'none' };
   }
 

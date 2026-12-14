@@ -46,7 +46,6 @@ export const TOOL_INFO: Record<ToolId, Info> = {
   pathEraser: { what: 'Erases parts of paths by dragging along them.', how: ['Select paths, then drag along the part to remove.', 'The path splits into pieces; [ and ] change the width.'] },
   hand: { what: 'Moves the view.', how: ['Drag the canvas. Space-drag or middle-drag works with any tool.'] },
   artboard: { what: 'Makes and edits artboards.', how: ['Drag on empty canvas for a new artboard; click one to pick it.', 'Drag it to move it with its artwork (Alt: a copy); drag its handles to resize.', 'Delete removes it, Ctrl+D duplicates it; name and size are in the tool controls bar.'] },
-  frame: { what: 'Draws frames (Figma\'s; Roblox Frames): boxes whose objects keep to their constraints when resized.', how: ['Drag to draw a frame; click for one the size of the last device picked.', 'Draw inside a frame to nest one; Ctrl+Alt+G frames the selection.', 'Its device, size, corners and clip are in Properties; each object in it has Constraints.'], tip: 'The Constraints section shows the Roblox AnchorPoint, Position and Size each object gets.' },
   zoom: { what: 'Zooms the view.', how: ['Click to zoom in, Shift or Alt+click to zoom out.', 'Drag a box to zoom to it; Ctrl+wheel anywhere.'] },
 };
 

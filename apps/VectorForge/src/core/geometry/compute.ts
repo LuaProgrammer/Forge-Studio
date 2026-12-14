@@ -420,8 +420,6 @@ export function localBounds(store: Store, id: string): Rect | null {
         break;
       }
       if (metaballOf(n)) { const d = nodeGeometry(store, id); r = d?.length ? pathBounds(d) : null; if (r) break; }
-      // A frame is its box (what sticks out of it isn't part of its size, as in Figma).
-      if (n.type === 'group' && n.frame) { r = { x: 0, y: 0, w: n.frame.w, h: n.frame.h }; break; }
       for (const c of n.children) r = rectUnion(r, childBounds(store, c));
       break;
   }
@@ -458,8 +456,6 @@ export function worldBounds(store: Store, id: string): Rect | null {
       }
       return r;
     }
-    // A frame is its box.
-    if (n.type === 'group' && n.frame) return transformRect(m, { x: 0, y: 0, w: n.frame.w, h: n.frame.h });
     if (n.type === 'group' && n.clip && n.children.length > 1) {
       for (const c of n.children.slice(0, -1)) if (store.get(c)?.visible) r = rectUnion(r, worldBounds(store, c));
       return rectIntersect(r, worldBounds(store, n.children[n.children.length - 1]));

@@ -282,7 +282,7 @@ class Writer {
     if (!n) return '';
     const tm = matrixToSVG(m ?? transformToMatrix(n.transform));
     const t = tm ? ` transform="${tm}"` : '';
-    const common = `id="${esc(n.id)}"${n.constraints ? ` data-vf-constraints="${n.constraints.h},${n.constraints.v}"` : ''}${this.opts.inkscape !== false ? ` inkscape:label="${esc(n.name)}"` : ''}${n.visible ? '' : ' display="none"'}${n.locked && this.opts.inkscape !== false ? ' sodipodi:insensitive="true"' : ''}`;
+    const common = `id="${esc(n.id)}"${this.opts.inkscape !== false ? ` inkscape:label="${esc(n.name)}"` : ''}${n.visible ? '' : ' display="none"'}${n.locked && this.opts.inkscape !== false ? ' sodipodi:insensitive="true"' : ''}`;
     // Inside / outside strokes: the fill, then the stroke twice as wide, clipped to the shape (inside) or masked off it.
     const al = n.style.strokeAlign;
     // Text: the same, with live text. Its letters clip (or mask) the doubled stroke.
@@ -342,19 +342,6 @@ class Writer {
           const art = n.children.slice(0, -1).map((c) => this.node(c)).join('');
           const inner = blurred ? `<g ${this.style({ ...n.style, opacity: 1, blendMode: 'normal' }, false)}>${art}</g>` : art;
           return `<g ${common}${t} ${outer}><g ${n.clip === 'clip' ? 'clip-path' : 'mask'}="url(#${cid})">${inner}</g></g>`;
-        }
-        if (n.type === 'group' && n.frame) {
-          // A frame: its box (fill and stroke) first, then the children, clipped to the box when it clips.
-          const f = n.frame, r = Math.max(0, Math.min(f.radius ?? 0, f.w / 2, f.h / 2));
-          const paint = this.style({ ...n.style, opacity: 1, blur: 0, blurY: undefined, blendMode: 'normal' }, true);
-          const box = `<rect data-vf-frame-box="1" width="${n6(f.w)}" height="${n6(f.h)}"${r ? ` rx="${n6(r)}"` : ''} ${paint}/>`;
-          let kids = n.children.map((c) => this.node(c)).join('');
-          if (f.clip) {
-            const cid = `vfframe${++this.gid}`;
-            this.defs.push(`<clipPath id="${cid}" clipPathUnits="userSpaceOnUse"><rect width="${n6(f.w)}" height="${n6(f.h)}"${r ? ` rx="${n6(r)}"` : ''}/></clipPath>`);
-            kids = `<g clip-path="url(#${cid})">${kids}</g>`;
-          }
-          return `<g ${common}${t} data-vf-frame="${esc(JSON.stringify(f))}" ${this.style({ ...n.style, fill: { type: 'none' }, stroke: { type: 'none' } }, false)}>${box}${kids}</g>`;
         }
         // Intertwine: the members, then a copy of each over the others in the areas it passes over them (ids only once).
         const raised = isIntertwine(n) ? raisedCopies(this.store, n).map((r) => {

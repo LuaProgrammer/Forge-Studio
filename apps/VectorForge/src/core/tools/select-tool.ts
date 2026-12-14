@@ -179,8 +179,7 @@ export class SelectTool implements Tool {
     const add = held('sel.add', e), deep = held('sel.deep', e), below = held('sel.below', e), touch = held('sel.touch', e);
     const g = this.gizmoHit(e.screen);
     const f = this.frame();
-    // A frame's name above it (a frame straight in a layer) picks the frame itself.
-    const plain = ed.frameLabelAt(e.screen) ?? ed.hit(e.world, false);
+    const plain = ed.hit(e.world, false);
     const inner = deep ? ed.hit(e.world, true) : null;
     // The deep key on something inside a group: that item is picked (a click on it again steps to what is underneath),
     // and a drag moves it. A drag of an already selected group still moves the group.

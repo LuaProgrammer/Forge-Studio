@@ -7,9 +7,6 @@ import { Store } from './model/store';
 import { isContainer, type Paint, type PathData, type PathNode, type Style, type VNode } from './model/types';
 import { bakeNode, keepGradientFit, normalizePathOrigin, normalizeScale } from './commands';
 import { liveShape, shapeNode } from './geometry/shapes';
-import { followFrame, isFrame } from './frames';
-import type { GroupNode } from './model/types';
-import { frameLayout } from './autolayout';
 import { liveSpiral, pathSig } from './geometry/spiral';
 
 const EPS = 1e-9;
@@ -83,15 +80,7 @@ function place(store: Store, id: string, W: Mat) {
     const kids = store.childrenOf(id).map((c) => [c, multiply(W, transformToMatrix(store.get(c)!.transform))] as const);
     const t = n.transform, full = matrixToTransform(local);
     const q = apply(local, { x: t.pivotX, y: t.pivotY }), px = t.pivotX * sx, py = t.pivotY * sy;
-    // A frame (not mirrored or skewed): its box takes the new size and the children follow their constraints.
-    const frameResize = isFrame(n) && !skew && local[0] * local[3] - local[1] * local[2] > 0;
     store.update(id, { transform: { x: q.x - px, y: q.y - py, rotation: full.rotation, scaleX: 1, scaleY: Math.sign(full.scaleY) || 1, pivotX: px, pivotY: py } } as Partial<VNode>, true);
-    if (frameResize) {
-      // Its world matrix now has no scale; the children's are worked out in the old (unscaled) frame space.
-      for (const [c, w] of followFrame(store, id, sx, sy, store.worldMatrix(id))) place(store, c, w);
-      if ((store.get(id) as GroupNode).layout) frameLayout(store, id);
-      return;
-    }
     for (const [c, w] of kids) place(store, c, w);
     return;
   }

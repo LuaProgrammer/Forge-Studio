@@ -1,4 +1,3 @@
-import { frameGeometry } from '../frames';
 import { apply, type Rect, type Vec } from '../math/matrix';
 import type { Store } from '../model/store';
 import { nodeGeometry, worldBounds } from '../geometry/compute';
@@ -167,8 +166,7 @@ export class Snapper {
       if (ex.has(id) || n.type === 'layer' || !s.isVisible(id)) continue;
       const parent = n.parent ? s.get(n.parent) : null;
       if (parent && (parent.type === 'boolean' || parent.type === 'radial')) continue;
-      // Ancestors of moving nodes move with them; a frame doesn't (its box stays put), so what's in it snaps to its edges.
-      if (!(n.type === 'group' && n.frame) && exclude.some((e) => s.isAncestor(id, e))) continue;
+      if (exclude.some((e) => s.isAncestor(id, e))) continue; // ancestors of moving nodes move with them
       const r = worldBounds(s, id);
       if (r) this.index.insert(id, r);
     }
@@ -182,15 +180,7 @@ export class Snapper {
     this.targets.forEach((t, ti) => {
       const n = s.get(t.id);
       if (!n || n.type === 'layer' || this.points.length > 8000) return;
-      if (n.type !== 'group' || n.frame) this.collect(t.id, this.points, true);
-      if (n.type === 'group' && n.frame && (st.paths || st.intersections) && this.segs.length < 240000) {
-        // A frame's box: its edges are lines to snap to.
-        for (const ring of flattenPath(frameGeometry(n.frame), tol, s.worldMatrix(t.id))) {
-          const pts = ring.pts;
-          for (let i = 0; i + 1 < pts.length; i++) { this.segs.push(pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y); segOwner.push(ti); }
-          if (pts.length > 2) { const a = pts[pts.length - 1], b = pts[0]; this.segs.push(a.x, a.y, b.x, b.y); segOwner.push(ti); }
-        }
-      }
+      if (n.type !== 'group') this.collect(t.id, this.points, true);
       if (n.type === 'group' || n.type === 'text' || n.type === 'image') return;
       if ((st.paths || st.intersections) && this.segs.length < 240000) {
         const geo = nodeGeometry(s, t.id);

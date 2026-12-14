@@ -2298,27 +2298,3 @@ body.theme-light .ce-bi { color: #a16207; } body.theme-light .ce-br { color: #37
 .toolbox:not([data-cols="1"]) .fsx-stroke .fsx-hole { inset: 22%; }
 .toolbox:not([data-cols="1"]) .fsx-swap { width: 14px; height: 100%; min-height: 22px; }
 .toolbox:not([data-cols="1"]) .fsx-swap svg { transform: rotate(90deg); }
-
-/* ───── Frame constraints (Figma's diagram) and their Roblox values ───── */
-.cons-row { display: flex; gap: 8px; align-items: center; }
-.cons-box { width: 64px; height: 64px; flex: none; }
-.cons-box .cons-frame { fill: var(--field); stroke: var(--line-2); stroke-width: 1; }
-.cons-box .cons-inner { fill: none; stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 2; }
-.cons-box .cons-hit { stroke: var(--faint, #777); stroke-width: 2.4; stroke-linecap: round; cursor: pointer; }
-.cons-box .cons-hit:hover { stroke: var(--text-hi); }
-.cons-box .cons-hit.on { stroke: var(--accent); stroke-width: 3; }
-.cons-sel { flex: 1; min-width: 0; display: grid; gap: 4px; }
-.cons-roblox { display: grid; gap: 2px; padding: 6px 8px; margin-top: 4px; background: var(--field); border: 1px solid var(--line); border-radius: var(--r); font-size: 11px; }
-.cons-roblox > div { display: flex; justify-content: space-between; gap: 8px; }
-.cons-roblox span { color: var(--muted); }
-.cons-roblox code { color: var(--text-hi); font-family: ui-monospace, Consolas, monospace; }
-
-/* ───── Auto layout (frames): the four types, and the padding row ───── */
-.al-kinds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
-.al-kind { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 5px 2px 4px; border: 1px solid var(--line); border-radius: var(--r); background: var(--field); color: var(--muted); font-size: 11px; }
-.al-kind:hover { color: var(--text-hi); border-color: var(--line-2); }
-.al-kind.on { color: var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--field)); }
-.al-pad { display: grid; grid-template-columns: auto repeat(4, minmax(0, 1fr)); gap: 4px; align-items: center; }
-.al-pad .pl-lab { margin-right: 2px; }
-.al-pad .nb { min-width: 0; width: 100% !important; }
-.safe-btn { display: flex; justify-content: space-between; align-items: center; gap: 6px; width: 100%; }

@@ -75,6 +75,7 @@ export class LibraryPanel {
     const all = this.lib().items.filter((it) => !this.query || it.name.toLowerCase().includes(this.query));
     const styles = all.filter((it) => it.kind === 'style' && it.style);
     const items = all.filter((it) => it.kind !== 'style');
+    const asList = PREFS.libraryList === true;
     const styleTiles = styles.map((it) => {
       const st = it.style!;
       const sw = h('span', { class: 'lib-style-sw' });
@@ -86,7 +87,6 @@ export class LibraryPanel {
       t.oncontextmenu = (e) => { e.preventDefault(); this.itemMenu(it, e.clientX, e.clientY); };
       return t;
     });
-    const asList = PREFS.libraryList === true;
     const tiles = items.map((it) => {
       const t = h('button', { class: 'lib-item', title: `${it.name}\nDrag onto the canvas · double-click: place in the middle · right-click: more` },
         h('span', { class: 'lib-thumb' }, it.thumb ? h('img', { src: it.thumb, alt: '', draggable: 'false' }) : null),

@@ -21,11 +21,11 @@ export type ToolId =
   | 'builder'
   | 'bucket' | 'tweak' | 'spray' | 'calligraphy'
   | 'gradient' | 'eyedropper' | 'measure'
-  | 'hand' | 'zoom' | 'artboard' | 'frame'
+  | 'hand' | 'zoom' | 'artboard'
   | 'mesh' | 'envelope' | 'perspective' | 'pathEraser' | 'width' | 'blend' | 'symmetry' | 'liquify' | 'pattern' | 'intertwine';
 
 /** Tools that add new objects to the active layer (they refuse to draw while it is locked). */
-export const DRAWING_TOOLS = new Set<ToolId>(['frame', 'pen', 'curvature', 'pencil', 'line', 'arc', 'spiral', 'rect', 'roundrect', 'ellipse', 'polygon', 'star', 'shapes', 'text', 'calligraphy', 'bucket']);
+export const DRAWING_TOOLS = new Set<ToolId>(['pen', 'curvature', 'pencil', 'line', 'arc', 'spiral', 'rect', 'roundrect', 'ellipse', 'polygon', 'star', 'shapes', 'text', 'calligraphy', 'bucket']);
 
 /** Options shown in the control bar for the drawing/editing tools. */
 export interface ToolOptions {
@@ -240,28 +240,6 @@ export class Editor {
         if (n.id !== keep && store.get(n.id)?.style.fitBox) store.update(n.id, { style: { fitBox: undefined } }, true);
       }
     });
-    // Figma: what a drawing tool makes over a frame goes into it (the innermost frame under its middle), so it keeps to
-    // the frame's constraints. Only new objects that sit straight in a layer, and not while one is still being drawn.
-    store.beforeCommit.push((_label, isNew) => {
-      if (!this.tool || !DRAWING_TOOLS.has(this.tool.id) || this.tool.id === 'frame') return;
-      const keep = this.tool.building?.() ?? null;
-      const frames = Object.values(store.doc.nodes).filter((n) => n.type === 'group' && n.frame && store.isVisible(n.id) && !store.isLocked(n.id));
-      if (!frames.length) return;
-      for (const id of store.newSinceCommit()) {
-        const n = store.get(id);
-        if (!n || id === keep || !isNew(id) || n.type === 'layer' || store.get(n.parent ?? '')?.type !== 'layer') continue;
-        if (n.type === 'group' && n.frame) continue;
-        const b = worldBounds(store, id);
-        if (!b) continue;
-        const c = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
-        let best: string | null = null, area = Infinity;
-        for (const f of frames) {
-          const fb = worldBounds(store, f.id);
-          if (fb && c.x >= fb.x && c.x <= fb.x + fb.w && c.y >= fb.y && c.y <= fb.y + fb.h && fb.w * fb.h < area) { area = fb.w * fb.h; best = f.id; }
-        }
-        if (best) store.move(id, best);
-      }
-    });
     let selKey = '';
     store.on('selection', () => {
       this.selectionPivot = null; this.requestRender();
@@ -353,13 +331,6 @@ export class Editor {
         }
         // A metaball group is one shape (picked by its blended outline) until you enter it.
         if (metaballOf(n) && !(s.scope && (s.scope === id || s.isAncestor(id, s.scope)))) { ids.push(id); clips.push(clip); continue; }
-        // A frame: its box is hit like a shape (under its children), and when it clips, so do they.
-        if (n.type === 'group' && n.frame) {
-          ids.push(id); clips.push(clip);
-          const fb = n.frame.clip ? worldBounds(s, id) : null;
-          walk(n.children, fb ? (clip ? rectAnd(clip, fb) : fb) : clip);
-          continue;
-        }
         if (n.type === 'layer' || n.type === 'group') walk(n.children, clip);
         else { ids.push(id); clips.push(clip); }
       }
@@ -535,32 +506,9 @@ export class Editor {
       if (i > 0) return chain[i - 1];
       s.scope = null;
     }
-    // Topmost ancestor that isn't a layer. A frame straight in a layer is like a page (Figma): what's in it is picked
-    // with one click (the object right inside it), and the frame itself by its empty area or its name.
-    for (let i = chain.length - 1; i >= 0; i--) {
-      const c = s.get(chain[i]);
-      if (c?.type === 'layer') continue;
-      if (c?.type === 'group' && c.frame && i > 0) return chain[i - 1];
-      return chain[i];
-    }
+    // Topmost ancestor that isn't a layer.
+    for (let i = chain.length - 1; i >= 0; i--) if (s.get(chain[i])?.type !== 'layer') return chain[i];
     return leaf;
-  }
-
-  /** Frames straight in a layer (Figma's top-level frames, shown with their names above them). */
-  topFrames(): string[] {
-    const s = this.store, out: string[] = [];
-    for (const L of s.doc.root) for (const c of s.childrenOf(L)) { const n = s.get(c); if (n?.type === 'group' && n.frame && s.isVisible(c) && !s.isLocked(c)) out.push(c); }
-    return out;
-  }
-  /** The top-level frame whose name label (above its top-left corner) is under a screen point. */
-  frameLabelAt(screen: Vec): string | null {
-    const s = this.store;
-    for (const id of [...this.topFrames()].reverse()) {
-      const m = s.worldMatrix(id), p = this.viewport.toScreen({ x: m[4], y: m[5] }), n = s.get(id)!;
-      const w = Math.min(220, 8 + n.name.length * 6.5 + 70);
-      if (screen.x >= p.x && screen.x <= p.x + w && screen.y >= p.y - 18 && screen.y <= p.y - 1) return id;
-    }
-    return null;
   }
 
   hit(world: Vec, deep = false): string | null {
