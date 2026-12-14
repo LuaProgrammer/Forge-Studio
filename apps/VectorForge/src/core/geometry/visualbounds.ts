@@ -2,7 +2,7 @@
 // as opposed to the geometric box round its outline. Measured from the stroke as drawn: half its width each side of
 // the path, its joins (miter tips while within the miter limit, round joins), its caps (butt, square, round), its
 // inside / outside alignment and a variable width. Dashes are ignored (the box is the undashed stroke's).
-import { MARKER_REACH } from './markers';
+import { MARKER_REACH, markerShift } from './markers';
 import { apply, multiply, rectUnion, transformToMatrix, type Mat, type Rect } from '../math/matrix';
 import type { Store } from '../model/store';
 import { hasStroke } from '../model/types';
@@ -92,7 +92,7 @@ function shapeVisual(store: Store, id: string, m: Mat): Rect | null {
   }
   // Markers: about their size round the path's ends (as the renderer's culling allows for).
   if (st.markerStart || st.markerMid || st.markerEnd) {
-    const r = st.strokeWidth * (st.markerScale ?? 1) * MARKER_REACH;
+    const r = st.strokeWidth * (st.markerScale ?? 1) * MARKER_REACH + markerShift(st.markerAdjust);
     for (const ring of d) for (const [i, on] of [[0, st.markerStart], [ring.pts.length - 1, st.markerEnd]] as const) if (on && ring.pts[i]) box.disc(ring.pts[i].x, ring.pts[i].y, r);
     if (st.markerMid) for (const ring of d) for (const p of ring.pts) box.disc(p.x, p.y, r);
   }

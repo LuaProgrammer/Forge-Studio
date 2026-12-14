@@ -11,7 +11,7 @@ import { strokePath } from './geometry/stroke-curves';
 import { fillLayers, strokeLayers } from './renderer/paint';
 import { fxChangesGeometry, fxGeometry, type PaintFx } from './paint/paintfx';
 import { applyLiveCorners } from './geometry/corners';
-import { booleanBlocked, byPaintOrder, centerPivot, indexInParent, normalizePathOrigin, ringsToFittedPath, topLevelSelection } from './commands';
+import { bakeNode, booleanBlocked, byPaintOrder, centerPivot, indexInParent, normalizePathOrigin, ringsToFittedPath, topLevelSelection } from './commands';
 import { splitComponents } from './tools/shape-builder';
 
 /** Filled region of a node in world space. */
@@ -212,7 +212,18 @@ export function bufferPolyline(pts: Vec[], r: number, closed = false): RingSet {
 export function strokeToPath(s: Store) {
   const out: string[] = [];
   const pixelOnly = (fx?: PaintFx[]) => fx?.filter((f) => f.on && (f.kind === 'blur' || f.kind === 'shadow' || f.kind === 'glow'));
+  // Text: its letters become paths first (Object to Path), then their strokes are outlined like any path's.
+  const ids: string[] = [];
   for (const id of topLevelSelection(s)) {
+    if (s.get(id)?.type !== 'text') { ids.push(id); continue; }
+    const sel0 = s.selection;
+    s.setSelection([id], false);
+    if (!bakeNode(s, id)) { s.setSelection(sel0, false); ids.push(id); continue; }
+    const now = s.selection[0], b = s.get(now);
+    ids.push(...(b?.type === 'group' ? [...b.children] : [now]));
+    s.setSelection(sel0.map((x) => (x === id ? now : x)), false);
+  }
+  for (const id of ids) {
     const n = s.get(id);
     const d0 = n && nodeGeometry(s, id);
     const strokes = n ? strokeLayers(n.style).filter((L) => L.paint.type !== 'none' && (L.width ?? 0) > 0) : [];
@@ -224,7 +235,7 @@ export function strokeToPath(s: Store) {
     const base: Style = { ...st, stroke: { type: 'none' }, strokes: undefined, strokeFx: undefined, dash: [], widthProfile: undefined, markerStart: undefined, markerMid: undefined, markerEnd: undefined };
     // Each stroke as drawn, on its own curves, in page space. Markers are drawn with the topmost stroke.
     const marked = st.markerStart || st.markerMid || st.markerEnd
-      ? { start: st.markerStart, mid: st.markerMid, end: st.markerEnd, width: st.strokeWidth * (st.markerScale ?? 1) } : undefined;
+      ? { start: st.markerStart, mid: st.markerMid, end: st.markerEnd, width: st.strokeWidth * (st.markerScale ?? 1), adjust: st.markerAdjust } : undefined;
     const strokeParts = strokes.map((L, i) => {
       const W = L.width ?? st.strokeWidth;
       const local = strokePath(geom(L.fx), { ...st, strokeWidth: W, lineCap: L.cap ?? st.lineCap, lineJoin: L.join ?? st.lineJoin, miterLimit: L.miter ?? st.miterLimit, strokeAlign: L.align ?? st.strokeAlign, markers: i === strokes.length - 1 ? marked : undefined }, k);

@@ -36,7 +36,7 @@ export function letterRing(ring: Vec[]): SubPath | null {
 
 export function textOutlines(t: TextNode, g: TextGlyphs = textGlyphs(null, t)): PathData {
   const key = JSON.stringify([t.text, t.runs, t.fontFamily, t.fontSize, t.fontWeight, t.fontStyle, t.letterSpacing, t.lineHeight, t.align, t.boxWidth,
-    g.placed ? g.runs.map((r) => r.m!.map((v) => Math.round(v * 1000))) : 0, t.inShape ? g.runs.map((r) => [r.text, Math.round(r.x * 100), Math.round(r.y * 100)]) : 0]);
+    g.placed ? g.runs.map((r) => r.m!.map((v) => Math.round(v * 1000))) : 0, t.inShape ? g.runs.map((r) => [r.text, Math.round(r.x * 100), Math.round(r.y * 100)]) : 0, g.runs.map((r) => (r.color ?? '') + r.text)]);
   const hit = cache.get(key);
   if (hit) return hit;
   const L = g.box, pad = t.fontSize * 0.5;

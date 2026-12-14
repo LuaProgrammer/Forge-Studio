@@ -20,7 +20,7 @@ export const CLONE_PROPS: ClonePropDef[] = [
   { key: 'fill', label: 'Fill', keys: ['fill', 'fills', 'fillFx', 'fillRule'], top: false },
   {
     key: 'stroke', label: 'Stroke', top: false,
-    keys: ['stroke', 'strokes', 'strokeFx', 'strokeWidth', 'lineCap', 'lineJoin', 'miterLimit', 'dash', 'strokeAlign', 'paintOrder', 'widthProfile', 'markerStart', 'markerMid', 'markerEnd', 'markerScale'],
+    keys: ['stroke', 'strokes', 'strokeFx', 'strokeWidth', 'lineCap', 'lineJoin', 'miterLimit', 'dash', 'strokeAlign', 'paintOrder', 'widthProfile', 'markerStart', 'markerMid', 'markerEnd', 'markerScale', 'markerAdjust'],
   },
   { key: 'blur', label: 'Blur', keys: ['blur', 'blurY'], top: true },
   { key: 'opacity', label: 'Opacity', keys: ['opacity'], top: true },

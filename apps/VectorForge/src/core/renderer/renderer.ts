@@ -3,7 +3,7 @@ import { orderParts, strokeUnder } from '../model/paintorder';
 import type { Store } from '../model/store';
 import type { BlendMode, Paint, TextNode, VNode, WidthPoint } from '../model/types';
 import { hasFill, hasStroke, widestStroke } from '../model/types';
-import { markerParts, markerSpots } from '../geometry/markers';
+import { markerParts, markerSpots, markerMatrix, markerShift } from '../geometry/markers';
 import { cloneDepth, geomKey, inkGeometry, metaballOf, metaballStyle, textBaseline, textHasEffects, leafWorldBounds, localBounds, nodeGeometry, radialInstances, worldBounds } from '../geometry/compute';
 import { textGlyphs, type GlyphRun, type TextGlyphs } from '../geometry/textglyphs';
 import { drawHalftone, hardMask } from '../paint/halftone';
@@ -161,7 +161,7 @@ export class Renderer {
       if (b) {
         // What paints outside the outline: the stroke (miters, markers) and blur, in world units.
         const pm = this.store.worldMatrix(id), k = Math.sqrt(Math.abs(pm[0] * pm[3] - pm[1] * pm[2])) || 1;
-        const pad = k * ((hasStroke(st) ? widestStroke(st) * Math.max(st.miterLimit || 4, 2 + (st.markerScale ?? 0) * 4) : 0) + 3 * Math.max(st.blur || 0, st.blurY ?? 0) + paintExtra(n, localBounds(this.store, id))) + 1;
+        const pad = k * ((hasStroke(st) ? widestStroke(st) * Math.max(st.miterLimit || 4, 2 + (st.markerScale ?? 0) * 4) + markerShift(st.markerAdjust) : 0) + 3 * Math.max(st.blur || 0, st.blurY ?? 0) + paintExtra(n, localBounds(this.store, id))) + 1;
         const c = opts.cull;
         if (b.x - pad > c.x + c.w || b.x + b.w + pad < c.x || b.y - pad > c.y + c.h || b.y + b.h + pad < c.y) return;
       }
@@ -671,8 +671,7 @@ export class Renderer {
     for (const sp of markerSpots(d)) {
       const kind = sp.at === 'start' ? st.markerStart : sp.at === 'mid' ? st.markerMid : st.markerEnd;
       if (!kind) continue;
-      const c = Math.cos(sp.a) * k, s = Math.sin(sp.a) * k;
-      ctx.setTransform(...multiply(m, [c, s, -s, c, sp.x, sp.y]));
+      ctx.setTransform(...multiply(m, markerMatrix(sp, k, st.markerAdjust?.[sp.at])));
       for (const part of markerParts(kind)) {
         let p = this.markerCache.get(part.d);
         if (!p) { p = new Path2D(part.d); if (this.markerCache.size > 512) this.markerCache.clear(); this.markerCache.set(part.d, p); }

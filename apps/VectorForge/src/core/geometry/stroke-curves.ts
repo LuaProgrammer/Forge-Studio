@@ -11,7 +11,7 @@ import { engine, type RingSet } from './boolean';
 import { applyLiveCorners } from './corners';
 import { CurveSource, rebuildRing, subCubic } from './curve-keep';
 import { fitRing } from './fit';
-import { markerParts, markerSpots, type MarkerKind } from './markers';
+import { markerParts, markerSpots, type MarkerKind, markerMatrix, type MarkerAdjust } from './markers';
 import { cubicAt, flattenPath, forEachSegment, transformPath } from './path';
 import { strokeOutline } from './stroke';
 import { parsePathData } from './svgpath';
@@ -21,7 +21,7 @@ type Cubic = [Vec, Vec, Vec, Vec];
 export type StrokeShape = Pick<Style, 'strokeWidth' | 'lineJoin' | 'lineCap' | 'miterLimit' | 'dash' | 'strokeAlign' | 'fillRule'> & {
   widthProfile?: WidthPoint[];
   /** Markers drawn with this stroke, sized by `markerWidth` (the object's stroke width × marker scale). */
-  markers?: { start?: MarkerKind | null; mid?: MarkerKind | null; end?: MarkerKind | null; width: number };
+  markers?: { start?: MarkerKind | null; mid?: MarkerKind | null; end?: MarkerKind | null; width: number; adjust?: MarkerAdjust };
 };
 
 const sub = (a: Vec, b: Vec): Vec => ({ x: a.x - b.x, y: a.y - b.y });
@@ -311,7 +311,7 @@ function markerPaths(d: PathData, m: NonNullable<StrokeShape['markers']>): PathD
   for (const spot of markerSpots(d)) {
     const kind = spot.at === 'start' ? m.start : spot.at === 'mid' ? m.mid : m.end;
     if (!kind) continue;
-    const c = Math.cos(spot.a) * m.width, s = Math.sin(spot.a) * m.width, M: Mat = [c, s, -s, c, spot.x, spot.y];
+    const M: Mat = markerMatrix(spot, m.width, m.adjust?.[spot.at]);
     for (const part of markerParts(kind)) out.push(...transformPath(parsePathData(part.d), M));
   }
   return out;

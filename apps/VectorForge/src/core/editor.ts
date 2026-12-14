@@ -172,6 +172,11 @@ export class Editor {
   set currentStyle(st: Style) { this.forNew = colorsOnly(st, this.keepStrokeWidth); }
   /** New objects keep their stroke width too (a preference; off: 1 px). */
   keepStrokeWidth = false;
+  /** Keep last used fill & stroke (the Fill & Stroke widget's lock): giving objects a fill or stroke also makes it
+   *  the one new objects start with. Off: new objects take what's set with nothing selected. */
+  keepLastUsed = false;
+  /** Turns Keep last used on or off and remembers it (set by the app). */
+  setKeepLastUsed?: (on: boolean) => void;
   /** The boxes the gradients of `currentStyle` are laid in (a gradient picked with nothing selected: the usual 100 × 100). */
   currentBoxes: FitBoxes = { fill: DEFAULT_FIT_BOX, stroke: DEFAULT_FIT_BOX };
   /** Which of Fill/Stroke the swatches and color panels edit (Illustrator's front swatch). */

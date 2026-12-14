@@ -1,7 +1,9 @@
 import { nextLayerColor } from './model/layers';
 import { apply, applyVec, identity, invert, matrixToTransform, movePivot, multiply, normAngle, transformToMatrix, translate, type Mat, type Rect } from './math/matrix';
 import { Store } from './model/store';
-import { createNode, uid } from './model/factory';
+import { createNode, solid, uid } from './model/factory';
+import { textGlyphs } from './geometry/textglyphs';
+import { textOutlines } from './geometry/textoutline';
 import { isContainer, type BooleanOp, type ContainerNode, type PathData, type PathNode, type Style, type SubPath, type VNode } from './model/types';
 import { leafCurves, localBounds, metaballOf, metaballRingsOf, metaballStyle, nodeGeometry, radialInstances, selectionBounds, worldBounds } from './geometry/compute';
 import { CurveSource, rebuildRing } from './geometry/curve-keep';
@@ -374,6 +376,29 @@ export function bakeNode(store: Store, id: string, shapeOnly = false): boolean {
       return any;
     }
     case 'clone': { const c = unlinkClone(store, id); return c ? (bakeNode(store, c), true) : false; }
+    case 'text': {
+      // Inkscape's Object to Path on text: the letters' outlines (straight, in a box, inside a shape or along a path).
+      // Letters colored on their own (rich text) become one path per color, in a group.
+      const g = textGlyphs(store, n);
+      const colors = [...new Set(g.runs.filter((r) => r.text.trim() || r.under).map((r) => r.color ?? ''))];
+      if (colors.length <= 1) {
+        const d = textOutlines(n, g);
+        if (!d.length) return false;
+        replaceWithPath(store, id, d, true, colors[0] ? { ...n.style, fill: solid(colors[0]), fills: undefined } : n.style);
+        return true;
+      }
+      const grp = createNode({ type: 'group', name: n.name, transform: { ...n.transform } });
+      store.insert(grp, n.parent, indexInParent(store, id));
+      for (const c of colors) {
+        const d = textOutlines(n, { ...g, runs: g.runs.filter((r) => (r.color ?? '') === c) });
+        if (!d.length) continue;
+        const p = createNode({ type: 'path', name: 'Path', d, style: { ...JSON.parse(JSON.stringify(n.style)) as Style, fillRule: 'evenodd', ...(c ? { fill: solid(c), fills: undefined } : {}) } });
+        store.insert(p, grp.id);
+      }
+      store.setSelection(store.selection.map((x) => (x === id ? grp.id : x)), false);
+      store.remove(id);
+      return true;
+    }
     default: return false;
   }
 }
@@ -383,7 +408,7 @@ export function bakeSelection(store: Store) {
   let any = false;
   for (const id of ids) any = bakeNode(store, id) || any;
   if (any) { store.setSelection(store.selection.filter((s) => store.get(s))); store.commit('Bake to Path'); }
-  else store.emit('status', 'Nothing to bake (text and images stay as-is)');
+  else store.emit('status', 'Nothing to bake (images stay as they are)');
 }
 
 // ───────────── z-order ─────────────

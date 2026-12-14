@@ -67,6 +67,18 @@ export const MARKER_REACH = 4;
 
 export interface MarkerSpot { x: number; y: number; a: number; at: 'start' | 'mid' | 'end' }
 
+/** One marker's own placement: turned by `rotate` (°), moved `along` the line (outward at the ends) and `across` it. */
+export interface MarkerSlotAdjust { rotate?: number; along?: number; across?: number }
+export type MarkerAdjust = Partial<Record<'start' | 'mid' | 'end', MarkerSlotAdjust>>;
+/** Where a marker goes: its spot, sized k (stroke width × marker size), with its own turn and offset. */
+export function markerMatrix(sp: MarkerSpot, k: number, adj?: MarkerSlotAdjust): [number, number, number, number, number, number] {
+  const a = sp.a + ((adj?.rotate ?? 0) * Math.PI) / 180, c = Math.cos(a) * k, s = Math.sin(a) * k;
+  const ca = Math.cos(sp.a), sa = Math.sin(sp.a), ox = adj?.along ?? 0, oy = adj?.across ?? 0;
+  return [c, s, -s, c, sp.x + ca * ox - sa * oy, sp.y + sa * ox + ca * oy];
+}
+/** How far the markers' offsets move them off their nodes (px), for bounds. */
+export const markerShift = (adj?: MarkerAdjust) => Math.max(0, ...Object.values(adj ?? {}).map((v) => Math.hypot(v?.along ?? 0, v?.across ?? 0)));
+
 /** Where markers go on a path, with the direction (radians) at each spot. */
 export function markerSpots(d: PathData): MarkerSpot[] {
   const out: MarkerSpot[] = [];

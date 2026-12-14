@@ -223,6 +223,8 @@ function styleFrom(st: StyleMap, ctx: Ctx, bbox: Rect | null, offset: Vec): Styl
     markers[key] = kind;
     const sc = parseFloat(def.getAttribute('data-vf-scale') ?? '1');
     if (sc > 0 && sc !== 1) markers.markerScale = sc;
+    const adj = def.getAttribute('data-vf-adjust');
+    if (adj) { try { markers.markerAdjust = { ...(markers.markerAdjust ?? {}), [key === 'markerStart' ? 'start' : key === 'markerMid' ? 'mid' : 'end']: JSON.parse(adj) }; } catch { /* ignore */ } }
   }
   return defaultStyle({
     ...markers,

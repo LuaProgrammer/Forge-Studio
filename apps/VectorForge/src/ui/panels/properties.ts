@@ -471,7 +471,29 @@ export class PropertiesPanel extends Panel {
     return h('div', { class: 'pl-sgrid pl-extras' },
       h('span', { class: 'pl-lab' }, 'Markers'), markerPickers(this.ed, redraw),
       ...(activeStyle(this.ed).markerStart || activeStyle(this.ed).markerMid || activeStyle(this.ed).markerEnd
-        ? [h('span', { class: 'pl-lab' }, 'Size'), this.num('', () => (activeStyle(this.ed).markerScale ?? 1) * 100, (v, f) => setStyle(this.ed, { markerScale: Math.max(0.1, v / 100) }, f ? 'Marker size' : false), { min: 10, step: 10, suffix: '%', title: 'Marker size', width: 84, reset: 100 })] : []));
+        ? [h('span', { class: 'pl-lab' }, 'Size'), this.num('', () => (activeStyle(this.ed).markerScale ?? 1) * 100, (v, f) => setStyle(this.ed, { markerScale: Math.max(0.1, v / 100) }, f ? 'Marker size' : false), { min: 10, step: 10, suffix: '%', title: 'Marker size', width: 84, reset: 100 }),
+          ...this.markerAdjustRows()] : []));
+  }
+  /** Each marker's own turn and offset, in three columns under its picker (start, middle, end). */
+  private markerAdjustRows(): HTMLElement[] {
+    const slots = [['start', 'markerStart', 'Start'], ['mid', 'markerMid', 'Middle'], ['end', 'markerEnd', 'End']] as const;
+    const row = (label: string, key: 'rotate' | 'along' | 'across', suffix: string, title: string, step: number) => [
+      h('span', { class: 'pl-lab', title }, label),
+      h('div', { class: 'mk-row mk-adj' }, ...slots.map(([slot, k, name]) => {
+        if (!activeStyle(this.ed)[k]) return h('span', { class: 'mk-off' });
+        return this.num('', () => activeStyle(this.ed).markerAdjust?.[slot]?.[key] ?? 0, (v, f) => {
+          const cur = activeStyle(this.ed).markerAdjust ?? {}, one = { ...(cur[slot] ?? {}), [key]: v || undefined };
+          const clean = Object.values(one).some((x) => x) ? one : undefined;
+          const next = { ...cur, [slot]: clean };
+          setStyle(this.ed, { markerAdjust: Object.values(next).some((x) => x) ? next : undefined }, f ? `Marker ${label.toLowerCase()}` : false);
+        }, { step, suffix, title: `${name} marker: ${title.toLowerCase()}`, reset: 0 });
+      })),
+    ];
+    return [
+      ...row('Turn', 'rotate', '°', 'Turn the marker on its node', 15),
+      ...row('Along', 'along', 'px', 'Move the marker along the line (outward at the ends)', 1),
+      ...row('Across', 'across', 'px', 'Move the marker across the line', 1),
+    ];
   }
   /** The main stroke's order: six buttons for which of fill, stroke and markers is on top. */
   private orderParts(): [HTMLElement, HTMLElement] {

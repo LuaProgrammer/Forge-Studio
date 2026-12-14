@@ -110,12 +110,16 @@ class Writer {
           const parts = markerParts(k);
           if (!parts.length) continue;
           const col = paintColor(s.stroke);
-          const sc = s.markerScale ?? 1, mid = `vfm-${k.replace(/[^\w-]/g, '_')}-${col.slice(1)}-${String(sc).replace('.', '_')}${at === 'start' ? '-s' : ''}`;
+          const sc = s.markerScale ?? 1, adj = s.markerAdjust?.[at];
+          // The marker's own turn and offset, in marker units (stroke width × marker size); a start marker's are mirrored
+          // like its direction (auto-start-reverse).
+          const u = (s.strokeWidth || 1) * sc, tf = adj && (adj.rotate || adj.along || adj.across) ? ` transform="translate(${n6((adj.along ?? 0) / u)} ${n6((adj.across ?? 0) / u)}) rotate(${n6(adj.rotate ?? 0)})"` : '';
+          const mid = `vfm-${k.replace(/[^\w-]/g, '_')}-${col.slice(1)}-${String(sc).replace('.', '_')}${at === 'start' ? '-s' : ''}${tf ? `-${[adj!.rotate ?? 0, adj!.along ?? 0, adj!.across ?? 0, s.strokeWidth].map((v) => String(Math.round(v * 100))).join('_').replace(/-/g, 'm')}` : ''}`;
           const custom = k.startsWith('custom:') ? CUSTOM_MARKERS.get(k.slice(7)) : undefined;
-          const keep = `data-vf-marker="${k}" data-vf-scale="${n6(sc)}"${custom ? ` data-vf-marker-def="${esc(JSON.stringify(custom))}"` : ''}`;
+          const keep = `data-vf-marker="${k}" data-vf-scale="${n6(sc)}"${tf ? ` data-vf-adjust="${esc(JSON.stringify(adj))}"` : ''}${custom ? ` data-vf-marker-def="${esc(JSON.stringify(custom))}"` : ''}`;
           const shapes = parts.map((p) => `<path d="${p.d}" fill="${p.color ?? col}"${p.alpha !== undefined && p.alpha < 1 ? ` fill-opacity="${n6(p.alpha)}"` : ''}${p.evenOdd ? ' fill-rule="evenodd"' : ''}/>`).join('');
           const size = MARKER_REACH * 2;
-          if (!this.defs.some((d) => d.includes(`id="${mid}"`))) this.defs.push(`<marker id="${mid}" ${keep} markerUnits="strokeWidth" orient="${at === 'start' ? 'auto-start-reverse' : 'auto'}" markerWidth="${n6(size * sc)}" markerHeight="${n6(size * sc)}" viewBox="${-MARKER_REACH} ${-MARKER_REACH} ${size} ${size}" refX="0" refY="0" style="overflow:visible">${shapes}</marker>`);
+          if (!this.defs.some((d) => d.includes(`id="${mid}"`))) this.defs.push(`<marker id="${mid}" ${keep} markerUnits="strokeWidth" orient="${at === 'start' ? 'auto-start-reverse' : 'auto'}" markerWidth="${n6(size * sc)}" markerHeight="${n6(size * sc)}" viewBox="${-MARKER_REACH} ${-MARKER_REACH} ${size} ${size}" refX="0" refY="0" style="overflow:visible">${tf ? `<g${tf}>${shapes}</g>` : shapes}</marker>`);
           a.push(`marker-${at}="url(#${mid})"`);
         }
         if (s.lineCap !== 'butt') a.push(`stroke-linecap="${s.lineCap}"`);

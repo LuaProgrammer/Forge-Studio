@@ -243,6 +243,8 @@ export class App {
     ed.options.scaleStroke = PREFS.scaleStroke === true;
     ed.options.scaleCorners = !!PREFS.scaleCorners;
     ed.keepStrokeWidth = !!PREFS.keepStrokeWidth;
+    ed.keepLastUsed = !!PREFS.keepLastUsed;
+    ed.setKeepLastUsed = (on) => { ed.keepLastUsed = on; setPrefs({ keepLastUsed: on }); ed.status(on ? 'Keep last used fill & stroke: on' : 'Keep last used fill & stroke: off'); };
     loadSnapPrefs(ed);
     cmd.duplicateSettings.place = PREFS.duplicatePlace ?? 'top';
     Object.assign(ed.cues, PREFS.canvas ?? {});

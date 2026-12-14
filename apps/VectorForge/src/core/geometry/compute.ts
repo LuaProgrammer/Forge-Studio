@@ -1,5 +1,5 @@
 import { textOutlines } from './textoutline';
-import { MARKER_REACH } from './markers';
+import { MARKER_REACH, markerShift } from './markers';
 import { textGlyphs } from './textglyphs';
 import { DEG, identity, invert, multiply, rectUnion, rotate, transformRect, transformToMatrix, translate, type Mat, type Rect, type Vec } from '../math/matrix';
 import type { Store } from '../model/store';
@@ -506,7 +506,7 @@ export function paintOverflow(s: Store, roots: string[], local = false): number 
       const al = n.style.strokeAlign === 'outside' || n.style.strokes?.some((x) => x.align === 'outside') ? 2 : n.style.strokeAlign === 'inside' && !n.style.strokes?.length ? 0 : 1;
       const wmax = n.style.widthProfile?.length ? Math.max(1, ...n.style.widthProfile.map((q) => q.w)) : 1;
       p = Math.max(p, (sw / 2) * al * join * wmax * k);
-      if (n.style.markerStart || n.style.markerMid || n.style.markerEnd) p = Math.max(p, n.style.strokeWidth * (n.style.markerScale ?? 1) * MARKER_REACH * k);
+      if (n.style.markerStart || n.style.markerMid || n.style.markerEnd) p = Math.max(p, (n.style.strokeWidth * (n.style.markerScale ?? 1) * MARKER_REACH + markerShift(n.style.markerAdjust)) * k);
     }
     const bl = Math.max(n.style.blur, n.style.blurY ?? 0);
     if (bl > 0) p = Math.max(p, bl * 3 * k);

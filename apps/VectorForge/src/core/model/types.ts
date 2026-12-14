@@ -147,6 +147,8 @@ export interface Style {
   markerMid?: import('../geometry/markers').MarkerKind;
   markerEnd?: import('../geometry/markers').MarkerKind;
   markerScale?: number;
+  /** Each marker's own turn (°) and offset (px, along the line outward and across it). */
+  markerAdjust?: import('../geometry/markers').MarkerAdjust;
   /** Where the stroke sits on a closed outline: centered (SVG), inside or outside (Illustrator). Open paths stay centered. */
   strokeAlign?: 'center' | 'inside' | 'outside';
   /** Stroke order (SVG paint-order, Inkscape's Fill and Stroke › Stroke style › Order): see model/paintorder.ts. */

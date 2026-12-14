@@ -356,6 +356,11 @@ export const ICONS = {
   exportI: P_('M12 2.3l5.4 5.4-1.9 1.9-2.2-2.2V15h-2.6V7.4L8.5 9.6 6.6 7.7Z') + P_('M3.2 13.3h2.7v5.1h12.2v-5.1h2.7V20a1.5 1.5 0 0 1-1.5 1.5H4.7A1.5 1.5 0 0 1 3.2 20Z', SOFT),
   motion: P_(ci(4.5, 12, 2.2), FAINT) + P_(ci(10, 12, 3.4), SOFT) + P_(ci(17, 12, 4.6)),
   keyboard: P_(rr(1.5, 5.5, 21, 13, 2) + [0, 1, 2, 3, 4].map((i) => rr(4 + i * 3.4, 8, 2.2, 2.2, 0.4) + rr(4 + i * 3.4, 11.3, 2.2, 2.2, 0.4)).join('') + rr(6.5, 14.6, 11, 1.9, 0.5), EO),
+  // Fill & stroke widget: default colors (solid fill square over a soft stroke ring), keep last used (the same,
+  // soft, with a solid lock), and swap up / down (solid up arrow, soft down arrow).
+  fsDefault: P_(rr(8.5, 8.5, 13, 13, 2) + rr(11.5, 11.5, 7, 7, 1), SOFT + EO) + P_(rr(2.5, 2.5, 11, 11, 2)),
+  fsKeep: P_(rr(2.5, 2.5, 10, 10, 2) + rr(7.5, 7.5, 9.5, 9.5, 1.8) + rr(10, 10, 4.5, 4.5, .8), SOFT + EO) + P_('M15.2 15.6v-2a3.3 3.3 0 0 1 6.6 0v2h.7a1 1 0 0 1 1 1v5.4a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1v-5.4a1 1 0 0 1 1-1Zm1.9 0h2.8v-2a1.4 1.4 0 0 0-2.8 0Z', EO),
+  swapV: P_('M8 2.5l5 5.5H9.6v13.5H6.4V8H3Z') + P_('M16 21.5l-5-5.5h3.4V2.5h3.2V16H21Z', SOFT),
   swap: P_('M5 4.5h9.5a4.5 4.5 0 0 1 4.5 4.5v5.5h2.5L17.8 19l-3.7-4.5h2.5V9a2.1 2.1 0 0 0-2.1-2.1H5Z') + P_(pg(2.5, 5.7, 7, 1.8, 7, 9.6), SOFT),
   none: P_(ci(12, 12, 9) + ci(12, 12, 6.8), EO) + P_(rotRect(12, 12, -45, -9, -1.1, 18, 2.2)),
   edit: P_(rotRect(12, 12, -45, -7, -2.6, 13, 5.2)) + P_(pg(3, 21, 4.2, 15.8, 8.2, 19.8), SOFT) + P_(rotRect(12, 12, -45, 7.2, -2.6, 3, 5.2), SOFT),

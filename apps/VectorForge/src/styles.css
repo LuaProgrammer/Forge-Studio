@@ -2258,3 +2258,30 @@ body.theme-light .ce-bi { color: #a16207; } body.theme-light .ce-br { color: #37
 
 /* Typing text that sits inside a shape or along a path: a small box beside the object (the canvas shows the flow). */
 .rt-edit.text-editor.side-edit { font: 14px/1.4 var(--font, system-ui), sans-serif !important; letter-spacing: normal !important; white-space: pre-wrap; overflow-wrap: anywhere; min-height: 24px; max-height: 160px; overflow: auto; padding: 6px 8px; background: var(--panel); color: var(--text-hi); border: 1px solid var(--accent); border-radius: calc(var(--r) + 2px); box-shadow: 0 6px 20px var(--shadow); text-align: left !important; }
+
+/* Each marker's turn and offset: three equal columns, one under each marker picker (an empty cell where it has none). */
+.mk-row.mk-adj { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; flex-wrap: nowrap; }
+.mk-row.mk-adj .nb { width: 100% !important; min-width: 0; }
+.mk-row.mk-adj .mk-off { height: 22px; border: 1px dashed var(--line); border-radius: var(--r); opacity: .5; }
+.pl-extras .mk-row:not(.mk-adj) { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.pl-extras .mk-row:not(.mk-adj) > .mk-btn { width: 100%; justify-content: space-between; min-width: 0; }
+
+/* ───── Fill & Stroke widget (toolbox): stacked, 5 px apart ───── */
+.fsx { display: flex; flex-direction: column; align-items: stretch; gap: 5px; width: 100%; padding: 2px 3px 4px; box-sizing: border-box; }
+.fsx-top { display: flex; justify-content: space-between; gap: 2px; }
+.fsx-tool { width: 18px; height: 18px; padding: 0; display: grid; place-items: center; border-radius: var(--r); color: var(--muted); border: 1px solid transparent; background: none; }
+.fsx-tool:hover { background: var(--hover); color: var(--text-hi); }
+/* Keep last used: on is the tool highlight (the accent), with its ring; off is a dim outline. */
+.fsx-keep.on { color: var(--accent); background: rgba(0, 0, 0, .2); border-color: color-mix(in srgb, var(--accent) 70%, transparent); }
+.fsx-fill, .fsx-stroke { position: relative; display: block; width: 100%; height: 22px; padding: 0; border: 1px solid #9a9a9a; border-radius: 3px; overflow: hidden; background: transparent; cursor: pointer; }
+.fsx-paint { position: absolute; inset: 0; }
+/* The stroke is a frame; its hole is only a picture (pointer-events: none), so the whole swatch takes the click. */
+.fsx-hole { position: absolute; inset: 5px; background: var(--panel); border: 1px solid #9a9a9a; border-radius: 1px; pointer-events: none; }
+.fsx-fill.none .fsx-paint, .fsx-stroke.none .fsx-paint { background: #fff linear-gradient(to top right, transparent 46%, var(--danger) 46%, var(--danger) 54%, transparent 54%) !important; }
+.fsx-stroke.none .fsx-hole { inset: 5px; }
+.fsx-fill.front, .fsx-stroke.front { outline: 2px solid var(--accent); outline-offset: 1px; }
+.fsx-fill:not(.front):hover, .fsx-stroke:not(.front):hover { border-color: var(--text-hi); }
+.fsx-swap { height: 14px; width: 100%; padding: 0; display: grid; place-items: center; color: var(--muted); background: none; border: 0; border-radius: var(--r); }
+.fsx-swap:hover { color: var(--text-hi); background: var(--hover); }
+.toolbox[data-cols="1"] .fsx-tool { width: 15px; height: 15px; }
+.toolbox[data-cols="1"] .fsx-tool svg { width: 12px; height: 12px; }

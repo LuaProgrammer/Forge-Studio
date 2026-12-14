@@ -148,6 +148,11 @@ export function setStyle(ed: Editor, patch: Partial<Style>, commit: string | fal
   if (targets.length) {
     for (const id of targets) ed.store.update(id, { style: patch }, true);
     rememberStrokeWidth(ed, patch.strokeWidth);
+    // Keep last used (the Fill & Stroke widget's lock): the paints just given to objects are the next new object's.
+    if (ed.keepLastUsed && ('fill' in patch || 'stroke' in patch)) {
+      ed.currentStyle = { ...ed.currentStyle, ...('fill' in patch ? { fill: patch.fill! } : {}), ...('stroke' in patch ? { stroke: patch.stroke! } : {}) };
+      ed.currentBoxes = { ...ed.currentBoxes, ...('fill' in patch ? { fill: DEFAULT_FIT_BOX } : {}), ...('stroke' in patch ? { stroke: DEFAULT_FIT_BOX } : {}) };
+    }
     ed.store.emit('change');
     if (commit) ed.store.commit(commit);
   } else {
@@ -180,21 +185,30 @@ export function setPaint(ed: Editor, p: Paint, commit: string | false, which = e
   setStyle(ed, { [which]: JSON.parse(JSON.stringify(p)) } as Partial<Style>, commit);
 }
 
-/** Illustrator Fill/Stroke widget: overlapping squares, swap and default. */
+/**
+ * The toolbox's Fill & Stroke widget, stacked: default colors and Keep last used on top, then the fill swatch, the
+ * swap button and the stroke swatch (a frame, clickable all over, the hole too). The front one is ringed.
+ */
 export function fillStrokeWidget(ed: Editor, size: 'big' | 'small' = 'big', onPick?: (which: 'fill' | 'stroke') => void): HTMLElement {
-  const fill = h('button', { class: 'fs-fill', title: 'Fill (click to make active; double-click to pick a color)' });
-  const stroke = h('button', { class: 'fs-stroke', title: 'Stroke (click to make active; double-click to pick a color)' }, h('span'));
-  const swap = h('button', { class: 'fs-swap', title: 'Swap fill and stroke (Shift+X in the Illustrator keys)' }, svgIcon(ICONS.swap, 11));
-  const def = h('button', { class: 'fs-default', title: 'Default fill and stroke' }, h('i'), h('b'));
-  const wrap = h('div', { class: `fs-widget ${size}` }, stroke, fill, swap, def);
+  const fill = h('button', { class: 'fsx-fill', title: 'Fill (click to make active; double-click to pick a color)' }, h('i', { class: 'fsx-paint' }));
+  const stroke = h('button', { class: 'fsx-stroke', title: 'Stroke (click to make active; double-click to pick a color)' }, h('i', { class: 'fsx-paint' }), h('span', { class: 'fsx-hole' }));
+  const swap = h('button', { class: 'fsx-swap', title: 'Swap fill and stroke (Shift+X in the Illustrator keys)' }, svgIcon(ICONS.swapV, 13));
+  const def = h('button', { class: 'fsx-tool', title: 'Default fill and stroke (white fill, black stroke)' }, svgIcon(ICONS.fsDefault, 14));
+  const keep = h('button', { class: 'fsx-tool fsx-keep' }, svgIcon(ICONS.fsKeep, 14));
+  const wrap = h('div', { class: `fsx ${size}` }, h('div', { class: 'fsx-top' }, def, keep), fill, swap, stroke);
   const paint = () => {
     const st = activeStyle(ed);
-    fill.style.background = st.fill.type === 'none' ? '' : paintPreview(st.fill);
+    const fp = fill.firstElementChild as HTMLElement, sp = stroke.firstElementChild as HTMLElement;
+    fp.style.background = st.fill.type === 'none' ? '' : paintPreview(st.fill);
     fill.classList.toggle('none', st.fill.type === 'none');
-    stroke.style.borderColor = st.stroke.type === 'solid' ? paintPreview(st.stroke) : 'transparent';
-    stroke.style.background = st.stroke.type !== 'solid' && st.stroke.type !== 'none' ? paintPreview(st.stroke) : '';
+    sp.style.background = st.stroke.type === 'none' ? '' : paintPreview(st.stroke);
     stroke.classList.toggle('none', st.stroke.type === 'none');
-    wrap.classList.toggle('stroke-front', ed.paintTarget === 'stroke');
+    fill.classList.toggle('front', ed.paintTarget === 'fill');
+    stroke.classList.toggle('front', ed.paintTarget === 'stroke');
+    keep.classList.toggle('on', ed.keepLastUsed);
+    keep.title = ed.keepLastUsed
+      ? 'Keep last used fill & stroke: on. New objects take the fill and stroke you last gave an object (click to turn off)'
+      : 'Keep last used fill & stroke: off. New objects take the fill and stroke set with nothing selected (click to turn on)';
   };
   fill.onclick = () => { ed.paintTarget = 'fill'; ed.paintIndex = -1; paint(); ed.store.emit('change'); onPick?.('fill'); };
   stroke.onclick = () => { ed.paintTarget = 'stroke'; ed.paintIndex = -1; paint(); ed.store.emit('change'); onPick?.('stroke'); };
@@ -204,6 +218,7 @@ export function fillStrokeWidget(ed: Editor, size: 'big' | 'small' = 'big', onPi
   stroke.ondblclick = () => pick('stroke');
   swap.onclick = () => swapFillStroke(ed);
   def.onclick = () => defaultFillStroke(ed);
+  keep.onclick = () => { ed.setKeepLastUsed?.(!ed.keepLastUsed); paint(); };
   ed.store.onFrame('change', paint); ed.store.onFrame('selection', paint);
   paint();
   return wrap;
@@ -217,7 +232,7 @@ export function swapFillStroke(ed: Editor) {
 export function defaultFillStroke(ed: Editor) {
   const plain = colorsOnly({ fill: { type: 'solid', color: '#ffffff', alpha: 1 }, stroke: { type: 'solid', color: '#000000', alpha: 1 } });
   // Every optional part is named so it is cleared (a style change merges). The fill rule stays: it is the shape's holes.
-  const none = { fills: undefined, fillFx: undefined, strokeFx: undefined, strokes: undefined, blurY: undefined, markerStart: undefined, markerMid: undefined, markerEnd: undefined, markerScale: undefined, strokeAlign: undefined, paintOrder: undefined, widthProfile: undefined, halftone: undefined, fitBox: undefined };
+  const none = { fills: undefined, fillFx: undefined, strokeFx: undefined, strokes: undefined, blurY: undefined, markerStart: undefined, markerMid: undefined, markerEnd: undefined, markerScale: undefined, markerAdjust: undefined, strokeAlign: undefined, paintOrder: undefined, widthProfile: undefined, halftone: undefined, fitBox: undefined };
   const { fillRule: _keep, ...rest } = plain;
   const targets = styleTargets(ed);
   if (!targets.length) { setStyle(ed, plain, false); return; }
