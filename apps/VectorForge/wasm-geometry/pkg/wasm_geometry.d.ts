@@ -4,6 +4,10 @@
 export class Speller {
     free(): void;
     [Symbol.dispose](): void;
+    /**
+     * Teach it a word ("Add to dictionary").
+     */
+    add(word: string): boolean;
     check(word: string): boolean;
     /**
      * Build from the contents of a Hunspell `.aff` and `.dic` pair.
@@ -55,6 +59,12 @@ export function halftone_dots(rgba: Uint8Array | number[], w: number, h: number,
 export function hard_mask(rgba: Uint8Array): void;
 
 /**
+ * `fx`: exposure, contrast, highlights, shadows, saturation, temperature, tint, hue, grayscale, sepia, invert,
+ * posterize, vignette (each as the panel shows it, 0 = off).
+ */
+export function image_fx(px: Uint8Array, w: number, h: number, fx: Float64Array | number[]): void;
+
+/**
  * Trace Bitmap: the "on" pixels (mask value 1) outlined along pixel edges as closed rings (holes the other way).
  */
 export function mask_rings(mask: Uint8Array | number[], w: number, h: number): Float64Array;
@@ -64,6 +74,12 @@ export function mask_rings(mask: Uint8Array | number[], w: number, h: number): F
  * `[r, g, b, a, …]` (0…255, a 0…1) per point. W × H RGBA.
  */
 export function mesh_raster(pts: Float64Array | number[], colors: Float64Array | number[], rows: number, cols: number, w: number, h: number): Uint8Array;
+
+/**
+ * `bodies`: `[edge count, (ax, ay, bx, by) × count, …]`; `grid`: `[ox, oy, h, gw, gh, k, reach, round]`.
+ * The outlines of "below zero" as `[count, n, x, y, …]`.
+ */
+export function metaball_outline(bodies: Float64Array | number[], grid: Float64Array | number[]): Float64Array;
 
 /**
  * Resolve a ring soup under a fill rule into clean exteriors + holes.
@@ -77,6 +93,11 @@ export function offset_rings(a: Float64Array | number[], rule: number, distance:
  * tallest first. Output `[sheet_w, sheet_h, x, y, …]` (positions in the input order).
  */
 export function pack_rects(sizes: Float64Array | number[], max_w: number, pad: number): Float64Array;
+
+/**
+ * Average blocks of `n` × `n` pixels, in place.
+ */
+export function pixelate(px: Uint8Array, w: number, h: number, n: number): void;
 
 /**
  * Every region the shapes make where they overlap: input `[count, ringset, ringset, …]` (each in the ring-set
@@ -131,13 +152,17 @@ export interface InitOutput {
     readonly fit_ring: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly halftone_dots: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
     readonly hard_mask: (a: number, b: number, c: any) => void;
+    readonly image_fx: (a: number, b: number, c: any, d: number, e: number, f: number, g: number) => void;
     readonly mask_rings: (a: number, b: number, c: number, d: number) => [number, number];
     readonly mesh_raster: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
+    readonly metaball_outline: (a: number, b: number, c: number, d: number) => [number, number];
     readonly normalize: (a: number, b: number, c: number) => [number, number];
     readonly offset_rings: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly pack_rects: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly pixelate: (a: number, b: number, c: any, d: number, e: number, f: number) => void;
     readonly planar_regions: (a: number, b: number, c: number) => [number, number];
     readonly simplify_ring: (a: number, b: number, c: number) => [number, number];
+    readonly speller_add: (a: number, b: number, c: number) => number;
     readonly speller_check: (a: number, b: number, c: number) => number;
     readonly speller_new: (a: number, b: number, c: number, d: number) => [number, number, number];
     readonly speller_suggest: (a: number, b: number, c: number, d: number) => [number, number];

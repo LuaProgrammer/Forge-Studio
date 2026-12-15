@@ -1,6 +1,8 @@
-// Image fill adjustments. Every setting is 0 when off; `applyFx` changes RGBA pixels in place (pure, no canvas),
+// Image fill adjustments, done by the Rust engine when it is loaded (wasm-geometry/src/pixels.rs, the same sums).
+// Every setting is 0 when off; `applyFx` changes RGBA pixels in place (pure, no canvas),
 // so it runs the same in the app, in workers and in unit tests. Blur and pixelate need neighbors and are done by
 // the caller (blur via the canvas filter, pixelate via `pixelate`).
+import { engine } from '../geometry/boolean';
 import type { ImageFx } from '../model/types';
 
 export interface FxSpec { key: keyof ImageFx; label: string; min: number; max: number; group: 'light' | 'color' | 'fun' }
@@ -31,10 +33,16 @@ export const pixelBlock = (v: number, size: number) => Math.max(1, Math.round((v
 /** Color levels for a Posterize value (1…100 → 32…2). */
 export const posterLevels = (v: number) => Math.max(2, Math.round(32 - (v / 100) * 30));
 
+/** The settings in the order the Rust engine takes them. */
+const FX_ORDER: (keyof ImageFx)[] = ['exposure', 'contrast', 'highlights', 'shadows', 'saturation', 'temperature', 'tint', 'hue', 'grayscale', 'sepia', 'invert', 'posterize', 'vignette'];
+const bytes = (px: Uint8ClampedArray) => new Uint8Array(px.buffer, px.byteOffset, px.byteLength);
+
 const clamp = (v: number) => (v < 0 ? 0 : v > 255 ? 255 : v);
 
 /** Adjust RGBA pixels (straight alpha) in place. w/h are used by the vignette. */
 export function applyFx(px: Uint8ClampedArray, w: number, h: number, fx: Partial<ImageFx>) {
+  const e = engine();
+  if (e.imageFx) { e.imageFx(bytes(px), w, h, Float64Array.from(FX_ORDER, (k) => fx[k] ?? 0)); return; }
   const g = (k: keyof ImageFx) => fx[k] ?? 0;
   const exp = 2 ** (g('exposure') / 50);
   const con = g('contrast') / 100, cf = con >= 0 ? 1 + con * 2 : 1 + con;
@@ -83,6 +91,8 @@ export function applyFx(px: Uint8ClampedArray, w: number, h: number, fx: Partial
 /** Average blocks of `n` × `n` pixels (Pixelate), in place. */
 export function pixelate(px: Uint8ClampedArray, w: number, h: number, n: number) {
   if (n <= 1) return;
+  const e = engine();
+  if (e.pixelate) { e.pixelate(bytes(px), w, h, n); return; }
   for (let by = 0; by < h; by += n) for (let bx = 0; bx < w; bx += n) {
     let r = 0, g = 0, b = 0, a = 0, c = 0;
     const ex = Math.min(w, bx + n), ey = Math.min(h, by + n);

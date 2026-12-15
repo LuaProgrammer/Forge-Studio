@@ -8,17 +8,16 @@ panel groups, Live Corners, Pathfinder) and **SurfacePaint-style themes**.
 change that's pushed bumps it (`node scripts/bump.mjs`) and rebuilds `VectorForge.exe`, so after a pull
 the number tells you at a glance that you're on the new build.
 
-**Just want to use it?** Double-click **`VectorForge.exe`** (Windows 10/11). It's the whole app in a native window, about 3 MB, built on
-the same Microsoft WebView2 engine as SurfacePaint's exe, so there's nothing to install. Inside, the PWA is served on `http://127.0.0.1:37421`,
-which gives it a real origin, so the service worker, offline mode, OPFS autosave and settings all work and persist between runs.
-Window size and position are remembered. `index.html` is only the developer entry.
+**Just want to use it?** Double-click **`VectorForge.exe`** (Windows 10/11), with `WebView2Loader.dll` beside it. It's the whole app in a
+native window (Tauri 2 and Microsoft WebView2, like SurfacePaint), so there's nothing to install; see
+*The desktop app*. `index.html` is only the developer entry.
 
 The PWA itself is in `dist/` after `npm run build`. Host it on any HTTPS site (or `npm run preview`) and the browser offers **Install app**.
 
 ```
 npm install
 npm run dev          # http://localhost:5173
-npm run exe          # rebuilds VectorForge.exe (Neutralinojs + WebView2, cross-built from any OS)
+npm run exe          # rebuilds VectorForge.exe (Tauri 2, cross-built from any OS)
 npm run build        # typecheck + production build with service worker → dist/
 npm test             # unit tests (geometry, live corners, pathfinder, snapping, Inkscape SVG I/O, keymap)
 npm run wasm         # optional: build the Rust geometry engine (see below)
@@ -27,9 +26,40 @@ npm run wasm         # optional: build the Rust geometry engine (see below)
 The app works without the WASM build. A small JS engine based on `polygon-clipping` runs until the
 Rust engine has been built, and the status bar badge shows which one is active (`JS` / `WASM`).
 
-**Desktop security.** The exe's local server hands out the key to its native API, which can read and write files and run
-commands. `neutralino.config.json` keeps that key inside the app's own window (`tokenSecurity: "one-time"`,
-`injectGlobals: false`, `injectClientLibrary: true`); a test checks the three settings, so don't change them.
+## The desktop app (Tauri 2)
+
+`VectorForge.exe` is a [Tauri 2](https://tauri.app) window around the web app, built the way SurfacePaint's is. The web app is inside
+the exe and served on `http://127.0.0.1:37421` by a small Rust server, next to an API that gives the page what a browser can't:
+
+* **Files of any size.** Opening and saving are streamed between the page and the disk, never held whole in memory. A save
+  goes to a file beside the target first and is swapped in when complete, so a failed save never harms the old file.
+* **Any folder.** Windows' own open, save and folder dialogs, with full paths.
+* **Storage on disk, with no quota.** Settings, open tabs, recent files, projects and libraries are plain files in
+  `%APPDATA%\VectorForge\data`. The first start brings over what earlier versions kept in their browser profile
+  (`%APPDATA%\VectorForge.exe`), and leaves the originals there.
+* **The whole computer.** Heavy work runs in Rust on every core: Trace Bitmap (the window never freezes, pictures up to 12 000 px a side), PNG and JPG encoding. Picture fills keep up to 8192 px a side (2048 in
+  a browser). The page's script memory may grow to 4 GB, the most the browser engine allows; large pictures and files are
+  kept outside it.
+* **Closing waits** until the page has written what it still holds.
+
+Keep **`WebView2Loader.dll` next to the exe** (both are in this folder). Windows 10 and 11 have WebView2 itself.
+
+| Folder | What's in it |
+|---|---|
+| `desktop/shell/` | The window, the server, files, dialogs, storage, fonts, the PNG / JPG encoder, the screen picker, file types (Rust). The same in VectorForge and MotionForge. |
+| `desktop/app/` | What is VectorForge's own: its name, file types and the Trace Bitmap job (Rust). |
+| `src/desktop/` | The page's side of it: `native()` is null in a browser. The same in both apps. |
+
+`npm run shared -- <path to the other app>` says whether the shared parts (with `wasm-geometry/`) still match; `--take`
+copies the other app's here.
+
+**Security.** The server answers only on this computer, only by its own address, and every API call needs a key made at each start
+and written into the app's own page; calls that come from any other site are refused. It can't run commands. Tests check this.
+
+**Building.** `npm run exe` makes `VectorForge.exe` and `WebView2Loader.dll`: on Windows with Visual Studio's build tools, or anywhere
+with mingw-w64 (`rustup target add x86_64-pc-windows-gnu`; without it the standard library is built from `rust-src`).
+`npm run desktop:test` runs the shell's tests. `npm run desktop:serve` starts the server without a window, to try the desktop side in any
+Chromium browser.
 
 ---
 
@@ -433,7 +463,7 @@ swapped for another kind without rewriting the panel around it:
 ### Screen picker and the desktop app
 
 * **One screen picker** (`components/screenpicker.ts`) for every eyedropper: the color selectors, the gradient editor's
-  **Pick** and the Eyedropper tool. In **VectorForge.exe** it runs the Rust helper `vf-native.exe` (`native/`): every
+  **Pick** and the Eyedropper tool. In **VectorForge.exe** (`desktop/shell/src/picker.rs`) every
   monitor is captured, then covered with that still picture, so a color can come from anywhere (other apps, other
   monitors, the desktop, any DPI) and **nothing underneath sees a hover or a click**. A magnifier with the pixel's hex
   follows the pointer; arrow keys move one pixel, Enter or a click picks, Esc / right-click cancels. Gradients: drag a
@@ -444,7 +474,7 @@ swapped for another kind without rewriting the panel around it:
   VectorForge for `.svg`, `.svgz` and `.vforge` (per user, no admin) and opens Windows' *Default apps* page on
   VectorForge, where you confirm it as the default for `.svg` (Windows lets only you do that). A file double-clicked
   while VectorForge is open goes to the running app (a new tab) instead of starting a second copy.
-* The helper is copied to `%APPDATA%\VectorForge` the first time it's needed (the exe carries it).
+* File types set up by a version before Tauri, or while the exe was in another folder, are pointed at this exe when it starts.
 
 ### Snapping
 
@@ -565,7 +595,7 @@ The kinds SVG can't express export as a picture inside a `<pattern>` (tagged `da
 * **Text boxes and lines**: click with the Type tool for point text (lines break where you press Enter), or **drag a box** for Inkscape-style flowed text whose lines also **wrap at the box's width** (Character › **Wrap**, 0 = point text; *Text box* / *Point text* switch). New text starts as **Sample Text**, already selected, so typing replaces it. Text is **edited in place**: what you see while typing is the text itself on the canvas (its font, fill, stroke and effects), with only the caret and the selected letters' highlight on top.
 * **Fills and Strokes** (Figma's multiple fills and strokes): Appearance has two separate lists, the top row drawn on top and the bottom row the object's main fill / stroke. **+** adds one on top; each row has a drag grip (drag to reorder, onto the bottom row to make it the main one; **Alt+drag drops a copy** there, Alt+click puts one right above; right-click the grip for Duplicate / Remove), its paint (swatch and opacity, with the hex too when the panel is wide enough; any color, gradient, pattern or picture), a stroke's **own width** (the ≡ box), fx, an eye and remove. Six rows show, more scroll. Each stroke row's ▸ has that stroke's display, order, cap, corner and blur (dashes are shared); a stroke keeps its settings when it is reordered, made the main one or duplicated. SVG export writes each extra paint as a fill-only or stroke-only copy inside the object's group.
 * **History** (Edit › History, Window › History; SurfacePaint's panel): every undo step of the open document, numbered, the current one highlighted (SurfacePaint's blue; Preferences › Interface › Highlights sets it, and the Alt+wheel pick color) and later ones greyed. Click any step to go back (or forward) to it; right-click for Undo, Redo and **Clear history** (also in the footer; asks first).
-* **Large exports**: PNG, JPG and WebP up to **32 768 px a side and 268 megapixels** (VectorCraft's limits). Past 8192 × 8192 the picture is drawn in strips and a PNG is compressed strip by strip, so it never needs the whole picture in memory twice; the Export window says the limit under Image Size and warns before you export too large a size.
+* **Large exports**: in `VectorForge.exe` a PNG can be **any size** (JPG up to 65,535 px a side, WebP 16,383: what those formats hold). In a browser, up to 32 768 px a side and 268 megapixels (VectorCraft's limits). Past 8192 × 8192 the picture is drawn in strips and a PNG is compressed strip by strip, so it never needs the whole picture in memory twice; the Export window says the limit under Image Size and warns before you export too large a size.
 * **Home** (the house button at the start of the menu bar): an empty space with the **New Document** panel open (size presets, Saved presets, details, Create). Close it and only **New File** (the panel again) and **Open** (documents, SVG files and pictures; a picture opened here becomes a document of its own size) are left. Saved presets have a **⋯ More** menu (also on right-click): Open, Edit… and Delete… (asks first).
 * **Tabs load one at a time** (SurfacePaint's way): only the document in front is in memory; the tabs behind it are packed into compact text (history and selection kept, each shared piece once) and shown dimmed, and load again instantly when clicked. Right-click a tab: Load / Reload, Unload from memory, Close, Close Others. Preferences › Files turns it off.
 * **Panels** get 30 px of room under their last item only while they scroll. Dragging a panel shows a card that glides after the pointer and says what letting go will do (Group with…, Dock left, Float here…); tab strips with too many tabs scroll sideways (wheel, or while dragging near their ends). Windows such as New Document, Document Setup and questions only float: moved and resized, never docked.
@@ -691,16 +721,16 @@ bar's badge says **WASM** (**JS** means it's missing).
 | `trace_bitmap`, `trace_field` | sub-pixel contours → corners → lines and Schneider Béziers; stacked color layers | Trace Bitmap |
 | `pack_rects` | skyline packing, tallest first | Sprite Sheet export |
 | `alpha_bleed` | Pixelfix-style edge bleed | PNG export for Roblox |
+| `image_fx`, `pixelate` | the Image panel's adjustments, the same to the byte as the JavaScript ones | picture fills |
+| `metaball_outline` | the blended field of a metaball group and its outline | Metaball |
 
 `tests/wasm-engine.test.ts` loads the real module and checks it against the JS fallbacks (same curves, same pixels).
 
-**`native/`** (Rust → `public/native/vf-native.exe`, Windows) is the desktop helper: the screen color / gradient
-picker over every monitor, SVG file registration and handing double-clicked files to the running app (see *Screen
-picker and the desktop app*).
+The desktop app links the same crate (with its `parallel` feature) and traces on every core.
 
-Build both with `npm run wasm` / `npm run native` (`scripts/build_rust.mjs`; `npm run wasm:test` runs the crate's
-unit tests). It uses the rustup targets (`wasm32-unknown-unknown`, `x86_64-pc-windows-gnu` with MinGW) when they are
-installed; where they can't be downloaded it builds the standard library from `rust-src` with
+Build it with `npm run wasm` (`scripts/build_rust.mjs`; `npm run wasm:test` runs the crate's
+unit tests). It uses the rustup target (`wasm32-unknown-unknown`) when it is
+installed; where it can't be downloaded it builds the standard library from `rust-src` with
 `RUSTC_BOOTSTRAP=1 -Zbuild-std` (the rust-lang/rust `library/` folder of the same version works as `rust-src`).
 `wasm-bindgen-cli` must match the version in `Cargo.lock`; `wasm-opt` is used when present.
 

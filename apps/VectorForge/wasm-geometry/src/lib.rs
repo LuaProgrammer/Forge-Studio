@@ -21,6 +21,8 @@ pub mod extra;
 pub mod builder;
 pub mod trace;
 pub mod spell;
+pub mod pixels;
+pub mod metaball;
 
 pub const RULE_NONZERO: u8 = 0;
 pub const RULE_EVENODD: u8 = 1;

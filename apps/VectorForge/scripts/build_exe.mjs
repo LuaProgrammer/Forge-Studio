@@ -1,30 +1,36 @@
-// Builds VectorForge.exe (Windows): the PWA in dist/ inside a small native window (Neutralinojs + Microsoft
-// WebView2, the same engine SurfacePaint's exe uses). The app is embedded in the exe, served on
-// http://127.0.0.1:37421 so it's a real origin: service worker, OPFS autosave and localStorage all work and persist.
-//   npm run exe        (builds dist/ first, then VectorForge.exe in the repo root)
+// Builds <name>.exe (Windows): the web app in dist/ inside a Tauri 2 window, with its desktop side in Rust (desktop/).
+// The app is built into the exe and served on its own address on this computer, so it needs nothing but the exe and
+// WebView2Loader.dll beside it (Windows 10 and 11 have WebView2 itself).
+//   npm run exe                 (builds dist/ first, then <name>.exe in the repo root)
+//   npm run exe -- --skip-web   (dist/ as it is)
+// On Windows with Visual Studio's build tools it uses Rust's usual target; anywhere else the mingw-w64 one
+// (`x86_64-pc-windows-gnu`; on Linux: apt install mingw-w64). Without that target's standard library installed
+// (`rustup target add x86_64-pc-windows-gnu`) it is built from the rust-src component.
 import { execSync } from 'node:child_process';
-import { copyFileSync, existsSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BRAND } from './apply_brand.mjs';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const run = (cmd) => execSync(cmd, { cwd: root, stdio: 'inherit' });
-const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+const root = join(dirname(fileURLToPath(import.meta.url)), '..'), desktop = join(root, 'desktop');
+const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+const run = (cmd, cwd = root, env = {}) => execSync(cmd, { cwd, stdio: 'inherit', env: { ...process.env, ...env } });
+const say = (cmd) => execSync(cmd, { cwd: desktop }).toString().trim();
 
 if (!process.argv.includes('--skip-web')) run('npx vite build');
-if (!existsSync(join(root, 'bin/neutralino-win_x64.exe'))) run('npx neu update');
+const cargo = readFileSync(join(desktop, 'app/Cargo.toml'), 'utf8'), pkgName = /^name = "(.+)"/m.exec(cargo)[1], bin = /\[\[bin\]\]\s+name = "(.+)"/.exec(cargo)[1];
+const gnu = 'x86_64-pc-windows-gnu', msvc = 'x86_64-pc-windows-msvc';
+const target = say('rustc -vV').includes(`host: ${msvc}`) ? msvc : gnu;
+const ready = existsSync(join(say('rustc --print sysroot'), 'lib/rustlib', target));
+run(`cargo build --release -p ${pkgName} --target ${target}${ready ? '' : ' -Zbuild-std=std,panic_abort'}`, desktop, ready ? {} : { RUSTC_BOOTSTRAP: '1' });
 
-// Package with the web app embedded.
-const cfgPath = join(root, 'neutralino.config.json');
-const cfg = JSON.parse(readFileSync(cfgPath, 'utf8'));
-cfg.version = pkg.version;
-// neu writes these into the exe's version info; the window icon (a PNG) becomes the exe icon.
-Object.assign(cfg, { applicationName: BRAND.name, description: BRAND.name, author: BRAND.name, copyright: '' });
-writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n');
-rmSync(join(root, 'desktop/out'), { recursive: true, force: true });
-run('npx neu build --release --embed-resources');
-const out = join(root, `desktop/out/${BRAND.name}/${BRAND.name}-win_x64.exe`);
-if (!existsSync(out)) { console.error('Build did not produce', out); process.exit(1); }
-copyFileSync(out, join(root, `${BRAND.name}.exe`));
-console.log(`${BRAND.name}.exe written (${(readFileSync(out).length / 1024 / 1024).toFixed(1)} MB)`);
+const out = join(desktop, 'target', target, 'release');
+copyFileSync(join(out, `${bin}.exe`), join(root, `${BRAND.name}.exe`));
+// The mingw build finds WebView2 through Microsoft's loader; the Visual Studio one has it inside.
+if (target === gnu) {
+  const dir = readdirSync(join(out, 'build')).filter((d) => d.startsWith('webview2-com-sys-')).map((d) => join(out, 'build', d, 'out/x64/WebView2Loader.dll')).find(existsSync);
+  copyFileSync(dir ?? join(out, 'WebView2Loader.dll'), join(root, 'WebView2Loader.dll'));
+}
+const exe = readFileSync(join(root, `${BRAND.name}.exe`));
+if (!exe.includes(version)) { console.error(`${BRAND.name}.exe doesn't hold version ${version}`); process.exit(1); }
+console.log(`${BRAND.name}.exe ${version} written (${(statSync(join(root, `${BRAND.name}.exe`)).size / 1024 / 1024).toFixed(1)} MB)`);

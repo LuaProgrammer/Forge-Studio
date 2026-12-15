@@ -12,6 +12,17 @@ export class Speller {
         wasm.__wbg_speller_free(ptr, 0);
     }
     /**
+     * Teach it a word ("Add to dictionary").
+     * @param {string} word
+     * @returns {boolean}
+     */
+    add(word) {
+        const ptr0 = passStringToWasm0(word, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.speller_add(this.__wbg_ptr, ptr0, len0);
+        return ret !== 0;
+    }
+    /**
      * @param {string} word
      * @returns {boolean}
      */
@@ -214,6 +225,31 @@ export function hard_mask(rgba) {
 }
 
 /**
+ * `fx`: exposure, contrast, highlights, shadows, saturation, temperature, tint, hue, grayscale, sepia, invert,
+ * posterize, vignette (each as the panel shows it, 0 = off).
+ * @param {Uint8Array} px
+ * @param {number} w
+ * @param {number} h
+ * @param {Float64Array | number[]} fx
+ */
+export function image_fx(px, w, h, fx) {
+    const val3 = +w;
+    const val4 = +h;
+    let ptr0, len0, ptr1, len1;
+    try {
+        ptr0 = passArray8ToWasm0(px, wasm.__wbindgen_malloc);
+        len0 = WASM_VECTOR_LEN;
+        ptr1 = passArrayF64ToWasm0(fx, wasm.__wbindgen_malloc);
+        len1 = WASM_VECTOR_LEN;
+    } catch (e) {
+        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 8, 8); }
+        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+        throw e;
+    }
+    wasm.image_fx(ptr0, len0, px, val3, val4, ptr1, len1);
+}
+
+/**
  * Trace Bitmap: the "on" pixels (mask value 1) outlined along pixel edges as closed rings (holes the other way).
  * @param {Uint8Array | number[]} mask
  * @param {number} w
@@ -262,6 +298,31 @@ export function mesh_raster(pts, colors, rows, cols, w, h) {
     var v7 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
     wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
     return v7;
+}
+
+/**
+ * `bodies`: `[edge count, (ax, ay, bx, by) × count, …]`; `grid`: `[ox, oy, h, gw, gh, k, reach, round]`.
+ * The outlines of "below zero" as `[count, n, x, y, …]`.
+ * @param {Float64Array | number[]} bodies
+ * @param {Float64Array | number[]} grid
+ * @returns {Float64Array}
+ */
+export function metaball_outline(bodies, grid) {
+    let ptr0, len0, ptr1, len1;
+    try {
+        ptr0 = passArrayF64ToWasm0(bodies, wasm.__wbindgen_malloc);
+        len0 = WASM_VECTOR_LEN;
+        ptr1 = passArrayF64ToWasm0(grid, wasm.__wbindgen_malloc);
+        len1 = WASM_VECTOR_LEN;
+    } catch (e) {
+        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 8, 8); }
+        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 8, 8); }
+        throw e;
+    }
+    const ret = wasm.metaball_outline(ptr0, len0, ptr1, len1);
+    var v3 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v3;
 }
 
 /**
@@ -316,6 +377,22 @@ export function pack_rects(sizes, max_w, pad) {
     var v4 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
     wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
     return v4;
+}
+
+/**
+ * Average blocks of `n` × `n` pixels, in place.
+ * @param {Uint8Array} px
+ * @param {number} w
+ * @param {number} h
+ * @param {number} n
+ */
+export function pixelate(px, w, h, n) {
+    const val2 = +w;
+    const val3 = +h;
+    const val4 = +n;
+    var ptr0 = passArray8ToWasm0(px, wasm.__wbindgen_malloc);
+    var len0 = WASM_VECTOR_LEN;
+    wasm.pixelate(ptr0, len0, px, val2, val3, val4);
 }
 
 /**

@@ -12,12 +12,13 @@
 //    lightest color or one you pick, everywhere or only where it reaches the edges); detail (resolution).
 //  • Preview: result, over the original, or the original; live or with Update. Apply can replace the original.
 import { Slider } from './components/slider';
+import { trace, traceMaxSide } from '../io/trace-run';
 import { ColorInput } from './components/colorinput';
 import { colorHost } from './components/painthost';
 import type { Editor } from '../core/editor';
 import { topLevelSelection } from '../core/commands';
 import { busy } from './busy';
-import { placeTrace, traceImage, TRACE_DEFAULTS, TRACE_PRESETS, type TraceLayer, type TraceOptions } from '../core/extensions';
+import { placeTrace, TRACE_DEFAULTS, TRACE_PRESETS, type TraceLayer, type TraceOptions } from '../core/extensions';
 import { hasTransparency } from '../core/trace';
 import { engine } from '../core/geometry/boolean';
 import { toPath2D } from '../core/geometry/path';
@@ -114,10 +115,14 @@ export async function traceBitmapDialog(ed: Editor) {
       else { p.fillStyle = l.color; p.fill(toPath2D(l.d), 'evenodd'); }
     }
   };
-  const run = () => {
+  let turn = 0;
+  const run = async () => {
+    const mine = ++turn;
     if (!small) { result = []; draw(); return; }
-    const t0 = performance.now();
-    result = traceImage(px, W, H, o);
+    const t0 = performance.now(), got = await trace(px, W, H, o);
+    // Settings changed (or the window closed) meanwhile: a newer run is on its way.
+    if (mine !== turn) return;
+    result = got;
     const paths = result.reduce((a, l) => a + l.d.length, 0);
     const nodes = result.reduce((a, l) => a + l.d.reduce((b, sp) => b + sp.nodes.length, 0), 0);
     info.textContent = `${result.length} layer${result.length === 1 ? '' : 's'}, ${paths} paths, ${nodes} nodes · ${W} × ${H} px · ${Math.round(performance.now() - t0)} ms${autoNote ? ` · ${autoNote}` : ''}`;
@@ -138,7 +143,7 @@ export async function traceBitmapDialog(ed: Editor) {
     const src = sources[cur];
     which.textContent = sources.length ? `${src?.name ?? ''}${sources.length > 1 ? ` (${cur + 1} of ${sources.length})` : ''}` : 'Select an image (or any art) to trace';
     prevBtn.hidden = nextBtn.hidden = sources.length < 2;
-    if (!src) { small = null; W = H = 1; run(); return; }
+    if (!src) { small = null; W = H = 1; await run(); return; }
     const sm = sample(src);
     small = sm.c; W = sm.w; H = sm.h; px = sm.px;
     // A picture with transparency is traced by its alpha channel (white icons on transparency would otherwise
@@ -151,7 +156,7 @@ export async function traceBitmapDialog(ed: Editor) {
       if (t && o.mode === 'brightness') { o.mode = 'alpha'; autoNote = 'Transparent picture: tracing its alpha channel'; refresh(); }
       else if (!t && o.mode === 'alpha') { o.mode = 'brightness'; autoNote = 'No transparency: tracing by brightness'; refresh(); }
     }
-    run();
+    await run();
   };
   /** The selection changed (or the dialog opened): what will be traced. */
   const follow = async () => {
@@ -169,7 +174,7 @@ export async function traceBitmapDialog(ed: Editor) {
   const later = (resample = false) => {
     if (!live) { upd.classList.add('primary'); return; }
     clearTimeout(timer);
-    timer = window.setTimeout(() => { if (resample) void load(); else run(); }, 120);
+    timer = window.setTimeout(() => { if (resample) void load(); else void run(); }, 120);
   };
   const opts = h('div', { class: 'form trace-opts' });
   // The options are built once; picking a preset or a mode only shows, hides and refreshes them (the box you are
@@ -245,7 +250,7 @@ export async function traceBitmapDialog(ed: Editor) {
   // The JS fitting's tolerance: center lines (and everything when the Rust engine isn't loaded).
   range('Optimize', 0, 3, 0.05, () => o.optimize, (v) => { o.optimize = v; }, () => curves() && (o.mode === 'centerline' || !engine().traceBitmap), '', false, 'How closely the curves follow the pixels (higher: fewer nodes)');
   check('Snap curves to lines', () => !!o.snapLines, (v) => { o.snapLines = v; }, curves, 'Nearly straight curves become lines, nearly level or upright lines exactly so');
-  range('Detail', 100, 3000, 50, () => o.resolution ?? 900, (v) => { o.resolution = v; }, undefined, ' px', true, 'The largest side of the picture as it is traced: more is finer and slower');
+  range('Detail', 100, traceMaxSide(), 50, () => o.resolution ?? 900, (v) => { o.resolution = v; }, undefined, ' px', true, 'The largest side of the picture as it is traced: more is finer and slower');
   head('Result');
   check('Replace the original', () => replace, (v) => { replace = v; }, undefined, 'Delete the traced image (or art) when applying');
   opts.replaceChildren(...ctrls.map((c) => c.el));
@@ -259,7 +264,7 @@ export async function traceBitmapDialog(ed: Editor) {
     return b;
   }));
   const liveBox = h('input', { type: 'checkbox' }); liveBox.checked = live;
-  liveBox.onchange = () => { live = lastLive = liveBox.checked; if (live) run(); };
+  liveBox.onchange = () => { live = lastLive = liveBox.checked; if (live) void run(); };
   const upd = h('button', { class: 'btn small', title: 'Trace again with these settings' }, 'Update');
   upd.onclick = () => { upd.classList.remove('primary'); void load(); };
   const applyBtn = h('button', { class: 'btn primary' }, 'Apply');
@@ -269,7 +274,7 @@ export async function traceBitmapDialog(ed: Editor) {
     const groups: string[] = [];
     for (const src of sources) {
       const sm = sample(src);
-      const layers = traceImage(sm.px, sm.w, sm.h, o);
+      const layers = await trace(sm.px, sm.w, sm.h, o);
       if (!layers.length) continue;
       groups.push(placeTrace(s, src.id, layers, sm.w, sm.h, { replace, commit: false, box: src.box }));
     }
@@ -290,6 +295,6 @@ export async function traceBitmapDialog(ed: Editor) {
       h('div', { class: 'row trace-src' }, prevBtn, which, nextBtn),
       preview, seg,
       h('div', { class: 'row trace-live' }, h('label', { class: 'check' }, liveBox, h('span', {}, 'Live preview')), upd),
-      info)), { wide: true, onClose: () => { off(); last = { ...o }; } });
+      info)), { wide: true, onClose: () => { off(); turn++; last = { ...o }; } });
   await follow();
 }

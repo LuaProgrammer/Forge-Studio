@@ -1,13 +1,12 @@
 import { BRAND } from '../brand';
 import type { VDocument } from '../core/model/types';
+import { filesRoot } from '../desktop/files';
 
-/** Project persistence in the Origin Private File System (instant, offline, no permission prompts). */
+/** Project persistence in the app's own files: on disk in VectorForge.exe, the browser's private file system otherwise. */
 const DIR = 'projects';
 const AUTOSAVE = 'autosave.vforge';
 
-async function root(): Promise<FileSystemDirectoryHandle | null> {
-  try { return await navigator.storage.getDirectory(); } catch { return null; }
-}
+const root = filesRoot;
 async function projectsDir(): Promise<FileSystemDirectoryHandle | null> {
   const r = await root();
   return r ? r.getDirectoryHandle(DIR, { create: true }) : null;

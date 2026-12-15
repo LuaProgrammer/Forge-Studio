@@ -14,9 +14,9 @@ import { selectionBounds } from '../core/geometry/compute';
 import { topLevelSelection } from '../core/commands';
 import { fromUnit, toUnit, UNIT_LIST, type Unit } from '../core/units';
 import { safeName } from '../io/download';
-import { RASTER_MAX_PIXELS, RASTER_MAX_SIDE, rasterLimit } from '../io/rasterlimits';
+import { rasterLimit, rasterLimitNote } from '../io/rasterlimits';
 import { baseName, canPickFolders, defaultFolder, dirName, fileExists, joinPath, pickFolder, pickSavePath, writeFilePath, writeInto, type Folder } from '../io/files';
-import { native } from './titlebar';
+import { native } from '../desktop';
 import { allArtboards, artboardById, artboardOf } from '../core/artboards';
 import { askText, askYesNo, modal } from './dialogs';
 import { h, svgIcon, toast } from './dom';
@@ -240,7 +240,7 @@ export function exportDialog(ed: Editor) {
           h('span', { class: 'xp-dim' }, 'px'),
           h('label', { class: 'xp-co' }, h('span', {}, 'DPI'), numIn(row0().dpi, (v) => { row0().dpi = Math.max(1, v); }, { step: 0.01 })), h('span', {}), h('span', {})),
         // The export limits (VectorCraft's): said here, before exporting.
-        (() => { const pad = (v: number) => Math.round(v * k) * 2, why = rasterLimit(pw + pad(st.padX), ph + pad(st.padY)); return why ? h('p', { class: 'xp-warn' }, `${why}. Lower the DPI or the area.`) : h('p', { class: 'hint xp-lim' }, `Up to ${RASTER_MAX_SIDE.toLocaleString()} px a side, ${Math.round(RASTER_MAX_PIXELS / 1e6)} megapixels`); })()));
+        (() => { const pad = (v: number) => Math.round(v * k) * 2, why = rasterLimit(pw + pad(st.padX), ph + pad(st.padY), row0().format); return why ? h('p', { class: 'xp-warn' }, `${why}. Lower the DPI or the area.`) : h('p', { class: 'hint xp-lim' }, rasterLimitNote()); })()));
       parts.push(h('div', { class: 'xp-opts' },
         h('div', { class: 'xp-col' }, sel.length ? check('Export Selected Only', () => st.selectedOnly, (v) => { st.selectedOnly = v; }) : h('span', {}), check('Preview', () => preview, (v) => { preview = v; }), check('Show area on canvas', () => st.showArea, (v) => { st.showArea = v; })),
         h('div', { class: 'xp-bgwrap' }, h('span', {}, 'Background Color'), bgBtn())), padRow());

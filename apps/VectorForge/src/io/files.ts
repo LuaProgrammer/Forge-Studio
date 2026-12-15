@@ -1,7 +1,7 @@
 // Saving and opening real files, SurfacePaint-style: a folder or file dialog instead of the browser's downloads.
-// VectorForge.exe uses Windows' own dialogs and writes the files itself (full paths). In a browser, Chromium's File
+// VectorForge.exe uses Windows' own dialogs and writes the files itself (full paths, any size: files are streamed). In a browser, Chromium's File
 // System Access pickers are used (folders are remembered for the session); with neither, it falls back to a download.
-import { native } from '../ui/titlebar';
+import { native } from '../desktop';
 import { PREFS, setPrefs } from '../ui/prefs';
 import { download } from './download';
 
@@ -38,7 +38,7 @@ export function asFolder(path: string): Folder { return { path, handle: handles.
 export async function pickFolder(title = 'Choose a folder', start?: string): Promise<Folder | null> {
   const n = native();
   if (n) {
-    const p = await n.os.showFolderDialog(title, start ? { defaultPath: start } : undefined).catch(() => '');
+    const p = await n.os.showFolderDialog(title, { defaultPath: start ?? (await defaultFolder())?.path });
     return p ? { path: p } : null;
   }
   const f = fsw().showDirectoryPicker;
@@ -64,7 +64,7 @@ export async function writeInto(dir: Folder | null, name: string, data: Blob | s
   const n = native();
   if (n && dir?.path) {
     const p = joinPath(dir.path, name);
-    await n.filesystem.writeBinaryFile(p, await blob.arrayBuffer());
+    await n.filesystem.writeBinaryFile(p, blob);
     return p;
   }
   const h = dir?.handle ?? (dir ? handles.get(dir.path) : undefined);
@@ -87,7 +87,7 @@ export async function saveDialog(title: string, name: string, data: Blob | strin
     let p = await n.os.showSaveDialog(title, { defaultPath: start ? joinPath(start, name) : name, filters: filters.map((f) => ({ name: f.name, extensions: f.ext })) }).catch(() => '');
     if (!p) return null;
     if (!/\.[a-z0-9]+$/i.test(baseName(p)) && filters[0]) p += `.${filters[0].ext[0]}`;
-    await n.filesystem.writeBinaryFile(p, await blob.arrayBuffer());
+    await n.filesystem.writeBinaryFile(p, blob);
     return p;
   }
   const f = fsw().showSaveFilePicker;
@@ -133,7 +133,7 @@ export async function writeFilePath(path: string, data: Blob | string, type = 'a
 export async function writePath(path: string, data: Blob | string): Promise<boolean> {
   const blob = typeof data === 'string' ? new Blob([data]) : data;
   const n = native();
-  if (n) { try { await n.filesystem.writeBinaryFile(path, await blob.arrayBuffer()); return true; } catch { return false; } }
+  if (n) { try { await n.filesystem.writeBinaryFile(path, blob); return true; } catch { return false; } }
   const fh = fileHandles.get(path);
   if (!fh) return false;
   try { const w = await (fh as unknown as { createWritable(): Promise<{ write(b: Blob): Promise<void>; close(): Promise<void> }> }).createWritable(); await w.write(blob); await w.close(); return true; } catch { return false; }
@@ -146,7 +146,7 @@ export async function openDialog(title: string, filters: { name: string; ext: st
     const start = (await defaultFolder())?.path;
     const ps = await n.os.showOpenDialog(title, { defaultPath: start, multiSelections: multiple, filters: filters.map((f) => ({ name: f.name, extensions: f.ext })) }).catch(() => [] as string[]);
     if (!ps.length) return null;
-    return Promise.all(ps.map(async (p) => ({ file: new File([await n.filesystem.readBinaryFile(p)], baseName(p)), path: p })));
+    return Promise.all(ps.map(async (p) => ({ file: new File([await n.filesystem.readBlob(p)], baseName(p)), path: p })));
   }
   const f = fsw().showOpenFilePicker;
   if (!f) return null;
@@ -159,7 +159,7 @@ export async function openDialog(title: string, filters: { name: string; ext: st
 /** Read a file by path (exe) or by a handle picked this session (browser). */
 export async function readPath(path: string): Promise<File | null> {
   const n = native();
-  if (n) { try { return new File([await n.filesystem.readBinaryFile(path)], baseName(path)); } catch { return null; } }
+  if (n) { try { return new File([await n.filesystem.readBlob(path)], baseName(path)); } catch { return null; } }
   const fh = fileHandles.get(path);
   return fh ? fh.getFile() : null;
 }
@@ -175,7 +175,5 @@ export const canReveal = () => !!native();
 export async function revealPath(path: string, isFolder = false): Promise<boolean> {
   const n = native();
   if (!n || !path) return false;
-  const p = path.replace(/\//g, '\\').replace(/"/g, '');
-  try { await n.os.execCommand(isFolder ? `explorer.exe "${p}"` : `explorer.exe /select,"${p}"`, { background: true }); return true; }
-  catch { try { await n.os.open(isFolder ? p : dirName(p)); return true; } catch { return false; } }
+  try { await n.os.reveal(path, isFolder); return true; } catch { return false; }
 }

@@ -33,6 +33,11 @@ export interface GeometryEngine {
   /** Halftone dots `[channel, cx, cy, ink, …]`. */
   halftoneDots?(rgba: Uint8Array, w: number, h: number, mode: number, radius: number, angles: Float64Array): Float32Array;
   hardMask?(rgba: Uint8Array): void;
+  /** The Image panel's adjustments, in place (`FX_ORDER` in paint/imagefx.ts), and Pixelate. */
+  imageFx?(rgba: Uint8Array, w: number, h: number, fx: Float64Array): void;
+  pixelate?(rgba: Uint8Array, w: number, h: number, block: number): void;
+  /** Metaball's blended outlines: `[edge count, (ax, ay, bx, by) × count, …]` and `[ox, oy, h, gw, gh, k, reach, round]`. */
+  metaballOutline?(bodies: Float64Array, grid: Float64Array): RingSet;
   /** Trace Bitmap's pixel-edge outlines of a mask. */
   maskRings?(mask: Uint8Array, w: number, h: number): RingSet;
   /**

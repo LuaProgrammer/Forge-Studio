@@ -27,6 +27,11 @@ impl Speller {
         out.truncate(max);
         out
     }
+
+    /// Teach it a word ("Add to dictionary").
+    pub fn add(&mut self, word: &str) -> bool {
+        self.dict.add(word).is_ok()
+    }
 }
 
 #[cfg(test)]
@@ -35,11 +40,14 @@ mod tests {
 
     #[test]
     fn checks_and_suggests_english() {
-        let aff = include_str!("../../src/ui/spell/en_US.aff");
-        let dic = include_str!("../../src/ui/spell/en_US.dic");
-        let s = Speller::new(aff, dic).expect("dictionary");
+        // (Where each app keeps it.)
+        let read = |ext: &str| ["../src/ui/spell", "../src/engine/dict"].iter().find_map(|d| std::fs::read_to_string(format!("{d}/en_US.{ext}")).ok()).expect("dictionary file");
+        let mut s = Speller::new(&read("aff"), &read("dic")).expect("dictionary");
         assert!(s.check("animation"));
         assert!(!s.check("animaton"));
         assert!(s.suggest("animaton", 8).iter().any(|w| w == "animation"));
+        assert!(!s.check("Robloxian"));
+        assert!(s.add("Robloxian"));
+        assert!(s.check("Robloxian"));
     }
 }

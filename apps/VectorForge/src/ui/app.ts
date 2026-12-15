@@ -11,8 +11,6 @@ import { aboutDialog } from './about';
 import { pickSaveFormat } from './saveformat';
 import { encodeDocument, formatOfPath, SAVE_FORMATS, type SaveFormat } from '../io/save-formats';
 import { loadCustomShapes } from './shapefields';
-import { launchFiles, registerFileTypes, watchOpenRequests } from '../io/nativehelper';
-import { refreshProjectIcon, setProjectIcon } from '../io/project-icon';
 import { ArtboardTool } from '../core/tools/artboard-tool';
 import { setLooks } from '../core/tools/draw';
 import { BRAND } from '../brand';
@@ -52,7 +50,7 @@ import { snapshotsPanel, takeSnapshot } from './snapshots';
 import { historyPanel } from './history';
 import { applyStatusHeight, applyUIScale } from './uiscale';
 import { busy } from './busy';
-import { connectNative, native } from './titlebar';
+import { launchFiles, listen, native, onClose } from '../desktop';
 import { baseName, canPickFolders, defaultFolder, dirName, openDialog, pickFolder, readPath, rememberRecent, saveDialog, writeInto, writePath, pickSavePath, writeFilePath, type Folder } from '../io/files';
 import { notifySaved } from './notify';
 import { SwatchBar } from './swatchbar';
@@ -764,7 +762,6 @@ export class App {
       (at, pos, slot) => this.host.setStrip(at === 'float' ? { stripAt: 'float', stripPos: pos } : { stripAt: 'dock', stripSlot: (slot ?? 2) as ToolsSlot }),
       (x, y) => this.stripZone(x, y));
     const menuRow = h('div', { class: 'menubar-row' }, homeBtn, menubar.el, h('div', { class: 'spacer' }), this.host.switcher());
-    connectNative();
     this.root.append(this.appEl = h('div', { class: 'app' },
       menuRow,
       this.barsTop,
@@ -1047,17 +1044,21 @@ export class App {
     this.docs.onOpen = () => void this.openDialog();
     this.docs.recent = () => listRecents().map((r) => ({ label: r.name, run: () => void this.openRecent(r) }));
     this.docs.blank = () => this.blankDoc();
-    window.addEventListener('beforeunload', () => { this.autosave(); });
+    window.addEventListener('beforeunload', () => { void this.autosave(); });
+    // The desktop window waits for this before it closes.
+    onClose(async () => { if (this.docs.count) await this.noteActiveRecent(); await this.autosave(); });
     // Canvas zoom/pan changes come from many places: poll cheaply each frame for the zoom field.
     let lastZ = 0;
     const tick = () => { const z = this.editor.viewport.zoom; if (z !== lastZ) { lastZ = z; this.updateZoomField(); } requestAnimationFrame(tick); };
     requestAnimationFrame(tick);
   }
 
-  private autosave() {
+  private saving: Promise<unknown> = Promise.resolve();
+  private autosave(): Promise<unknown> {
     clearTimeout(this.autosaveTimer);
-    // Unloaded tabs hand over their document text as it is (no unpacking).
-    saveSessionText(this.docs.index, this.docs.docsJSON()).catch(() => {});
+    // Unloaded tabs hand over their document text as it is (no unpacking). One write at a time, in order.
+    const index = this.docs.index, docs = this.docs.docsJSON();
+    return (this.saving = this.saving.then(() => saveSessionText(index, docs)).catch((e) => console.warn('autosave', e)));
   }
 
   private async boot() {
@@ -1082,8 +1083,7 @@ export class App {
     if (native()) {
       const openNative = async (path: string) => { const f = await readPath(path).catch(() => null); if (f) await this.openPath(f, path); else toast(`Couldn’t open ${path}`, 'error'); };
       for (const p of launchFiles()) await openNative(p);
-      void watchOpenRequests(openNative);
-      void refreshProjectIcon();
+      listen(openNative);
       if (!PREFS.svgAppAsked) { setPrefs({ svgAppAsked: true }); askYesNo('SVG files', 'Open SVG files with VectorForge? Windows then lets you make it the default app for .svg (you can also do this later from File › Open SVG Files with VectorForge…).', 'Yes', () => void this.makeSvgApp()); }
     }
     const lq = (window as unknown as { launchQueue?: { setConsumer(cb: (p: { files: FileSystemFileHandle[] }) => void): void } }).launchQueue;
@@ -1127,8 +1127,7 @@ export class App {
   /** File › Open SVG Files with VectorForge: register the file types, then Windows' Default apps page to confirm. */
   private async makeSvgApp() {
     if (!native()) { toast('In the browser, install the app (File › Install app…): it then offers to open SVG files.'); return; }
-    const ok = await registerFileTypes();
-    if (ok) void setProjectIcon();
+    const ok = await native()!.types.register(true).catch(() => false);
     toast(ok ? 'VectorForge is now offered for SVG files. In the Settings page that opened, set it as the default for .svg (or right-click an SVG › Open with › VectorForge › Always).' : 'Couldn’t register VectorForge for SVG files.', ok ? 'info' : 'error');
   }
 

@@ -7,14 +7,14 @@
 import { BRAND } from '../../brand';
 import type { GradientStop } from '../../core/model/types';
 import { fitGradient, MAX_STOPS } from '../../core/paint/gradops';
-import { hasHelper, runHelper } from '../../io/nativehelper';
+import { native } from '../../desktop';
 import { toast } from '../dom';
 
 type EyeDropperCtor = new () => { open(): Promise<{ sRGBHex: string }> };
 const browserDropper = () => (window as unknown as { EyeDropper?: EyeDropperCtor }).EyeDropper;
 
 /** Can this place pick colors from the screen at all? */
-export const canPickScreen = () => hasHelper() || !!browserDropper();
+export const canPickScreen = () => native() || !!browserDropper();
 
 const normal = (v: string): string | null => {
   if (v.startsWith('#')) return v.toLowerCase();
@@ -31,8 +31,8 @@ export async function pickScreenColor(): Promise<string | null> {
   if (picking) return null;
   picking = true;
   try {
-    if (hasHelper()) {
-      const r = await runHelper<{ hex?: string; cancel?: boolean }>('pick');
+    if (native()) {
+      const r = await native()!.pick<{ hex?: string }>('pick').catch(() => null);
       if (r) return r.hex ? r.hex.toLowerCase() : null;
       // The helper couldn't run: try the browser's own.
     }
@@ -51,8 +51,8 @@ export async function pickScreenGradient(n = 8): Promise<GradientStop[] | null> 
   if (picking) return null;
   picking = true;
   try {
-    if (hasHelper()) {
-      const r = await runHelper<{ samples?: [number, number, string][]; cancel?: boolean }>('line');
+    if (native()) {
+      const r = await native()!.pick<{ samples?: [number, number, string][] }>('line').catch(() => null);
       if (r) return r.samples?.length ? fitGradient(r.samples.map(([x, y, hex]) => ({ x, y, hex })), Math.min(MAX_STOPS, n)) : null;
     }
     const ED = browserDropper();

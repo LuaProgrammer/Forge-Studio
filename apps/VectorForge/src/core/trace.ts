@@ -213,19 +213,23 @@ export function sampledColor(px: Uint8ClampedArray, m: Uint8Array, w: number, h:
 /** Modes the Rust engine traces, by its code. */
 const ENGINE_MODE: Partial<Record<TraceMode, number>> = { alpha: 0, brightness: 1, edges: 2, colors: 3, steps: 4, grays: 5 };
 
+/** The Rust engine's settings for these options, or null for the modes it doesn't do (center lines, pixel art, quantize). */
+export function engineParams(o: TraceOptions): Float64Array | null {
+  const code = ENGINE_MODE[o.mode];
+  if (code === undefined) return null;
+  const ic = o.ignoreColor ? parseHex(o.ignoreColor) : null;
+  return new Float64Array([code, o.threshold, o.edge ?? 0.25, o.scans, o.invert ? 1 : 0, o.speckles, o.corners ?? 60, o.smooth,
+    o.stack ? 1 : 0, o.removeBackground ? 1 : 0, o.edgeBackground ? 1 : 0, ic ? ic[0] : -1, ic ? ic[1] : -1, ic ? ic[2] : -1, o.blur ?? 0]);
+}
+/** The engine's layers as the app's. */
+export const fromEngine = (layers: { color: [number, number, number]; d: PathData }[], o: TraceOptions): TraceLayer[] =>
+  layers.map((l) => ({ color: hex(l.color[0], l.color[1], l.color[2]), d: o.snapLines ? snapToLines(l.d) : l.d })).filter((l) => l.d.length);
+
 /** Trace RGBA pixels into one or more layers (bottom → top). */
 export function traceImage(px0: Uint8ClampedArray, w: number, h: number, o0: TraceOptions): TraceLayer[] {
   const o: TraceOptions = { ...TRACE_DEFAULTS, ...o0 };
-  const e = engine(), code = ENGINE_MODE[o.mode];
-  if (e.traceBitmap && code !== undefined && w > 0 && h > 0) {
-    const ic = o.ignoreColor ? parseHex(o.ignoreColor) : null;
-    const params = new Float64Array([code, o.threshold, o.edge ?? 0.25, o.scans, o.invert ? 1 : 0, o.speckles, o.corners ?? 60, o.smooth,
-      o.stack ? 1 : 0, o.removeBackground ? 1 : 0, o.edgeBackground ? 1 : 0, ic ? ic[0] : -1, ic ? ic[1] : -1, ic ? ic[2] : -1, o.blur ?? 0]);
-    const rgba = new Uint8Array(px0.buffer, px0.byteOffset, px0.byteLength);
-    return e.traceBitmap(rgba, w, h, params)
-      .map((l) => ({ color: hex(l.color[0], l.color[1], l.color[2]), d: o.snapLines ? snapToLines(l.d) : l.d }))
-      .filter((l) => l.d.length);
-  }
+  const e = engine(), params = engineParams(o);
+  if (e.traceBitmap && params && w > 0 && h > 0) return fromEngine(e.traceBitmap(new Uint8Array(px0.buffer, px0.byteOffset, px0.byteLength), w, h, params), o);
   const px = o.blur ? blurRGBA(px0, w, h, o.blur) : px0;
   const N = w * h;
   const lum = new Float32Array(N), alpha = new Float32Array(N);

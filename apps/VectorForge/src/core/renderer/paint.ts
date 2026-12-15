@@ -196,8 +196,10 @@ export function loadedImage(src: string): HTMLImageElement | null {
   return null;
 }
 const fxCache = new Map<string, { canvas: HTMLCanvasElement | OffscreenCanvas; r: number }>();
+/** The largest side a picture fill keeps, and how many pixels of them are held ready. The desktop app raises both. */
+export const IMAGE_FILLS = { side: 2048, pixels: 24 * 2048 * 2048 };
 /**
- * The picture as the fill uses it: cropped, adjusted and at most 2048 px on a side. `r` = processed pixels per source
+ * The picture as the fill uses it: cropped, adjusted and at most `IMAGE_FILLS.side` px on a side. `r` = processed pixels per source
  * pixel (Tile keeps the picture's natural size).
  */
 export function processedImage(p: ImagePaint, assets: Record<string, string>) {
@@ -210,7 +212,7 @@ export function processedImage(p: ImagePaint, assets: Record<string, string>) {
   if (hit) return hit;
   const iw = img.naturalWidth, ih = img.naturalHeight;
   const sx = p.crop.x * iw, sy = p.crop.y * ih, sw = Math.max(1, p.crop.w * iw), sh = Math.max(1, p.crop.h * ih);
-  const r = Math.min(1, 2048 / Math.max(sw, sh));
+  const r = Math.min(1, IMAGE_FILLS.side / Math.max(sw, sh));
   const W = Math.max(1, Math.round(sw * r)), H = Math.max(1, Math.round(sh * r));
   const c = makeCanvas(W, H);
   const x = c?.getContext('2d', { willReadFrequently: true } as CanvasRenderingContext2DSettings) as Ctx | null;
@@ -225,7 +227,10 @@ export function processedImage(p: ImagePaint, assets: Record<string, string>) {
     applyFx(d.data, W, H, fx);
     x.putImageData(d, 0, 0);
   }
-  if (fxCache.size > 24) fxCache.clear();
+  // Oldest out first, until the new one fits.
+  let held = W * H;
+  for (const c of fxCache.values()) held += c.canvas.width * c.canvas.height;
+  for (const [k, c] of fxCache) { if (held <= IMAGE_FILLS.pixels) break; held -= c.canvas.width * c.canvas.height; fxCache.delete(k); }
   const out = { canvas: c, r };
   fxCache.set(key, out);
   return out;

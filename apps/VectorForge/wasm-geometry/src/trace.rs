@@ -548,9 +548,16 @@ fn reparam(pts: &[P], first: usize, u: &[f64], b: &[P; 4]) -> Vec<f64> {
     out
 }
 
+/// `f(0) … f(n - 1)` in order, side by side on every core in the desktop program.
+#[cfg(feature = "parallel")]
+fn each<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync + Send) -> Vec<T> { use rayon::prelude::*; (0..n).into_par_iter().map(f).collect() }
+#[cfg(not(feature = "parallel"))]
+fn each<T>(n: usize, f: impl Fn(usize) -> T) -> Vec<T> { (0..n).map(f).collect() }
+
 /// Fitted outlines of `field > iso`.
 pub fn trace_field_impl(field: &[f32], w: usize, h: usize, iso: f32, fit: &Fit) -> Vec<Vec<Node>> {
-    contours(field, w, h, iso).iter().filter_map(|r| fit_contour(r, fit)).collect()
+    let rings = contours(field, w, h, iso);
+    each(rings.len(), |i| fit_contour(&rings[i], fit)).into_iter().flatten().collect()
 }
 
 // ───────────────────────── pictures → fields ─────────────────────────
@@ -916,7 +923,7 @@ pub fn trace_colors(rgba: &[u8], w: usize, h: usize, o: &ColorOpts, fit: &Fit) -
         }
         trace_field_impl(&f, w, h, 0.5, fit)
     };
-    let fields: Vec<Vec<Vec<Node>>> = (0..order.len()).map(|r| fit_layer(r)).collect();
+    let fields: Vec<Vec<Vec<Node>>> = each(order.len(), fit_layer);
     let mut out = Vec::new();
     for (r, &k) in order.iter().enumerate() {
         let mut subs = fields[r].clone();
@@ -1029,16 +1036,13 @@ pub fn trace_bitmap_impl(rgba0: &[u8], w: usize, h: usize, p: &TraceParams) -> V
             let d = darkness(rgba, n);
             let k = p.scans.clamp(2, 64);
             let alpha: Vec<f32> = (0..n).map(|i| rgba[i * 4 + 3] as f32 / 255.0).collect();
-            let mut levels: Vec<(f32, Vec<Vec<Node>>)> = Vec::new();
-            for j in 0..k {
-                if j == 0 {
-                    if p.remove_bg { continue; }
-                    levels.push((0.0, trace_field_impl(&alpha, w, h, 0.5, &fit)));
-                } else {
-                    let iso = ((j as f32 - 0.5) / (k - 1) as f32).clamp(0.001, 0.999);
-                    levels.push((iso, trace_field_impl(&d, w, h, iso, &fit)));
-                }
-            }
+            let from = if p.remove_bg { 1 } else { 0 };
+            let levels: Vec<(f32, Vec<Vec<Node>>)> = each(k - from, |i| {
+                let j = i + from;
+                if j == 0 { return (0.0, trace_field_impl(&alpha, w, h, 0.5, &fit)); }
+                let iso = ((j as f32 - 0.5) / (k - 1) as f32).clamp(0.001, 0.999);
+                (iso, trace_field_impl(&d, w, h, iso, &fit))
+            });
             let mut out = Vec::new();
             for (li, (iso, subs)) in levels.iter().enumerate() {
                 let mut subs = subs.clone();

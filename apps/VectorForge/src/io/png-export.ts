@@ -5,6 +5,7 @@ import { engine } from '../core/geometry/boolean';
 import { rgba } from '../core/renderer/paint';
 import { download, safeName } from './download';
 import { encodePNG, encodePNGStrips } from './png-encode';
+import { native } from '../desktop';
 import { rasterLimit } from './rasterlimits';
 export { RASTER_MAX_PIXELS, RASTER_MAX_SIDE, rasterLimit } from './rasterlimits';
 
@@ -112,6 +113,8 @@ export async function exportPNG(ed: Editor, opts: { ids?: string[]; scales: numb
 const ONE_CANVAS = 8192 * 8192;
 /** Pixels per strip (a strip is the picture's full width, this many pixels tall at most). */
 const STRIP_PIXELS = 16 * 1024 * 1024;
+/** The widest (and tallest) piece drawn on one canvas. */
+const TILE_W = 16384;
 /** Rows drawn above and below a strip for the edge bleed, so it spreads across strip seams. */
 const BLEED_OVERLAP = 64;
 
@@ -136,7 +139,7 @@ function plan(ed: Editor, o: RasterOptions): Plan | null {
 }
 
 /** The art (no background) of rows [y0, y0 + h) of the planned picture, columns [x0, x0 + w). */
-function artStrip(ed: Editor, p: Plan, x0: number, y0: number, w: number, h: number) {
+function artStrip(ed: Editor, p: Plan, x0: number, y0: number, w: number, h: number): { ctx: { getImageData(x: number, y: number, w: number, h: number): { data: Uint8ClampedArray } }; c: HTMLCanvasElement } {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
   const ctx = c.getContext('2d', { willReadFrequently: true });
@@ -156,49 +159,68 @@ export async function renderRasterBlob(ed: Editor, o: RasterOptions, mime: strin
   const p = plan(ed, o);
   if (!p) return null;
   const mx = Math.max(0, Math.round((o.margin?.x ?? 0) * o.scale)), my = Math.max(0, Math.round((o.margin?.y ?? 0) * o.scale));
-  const tooBig = rasterLimit(p.W + 2 * mx, p.H + 2 * my);
+  const tooBig = rasterLimit(p.W + 2 * mx, p.H + 2 * my, mime);
   if (tooBig) throw new Error(tooBig);
   const png = mime === 'image/png';
   if ((p.W + 2 * mx) * (p.H + 2 * my) <= ONE_CANVAS) {
     const r = renderRaster(ed, o);
     if (!r) return null;
+    // VectorForge.exe packs PNGs on every processor core.
+    const n = native();
+    if (png && n) { const out = await n.picture('png', r.width, r.height); await out.rows(r.pixels); return out.finish(); }
     if (png && o.bleed) return encodePNG(r.pixels, r.width, r.height);
     return new Promise<Blob | null>((res) => r.canvas.toBlob(res, mime, quality));
   }
   // Trim: find what is painted, strip by strip.
   let box = { x: 0, y: 0, w: p.W, h: p.H };
   const trim = !o.ids?.some((id) => { const n = ed.store.get(id); return n?.type === 'group' && !!n.radialMenu?.isolate; }) && (o.trim ?? (!o.region && !o.localNode && !!o.ids?.length));
-  const rows = Math.max(1, Math.floor(STRIP_PIXELS / p.W));
+  // A canvas is at most 32 767 px wide: wider pictures are drawn in columns.
+  const colsOf = (w: number) => Array.from({ length: Math.ceil(w / TILE_W) }, (_, i) => [i * TILE_W, Math.min(TILE_W, w - i * TILE_W)] as const);
   if (trim) {
     let x0 = p.W, y0 = p.H, x1 = -1, y1 = -1;
-    for (let y = 0; y < p.H; y += rows) {
-      const h = Math.min(rows, p.H - y), { ctx } = artStrip(ed, p, 0, y, p.W, h);
-      const t = alphaBox(ctx.getImageData(0, 0, p.W, h).data, p.W, h);
-      if (t) { x0 = Math.min(x0, t.x); x1 = Math.max(x1, t.x + t.w - 1); y0 = Math.min(y0, y + t.y); y1 = Math.max(y1, y + t.y + t.h - 1); }
-      await idle();
+    for (const [tx, tw] of colsOf(p.W)) {
+      const rows = Math.min(TILE_W, Math.max(1, Math.floor(STRIP_PIXELS / tw)));
+      for (let y = 0; y < p.H; y += rows) {
+        const h = Math.min(rows, p.H - y), { ctx } = artStrip(ed, p, tx, y, tw, h);
+        const t = alphaBox(ctx.getImageData(0, 0, tw, h).data, tw, h);
+        if (t) { x0 = Math.min(x0, tx + t.x); x1 = Math.max(x1, tx + t.x + t.w - 1); y0 = Math.min(y0, y + t.y); y1 = Math.max(y1, y + t.y + t.h - 1); }
+        await idle();
+      }
     }
     if (x1 < 0) return null;
     box = { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
   }
   const FW = box.w + 2 * mx, FH = box.h + 2 * my;
   const bg = o.bgColor && o.bgColor.alpha > 0 ? rgba(o.bgColor.color, o.bgColor.alpha) : o.background && ed.store.doc.background.alpha > 0 ? rgba(ed.store.doc.background.color, ed.store.doc.background.alpha) : null;
-  const srows = Math.max(1, Math.floor(STRIP_PIXELS / FW));
+  const srows = Math.min(TILE_W - 2 * BLEED_OVERLAP, Math.max(1, Math.floor(STRIP_PIXELS / FW)));
   /** Final rows [y, y + h) (padding and background included), straight-alpha RGBA. */
   const strip = (y: number, h: number): Uint8ClampedArray => {
     const ov = o.bleed && !bg ? BLEED_OVERLAP : 0;
     const top = Math.max(0, y - ov), bottom = Math.min(FH, y + h + ov), sh = bottom - top;
-    const c = document.createElement('canvas');
-    c.width = FW; c.height = sh;
-    const ctx = c.getContext('2d', { willReadFrequently: true });
-    if (!ctx) throw new Error('Not enough memory to export this large a picture');
-    if (bg) { ctx.fillStyle = bg; ctx.fillRect(0, 0, FW, sh); }
-    // Art rows that land in this strip (the padding has none).
-    const ay0 = Math.max(0, top - my), ay1 = Math.min(box.h, bottom - my);
-    if (ay1 > ay0) { const { c: art } = artStrip(ed, p, box.x, box.y + ay0, box.w, ay1 - ay0); ctx.drawImage(art, mx, my + ay0 - top); }
-    const img = ctx.getImageData(0, 0, FW, sh);
-    if (ov) engine().alphaBleed(img.data, FW, sh);
-    return img.data.subarray((y - top) * FW * 4, (y - top + h) * FW * 4);
+    const tiles = colsOf(FW), whole = tiles.length > 1 ? new Uint8ClampedArray(FW * sh * 4) : null;
+    let px = whole!;
+    for (const [tx, tw] of tiles) {
+      const c = document.createElement('canvas');
+      c.width = tw; c.height = sh;
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      if (!ctx) throw new Error('Not enough memory to export this large a picture');
+      if (bg) { ctx.fillStyle = bg; ctx.fillRect(0, 0, tw, sh); }
+      // The art that lands in this tile (the padding has none).
+      const ay0 = Math.max(0, top - my), ay1 = Math.min(box.h, bottom - my), ax0 = Math.max(0, tx - mx), ax1 = Math.min(box.w, tx + tw - mx);
+      if (ay1 > ay0 && ax1 > ax0) { const { c: art } = artStrip(ed, p, box.x + ax0, box.y + ay0, ax1 - ax0, ay1 - ay0); ctx.drawImage(art, mx + ax0 - tx, my + ay0 - top); }
+      const d = ctx.getImageData(0, 0, tw, sh).data;
+      if (!whole) px = d; else for (let r = 0; r < sh; r++) whole.set(d.subarray(r * tw * 4, (r + 1) * tw * 4), (r * FW + tx) * 4);
+    }
+    if (ov) engine().alphaBleed(px, FW, sh);
+    return px.subarray((y - top) * FW * 4, (y - top + h) * FW * 4);
   };
+  const n = native();
+  if (n && mime !== 'image/webp') {
+    // VectorForge.exe: rows go to the desktop side as they are drawn, so the picture is never held here.
+    const out = await n.picture(png ? 'png' : 'jpeg', FW, FH, Math.round(quality * 100));
+    try { for (let y = 0; y < FH; y += srows) { const h = Math.min(srows, FH - y); await out.rows(strip(y, h)); await idle(); } return await out.finish(); }
+    catch (e) { await out.cancel(); throw e; }
+  }
   if (png) return encodePNGStrips(FW, FH, srows, strip);
   // JPG / WebP need the whole picture on one canvas.
   const out = document.createElement('canvas');

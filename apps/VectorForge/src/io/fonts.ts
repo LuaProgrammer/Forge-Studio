@@ -1,7 +1,7 @@
-// Fonts installed on this computer (SurfacePaint's fonts.rs, ported): in VectorForge.exe the Windows font folders are
-// read directly and each file's family name comes from its `name` table; in a browser, Chromium's Local Font Access
+// Fonts installed on this computer: in VectorForge.exe the desktop side (Rust) reads the Windows font folders and each
+// file's family name from its `name` table; in a browser, Chromium's Local Font Access
 // (asks once) is used. Results are cached; the canvas can draw any installed family by name.
-import { native } from '../ui/titlebar';
+import { native } from '../desktop';
 
 export interface FontFamily { family: string; styles: string[]; /** Its font files (exe: path and face index in a collection), for OpenType shaping. */ files?: FontFile[] }
 export interface FontFile { style: string; path: string; index: number }
@@ -10,75 +10,17 @@ const KEY = 'vf.fonts.v2';
 let cache: FontFamily[] | null = null;
 let loading: Promise<FontFamily[]> | null = null;
 
-const u16 = (d: DataView, o: number) => (o + 2 <= d.byteLength ? d.getUint16(o) : 0);
-const u32 = (d: DataView, o: number) => (o + 4 <= d.byteLength ? d.getUint32(o) : 0);
-
-/** Family (ID 16, else 1) and style (17, else 2) from a font's name table. */
-function readNames(name: DataView): [string, string] | null {
-  const count = u16(name, 2), so = u16(name, 4), out = new Map<number, string>();
-  for (let j = 0; j < count; j++) {
-    const r = 6 + j * 12;
-    const pid = u16(name, r), lid = u16(name, r + 4), nid = u16(name, r + 6), ln = u16(name, r + 8), off = u16(name, r + 10);
-    if (![1, 2, 16, 17].includes(nid)) continue;
-    const st = so + off;
-    if (st + ln > name.byteLength) continue;
-    if (pid === 3 || pid === 0) {
-      if (pid === 3 && lid !== 0x409 && lid !== 0 && out.has(nid)) continue;
-      let s = '';
-      for (let i = 0; i + 1 < ln; i += 2) s += String.fromCharCode(name.getUint16(st + i));
-      out.set(nid, s);
-    } else if (pid === 1 && !out.has(nid)) {
-      let s = '';
-      for (let i = 0; i < ln; i++) s += String.fromCharCode(name.getUint8(st + i));
-      out.set(nid, s);
-    }
-  }
-  const fam = (out.get(16) ?? out.get(1) ?? '').trim();
-  return fam ? [fam, (out.get(17) ?? out.get(2) ?? 'Regular').trim()] : null;
-}
-
+/** VectorForge.exe: the desktop side reads every font file (desktop/shell/src/fonts.rs). */
 async function exeFonts(): Promise<FontFamily[]> {
-  const n = native()!;
-  const dirs: string[] = [];
-  const win = await n.os.getEnv('WINDIR').catch(() => '') || 'C:\\Windows';
-  dirs.push(`${win}\\Fonts`);
-  const local = await n.os.getEnv('LOCALAPPDATA').catch(() => '');
-  if (local) dirs.push(`${local}\\Microsoft\\Windows\\Fonts`);
-  const fams = new Map<string, Set<string>>(), files = new Map<string, FontFile[]>();
-  for (const dir of dirs) {
-    const list = await n.filesystem.readDirectory(dir).catch(() => []);
-    for (const e of list) {
-      if (e.type !== 'FILE' || !/\.(ttf|otf|ttc)$/i.test(e.entry)) continue;
-      const path = `${dir}\\${e.entry}`;
-      try {
-        // The header and table directory sit at the start; the name table is read where it is.
-        const head = new DataView(await n.filesystem.readBinaryFile(path, { pos: 0, size: 4096 }));
-        // A .ttc holds several fonts (often several families): each one's header is read.
-        const offs: number[] = [0];
-        if (u32(head, 0) === 0x74746366) { // 'ttcf'
-          offs.length = 0;
-          for (let i = 0, c = Math.min(u32(head, 8), 64); i < c; i++) offs.push(u32(head, 12 + i * 4));
-        }
-        for (const [fi, off] of offs.entries()) {
-          const hd = off ? new DataView(await n.filesystem.readBinaryFile(path, { pos: off, size: 4096 })) : head;
-          const num = u16(hd, 4);
-          for (let i = 0; i < num; i++) {
-            const rec = 12 + i * 16;
-            if (u32(hd, rec) !== 0x6e616d65) continue; // 'name'
-            const toff = u32(hd, rec + 8), tlen = Math.min(u32(hd, rec + 12), 256 * 1024);
-            const nm = readNames(new DataView(await n.filesystem.readBinaryFile(path, { pos: toff, size: tlen })));
-            if (nm) {
-              if (!fams.has(nm[0])) { fams.set(nm[0], new Set()); files.set(nm[0], []); }
-              fams.get(nm[0])!.add(nm[1]);
-              files.get(nm[0])!.push({ style: nm[1], path, index: fi });
-            }
-            break;
-          }
-        }
-      } catch { /* unreadable font file */ }
-    }
+  const fams = new Map<string, FontFamily>();
+  for (const f of await native()!.fonts()) {
+    let fam = fams.get(f.family);
+    if (!fam) fams.set(f.family, fam = { family: f.family, styles: [], files: [] });
+    if (!fam.styles.includes(f.style)) fam.styles.push(f.style);
+    fam.files!.push({ style: f.style, path: f.path, index: f.index });
   }
-  return [...fams].map(([family, s]) => ({ family, styles: [...s].sort(), files: files.get(family) }));
+  for (const f of fams.values()) f.styles.sort();
+  return [...fams.values()];
 }
 
 async function browserFonts(): Promise<FontFamily[]> {

@@ -1,11 +1,11 @@
-// Builds the Rust parts:
+// Builds the Rust engine for the page:
 //   node scripts/build_rust.mjs wasm     wasm-geometry → wasm-geometry/pkg (the app's geometry and pixel engine)
-//   node scripts/build_rust.mjs native   native → public/native/vf-native.exe (the Windows desktop helper)
+// (The desktop program, desktop/, is built by build_exe.mjs and links the same engine.)
 // Uses the rustup target when it's installed; otherwise builds the standard library from rust-src
 // (RUSTC_BOOTSTRAP=1 -Zbuild-std), which only needs the `rust-src` component (or the matching rust-lang/rust
 // `library/` folder placed at <sysroot>/lib/rustlib/src/rust). wasm-bindgen-cli must match Cargo.lock's version.
 import { execSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -26,10 +26,4 @@ if (what === 'wasm') {
   const feats = '--enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals --enable-reference-types --enable-multivalue';
   const opt = `-O3 ${feats} wasm-geometry/pkg/wasm_geometry_bg.wasm -o wasm-geometry/pkg/wasm_geometry_bg.wasm`;
   try { sh(`wasm-opt ${opt}`); } catch { try { sh(`npx --yes -p binaryen wasm-opt ${opt}`); } catch { console.log('(wasm-opt not found: skipped)'); } }
-} else if (what === 'native') {
-  const t = 'x86_64-pc-windows-gnu';
-  cargo('native/Cargo.toml', t);
-  mkdirSync(join(root, 'public/native'), { recursive: true });
-  copyFileSync(join(root, `native/target/${t}/release/vf-native.exe`), join(root, 'public/native/vf-native.exe'));
-  console.log('public/native/vf-native.exe written');
-} else { console.error('usage: build_rust.mjs wasm | native'); process.exit(1); }
+} else { console.error('usage: build_rust.mjs wasm'); process.exit(1); }

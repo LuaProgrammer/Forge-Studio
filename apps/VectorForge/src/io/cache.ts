@@ -1,7 +1,6 @@
 // What Preferences › Cache can clear. Only things the app can build again: no document, setting or shortcut is touched.
-import { native } from '../ui/titlebar';
+import { native } from '../desktop';
 import { listRecents, removeRecent } from './recents';
-import { setProjectIcon } from './project-icon';
 
 export interface CacheItem {
   id: string; name: string; note: string;
@@ -19,8 +18,8 @@ export const CACHE_ITEMS: CacheItem[] = [
   {
     id: 'fonts', name: 'Font list', safe: true,
     note: 'The list of fonts found on this computer. It is searched for again the next time a font menu opens.',
-    size: async () => { const n = (localStorage.getItem('vf.fonts.v1')?.length ?? 0) * 2; return n ? bytes(n) : ''; },
-    clear: async () => { localStorage.removeItem('vf.fonts.v1'); },
+    size: async () => { const n = (localStorage.getItem('vf.fonts.v2')?.length ?? 0) * 2; return n ? bytes(n) : ''; },
+    clear: async () => { localStorage.removeItem('vf.fonts.v2'); },
   },
   {
     id: 'offline', name: 'Offline app files', safe: true, webOnly: true,
@@ -40,10 +39,7 @@ export const CACHE_ITEMS: CacheItem[] = [
     note: 'Windows remembers the icon of every file type. This puts the VFORGE icon back and tells Explorer to forget its icon pictures.',
     size: async () => '',
     clear: async () => {
-      const n = native(); if (!n) return;
-      await setProjectIcon();
-      await n.os.execCommand('ie4uinit.exe -ClearIconCache').catch(() => null);
-      await n.os.execCommand('ie4uinit.exe -show').catch(() => null);
+      await native()?.types.redrawIcons();
     },
   },
   {

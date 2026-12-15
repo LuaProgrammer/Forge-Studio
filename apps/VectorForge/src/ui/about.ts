@@ -7,7 +7,7 @@ import { h } from './dom';
 import { modal } from './dialogs';
 import { versionText } from './statusbar';
 import { engine } from '../core/geometry/boolean';
-import { native } from './titlebar';
+import { native } from '../desktop';
 
 export function aboutDialog(o: { shortcuts: () => void; start: () => void }) {
   const logo = h('div', { class: 'ab-logo' });
@@ -18,7 +18,7 @@ export function aboutDialog(o: { shortcuts: () => void; start: () => void }) {
     h('div', { class: 'ab-head' }, logo, h('div', {}, h('h2', {}, BRAND.name), h('p', { class: 'ab-tag' }, BRAND.tagline), h('p', { class: 'ab-ver' }, `Version ${versionText()}`))),
     h('p', { class: 'ab-desc' }, `${BRAND.name}: ${BRAND.description}`),
     h('div', { class: 'ab-rows' },
-      row('Runs as', native() ? 'Desktop app (Windows)' : 'Browser app (works offline)'),
+      row('Runs as', native() ? 'Desktop app (Windows, Tauri 2)' : 'Browser app (works offline)'),
       row('Geometry engine', engine().name === 'wasm' ? 'Rust (WebAssembly)' : 'JavaScript'),
       row('Workspace', 'Dockable panels and a context-aware control bar')),
     h('p', { class: 'ab-credit' }, 'Uses polygon-clipping and three.js.'),

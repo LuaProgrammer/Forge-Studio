@@ -2,6 +2,7 @@
 // (RAM) exactly; the canvas buffer and the pictures are worked out from their sizes, and graphics memory (VRAM) is not
 // reported to web pages at all, so it is named in the tooltip but never shown as a number.
 import type { Editor } from '../core/editor';
+import { native } from '../desktop';
 
 export interface MemoryInput {
   /** Script heap (Chromium's performance.memory): used, reserved by the browser, and the most it may grow to. */
@@ -11,6 +12,8 @@ export interface MemoryInput {
   /** Pictures embedded in the document (bytes as stored) and decoded for drawing. */
   assets: { stored: number; decoded: number; count: number };
   undoSteps: number;
+  /** The computer's own memory and free disk space in bytes (the desktop app knows them exactly). */
+  system?: { ram: number; ramFree: number; diskFree: number; cores: number };
   /** navigator.deviceMemory (GB, rounded down to a power of two and capped at 8 by the browser). */
   deviceGB?: number;
   /** The graphics adapter's name, when the browser tells it. */
@@ -31,7 +34,9 @@ export function describeMemory(m: MemoryInput): { text: string; title: string } 
   lines.push(`Canvas buffer: ${fmtMB(canvasBytes)} (${m.canvas.w} × ${m.canvas.h} px, ${m.canvas.layers} layer${m.canvas.layers === 1 ? '' : 's'}) — an estimate; with hardware acceleration it sits in graphics memory (VRAM), otherwise in RAM`);
   lines.push(`Undo history: ${m.undoSteps} step${m.undoSteps === 1 ? '' : 's'}`);
   if (m.gpu) lines.push(`Graphics: ${m.gpu} — browsers do not report how much VRAM is in use`);
-  if (m.deviceGB) lines.push(`This computer: about ${m.deviceGB >= 8 ? '8 GB or more' : `${m.deviceGB} GB`} of RAM (the browser rounds this)`);
+  const GB = (b: number) => `${(b / 2 ** 30).toFixed(b < 10 * 2 ** 30 ? 1 : 0)} GB`;
+  if (m.system?.ram) lines.push(`This computer: ${GB(m.system.ram)} of RAM, ${GB(m.system.ramFree)} free · ${m.system.cores} processor threads${m.system.diskFree ? ` · ${GB(m.system.diskFree)} free on the disk` : ''}`);
+  else if (m.deviceGB) lines.push(`This computer: about ${m.deviceGB >= 8 ? '8 GB or more' : `${m.deviceGB} GB`} of RAM (the browser rounds this)`);
   return { text, title: lines.join('\n') };
 }
 
@@ -49,6 +54,14 @@ function gpu(): string | undefined {
   return gpuName;
 }
 
+/** The desktop app's numbers, asked again every few seconds. */
+let sys = native()?.info.system, asked = 0;
+function system() {
+  const n = native();
+  if (n && performance.now() - asked > 5000) { asked = performance.now(); n.os.system().then((s) => { sys = s; }).catch(() => {}); }
+  return sys;
+}
+
 /** Read the numbers from the browser and the editor. */
 export function memoryOf(ed: Editor): { text: string; title: string } {
   const pm = (performance as unknown as { memory?: { usedJSHeapSize: number; totalJSHeapSize: number; jsHeapSizeLimit: number } }).memory;
@@ -61,5 +74,6 @@ export function memoryOf(ed: Editor): { text: string; title: string } {
     undoSteps: ed.store.undoCount(),
     deviceGB: (navigator as unknown as { deviceMemory?: number }).deviceMemory,
     gpu: gpu(),
+    system: system(),
   });
 }

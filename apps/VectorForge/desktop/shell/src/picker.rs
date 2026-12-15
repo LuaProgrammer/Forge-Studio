@@ -1,29 +1,33 @@
-// VectorForge desktop helper for Windows (vf-native.exe), started by the app with Neutralino's os.execCommand.
-//
-//   vf-native pick                    a color from anywhere on any monitor        → {"hex":"#rrggbb","x":…,"y":…}
-//   vf-native line                    a gradient: drag a line, or click points    → {"samples":[[x,y,"#rrggbb"],…]}
-//   vf-native register [app.exe]      (or the path on stdin) offer VectorForge for .svg / .svgz / .vforge  → {"ok":true}
-//   vf-native open <app.exe> <file>   the file association's command: hands the file to the running app, or starts it
-//   (cancelled picks print {"cancel":true})
-//
-// Picking: every monitor is captured first, then a borderless top-most window covering the whole virtual desktop shows
-// that still picture. The pointer only ever meets this window, so nothing underneath sees a hover or a click, and the
-// colors come from the capture (exact pixels, any monitor, any DPI: the process is per-monitor DPI aware).
-// A magnifier follows the pointer with the pixel's hex; arrow keys move one pixel, Enter picks, Esc / right-click
-// cancels. In line mode: press-drag-release takes the colors along the stroke; or click points one by one (Backspace
-// removes the last) and double-click / Enter to finish.
-#![windows_subsystem = "windows"]
+//! A color, or the colors along a line, from anywhere on any monitor.
+//!
+//! Every monitor is captured first, then a borderless top-most window covering the whole virtual desktop shows that still
+//! picture. The pointer only ever meets this window, so nothing underneath sees a hover or a click, and the colors come
+//! from the capture (exact pixels, any monitor, any scale). A magnifier follows the pointer with the pixel's hex; arrow
+//! keys move one pixel, Enter picks, Esc / right-click cancels. For a line: press-drag-release takes the colors along the
+//! stroke; or click points one by one (Backspace removes the last) and double-click / Enter to finish.
 
+/// `{"hex":"#rrggbb","x":…,"y":…}`, `{"samples":[[x,y,"#rrggbb"],…]}` or `{"cancel":true}`.
+#[cfg(not(windows))]
+pub fn pick(_line: bool, _app: &str) -> String { "{\"cancel\":true}".into() }
+/// `{"hex":"#rrggbb","x":…,"y":…}`, `{"samples":[[x,y,"#rrggbb"],…]}` or `{"cancel":true}`.
+#[cfg(windows)]
+pub fn pick(line: bool, app: &str) -> String {
+    // Its own thread: it has a message loop, and ending that must not end anything else.
+    let app = app.to_string();
+    std::thread::spawn(move || unsafe { imp::run(if line { imp::Mode::Line } else { imp::Mode::Pick }, &app) }).join().unwrap_or_else(|_| "{\"cancel\":true}".into())
+}
+
+#[cfg(windows)]
+#[allow(static_mut_refs, unsafe_op_in_unsafe_fn)]
+mod imp {
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::System::Registry::*;
 use windows_sys::Win32::UI::HiDpi::*;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
-use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 fn w(s: &str) -> Vec<u16> { OsStr::new(s).encode_wide().chain(Some(0)).collect() }
@@ -60,7 +64,7 @@ impl Shot {
 // ───────────────────────── the picking window ─────────────────────────
 
 #[derive(PartialEq)]
-enum Mode { Pick, Line }
+pub enum Mode { Pick, Line }
 struct State {
     shot: Shot,
     back: HDC,
@@ -235,10 +239,12 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     }
 }
 
-unsafe fn pick(mode: Mode) -> String {
+pub unsafe fn run(mode: Mode, app: &str) -> String {
+    // True pixels on every monitor, whatever the window's own scale.
+    SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     let shot = Shot::take();
     let inst = GetModuleHandleW(null());
-    let cls = w("VectorForgePicker");
+    let cls = w("ForgeScreenPicker");
     let mut wc: WNDCLASSW = std::mem::zeroed();
     wc.style = CS_DBLCLKS;
     wc.lpfnWndProc = Some(wndproc);
@@ -256,7 +262,7 @@ unsafe fn pick(mode: Mode) -> String {
     GetCursorPos(&mut p);
     let st = Box::into_raw(Box::new(State { cur: (p.x - shot.x, p.y - shot.y), shot, back, mode, pts: vec![], down: false, clicking: false, font, out: None, loupe: rect(0, 0, 0, 0) }));
     let s = &*st;
-    let title = w("VectorForge color picker");
+    let title = w(&format!("{app} color picker"));
     let hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, cls.as_ptr(), title.as_ptr(), WS_POPUP, s.shot.x, s.shot.y, s.shot.w, s.shot.h, null_mut(), null_mut(), inst, null());
     SetWindowLongPtrW(hwnd, GWLP_USERDATA, st as isize);
     ShowWindow(hwnd, SW_SHOW);
@@ -265,89 +271,11 @@ unsafe fn pick(mode: Mode) -> String {
     let mut msg: MSG = std::mem::zeroed();
     while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 { TranslateMessage(&msg); DispatchMessageW(&msg); }
     let st = Box::from_raw(st);
+    // The program lives on after a pick: give the pictures back.
+    DeleteObject(st.font as HGDIOBJ);
+    let shot_bmp = GetCurrentObject(st.shot.dc, OBJ_BITMAP as u32);
+    DeleteDC(st.shot.dc); DeleteObject(shot_bmp);
+    DeleteDC(st.back); DeleteObject(bb as HGDIOBJ);
     st.out.clone().unwrap_or_else(|| "{\"cancel\":true}".into())
 }
-
-// ───────────────────────── registry: file types ─────────────────────────
-
-unsafe fn set(key: &str, name: Option<&str>, val: &str) -> bool {
-    let k = w(key); let v = w(val); let n = name.map(w);
-    RegSetKeyValueW(HKEY_CURRENT_USER, k.as_ptr(), n.as_ref().map_or(null(), |n| n.as_ptr()), REG_SZ, v.as_ptr() as *const _, (v.len() * 2) as u32) == 0
-}
-
-/// Offer VectorForge for SVG files: a ProgID whose open command goes through this helper (so a running app gets the
-/// file), "Open with" entries, and the Default apps capabilities. Windows only lets the user make it the default, so
-/// the app opens Settings › Default apps afterwards.
-unsafe fn register(app: &str) -> String {
-    let me = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
-    let cmd = format!("\"{}\" open \"{}\" \"%1\"", me, app);
-    let icon = format!("\"{}\",0", app);
-    let mut ok = true;
-    for (prog, desc) in [("VectorForge.svg", "SVG image"), ("VectorForge.vforge", "VectorForge project")] {
-        ok &= set(&format!("Software\\Classes\\{}", prog), None, desc);
-        ok &= set(&format!("Software\\Classes\\{}\\DefaultIcon", prog), None, &icon);
-        ok &= set(&format!("Software\\Classes\\{}\\shell\\open\\command", prog), None, &cmd);
-        ok &= set(&format!("Software\\Classes\\{}\\shell\\open", prog), Some("FriendlyAppName"), "VectorForge");
-    }
-    for (ext, prog) in [(".svg", "VectorForge.svg"), (".svgz", "VectorForge.svg"), (".vforge", "VectorForge.vforge")] {
-        ok &= set(&format!("Software\\Classes\\{}\\OpenWithProgids", ext), Some(prog), "");
-        ok &= set("Software\\VectorForge\\Capabilities\\FileAssociations", Some(ext), prog);
-    }
-    // .vforge is ours: make it the default outright (no other app claims it).
-    ok &= set("Software\\Classes\\.vforge", None, "VectorForge.vforge");
-    ok &= set("Software\\VectorForge\\Capabilities", Some("ApplicationName"), "VectorForge");
-    ok &= set("Software\\VectorForge\\Capabilities", Some("ApplicationDescription"), "Vector editor for game UI, icons and SVG");
-    ok &= set("Software\\RegisteredApplications", Some("VectorForge"), "Software\\VectorForge\\Capabilities");
-    let exe_name = std::path::Path::new(app).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or("VectorForge.exe".into());
-    ok &= set(&format!("Software\\Classes\\Applications\\{}\\SupportedTypes", exe_name), Some(".svg"), "");
-    ok &= set(&format!("Software\\Classes\\Applications\\{}\\shell\\open\\command", exe_name), None, &cmd);
-    SHChangeNotify(SHCNE_ASSOCCHANGED as i32, SHCNF_IDLIST, null(), null());
-    format!("{{\"ok\":{}}}", ok)
-}
-
-// ───────────────────────── open requests ─────────────────────────
-
-/// The file association's command. A running app (its heartbeat file is fresh) gets the path through
-/// open-requests.txt and is brought to the front; otherwise the app is started with the file.
-unsafe fn open(app: &str, file: &str) -> String {
-    let dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_default();
-    let fresh = std::fs::metadata(dir.join("running")).and_then(|m| m.modified()).ok()
-        .and_then(|t| t.elapsed().ok()).map_or(false, |e| e.as_secs() < 8);
-    if fresh {
-        use std::io::Write;
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("open-requests.txt")) { let _ = writeln!(f, "{}", file); }
-        AllowSetForegroundWindow(ASFW_ANY);
-        // Bring its window up (titles end with the app name).
-        unsafe extern "system" fn each(h: HWND, _: LPARAM) -> BOOL {
-            let mut buf = [0u16; 512];
-            let n = GetWindowTextW(h, buf.as_mut_ptr(), 512);
-            let t = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
-            if IsWindowVisible(h) != 0 && t.ends_with("VectorForge") { if IsIconic(h) != 0 { ShowWindow(h, SW_RESTORE); } SetForegroundWindow(h); return 0; }
-            1
-        }
-        EnumWindows(Some(each), 0);
-        return "{\"ok\":true,\"sent\":true}".into();
-    }
-    let ok = std::process::Command::new(app).arg(file).spawn().is_ok();
-    format!("{{\"ok\":{},\"started\":true}}", ok)
-}
-
-fn main() {
-    let args: Vec<String> = std::env::args().collect();
-    unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); }
-    let out = unsafe {
-        match args.get(1).map(|s| s.as_str()) {
-            Some("pick") => pick(Mode::Pick),
-            Some("line") => pick(Mode::Line),
-            // The app's path comes as an argument or on stdin (the app sends it there: no quoting through cmd.exe).
-            Some("register") => {
-                let app = args.get(2).cloned().unwrap_or_else(|| { let mut l = String::new(); let _ = std::io::stdin().read_line(&mut l); l.trim().to_string() });
-                register(&app)
-            }
-            Some("open") if args.len() >= 4 => open(&args[2], &args[3]),
-            Some("version") => "{\"version\":\"0.1.0\"}".into(),
-            _ => "{\"error\":\"usage: vf-native pick | line | register <app.exe> | open <app.exe> <file> | version\"}".into(),
-        }
-    };
-    println!("{}", out);
 }
