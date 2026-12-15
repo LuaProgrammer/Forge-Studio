@@ -37,7 +37,8 @@ await mf.evaluate(()=>document.activeElement?.blur?.());await key(mf,'v');
 const C=await mf.evaluate(()=>MF.P.layers.filter(l=>!window._ids.has(l.id)).map(l=>({n:l.name,col:l.props.fill.v.color,keys:l.props.rotation.k?.map(k=>[k.t,k.v]),pos:l.props.position.v})));
 check('VF → MF: the edited object keeps its animation and takes the new color',C.length===1&&C[0].keys?.length===2&&C[0].keys[1][1]===90&&C[0].col[0]===255&&C[0].col[2]===102,JSON.stringify(C)+' was '+before);
 // --- SP
-const sp=await open('http://127.0.0.1:7420/','sp');await sp.waitForFunction(()=>window.__sp?.library?.index,{timeout:60000});await wait(1500);
+const sp=await open('http://127.0.0.1:7420/','sp');// an autosave left by an earlier run: SurfacePaint asks about it before it starts
+for(let i=0;i<60&&!await sp.evaluate(()=>!!window.__sp?.library?.index);i++){await sp.evaluate(()=>[...document.querySelectorAll('.modal-back button')].find(x=>x.textContent.trim()==='Discard it')?.click());await wait(1000)};await wait(1500);
 await sp.evaluate(async()=>{const b=await(await fetch('/lib/Presets/Sample%20Projects/Suzanne.sfp')).blob();window._sz=b.size});
 console.log('sample size',await sp.evaluate(()=>window._sz),await sp.evaluate(()=>Object.keys(__sp.Proj).join(' ')));
 await sp.evaluate(async()=>{const b=await(await fetch('/lib/Presets/Sample%20Projects/Suzanne.sfp')).blob();await __sp.Proj.openProjectBlob(b,null)});await wait(3000);
