@@ -1530,7 +1530,7 @@ img.tk-wait, img.tk-none { visibility: hidden; }
 .card-img:has(> img.tk-wait) { background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,0.05) 50%, transparent 70%) 0 0 / 200% 100%; animation: tk-shimmer 1.2s linear infinite; }
 @keyframes tk-shimmer { to { background-position: -200% 0; } }
 
-.hpv-pic:has(> img.tk-wait) { background: linear-gradient(100deg, #1c1c1c 30%, #262626 50%, #1c1c1c 70%) 0 0 / 200% 100%; animation: tk-shimmer 1.2s linear infinite; }
+.hpv-pic:has(> img.tk-wait), .ss-pic:has(> img.tk-wait) { background: linear-gradient(100deg, #1c1c1c 30%, #262626 50%, #1c1c1c 70%) 0 0 / 200% 100%; animation: tk-shimmer 1.2s linear infinite; }
 
 /* ---------------------------------------------------------------- Material Lab (proc/matlab.ts) */
 body.ml-on .toolstrip, body.ml-on .darea.right, body.ml-on .darea.right2, body.ml-on .splitter.sp-r, body.ml-on .splitter.sp-r2,
@@ -2546,7 +2546,6 @@ body:has(.modal-back) .pk-pop, body:has(.modal-back) .gw, body:has(.modal-back) 
 .ml-formula.bad { border-color: #c4523e; }
 .ml-fmsg { min-height: 16px; margin: 4px 0; font-size: 11.5px; line-height: 1.35; }
 .ml-fmsg.bad { color: #f0907c; }
-.ml-fex { width: 100%; }
 .ml-fhelp { margin: 8px 0; }
 .ml-fh { display: grid; grid-template-columns: minmax(0, 11em) minmax(0, 1fr); gap: 8px; padding: 2px 0; font-size: 11.5px; line-height: 1.4; }
 .ml-fh code { color: #cfe3f3; font: 11.5px/1.4 ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }

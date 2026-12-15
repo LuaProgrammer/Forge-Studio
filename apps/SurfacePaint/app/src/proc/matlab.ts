@@ -34,6 +34,7 @@ import { setGizmoDriver } from '../viewport/axisgizmo';
 import * as GRAPH from './graph';
 import { pickSource, newGraph, newNode, NODE_BY, nodeTitle, setMaterialChoices, outOn, outFile, graphAt, insOf, subIns, subOuts, type GraphDoc, type GNode } from './graph';
 import { SIM_GRAPHS } from './simgraphs';
+import { thumbKey, thumbUrl } from '../library/thumbcache';
 import { compileFormula, FORMULA_DEF, FORMULA_HELP, FORMULA_PRESETS } from './formula';
 import { createGraphView } from './graphui';
 import { createNodeLibrary } from './nodelib';
@@ -491,14 +492,13 @@ function pickProps(G: GraphDoc, n: GNode): HTMLElement[] {
 }
 /** Formula: the text (checked as it is typed), examples and what can be written. */
 function formulaProps(n: GNode): HTMLElement[] {
-  const box = h('textarea.ml-formula', { rows: '4', spellcheck: 'false', 'aria-label': 'Formula' }) as HTMLTextAreaElement; box.value = String(n.p.f ?? FORMULA_DEF);
+  const box = h('textarea.ml-formula', { rows: '4', spellcheck: 'false', 'aria-label': 'Formula', title: 'The last line is the result. The list below shows everything you can write' }) as HTMLTextAreaElement; box.value = String(n.p.f ?? FORMULA_DEF);
   const msg = h('div.ml-fmsg', { role: 'status' }); let tm = 0; let typed = false;
   const check = () => { const c = compileFormula(box.value); const bad = 'err' in c; msg.classList.toggle('bad', bad); box.classList.toggle('bad', bad);
     if (bad) { const line = box.value.slice(0, c.at).split('\n').length; msg.textContent = c.err + (box.value.includes('\n') ? ` (line ${line})` : ''); } else msg.textContent = ''; return !bad; };
   const put = () => { clearTimeout(tm); if (box.value === String(n.p.f ?? FORMULA_DEF)) { check(); return; } if (!check()) return; if (!typed) { touch(); typed = true; } n.p.f = box.value; changed(true); };
   box.addEventListener('keydown', (e) => e.stopPropagation()); box.addEventListener('input', () => { clearTimeout(tm); tm = window.setTimeout(put, 250); }); box.addEventListener('blur', () => { put(); typed = false; });
-  const ex = h('select.ml-fex', { 'aria-label': 'Examples' }, h('option', { value: '', text: 'Examples…' }), ...FORMULA_PRESETS.map((x, i) => h('option', { value: String(i), text: x.name }))) as HTMLSelectElement;
-  ex.addEventListener('change', () => { const x = FORMULA_PRESETS[+ex.value]; if (ex.value !== '' && x) { typed = false; box.value = x.f; put(); typed = false; } ex.value = ''; });
+  const ex = selectRow('Examples', [{ v: '', l: 'Pick one…' }, ...FORMULA_PRESETS.map((x, k) => ({ v: String(k), l: x.name }))], () => '', (v) => { const x = v === '' ? undefined : FORMULA_PRESETS[+v]; if (x) { typed = false; box.value = x.f; put(); typed = false; } }, 'Puts a ready-made formula in the box (undo brings yours back)');
   check();
   return [h('div.ml-sub', { text: 'Formula' }), box, msg, ex, h('details.ml-fhelp', {}, h('summary', { text: 'What you can write' }), ...FORMULA_HELP.map(([k, t]) => h('div.ml-fh', {}, h('code', { text: k }), h('span', { text: t }))))];
 }
@@ -1807,11 +1807,15 @@ async function exportMaps_() {
 /** A small picture of a material (its base color tile), for the start screen's templates. */
 const tplPics = new Map<string, string>();
 export function materialPicture(doc: MatDoc, n = 128): string {
-  const k = JSON.stringify(doc.layers); const c = tplPics.get(k); if (c) return c;
-  const maps = evaluate(tmpDef(doc), { seed: doc.seed }, n); const out = makeRT(n, n);
+  const k = n + '|' + doc.seed + JSON.stringify(doc.layers); const c = tplPics.get(k); if (c) return c;
+  // only the base color is shown: the other maps (and the nodes only they need) are not drawn
+  const def = tmpDef(doc); const maps = evaluate({ ...def, build: (p, g) => { const o = def.build(p, g); const z = g.constant(0); return { color: o.color, rough: z, metal: z, height: z, normal: z, ao: z }; } }, { seed: doc.seed }, n); const out = makeRT(n, n);
   toBytes.uniforms.uA.value = maps.color.texture; pass(toBytes, out); toBytes.uniforms.uA.value = null;
   const url = pixelsToCanvas(readRT(out, n, n), n, n).toDataURL(); disposeMaps(maps); out.dispose(); tplPics.set(k, url); return url;
 }
+/** A template's picture for the start screen: the stored one, or drawn in the background and kept on disk (a graph with
+ *  simulations takes a while, and the page must not wait for it). */
+export const templateThumb = (doc: MatDoc) => thumbUrl(thumbKey('template', doc.seed, doc.layers.map(({ uid: _uid, ...L }) => L)), async () => (await fetch(materialPicture(doc))).blob());
 export { newDoc, defaultsOf };
 /** For tests. */
 /** For tests: how many graph nodes a stack makes, and its built tiles as bytes (8-bit maps; height shows in the normal). */

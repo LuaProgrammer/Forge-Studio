@@ -5,7 +5,9 @@ local Rust server. It has four workspaces: **Texture Painting**, **UV Editing**,
 
 ## How to work here
 
-- Commit straight to `main` and push, with author `Claude <noreply@anthropic.com>`. One commit per request batch.
+- Commit straight to `main` and push, with author `Claude <noreply@anthropic.com>`. One commit per request batch, with the
+  version raised in `app/package.json` and the top two entries of `app/package-lock.json` (a fix: the last number, new
+  features: the middle one); it shows in the status bar and Help › About.
 - Test before committing, and update `README.md` every time.
 - No server changes: the Windows exe can't be rebuilt in the cloud, so everything is front-end only.
 - US spelling in everything people read (UI text, comments, README): color, gray, center, favorite… Saved keys and
@@ -276,7 +278,8 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
 - `proc/simnodes.ts` `SIM_NODES` (category `'Sims'`, *Simulations*): `reaction` (Gray–Scott on the GPU, float targets, `RD_PX` sim pixels per feature so Scale sets S; *Line up* spreads only B further one way), `erosion` (`erode`: droplets on the CPU, seeded; RGBA = height change, flow, settled, wear; only the height *change* is enlarged, so the input keeps its detail), `cracks` (`growCracks` on a 768 grid → segments; `drawCracks` draws capsules with MAX blending at the size built: R signed distance, G depth profile, B distance; results kept as segments), `phasor`, `voronoi` (power diagram for size random), `water`. `SIM_KIND` gives their color outputs to `outKind`.
 - `proc/formula.ts`: `compileFormula(text)` (lexer, parser, GLSL writer; only known names reach the shader; errors are `{err, at}`) → one op per text (80 kept), `FORMULA_HELP`, `FORMULA_PRESETS`. UI `formulaProps` in matlab.ts; a text with a mistake is never stored.
 - Other output: node `pick` (`p.out`); `pickSource(d, n)` finds the card (through reroutes and muted cards) and its `out` select, `pickedNode` overrides it, `compileGraph` builds that card's `build` again with the same `inputs`. `canPick` for the card menu's *Add another output of it*. `collapseSub` refuses to part a pick from its card. A new node with several results: give it an `out` select and it works.
-- Starting points: `proc/simgraphs.ts` `SIM_GRAPHS` (appended to `GRAPH_TEMPLATES`).
+- Starting points: `proc/simgraphs.ts` `SIM_GRAPHS` (appended to `GRAPH_TEMPLATES`). Their start screen pictures come from `templateThumb` (matlab.ts) through library/thumbcache.ts: drawn one at a time in the background, stored on disk, keyed by the layers without their `uid`s (those change on every `make()`). Never draw pictures while a start screen page is being built: that froze the tab for 1.5 s on an RTX 3060. `THUMB_SRC` in build.mjs lists the files whose changes redraw stored pictures.
+- Test note: a browser window in the background gets one animation frame a second, so time work without `requestAnimationFrame` there.
 - Test note: the server keeps the page's drafts in `ui_state.json`, so a second test run can stop at the *save changes?* question: delete that file first.
 
 ## Path bar, gradient snap, autosave

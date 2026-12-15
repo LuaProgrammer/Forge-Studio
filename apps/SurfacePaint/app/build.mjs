@@ -19,7 +19,7 @@ for (const f of readdirSync(fdir)) if (/latin-(400|600|700)-normal\.woff2$/.test
 cpSync('src/icons', 'dist/icons', { recursive: true });
 
 // thumbnails kept on disk are drawn again only when the code that draws them changes
-const THUMB_SRC = ['src/gl/shaders.ts', 'src/gl/gpu.ts', 'src/library/fxthumbs.ts', 'src/library/previewmodels.ts', 'src/io/library.ts', 'src/layers/generators.ts', 'src/layers/contentfx.ts', 'src/layers/masks.ts', 'src/proc/engine.ts', 'src/proc/materials.ts'];
+const THUMB_SRC = ['src/gl/shaders.ts', 'src/gl/gpu.ts', 'src/library/fxthumbs.ts', 'src/library/previewmodels.ts', 'src/io/library.ts', 'src/layers/generators.ts', 'src/layers/contentfx.ts', 'src/layers/masks.ts', 'src/proc/engine.ts', 'src/proc/materials.ts', 'src/proc/stack.ts', 'src/proc/graph.ts', 'src/proc/simnodes.ts', 'src/proc/formula.ts', 'src/proc/splines.ts'];
 const thumbVer = createHash('sha1').update(THUMB_SRC.map((f) => readFileSync(f)).join('\0')).digest('hex').slice(0, 12);
 const opts = {
   define: { __THUMB_VER__: JSON.stringify(thumbVer), __APP_VERSION__: JSON.stringify(JSON.parse(readFileSync('package.json', 'utf8')).version), __APP_BUILT__: JSON.stringify(new Date().toISOString()) },

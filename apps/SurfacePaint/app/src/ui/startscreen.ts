@@ -13,7 +13,7 @@ import { openProjectByName, openProjectPath, openProjectBlob } from '../io/proje
 import { samples, refreshSamples, type SampleProject } from '../library/previewmodels';
 import { showMenu } from './widgets';
 import { newProjectForm } from './dialogs';
-import { openMatLab, openMaterialGraph, openBuiltinGraph, continueMaterialGraph, materialPicture, TEMPLATES, GRAPH_TEMPLATES, canContinue, isMaterialFile } from '../proc/matlab';
+import { openMatLab, openMaterialGraph, openBuiltinGraph, continueMaterialGraph, templateThumb, TEMPLATES, GRAPH_TEMPLATES, canContinue, isMaterialFile } from '../proc/matlab';
 import { library, matThumb } from '../io/library';
 import { ASIDE } from '../core/state';
 import { switchTo } from './wstabs';
@@ -117,7 +117,7 @@ export function startScreen(hooks: Hooks): HTMLElement {
   const materialBody = (graph: boolean) => {
     const mine = (library.index?.materials || []).filter((m: any) => m.stack && !!m.stack.graph === graph);
     const open = (d: any, name?: string) => (graph ? openMaterialGraph(d) : openMatLab(d, name ?? null));
-    const tpl = (graph ? GRAPH_TEMPLATES : TEMPLATES).map((t) => picCard({ name: t.name, sub: t.desc, title: t.desc, ic: graph ? 'nodes' : 'sphere', pic: () => materialPicture(t.make()), open: () => open(t.make()) }));
+    const tpl = (graph ? GRAPH_TEMPLATES : TEMPLATES).map((t) => picCard({ name: t.name, sub: t.desc, title: t.desc, ic: graph ? 'nodes' : 'sphere', pic: () => templateThumb(t.make()), open: () => open(t.make()) }));
     const yours = mine.map((m: any) => picCard({ name: m.name, sub: 'In your Library', title: m.stackPath || m.name, pic: () => matThumb(m), open: () => (graph ? openMaterialGraph(JSON.parse(JSON.stringify(m.stack))) : openMatLab(JSON.parse(JSON.stringify(m.stack)), m.name)) }));
     // the built-in procedural materials, opened as graphs to change and save as your own
     const builtins = graph ? (library.index?.materials || []).filter((m: any) => m.proc && !m.stack).map((m: any) => picCard({ name: m.name, sub: 'Built-in · ' + (m.source || '').replace(/^Procedural · /, ''), title: (m.desc || m.name) + ' (opens as a graph you can change and save)', pic: () => matThumb(m), open: () => void openBuiltinGraph(m.proc) })) : [];

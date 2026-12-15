@@ -316,6 +316,7 @@ The **Simulations** category of the Nodes tab holds nodes that grow or wear a pa
 - **Water level** (Filters): floods a height up to a level, with ripples, depth color, a dark wet edge and foam. Gives the height, water mask, depth, wet ground, base color and roughness.
 - **Formula** (Adjustments): type your own math for every pixel from up to four inputs (`a b c d`), the position and four sliders (`k1` to `k4`), with named values over several lines. Mistakes are told in words as you type; examples and a list of what you can write are in Properties.
 - **Other output** (Channels): another output of the card linked into it, with the same settings (an Erosion's flow beside its height, a Water level's color, height and roughness). Right-click a card › **Add another output of it**. It works with every node that has a *Gives* or *Output* setting. A card and its Other output cards go into a sub-graph together.
+- **The start screen switches at once**: the pictures of the starting points are drawn in the background the first time and kept on disk, so the Material Lab and Material Graph pages no longer wait for them.
 - **Starting points** (start screen › Material Graph): **Brain coral**, **Canyon rock**, **Sand dunes**, **Dragon skin**, **Dried mud** and **Swamp**, each built with these nodes.
 
 ### Splines and paths (Material Graph)
