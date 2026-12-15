@@ -173,6 +173,31 @@ export async function saveFile(title: string, name: string, data: Blob, kind: Fi
   return name;
 }
 
+/** Ask where to save first and write later, so a long export can be left alone. Null when cancelled. */
+export async function pickSave(title: string, name: string, kind: FileKind): Promise<{ write(data: Blob): Promise<string> } | null> {
+  const n = native();
+  if (n) {
+    let p = await n.os.showSaveDialog(title, { defaultPath: name, filters: [{ name: kind.name, extensions: kind.ext }] }).catch(() => '');
+    if (!p) return null;
+    if (!/\.[a-z0-9]+$/i.test(baseName(p))) p += `.${kind.ext[0]}`;
+    return { write: async (data) => {
+      // In pieces: one very large message to the exe would stall it.
+      const PART = 4 * 1024 * 1024;
+      await n.filesystem.writeBinaryFile(p, await data.slice(0, PART).arrayBuffer());
+      for (let at = PART; at < data.size; at += PART) await n.filesystem.appendBinaryFile(p, await data.slice(at, at + PART).arrayBuffer());
+      return baseName(p);
+    } };
+  }
+  const pick = pickers().showSaveFilePicker;
+  if (pick) {
+    try {
+      const handle = await pick({ suggestedName: name, types: typesOf(kind) });
+      return { write: async (data) => { const w = await handle.createWritable(); await w.write(data); await w.close(); return handle.name; } };
+    } catch (e) { if ((e as Error).name === 'AbortError') return null; }
+  }
+  return { write: async (data) => { download(data, name); return name; } };
+}
+
 /** A folder to write several files into, or null when this app or browser can't (or the choice was cancelled). */
 export interface Folder { name: string; write(name: string, data: Blob): Promise<void> }
 export const canPickFolders = () => !!native() || !!pickers().showDirectoryPicker;

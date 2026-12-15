@@ -28,6 +28,7 @@ export function timelineSettingsMenu(btn: HTMLElement) {
     { label: 'Length in frames…', run: () => void askLength() },
     'comp.background',
     'comp.transparent',
+    'comp.mblur',
     { header: 'Playback' },
     { label: 'Loop playback', checked: () => S.loop, run: () => { S.loop = !S.loop; Timeline.bar(); } },
     'anim.rec',

@@ -1,0 +1,86 @@
+// Video and GIF export, made to be quick: frames are drawn straight to a canvas and handed to the computer's own video
+// encoder (the graphics card's when it has one), which works beside the drawing instead of after it. Nothing is turned into
+// pictures or files in between. GIF frames are packed by several workers at once. (Mediabunny writes the MP4 and WebM files.)
+import { P } from '../core/model/project';
+import { css } from '../core/color';
+import { cx, mkCanvas } from '../core/util';
+import { renderComp } from '../render/draw';
+import { Play } from '../anim/playback';
+import { frames } from '../state/app-state';
+import { count, gifHeader, newHistogram, palette } from './gif-core';
+
+export type VideoFormat = 'mp4' | 'webm' | 'gif';
+export interface VideoOptions { format: VideoFormat; scale: number; /** 1 small … 3 best. */ quality: number; /** How many times the composition plays (videos). */ repeat: number; /** What see-through parts are drawn on; null keeps them (WebM and GIF). */ background: number[] | null; fps?: number; from?: number; to?: number }
+export interface VideoResult { blob: Blob; ms: number; frames: number; hardware: boolean | null }
+export class Cancelled extends Error {}
+
+export const videoSize = (o: VideoOptions) => { const w = Math.max(1, Math.round(P.w * o.scale)), h = Math.max(1, Math.round(P.h * o.scale)); return o.format === 'gif' ? [w, h] : [w + (w & 1), h + (h & 1)]; };
+/** Bits per second: enough for flat artwork and particles to stay clean at each quality. */
+export const videoBitrate = (W: number, H: number, fps: number, quality: number) => Math.round(Math.max(4e5, W * H * Math.sqrt(fps * 30) * [0.07, 0.16, 0.36][quality - 1]));
+
+export async function exportVideo(o: VideoOptions, progress: (done: number, total: number) => void, cancelled: () => boolean): Promise<VideoResult> {
+  Play.stop();
+  const t0 = performance.now(), [W, H] = videoSize(o), first = o.from ?? 0, N = Math.max(1, (o.to ?? frames()) - first), seen = P;
+  const c = mkCanvas(W, H), x = c.getContext('2d', { alpha: !o.background || o.format === 'gif', willReadFrequently: o.format === 'gif' })!, base = new DOMMatrix([W / P.w, 0, 0, H / P.h, 0, 0]);
+  const draw = (t: number) => { x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1; if (o.background) { x.fillStyle = css([...o.background.slice(0, 3), 1]); x.fillRect(0, 0, W, H); } else x.clearRect(0, 0, W, H); renderComp(x, t, base); };
+  let breath = performance.now();
+  /** Let the window draw and take clicks now and then; most frames don't wait for it. */
+  const rest = async (done: number, total: number) => { if (cancelled() || P !== seen) throw new Cancelled(); if (performance.now() - breath > 120) { progress(done, total); await new Promise((r) => setTimeout(r, 0)); breath = performance.now(); } };
+  if (o.format === 'gif') { const blob = await gif(o, W, H, first, N, draw, cx(c), rest); return { blob, ms: performance.now() - t0, frames: N, hardware: null }; }
+
+  const mb = await import('./video-file'), codec = o.format === 'mp4' ? 'avc' : 'vp9', alpha = o.format === 'webm' && !o.background ? 'keep' : 'discard', fps = P.fps, bitrate = videoBitrate(W, H, fps, o.quality);
+  const can = (hardwareAcceleration: 'prefer-hardware' | 'no-preference') => mb.canEncodeVideo(codec, { width: W, height: H, bitrate, hardwareAcceleration });
+  // Transparency is a second picture only the software encoder takes reliably.
+  const hardware = alpha === 'discard' && await can('prefer-hardware');
+  if (!hardware && !await can('no-preference')) throw new Error(o.format === 'mp4' ? 'This computer can’t encode H.264 at this size. Try WebM, or a smaller size.' : 'This computer can’t encode VP9 at this size. Try MP4, or a smaller size.');
+  const target = new mb.BufferTarget(), out = new mb.Output({ format: o.format === 'mp4' ? new mb.Mp4OutputFormat({ fastStart: 'in-memory' }) : new mb.WebMOutputFormat(), target });
+  const src = new mb.VideoSampleSource({ codec, bitrate, alpha, latencyMode: 'quality', keyFrameInterval: 2, hardwareAcceleration: hardware ? 'prefer-hardware' : 'no-preference' });
+  out.addVideoTrack(src, { frameRate: fps });
+  const total = N * o.repeat, kept: ImageBitmap[] = [], keep = o.repeat > 1 && N * W * H * 4 < 3e8;
+  try {
+    await out.start();
+    for (let i = 0; i < total; i++) {
+      const f = i % N, pic = kept[f]; if (!pic) draw((first + f) / fps);
+      // A repeat reuses the pictures of the first time through.
+      if (keep && i < N) kept.push(await createImageBitmap(c));
+      const s = new mb.VideoSample(pic ?? c, { timestamp: i / fps, duration: 1 / fps });
+      // Waits only when the encoder has fallen behind.
+      await src.add(s); s.close();
+      await rest(i + 1, total);
+    }
+    src.close(); await out.finalize();
+  } catch (e) { await out.cancel().catch(() => {}); throw e; } finally { for (const b of kept) b.close(); }
+  return { blob: new Blob([target.buffer!], { type: o.format === 'mp4' ? 'video/mp4' : 'video/webm' }), ms: performance.now() - t0, frames: total, hardware };
+}
+
+/** GIF frame rates are hundredths of a second, and viewers slow down anything above 50 a second. */
+export const gifRate = (fps: number) => Math.min(50, Math.max(1, fps));
+async function gif(o: VideoOptions, W: number, H: number, first: number, N: number, draw: (t: number) => void, x: CanvasRenderingContext2D, rest: (d: number, t: number) => Promise<void>): Promise<Blob> {
+  const rate = gifRate(o.fps ?? P.fps), span = N / P.fps, M = Math.max(1, Math.round(span * rate)), at = (i: number) => (first + Math.min(N - 1, Math.floor(i * P.fps / rate + 1e-6))) / P.fps;
+  // The colors come from frames spread over the whole animation.
+  const H0 = newHistogram(), looks = Math.min(M, 10);
+  for (let k = 0; k < looks; k++) { draw(at(Math.floor((k + 0.5) * M / looks))); count(H0, x.getImageData(0, 0, W, H).data, W * H > 4e5 ? 3 : 1); await rest(0, M); }
+  const pal = palette(H0, [64, 128, 255][o.quality - 1]), n = pal.length / 3, bits = Math.max(1, Math.ceil(Math.log2(n + 1))), seeThrough = !o.background && !P.bg;
+  const pool = Array.from({ length: Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 2) - 1)) }, () => new Worker(new URL('./gif-worker.ts', import.meta.url), { type: 'module' }));
+  const parts: Uint8Array[] = new Array(M), waiting: (() => void)[] = []; let busy = 0, failed: Error | null = null;
+  for (const w of pool) {
+    w.postMessage({ pal, o: { W, H, clear: n, bits, dither: n < 250 && o.quality === 1 ? 10 : 14, seeThrough } });
+    w.onmessage = (e) => { parts[e.data.i] = e.data.b; busy--; waiting.shift()?.(); };
+    w.onerror = (e) => { failed = new Error(e.message || 'The GIF worker stopped'); busy--; waiting.shift()?.(); };
+  }
+  try {
+    let prev: ArrayBuffer | null = null;
+    for (let i = 0; i < M; i++) {
+      draw(at(i)); const px = x.getImageData(0, 0, W, H).data.buffer as ArrayBuffer, own = seeThrough ? null : px.slice(0);
+      while (busy >= pool.length * 2) await new Promise<void>((r) => waiting.push(r));
+      if (failed) throw failed;
+      // Delays are rounded so they add up to the right length.
+      const delay = Math.max(2, Math.round((i + 1) * 100 / rate) - Math.round(i * 100 / rate));
+      busy++; pool[i % pool.length].postMessage({ i, px, prev, delay }, prev ? [px, prev] : [px]); prev = own;
+      await rest(i + 1, M);
+    }
+    while (busy > 0) await new Promise<void>((r) => waiting.push(r));
+    if (failed) throw failed;
+  } finally { for (const w of pool) w.terminate(); }
+  return new Blob([gifHeader(W, H, pal, bits, 0), ...parts, new Uint8Array([0x3b])] as BlobPart[], { type: 'image/gif' });
+}

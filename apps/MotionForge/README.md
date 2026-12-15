@@ -4,8 +4,8 @@ A 2D mostly keyframe animation editor built with the intent of usage for Roblox.
 
 An offline-first PWA written in TypeScript, with a Rust engine (WebAssembly) and a small Rust helper for Windows. It makes
 UI effects and sprite sheets: layers and parenting, a timeline with easing curves, node editing, a shape builder,
-gradients, effects, warps, particles, text to shapes, 3D model layers, PNG sequence and sprite sheet export, and Roblox
-Lua export.
+gradients, effects, warps, particles, motion blur, a library of reusable pieces, text to shapes, 3D model layers, PNG
+sequence, sprite sheet, video and GIF export, and Roblox Lua export.
 
 ## Just use it
 
@@ -47,6 +47,7 @@ npm run icons          # PNG and ICO icons from the SVGs in brand/
 | `src/core/` | The project model, geometry, easing, history, documents. |
 | `src/render/` | Drawing: shapes, paint, effects, warps, particles, hit testing. |
 | `src/anim/`, `src/view/`, `src/tools/`, `src/sheet/` | Keyframes and playback, the viewport, canvas tools, Sheet mode. |
+| `src/library/` | Library items: saving, placing, linked copies, previews and the built-in Starter set. |
 | `src/io/` | Files, saving, import / export, fonts, clipboard, the desktop bridge. |
 | `src/ui/components/` | The shared inputs (number box, dropdown, menu, dialog, color popup, toast…). Every panel uses these. |
 | `src/ui/` | Menus, panels and docking, Properties, Easing, Timeline, dialogs, spelling, themes. |
@@ -101,6 +102,72 @@ Home is `src/ui/home/`; documents are `src/core/documents.ts`; storage, recents 
 * **Even out keyframes** gives equal gaps between the first and last key. **Spread keyframes across the composition**
   does the same from the first frame to the end. **Stretch keyframes** fills the composition but keeps the rhythm. They
   act on the selected keys, else the selected layers, else everything: handy after changing the length.
+
+* **Alt+click an eye** shows only that layer; again brings back what was shown before (as in SurfacePaint). Alt+S does it
+  for the selected layer.
+* **Markers** (M, or right-click the ruler): named, colored points on the ruler. Drag to move, double-click to rename,
+  Alt+, / Alt+. to go between them. *Make sheet clips from the markers* turns the parts between them into the sprite
+  sheet's clips. They are saved in the composition (`P.markers`).
+* **Graph editor** (the curve button, or Shift+F3): the selected layers' animated numbers as curves, as values or as speeds.
+  Drag keyframes (Shift: one direction only) and their handles, drag a box to select, double-click a curve to add a
+  keyframe, Alt+wheel zooms up and down, and click a name at the right to hide its curve (Alt+click: only that one).
+
+## Easing
+
+* Besides the plain curves there are **Bounce**, **Spring** and **Elastic**, each with a count and a strength.
+* **Easing graphs**: double-click the curve in the Easing panel to add a point, and shape the motion with as many as you
+  like. Double-click a point to remove it, right-click for smooth, corner and flat points, Alt moves a handle alone.
+* **Save curve…** keeps a curve in the library; saved curves are listed under the presets.
+
+## Linking properties
+
+Right-click a property's name › **Copy as link source**, then right-click other properties (on any layer, or several layers
+at once) › **Link to …**. They follow it from then on. Properties › **Links** has each link's multiplier, offset, axis, and a
+delay in frames (follow-through), and can add to the property's own value instead of replacing it. Numbers follow numbers and
+colors follow colors or fills.
+
+## Motion blur and time effects
+
+* **Motion blur** is a switch on each layer or group (Properties › Layer). Composition settings has the shutter angle and the
+  most samples per frame; slow movement uses fewer by itself. Composition › *Motion blur in this composition* turns all of it
+  off. While playing, the preview uses at most 12 samples; exports and still frames use all of them.
+* **Echo trail** (an effect) draws where the layer just was: a gap under one frame makes a smooth sword trail.
+* A layer's other effects work once, on the finished smear.
+
+## Effects that use the graphics card
+
+**Turbulent displace**, **Fractal noise** (paint, shade, cut out or dissolve), **Chromatic split**, **Color adjust**,
+**Gradient map** and **Tint** are one WebGL pass (`src/render/glfx.ts`). Noise is measured in composition pixels and comes
+from a seed, so a frame looks the same at any zoom and on any computer, and *Seamless loop* (on by default) joins the last
+frame to the first. **Mask mode** can also go by the mask layer's brightness (luma mattes).
+
+## Particles
+
+Soft glow and smoke shapes, trails, wandering, orbiting, fading in, flying inward (charging up), turning along the flight,
+box emitters, and emitting from **another layer's outline**, besides the earlier settings. Presets include smoke, flames,
+charge up, swirl, sparks with trails, fireflies and rain.
+
+## Library
+
+Window › Library (beside Easing), after VectorForge's Libraries: things kept outside any project and used in all of them.
+
+* **Save** with the buttons under the panel, or right-click a layer › *Save to library*: layers and groups with their
+  animation, a layer's animation, its effects, its style, its color, a text style, or an easing curve.
+* **Use**: click an item to place it at the playhead or put it on the selected layers; drag it onto the canvas to place it
+  there or drop it on a layer. Animations are kept relative to where a layer rests, so they fit any layer.
+* **Previews**: items play while the pointer is on them (⋯ › *Play previews on hover*), or with their play button.
+* **Linked copies** (Alt while dropping, or right-click): groups that follow the item. Change one, then right-click the item ›
+  *Update from the selection*, and every copy changes, keeping its own transform, timing, effects and mask. This is what
+  After Effects uses precomps for.
+* **Organize** with groups, several libraries, search, and `.mflib` files to share a whole library.
+* **Starter** is built in (`src/library/starter.ts`): VFX (explosion, slash, portal, campfire…), animations, effects and
+  curves. It can't be changed; right-click › *Copy to my library* makes an item yours.
+
+## Video and GIF
+
+File › **Export video or GIF…** writes MP4 (H.264), WebM (VP9, transparent if you like) or GIF. Frames go straight from the
+canvas to the computer's video encoder (the graphics card's when there is one), with no pictures or files in between. GIFs
+share one palette and are packed by several workers; only what changes between frames is stored.
 
 ## 3D models
 
@@ -265,7 +332,7 @@ settings and shortcuts are never touched.
 
 ## Panels
 
-Properties, Easing and Sprite sheet dock left or right; the Timeline docks above or below the canvas. Panels can be
+Properties, Easing, Library and Sprite sheet dock left or right; the Timeline docks above or below the canvas. Panels can be
 grouped as tabs, stacked in up to three columns, collapsed to a column of icons, or floated. Animate and Sheet each
 remember their own arrangement. Window › Reset panel layout puts everything back. The tool column stays where it is.
 
@@ -306,6 +373,7 @@ The built engine and `public/native/mf-native.exe` are committed, so this is onl
 
 ## Notes
 
+* MP4 and WebM files are written by [Mediabunny](https://mediabunny.dev) (MPL-2.0), unmodified.
 * TypeScript runs with `strict` off (see `tsconfig.json`): turning it on is a cleanup of its own.
 * Saved data uses the `.mfproj` extension, the `motionforge` project format and `mf.*` settings keys.
 * The docking system, menus, input components, desktop shell and exe build are cloned from

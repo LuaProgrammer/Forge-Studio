@@ -41,6 +41,7 @@
 .sl-scrub { cursor: ew-resize; }
 .sl.slr > .sl-lab { display: flex; align-items: center; gap: 3px; }
 .sl-reset { flex: none; width: 15px; height: 15px; display: grid; place-items: center; border-radius: 2px; color: var(--accent-hi); }
+.sl-reset[hidden] { display: none; }
 .sl-reset:hover { background: var(--hover); }
 .sl-scrub:hover { color: var(--text-hi); }
 .sl.slr > .nb { grid-area: num; height: 18px; background: transparent; border-color: transparent; box-shadow: none; }

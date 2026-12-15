@@ -1,5 +1,5 @@
 import { setValue } from '../../anim/keyframes';
-import { EASES } from '../../core/easing';
+import { EASES, cloneEase } from '../../core/easing';
 import { commit } from '../../core/history';
 import { evalLayer, getProp } from '../../core/model/interp';
 import { P } from '../../core/model/project';
@@ -15,7 +15,7 @@ import { UI } from '../ui';
 /* text animator presets: keys start at the playhead */
 export function applyTextPreset(L, kind) {
   const ev = evalLayer(L, S.t), n = Math.max(1, [...String(L.text || '')].filter(c => c !== '\n').length), t0 = snapT(S.t), fs = ev.fontSize;
-  const room = Math.max(tf(2), P.duration - t0), K2 = (t, v, e = 'linear') => ({ id: uid('k'), t: clamp(snapT(t), 0, P.duration), v, e: e === 'hold' ? 'hold' : EASES[e].slice() });
+  const room = Math.max(tf(2), P.duration - t0), K2 = (t, v, e = 'linear') => ({ id: uid('k'), t: clamp(snapT(t), 0, P.duration), v, e: cloneEase(EASES[e]) });
   L.textAnim = { on: true, shape: 'square', order: 'forward' };
   const set = (o) => { for (const k of TEXT_ANIM) L.props[k] = { v: deep(PD[k].def) }; for (const k in o) { const v = o[k]; if (v && v.k) L.props[k] = { v: deep(v.k[0].v), k: v.k }; else L.props[k] = { v }; } };
   const dur = Math.min(room, Math.max(0.4, n * 0.06)), dur2 = Math.min(room, 1.2);

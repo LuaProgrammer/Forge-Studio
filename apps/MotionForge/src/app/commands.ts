@@ -7,7 +7,7 @@ import { Docs } from '../core/documents';
 import { EASES } from '../core/easing';
 import { effLocked, groupLayers, isGroup, moveAmongSiblings, moveLayersTo, ungroupLayer } from '../core/groups';
 import { Hist, commit } from '../core/history';
-import { addLayer, centerAnchor, removeLayer, selectLayer, selectMany, selectableLayers, setTool } from '../core/layer-ops';
+import { addLayer, centerAnchor, removeLayer, selectLayer, selectMany, selectableLayers, setTool, soloLayer } from '../core/layer-ops';
 import { evalLayer, sortKeys } from '../core/model/interp';
 import { P, newLayer, setStatic } from '../core/model/project';
 import { SHAPE_KINDS } from '../core/model/schema';
@@ -43,6 +43,10 @@ import { pickBackground, setCompSize, toggleRec } from '../ui/comp-actions';
 import { Retime, retimeKeys, setLife } from '../anim/timing';
 import { applyPtPreset } from '../ui/properties/section-particles';
 import { allThemes, cycleTheme, setTheme } from '../ui/theme';
+import { LibraryPanel } from '../ui/library/panel';
+import { videoDialog } from '../io/video-panel';
+import { Graph } from '../ui/timeline/graph';
+import { addMarker, jumpMarker, markers, markersToClips } from '../ui/timeline/markers';
 import { Timeline } from '../ui/timeline/timeline';
 import { UI } from '../ui/ui';
 import { onionO, snapO } from '../view/aids-settings';
@@ -120,6 +124,23 @@ export const CMDS = {
   'layer.trimOut': { label: 'Trim layer end to playhead', key: 'Alt+]', run: () => life('trimOut') },
   'layer.fullLength': { label: 'Reset layer to full length', run: () => life('full') },
   'anim.smooth': { label: 'Smooth selected keyframes', key: 'F9', run: () => { if (!S.selKeys.size) return toast('Select keyframes first'); EaseUI.set(EASES.smooth.slice(), true); EaseUI.refresh(); } },
+  'lib.graphic': { label: 'Layers and their animation', run: () => LibraryPanel.save('graphic'), enabled: needSel },
+  'lib.anim': { label: 'Animation', run: () => LibraryPanel.save('anim'), enabled: needSel },
+  'lib.fx': { label: 'Effects', run: () => LibraryPanel.save('fx'), enabled: needSel },
+  'lib.style': { label: 'Style (fills and strokes)', run: () => LibraryPanel.save('style'), enabled: needSel },
+  'lib.color': { label: 'Color', run: () => LibraryPanel.save('color'), enabled: needSel },
+  'lib.text': { label: 'Text style', run: () => LibraryPanel.save('text'), enabled: () => selLayer()?.type === 'text' },
+  'lib.unlink': { label: 'Unlink from the library', run: () => { for (const l of selLayers()) delete l.lib; commit('Unlink copy'); UI.refreshAll(); LibraryPanel.fill(); }, enabled: () => selLayers().some(l => l.lib) },
+  'file.video': { label: 'Export video or GIF…', icon: 'video', run: () => videoDialog() },
+  'anim.graph': { label: 'Graph editor', icon: 'graph', run: () => Graph.toggle(), checked: () => Graph.on },
+  'marker.add': { label: 'Add marker at the playhead…', icon: 'marker', run: () => void addMarker() },
+  'marker.prev': { label: 'Previous marker', run: () => jumpMarker(-1), enabled: () => markers().length > 0 },
+  'marker.next': { label: 'Next marker', run: () => jumpMarker(1), enabled: () => markers().length > 0 },
+  'marker.clips': { label: 'Make sheet clips from the markers', run: () => markersToClips(), enabled: () => markers().length > 0 },
+  'marker.clear': { label: 'Delete all markers', run: () => { delete P.markers; commit('Delete markers'); Timeline.draw(); }, enabled: () => markers().length > 0 },
+  'layer.solo': { label: 'Show only this layer (again: show all)', run: () => { const L = selLayer(); if (!L) return; const on = soloLayer(L); commit(on ? 'Show only this layer' : 'Show layers again'); UI.refreshAll(); }, enabled: needSel },
+  'layer.mblur': { label: 'Motion blur', run: () => { const ls = selLayers(), on = !ls.every(l => l.mblur); for (const l of ls) if (on) l.mblur = true; else delete l.mblur; commit('Motion blur'); UI.refreshAll(); }, checked: () => { const ls = selLayers(); return !!ls.length && ls.every(l => l.mblur); }, enabled: needSel },
+  'comp.mblur': { label: 'Motion blur in this composition', checked: () => !P.noBlur, run: () => { if (P.noBlur) delete P.noBlur; else P.noBlur = true; commit('Motion blur'); UI.refreshAll(); } },
   'anim.linear': { label: 'Linear selected keyframes', run: () => { EaseUI.set(EASES.linear.slice(), true); EaseUI.refresh(); } },
   'anim.hold': { label: 'Hold selected keyframes', run: () => { EaseUI.set('hold', true); EaseUI.refresh(); } },
   'anim.reverse': { label: 'Time-reverse selected keyframes', run: () => { const l = selKeysList(); if (l.length < 2) return toast('Select 2+ keyframes'); const lo = Math.min(...l.map(o => o.k.t)), hi = Math.max(...l.map(o => o.k.t)); l.forEach(o => o.k.t = lo + hi - o.k.t); for (const L of P.layers) for (const n in L.props) if (L.props[n].k) sortKeys(L.props[n]); commit('Reverse keyframes'); UI.live(); } },

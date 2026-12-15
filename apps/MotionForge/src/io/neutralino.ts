@@ -15,6 +15,7 @@ export interface NL {
   };
   filesystem: {
     writeBinaryFile(path: string, data: ArrayBuffer): Promise<void>;
+    appendBinaryFile(path: string, data: ArrayBuffer): Promise<void>;
     readBinaryFile(path: string, o?: { pos?: number; size?: number }): Promise<ArrayBuffer>;
     readDirectory(path: string): Promise<{ entry: string; type: 'FILE' | 'DIRECTORY'; path?: string }[]>;
     getStats(path: string): Promise<{ size: number; isFile: boolean; isDirectory: boolean }>;

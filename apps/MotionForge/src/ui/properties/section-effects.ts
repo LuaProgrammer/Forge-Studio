@@ -5,6 +5,7 @@ import { setStatic } from '../../core/model/project';
 import { PD, layerPropNames } from '../../core/model/schema';
 import { deep, h } from '../../core/util';
 import { FX_DEFS, REP_PROPS } from '../../render/effects';
+import { DISPLACE_DEFAULT, NOISE_DEFAULT, NOISE_MODES, NOISE_TYPES } from '../../render/glfx';
 import { layerBounds } from '../../render/geometry';
 import { S } from '../../state/app-state';
 import { dd } from '../components/dropdown-field';
@@ -20,6 +21,19 @@ import { View } from '../../view/viewport';
 
 // A new glow takes the layer's own fill color (white when it has none).
 export const ensureProps = L => { for (const n of layerPropNames(L)) if (!L.props[n]) L.props[n] = { v: n === 'glowColor' ? fillColorOf(L, deep(PD[n].def)) : deep(PD[n].def) }; };
+const DISSOLVE_ONLY = new Set(['nzLevel', 'nzSoft', 'nzEdge']);
+/** A checkbox for a plain (not keyframed) setting of an effect. */
+function tickRow(Ls, obj: string, key: string, label: string, title: string, def: boolean) {
+  const cb = h('input', { type: 'checkbox', checked: Ls.every(l => (l[obj] || {})[key] ?? def) });
+  cb.onchange = () => { for (const l of Ls) { l[obj] = l[obj] || {}; l[obj][key] = cb.checked; } commit(label); View.request(); };
+  return Props.prow('', [h('label', { class: 'chkl', title }, cb, label)]);
+}
+function noiseRows(Ls, obj: 'noise' | 'displace') {
+  const def = obj === 'noise' ? NOISE_DEFAULT : DISPLACE_DEFAULT;
+  const num = (key: string, o: any) => { const put = v => { for (const l of Ls) { l[obj] = l[obj] || {}; l[obj][key] = v; } View.request(); }; return numInput({ value: (Ls[0][obj] || {})[key] ?? def[key], int: true, dec: 0, width: 46, live: put, onChange: v => { put(v); commit('Noise'); }, ...o }); };
+  return [Props.prow('Detail', [num('octaves', { min: 1, max: 6, title: 'Layers of finer noise' }), h('span', { class: 'unit' }, 'seed'), num('seed', { min: 1, max: 255, title: 'A different pattern for every number' })]),
+    tickRow(Ls, obj, 'loop', 'Seamless loop', 'The noise at the end of the composition runs into its start, for looping sprite sheets', true)];
+}
 export const tipBox = (title, body) => h('div', { class: 'tipline' }, h('b', null, title), ' ', body);
 
 /** Load-time wiring that touches other modules; called once from main.ts. */
@@ -45,7 +59,14 @@ export function setupEffectsSection() {
     for (const [k, d] of Object.entries(FX_DEFS)) {
       if (!Ls.every(l => l.fx && l.fx[k])) continue;
       kids.push(head(d.label, d.tip, k, () => { for (const l of Ls) delete l.fx[k]; }));
-      for (const n of d.props) kids.push(this.anyRow(Ls, n, PD[n].label.replace(/^(Glow|Inner glow|Shadow) /, '').replace(/^./, c => c.toUpperCase())));
+      if (k === 'noise') kids.push(this.prow('Use it to', [this.fieldDDDeep(Ls, 'noise', 'mode', Object.entries(NOISE_MODES), 'Noise mode', () => Props.build())]), this.prow('Look', [this.fieldDDDeep(Ls, 'noise', 'type', Object.entries(NOISE_TYPES), 'Noise look')]));
+      const mode = L.noise?.mode || NOISE_DEFAULT.mode;
+      for (const n of d.props) {
+        if (DISSOLVE_ONLY.has(n) && mode !== 'dissolve' || n === 'nzAmt' && mode === 'dissolve') continue;
+        const r = this.anyRow(Ls, n, PD[n].label.replace(/^(Glow|Inner glow|Shadow|Displace|Noise|Echo|Split|Adjust|Map|Tint) /, '').replace(/^./, c => c.toUpperCase())); if (PD[n].tip) r.title = PD[n].tip; kids.push(r);
+      }
+      if (k === 'displace' || k === 'noise') kids.push(...noiseRows(Ls, k));
+      if (k === 'echo') kids.push(tickRow(Ls, 'echo', 'loop', 'Seamless loop', 'The trail carries over from the end of the composition to its start', false), tickRow(Ls, 'echo', 'add', 'Add up the light', 'Copies brighten each other where they overlap', false));
       if (k === 'halftone') kids.push(...halftoneRows(Ls));
     }
     if (Ls.every(l => l.rep && l.rep.on)) {
@@ -57,11 +78,11 @@ export function setupEffectsSection() {
       kids.push(this.prow('Stacking', [this.fieldDDDeep(Ls, 'rep', 'order', [['below', 'Original on top'], ['above', 'Last copy on top']], 'Repeater order')]));
       kids.push(tipBox('Tip:', mode === 'radial' ? 'The ring is centered below the original by “Ring radius”. Animate Rotation on the layer, or set Last opacity to 0 for a fading spinner tail.' : 'Spacing is in the layer’s own direction — rotate the layer to angle the row. Animate Copies for a “filling up” effect.'));
     }
-    if (!kids.length) kids.push(h('div', { class: 'unit', style: 'padding:2px 0 4px 40px;line-height:1.45' }, 'Glow, inner glow, drop shadow, blur, color halftone and the repeater. Their sizes and colors can be keyframed.'));
+    if (!kids.length) kids.push(h('div', { class: 'unit', style: 'padding:2px 0 4px 40px;line-height:1.45' }, 'Glow, shadow, blur, displace, noise, echo trails, color effects and the repeater. Their settings can be keyframed. The Library panel has ready-made ones.'));
     return this.section('Effects', 'effects', kids, h('span', { class: 'act', style: 'display:flex;gap:4px' }, pre, add));
   };
-  Props.fieldDDDeep = function (Ls, obj, key, opts, label) {
+  Props.fieldDDDeep = function (Ls, obj, key, opts, label, after?: any) {
     const vals = new Set(Ls.map(l => String((l[obj] || {})[key] ?? opts[0][0]))), mixed = vals.size > 1;
-    return dd(mixed ? [[MIXED, '— mixed —'], ...opts] : opts, mixed ? MIXED : [...vals][0], v => { if (v === MIXED) return; for (const l of Ls) { l[obj] = l[obj] || {}; l[obj][key] = v; } commit(label); View.request(); });
+    return dd(mixed ? [[MIXED, '— mixed —'], ...opts] : opts, mixed ? MIXED : [...vals][0], v => { if (v === MIXED) return; for (const l of Ls) { l[obj] = l[obj] || {}; l[obj][key] = v; } commit(label); View.request(); after?.(); });
   };
 }

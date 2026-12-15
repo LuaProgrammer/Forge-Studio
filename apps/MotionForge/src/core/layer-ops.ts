@@ -1,5 +1,6 @@
 import { ControlBar } from '../ui/control-bar';
-import { descendantsOf, effLocked, effVisible, isGroup, normalizeOrder, withSubtree } from './groups';
+import { freshLayers } from './refs';
+import { ancestorsOf, descendantsOf, effLocked, effVisible, isGroup, normalizeOrder, withSubtree } from './groups';
 import { evalLayer, getProp } from './model/interp';
 import { P } from './model/project';
 import { clamp, deep, uid } from './util';
@@ -48,7 +49,27 @@ export function selectMany(ids, add) {
 export function anchorWorld(L) { const ev = evalLayer(L, S.t), q = layerWorld(L, S.t, ev).transformPoint(new DOMPoint(ev.anchor[0], ev.anchor[1])); return [q.x, q.y]; }
 export function addLayer(L, index?: any) { const L0 = selLayer(); let i = index ?? (L0 ? (isGroup(L0) ? P.layers.indexOf(L0) + 1 : P.layers.indexOf(L0)) : 0); P.layers.splice(Math.max(0, i), 0, L); if (index == null && L0 && !L.parent) { const pid = isGroup(L0) ? L0.id : L0.parent; if (pid) setParent(L, pid); } normalizeOrder(); S.sel = L.id; S.selVerts.clear(); UI.refreshAll(); }
 export function removeLayer(id) { const L0 = layerById(id); if (L0 && isGroup(L0)) for (const d of descendantsOf(L0)) removeLayer(d.id); P.layers = P.layers.filter(l => l.id !== id); for (const l of P.layers) { if (l.matte === id) l.matte = null; if (l.parent === id) l.parent = null; if (l.follow && l.follow.path === id) delete l.follow; } if (S.sel === id) S.sel = null; if (S.nodeEdit === id) { S.nodeEdit = null; if (S.tool === 'node') S.tool = 'select'; } S.selKeys.clear(); }
-export function duplicateLayer(L) { const src = withSubtree([L]), map: any = {}; const made = deep(src).map(n => { const id = uid('L'); map[n.id] = id; n.id = id; for (const k in n.props) if (n.props[k].k) n.props[k].k.forEach(kf => kf.id = uid('k')); return n; }); for (const n of made) { if (map[n.parent]) n.parent = map[n.parent]; if (map[n.matte]) n.matte = map[n.matte]; } made[0].name = L.name + ' copy'; P.layers.splice(P.layers.indexOf(L), 0, ...made); normalizeOrder(); S.sel = made[0].id; return made[0]; }
+export function duplicateLayer(L) { const made = freshLayers(withSubtree([L]), (id) => !!layerById(id)); made[0].name = L.name + ' copy'; P.layers.splice(P.layers.indexOf(L), 0, ...made); normalizeOrder(); S.sel = made[0].id; return made[0]; }
+/**
+ * Alt+click on an eye: show only this layer; again brings back what was shown before (as in SurfacePaint). The groups it
+ * sits in are shown with it, and what is inside it stays as it is.
+ */
+let soloed: { id: string; was: Map<string, boolean> } | null = null;
+export function soloLayer(L) {
+  const keep = new Set([L.id, ...ancestorsOf(L).map((a) => a.id)]), inside = new Set(descendantsOf(L).map((d) => d.id));
+  const others = P.layers.filter((l) => !inside.has(l.id)), only = others.every((l) => l.visible === keep.has(l.id));
+  if (only) {
+    const was = soloed?.id === L.id ? soloed.was : null; soloed = null;
+    // Without a record (an old project) everything comes back except the mask sources, which are meant to be hidden.
+    for (const l of others) l.visible = was?.get(l.id) ?? !P.layers.some((x) => x.matte === l.id);
+    return false;
+  }
+  // Going from one solo layer to another keeps the first record.
+  const was = soloed && layerById(soloed.id) && P.layers.filter((l) => l.visible && !l.parent).length === 1 ? soloed.was : new Map<string, boolean>(P.layers.map((l) => [l.id, l.visible]));
+  soloed = { id: L.id, was };
+  for (const l of others) l.visible = keep.has(l.id);
+  return true;
+}
 export function moveLayer(L, d) { const i = P.layers.indexOf(L), j = clamp(i + d, 0, P.layers.length - 1); if (i === j) return false; P.layers.splice(i, 1); P.layers.splice(j, 0, L); return true; }
 export function centerAnchor(L) {
   const ev = evalLayer(L, S.t), b = layerBounds(L, ev), na = [b.x + b.w / 2, b.y + b.h / 2];

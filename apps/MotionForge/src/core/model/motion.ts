@@ -1,4 +1,4 @@
-import { evalPropBase } from './interp';
+import { linkedBase } from './links';
 import { PD, ensurePaintDef } from './schema';
 import { lerp } from '../util';
 
@@ -16,14 +16,14 @@ export function noise1(seed, x) { const i = Math.floor(x), f = x - i, u = f * f 
 export function wiggleAt(seed, freq, t) { return (noise1(seed, t * freq) * 0.75 + noise1(seed + 17.3, t * freq * 2.03) * 0.25) / 0.85; }
 export function evalProp(L, name, t) {
   const mods = L.mods && L.mods[name];
-  if (!mods || !mods.length) return evalPropBase(L, name, t);
+  if (!mods || !mods.length) return linkedBase(L, name, t);
   const def = PD[name] || ensurePaintDef(name); let tt = t;
   for (const m of mods) {
     if (m.off) continue;
     if (m.type === 'steps') { const f = Math.max(0.5, m.fps || 8); tt = Math.floor(tt * f + 1e-6) / f; }
     if (m.type === 'loop') { const k = L.props[name] && L.props[name].k; if (k && k.length > 1) { const t0 = k[0].t, t1 = k[k.length - 1].t, d = t1 - t0; if (tt > t1 && d > 1e-6) { const n = Math.floor((tt - t0) / d), r = (tt - t0) - n * d; tt = m.mode === 'pingpong' && n % 2 ? t1 - r : t0 + r; } } }
   }
-  let v = evalPropBase(L, name, tt);
+  let v = linkedBase(L, name, tt);
   if (def.type !== 'num' && def.type !== 'vec2') return v;
   // Wiggle, pulse and spin run on the layer's own clock, so moving its bar moves them too.
   const lt = t - (L.shift || 0);

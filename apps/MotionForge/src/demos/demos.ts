@@ -1,6 +1,6 @@
 import { hex2rgba } from '../core/color';
 import { Docs } from '../core/documents';
-import { EASES } from '../core/easing';
+import { EASES, cloneEase } from '../core/easing';
 import { V } from '../core/geometry/path';
 import { newLayer, newProject } from '../core/model/project';
 import { PD, TEXT_ANIM } from '../core/model/schema';
@@ -12,7 +12,7 @@ export const C = (hx, a = 1) => hex2rgba(hx, a);
 export const solid = (hx, a = 1) => ({ type: 'solid', color: C(hx, a), stops: [[0, C('#ffffff')], [1, C('#000000')]], angle: 90 });
 export const grad = (type, angle, stops) => ({ type, color: stops[0][1], stops, angle });
 export const NONE = { type: 'none', color: C('#000000'), stops: [[0, C('#ffffff')], [1, C('#000000')]], angle: 90 };
-export function K(t, v, e = 'smooth') { return { id: uid('k'), t, v, e: e === 'hold' ? 'hold' : EASES[e].slice() }; }
+export function K(t, v, e = 'smooth') { return { id: uid('k'), t, v, e: cloneEase(EASES[e]) }; }
 export function shapeLayer(kind, name, props, o: any = {}) {
   const L = newLayer('shape', Object.assign({ kind, name }, o));
   for (const n in props) { const v = props[n]; if (v && v.anim) L.props[n] = { v: deep(v.anim[0].v), k: v.anim }; else L.props[n] = { v }; }

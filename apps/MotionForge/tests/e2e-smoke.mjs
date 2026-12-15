@@ -665,6 +665,101 @@ await page.keyboard.press('Escape');
 await shot('36-embedded-font');
 noNewErrors('typography without errors', mark);
 
+// ───── the graph editor, markers, solo, the library, links and video (0.10) ─────
+mark = errors.length;
+const az_tab = async (n) => { const el = await page.evaluateHandle((n) => [...document.querySelectorAll('.dock *')].find((e) => !e.childElementCount && e.textContent.trim() === n), n); await el.click(); await wait(200); };
+await closeAll();
+await W(() => { const M = window.MF; M.setMode('animate'); M.loadDemo('star'); }); await wait(300);
+const az_vis = () => W(() => window.MF.P.layers.map((l) => +l.visible).join(''));
+const az_before = await az_vis();
+await page.keyboard.down('Alt'); await (await page.$('.trow.layer .eye')).click(); const az_solo = await az_vis(); await (await page.$('.trow.layer .eye')).click(); await page.keyboard.up('Alt');
+check('Alt+click on an eye shows only that layer, and again brings the others back', az_solo === '1000' && (await az_vis()) === az_before, `${az_before} ${az_solo} ${await az_vis()}`);
+
+// Markers: add with the key, drag, sheet clips.
+await W(() => { const M = window.MF; M.S.t = 0.5; M.UI.time(); document.activeElement?.blur(); });
+await page.keyboard.press('m'); await wait(200); await page.keyboard.type('Impact'); await page.keyboard.press('Enter'); await wait(150);
+check('M adds a named marker', await W(() => window.MF.P.markers?.length === 1 && window.MF.P.markers[0].name === 'Impact' && window.MF.P.markers[0].t === 0.5));
+const az_tl = await W(() => { const r = document.querySelector('#tlcanvas').getBoundingClientRect(), T = window.MF.Timeline; return { x: r.left, y: r.top, scale: r.width / T.W, X: T.tx(0.5), ppf: T.ppf() }; });
+check('the timeline canvas is not stretched', Math.abs(az_tl.scale - 1) < 1e-6, String(az_tl.scale));
+await page.mouse.move(az_tl.x + az_tl.X + 8, az_tl.y + 17); await page.mouse.down(); await page.mouse.move(az_tl.x + az_tl.X + 8 + az_tl.ppf * 10, az_tl.y + 17, { steps: 4 }); await page.mouse.up(); await wait(100);
+check('a marker can be dragged', await W(() => Math.round(window.MF.P.markers[0].t * 30) === 25), String(await W(() => window.MF.P.markers[0].t)));
+await W(() => window.MF.runCmd('marker.clips'));
+check('markers make sheet clips', await W(() => { const c = window.MF.P.sheet.clips; return c.length === 1 && c[0].name === 'Impact' && c[0].start === 25; }));
+
+// The graph editor: drag a keyframe up, then a handle.
+await W(() => { const M = window.MF, L = M.P.layers[0]; L.props.rotation = { v: 0, k: [{ id: 'g1', t: 0.5, v: 0, e: [0.33, 0, 0.67, 1] }, { id: 'g2', t: 2, v: 90, e: [0.33, 0, 0.67, 1] }] }; M.selectLayer(L.id); M.S.selKeys = new Set([`${L.id}|rotation|g2`]); M.Prefs.graphSpeed = false; M.runCmd('anim.graph'); M.UI.refreshAll(); }); await wait(250);
+const az_g = () => W(() => { const G = window.MF.Graph, T = window.MF.Timeline, l = G.lines()[0], r = T.c.getBoundingClientRect(); return { x: r.left + T.tx(2), y: r.top + G.Y(G.val(l, l.keys[1].v)), hx: r.left + T.tx(0.5 + 0.67 * 1.5), n: G.lines().length }; });
+let az_p = await az_g();
+await page.mouse.move(az_p.x, az_p.y); await page.mouse.down(); await page.mouse.move(az_p.x, az_p.y + 30, { steps: 5 }); await page.mouse.up(); await wait(150);
+const az_v = await W(() => { const k = window.MF.P.layers[0].props.rotation.k[1]; return [k.t, k.v]; });
+check('the graph editor drags a keyframe’s value', az_p.n === 1 && az_v[0] === 2 && az_v[1] < 80 && az_v[1] > 20, JSON.stringify(az_v));
+az_p = await az_g(); await page.mouse.move(az_p.hx, az_p.y); await page.mouse.down(); await page.mouse.move(az_p.hx - 60, az_p.y, { steps: 5 }); await page.mouse.up(); await wait(150);
+check('and its handle', await W(() => { const e = window.MF.P.layers[0].props.rotation.k[0].e; return e[2] < 0.6 && Math.abs(e[3] - 1) < 0.1; }), JSON.stringify(await W(() => window.MF.P.layers[0].props.rotation.k[0].e)));
+await shot('40-graph');
+await W(() => window.MF.Graph.setSpeed(true)); await wait(150); await shot('41-speed-graph');
+await W(() => { window.MF.Graph.setSpeed(false); window.MF.runCmd('anim.graph'); });
+
+// An easing graph: double-click adds a point, dragging it bends the motion, double-click removes it.
+await W(() => { const M = window.MF, L = M.P.layers[0]; M.S.selKeys = new Set([`${L.id}|rotation|g1`]); L.props.rotation.k[0].e = [0.33, 0, 0.67, 1]; M.UI.refreshAll(); });
+await az_tab('Easing');
+const az_c = await W(() => { const r = document.querySelector('#pane-ease .curvebox').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
+const az_e = () => W(() => JSON.parse(JSON.stringify(window.MF.P.layers[0].props.rotation.k[0].e)));
+await page.mouse.click(az_c.x + az_c.w * 0.5, az_c.y + az_c.h * 0.5, { count: 2 }); await wait(150);
+const az_e1 = await az_e();
+await page.mouse.move(az_c.x + az_c.w * 0.5, az_c.y + az_c.h * 0.5); await page.mouse.down(); await page.mouse.move(az_c.x + az_c.w * 0.5, az_c.y + az_c.h * 0.25, { steps: 5 }); await page.mouse.up(); await wait(150);
+const az_e2 = await az_e();
+check('double-click adds a point to the easing curve and it can be dragged', az_e1.p?.length === 3 && Math.abs(az_e1.p[1][1] - 0.5) < 0.05 && az_e2.p[1][1] > 0.7, JSON.stringify([az_e1, az_e2.p?.[1]]));
+await page.mouse.click(az_c.x + az_c.w * 0.5, az_c.y + az_c.h * 0.25, { count: 2 }); await wait(150);
+check('and double-click on the point takes it away', Array.isArray(await az_e()), JSON.stringify(await az_e()));
+await W(() => [...document.querySelectorAll('#pane-ease .pset')].find((b) => b.textContent === 'Bounce').click());
+check('bounce is one of the presets', await W(() => window.MF.P.layers[0].props.rotation.k[0].e.g[0] === 'bounce'));
+
+// The library.
+await az_tab('Library');
+await W(() => { window.MF.Prefs.library = 'starter'; window.MF.LibraryPanel.drawPick(); window.MF.LibraryPanel.fill(); }); await wait(1500);
+await shot('42-library');
+check('the Starter library is there, with pictures', await W(() => { const t = window.MF.LibraryPanel.tiles, c = t.get('st-graphic-portal')?.c; return t.size > 70 && !!c && c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((v) => v); }));
+const az_item = await page.$('.lib-item[data-id="st-graphic-impact"]'); await az_item.hover(); await wait(150);
+check('an item plays while the pointer is on it', await W(() => window.MF.LibraryPanel.playing.has('st-graphic-impact')));
+const az_play = await page.$('.lib-item[data-id="st-graphic-portal"] .lib-play'); await az_play.click(); await page.mouse.move(600, 300); await wait(150);
+check('the play button keeps it playing', await W(() => window.MF.LibraryPanel.playing.has('st-graphic-portal') && !window.MF.LibraryPanel.playing.has('st-graphic-impact')));
+await az_play.click(); await page.mouse.move(600, 300);
+const az_n = await W(() => window.MF.P.layers.length); await az_item.click(); await wait(300);
+check('a click places it at the playhead as a group', await W((n) => { const M = window.MF, G = M.P.layers[0]; return M.P.layers.length === n + 4 && G.type === 'null' && G.name === 'Impact' && G.in === M.S.t; }, az_n));
+await W(() => window.MF.runCmd('edit.undo'));
+check('one undo takes it away', (await W(() => window.MF.P.layers.length)) === az_n);
+await W(() => { const M = window.MF; M.S.t = 0; M.loadDemo('spinner'); M.selectLayer(M.P.layers[0].id); M.runCmd('lib.graphic'); }); await wait(200);
+const az_links = await W(async () => {
+  const M = window.MF, LP = M.LibraryPanel, it = [...LP.tiles.values()][0].it;
+  await LP.use(it, { linked: true }); await LP.use(it, { linked: true });
+  const G = M.P.layers.find((l) => l.lib); M.P.layers.find((l) => l.parent === G.id).props.opacity.v = 41; M.selectLayer(G.id);
+  await LP.update('my', LP.tiles.get(it.id).it);
+  return M.P.layers.filter((l) => l.lib).map((g) => M.P.layers.find((l) => l.parent === g.id).props.opacity.v);
+});
+check('updating a library item updates its linked copies', az_links.join() === '41,41', az_links.join());
+await page.reload({ waitUntil: 'networkidle0' }); await page.waitForFunction(() => window.MF?.CMDS); await wait(500);
+check('the library is still there after a restart', await W(async () => { window.MF.Prefs.library = 'my'; window.MF.LibraryPanel.fill(); return window.MF.LibraryPanel.tiles.size === 1; }));
+
+// Links, motion blur, graphics effects.
+check('a linked property follows, and a circle of links is safe', await W(() => { const M = window.MF; M.loadDemo('star'); const [a, c] = M.P.layers; a.props.rotation = { v: 30 }; c.links = { rotation: { layer: a.id, prop: 'rotation', mul: -2, add: 5 } }; a.links = { opacity: { layer: c.id, prop: 'opacity' } }; c.links.opacity = { layer: a.id, prop: 'opacity' }; return M.evalProp(c, 'rotation', 0) === -55 && M.evalProp(c, 'opacity', 0) === 100; }));
+const az_px = () => W(() => { const d = window.MF.renderFrameCanvas(0.5).getContext('2d').getImageData(0, 0, 256, 256).data; let soft = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 8 && d[i] < 247) soft++; return soft; });
+await W(() => { const M = window.MF; M.loadDemo('star'); for (const L of M.P.layers) L.mods = { rotation: [{ type: 'spin', rate: 900 }] }; });
+const az_sharp = await az_px(); await W(() => { for (const L of window.MF.P.layers) L.mblur = true; }); const az_soft = await az_px();
+check('motion blur smears what turns', az_soft > az_sharp * 3, `${az_sharp} → ${az_soft}`);
+
+// Video and GIF files.
+for (const fmt of ['mp4', 'webm', 'gif']) {
+  await W((f) => { delete window.__lastVideo; Object.assign(window.MF.Prefs.video, { format: f, scale: 1, repeat: 1 }); window.MF.runCmd('file.video'); }, fmt); await wait(150);
+  if (fmt === 'mp4') await shot('43-video');
+  await W(() => [...document.querySelectorAll('#modal .btn')].find((b) => /^Export/.test(b.textContent)).click());
+  await page.waitForFunction(() => window.__lastVideo || /didn/.test(document.querySelector('#modal').textContent), { timeout: 60000 }).catch(() => {}); await wait(500);
+  const f = readdirSync(downloads).find((n) => n.endsWith(`.${fmt}`)), head = f ? readFileSync(`${downloads}/${f}`) : Buffer.alloc(0);
+  const magic = { mp4: head.toString('latin1', 4, 8) === 'ftyp', webm: head.readUInt32BE?.(0) === 0x1a45dfa3, gif: head.toString('latin1', 0, 6) === 'GIF89a' && head[head.length - 1] === 0x3b };
+  check(`exports a ${fmt}`, head.length > 2000 && magic[fmt], `${head.length} bytes ${JSON.stringify(await W(() => window.__lastVideo ?? document.querySelector('#modal').textContent))}`);
+  await closeAll();
+}
+noNewErrors('0.10 features without errors', mark);
+
 await browser.close();
 console.log(failed ? `${failed} check(s) failed` : 'all checks passed');
 process.exit(failed ? 1 : 0);

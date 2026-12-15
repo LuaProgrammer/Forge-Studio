@@ -23,6 +23,7 @@ import { layerBounds, layerShape, layerWorld, parentWorld } from '../render/geom
 import { hitLayer } from '../render/hit';
 import { Sheet } from '../sheet/sheet';
 import { S, frames, isSel, layerById, selLayer, selLayers, tf, topSelLayers } from '../state/app-state';
+import { SAVE_MENU } from '../ui/library/panel';
 import { MASK_MENU } from '../core/mask';
 import { FOLLOW_MENU, followTarget } from '../anim/follow-path';
 import { Prefs } from '../state/prefs';
@@ -594,7 +595,7 @@ export const View = {
     // Right-clicking one of several selected layers keeps them all selected (for Mask and the like).
     if (hit && !isSel(hit.id)) selectLayer(hit.id);
     const L = selLayer();
-    Menu.context(L ? ['node.edit', 'layer.toPath', 'text.outline', '-', 'layer.dup', 'layer.del', '-', 'layer.up', 'layer.down', '-', MASK_MENU, FOLLOW_MENU, '-', 'layer.center', 'layer.centerComp', '-', 'view.fit'] : ['new.star', 'new.rect', 'new.ellipse', 'new.text', 'new.image', 'new.null', '-', 'file.import', '-', 'view.fit'], e);
+    Menu.context(L ? ['node.edit', 'layer.toPath', 'text.outline', '-', 'layer.dup', 'layer.del', '-', 'layer.up', 'layer.down', '-', MASK_MENU, FOLLOW_MENU, 'layer.mblur', '-', SAVE_MENU, ...(L.lib ? ['lib.unlink'] : []), '-', 'layer.center', 'layer.centerComp', '-', 'view.fit'] : ['new.star', 'new.rect', 'new.ellipse', 'new.text', 'new.image', 'new.null', '-', 'file.import', '-', 'view.fit'], e);
   },
   /* ---------- tools ---------- */
   /* the shape being dragged (VectorForge: Ctrl = square / circle, Shift = from the center, Alt = no snapping;

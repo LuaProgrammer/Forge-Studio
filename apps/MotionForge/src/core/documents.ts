@@ -31,6 +31,8 @@ export const Docs = {
   home: false,
   /** Called when Home shows or goes (set by the app). */
   onHome: (_shown: boolean) => {},
+  /** Called after a composition comes to the front (linked library copies catch up). */
+  onLoad: () => {},
   cur() { return this.list[this.active]; },
   stash() { const d = this.cur(); if (!d) return; d.P = P; d.hist = { stack: Hist.stack, idx: Hist.idx }; d.view = {}; for (const k of VIEW_KEYS) d.view[k] = S[k]; },
   load(d) {
@@ -38,6 +40,7 @@ export const Docs = {
     if (d.view) for (const k of VIEW_KEYS) S[k] = d.view[k]; else { S.t = 0; S.sel = null; S.fitPending = true; S.tlZoom = null; S.tlScroll = 0; }
     if (S.tool === 'node' || S.tool === 'builder') S.tool = 'select'; if (typeof Builder !== 'undefined' && Builder.st) Builder.end();
     S.selSet = new Set(S.sel ? [S.sel] : []); S.selKeys.clear(); S.selVerts.clear(); S.pen = null; S.nodeEdit = null; S.textEdit = null;
+    setTimeout(() => this.onLoad());
   },
   make(p, o: any = {}) { groupify(p); return { uid: o.uid || uid('D') + Math.random().toString(36).slice(2, 7), P: p, hist: null, view: null, fileName: o.fileName || null, filePath: o.filePath || null, savedSig: null as string | null }; },
   isPristine(d) { return !!d && !d.fileName && (d === this.cur() ? P : d.P).layers.length === 0 && (d === this.cur() ? Hist.stack.length <= 1 : !d.hist || d.hist.stack.length <= 1); },

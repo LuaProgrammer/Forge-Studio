@@ -14,7 +14,7 @@
 #tlhead{height:24px;border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 10px;color:var(--dim);font-size:11px;gap:6px;flex:none}
 #tlrows{flex:1;overflow:hidden;position:relative}
 #tlright{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0;position:relative}
-#tlcanvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#tlcanvas{position:absolute;left:0;top:0;width:calc(100% - 14px);height:calc(100% - 14px);display:block;touch-action:none}
 #tlscroll{position:absolute;inset:0;overflow:auto}
 .trow{height:24px;display:flex;align-items:center;gap:4px;padding:0 8px 0 4px;border-bottom:1px solid var(--border);cursor:default;white-space:nowrap}
 .trow.layer{background:var(--panel)}

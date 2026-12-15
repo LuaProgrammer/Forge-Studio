@@ -78,6 +78,10 @@ export const GLYPH = {
   magnet: 'magnet',
   gridI: 'grid',
   onion: 'mfOnion',
+  graph: 'mfGraph',
+  marker: 'mfMarker',
+  mblur: 'mfBlur',
+  video: 'mfVideo',
   ruler: 'mfRuler',
 } satisfies Record<string, IconName>;
 

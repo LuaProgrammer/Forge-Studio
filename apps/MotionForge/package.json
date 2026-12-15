@@ -1,7 +1,7 @@
 {
   "name": "motionforge",
   "private": true,
-  "version": "0.9.10",
+  "version": "0.10.0",
   "description": "Offline-first PWA keyframe animation editor for UI effects and Roblox sprite sheets.",
   "type": "module",
   "scripts": {
@@ -20,6 +20,7 @@
     "all": "npm run wasm && npm run native && npm run build && npm run exe"
   },
   "dependencies": {
+    "mediabunny": "^1.66.7",
     "opentype.js": "1.3.4",
     "polygon-clipping": "^0.15.7",
     "three": "^0.187.0"

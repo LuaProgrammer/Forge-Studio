@@ -7,10 +7,10 @@ import { MASK_MENU } from '../../core/mask';
 import { FOLLOW_MENU } from '../../anim/follow-path';
 import { KeyMap } from '../../app/keymap';
 import { rgba2hex } from '../../core/color';
-import { EASES, EASE_NAMES, easeName } from '../../core/easing';
+import { EASES, EASE_NAMES, cloneEase, easeName } from '../../core/easing';
 import { ancestorsOf, descendantsOf, effVisible, isGroup, kidsOf, moveLayersTo } from '../../core/groups';
 import { commit } from '../../core/history';
-import { selectLayer, selectMany, toggleSelect } from '../../core/layer-ops';
+import { selectLayer, selectMany, soloLayer, toggleSelect } from '../../core/layer-ops';
 import { isAnimated, keyAt, sortKeys } from '../../core/model/interp';
 import { evalProp } from '../../core/model/motion';
 import { P } from '../../core/model/project';
@@ -28,6 +28,10 @@ import { LAYER_ICON, icon } from '../icons';
 import { KdPaint, fmtProp, keyState, setKeyState } from '../properties/state';
 import { accentA, cssVar } from '../theme';
 import { dragTip } from './drag-tip';
+import { SAVE_MENU } from '../library/panel';
+import { Graph } from './graph';
+import { drawMarkers, markerAt, markerMenu, renameMarker } from './markers';
+import { Props } from '../properties/panel';
 import { drawKey, keyLook, type KeyShape } from './key-look';
 import { timelineSettingsMenu } from './settings-menu';
 import { toggleRec } from '../comp-actions';
@@ -45,7 +49,7 @@ const LAYER_KEY = 5, PROP_KEY = 6, KEY_REACH = 10;
 /** The scroll bars' thickness (--sb). */
 const SB = 14;
 export const Timeline = {
-  c: null, x: null, rows: [], drag: null, hover: '', scrollY: 0, rowEls: null, updaters: [],
+  RULER, c: null, x: null, rows: [], drag: null, hover: '', onMarker: false, scrollY: 0, rowEls: null, updaters: [],
   init() {
     this.c = $('#tlcanvas'); this.x = cx(this.c);
     new ResizeObserver(() => this.resize()).observe($('#tlright'));
@@ -57,6 +61,7 @@ export const Timeline = {
     this.c.addEventListener('contextmenu', e => this.ctx(e));
     const wheel = e => {
       e.preventDefault();
+      if (e.altKey && Graph.on) { Graph.wheel(e, this.pos(e)[1]); return; }
       if (e.ctrlKey || e.metaKey) { const r = this.c.getBoundingClientRect(), mx = e.clientX - r.left, f0 = this.xToF(mx); this.setPPF(this.ppf() * Math.exp(-e.deltaY * 0.004)); S.tlScroll = Math.max(0, PAD + f0 * this.ppf() - mx); }
       else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) S.tlScroll = clamp(S.tlScroll + (e.deltaX || e.deltaY), 0, this.maxScroll());
       else { this.scrollY = clamp(this.scrollY + e.deltaY, 0, this.maxScrollY()); this.applyScrollY(); }
@@ -109,16 +114,19 @@ export const Timeline = {
   },
   layerRow(L, depth = 0) {
     const g = isGroup(L), tw = h('div', { class: 'tw' + (g && !kidsOf(L.id).length && !animatedProps(L).length ? ' dim' : ''), html: icon('chev', 11), title: g ? 'Open / close the group' : 'Show animated properties' });
-    const eye = h('div', { class: 'eye' + (L.visible ? '' : ' off'), html: icon('eye', 14), title: L.visible ? 'Hide' : 'Show' });
+    const eye = h('div', { class: 'eye' + (L.visible ? '' : ' off'), html: icon('eye', 14), title: (L.visible ? 'Hide' : 'Show') + ' · Alt+click: show only this layer, and again to bring the others back' });
     const lock = h('div', { class: 'lockb' + (L.locked ? ' on' : ''), html: icon(L.locked ? 'lock' : 'unlock', 13), title: L.locked ? 'Unlock (it can be selected and edited on the canvas again)' : 'Lock (it cannot be selected or edited on the canvas)' });
     const nm = h('div', { class: 'nm' }, L.name);
     const users = P.layers.filter(l => l.matte === L.id).length;
     const par = L.parent ? layerById(L.parent) : null;
-    void par; const tags = [g ? h('span', { class: 'tag g', title: 'Layers inside this group' }, String(descendantsOf(L).filter(l => !isGroup(l)).length)) : null, L.matte ? h('span', { class: 'tag m', title: 'Mask: ' + ((layerById(L.matte) || {}).name || '?') }, 'mask') : null, users && !L.visible ? h('span', { class: 'tag', title: 'Used as a mask by another layer' }, 'mask src') : null];
+    void par; const tags = [g ? h('span', { class: 'tag g', title: 'Layers inside this group' }, String(descendantsOf(L).filter(l => !isGroup(l)).length)) : null, L.mblur && !P.noBlur ? h('span', { class: 'tag', title: 'Motion blur is on' }, 'blur') : null, L.lib ? h('span', { class: 'tag g', title: 'Linked to a library item: it follows the item’s changes' }, 'linked') : null, L.matte ? h('span', { class: 'tag m', title: 'Mask: ' + ((layerById(L.matte) || {}).name || '?') }, 'mask') : null, users && !L.visible ? h('span', { class: 'tag', title: 'Used as a mask by another layer' }, 'mask src') : null];
     const add = h('div', { class: 'kd', title: 'Add a keyframe to…', html: icon('plus', 12) });
     const row = h('div', { class: 'trow layer' + (isSel(L.id) ? ' on' : '') + ((g ? !L.collapsed : L.open) ? ' open' : '') + (g ? ' grp' : '') + (L.parent && !effVisible(layerById(L.parent)) ? ' hidden-by-group' : '') }, h('span', { class: 'indent', style: `width:${depth * 14}px` }), tw, eye, lock, h('span', { class: 'lt', html: icon(LAYER_ICON(L), 13) }), L.tag ? h('span', { class: 'ltag', title: 'Color tag', style: `background:${L.tag}` }) : null, nm, ...tags, add);
     tw.onclick = e => { e.stopPropagation(); if (g) L.collapsed = !L.collapsed; else L.open = !L.open; this.build(); };
-    eye.onclick = e => { e.stopPropagation(); L.visible = !L.visible; commit(L.visible ? 'Show layer' : 'Hide layer'); this.build(); View.request(); };
+    eye.onclick = e => {
+      e.stopPropagation();
+      if (e.altKey) { const on = soloLayer(L); commit(on ? 'Show only this layer' : 'Show layers again'); this.build(); Props.build(); View.request(); return; }
+      L.visible = !L.visible; commit(L.visible ? 'Show layer' : 'Hide layer'); this.build(); View.request(); };
     lock.onclick = e => { e.stopPropagation(); L.locked = !L.locked; if (L.locked && isSel(L.id)) selectLayer(null); commit(L.locked ? 'Lock layer' : 'Unlock layer'); UI.refreshAll(); };
     add.onclick = e => {
       // Measure first: selecting the layer rebuilds the timeline, which detaches this button.
@@ -127,7 +135,7 @@ export const Timeline = {
       Menu.build([{ header: 'Add keyframe at playhead' }, ...items], at.left, at.bottom + 2);
     };
     nm.ondblclick = e => { e.stopPropagation(); const i = h('input', { class: 'inp', value: L.name, spellcheck: 'true' }); nm.innerHTML = ''; nm.append(i); i.focus(); i.select(); const done = () => { L.name = i.value.trim() || L.name; commit('Rename layer'); UI.refreshAll(); }; i.onblur = done; i.onkeydown = ev => { if (ev.key === 'Enter') i.blur(); if (ev.key === 'Escape') { i.value = L.name; i.blur(); } ev.stopPropagation(); }; };
-    row.addEventListener('contextmenu', e => { if (!isSel(L.id)) selectLayer(L.id); Menu.context(['layer.dup', 'layer.del', '-', 'layer.up', 'layer.down', '-', 'layer.group', ...(g ? ['layer.ungroup'] : []), ...(L.parent ? ['layer.unparent'] : []), '-', MASK_MENU, FOLLOW_MENU, '-', 'layer.center', 'layer.centerComp', { label: L.visible ? 'Hide' : 'Show', run: () => { L.visible = !L.visible; commit('Visibility'); UI.refreshAll(); } }, { label: L.locked ? 'Unlock' : 'Lock', run: () => { L.locked = !L.locked; if (L.locked) selectLayer(null); commit('Lock'); UI.refreshAll(); } }], e); });
+    row.addEventListener('contextmenu', e => { if (!isSel(L.id)) selectLayer(L.id); Menu.context(['layer.dup', 'layer.del', '-', 'layer.up', 'layer.down', '-', 'layer.group', ...(g ? ['layer.ungroup'] : []), ...(L.parent ? ['layer.unparent'] : []), '-', MASK_MENU, FOLLOW_MENU, 'layer.mblur', 'layer.solo', '-', SAVE_MENU, ...(L.lib ? ['lib.unlink'] : []), '-', 'layer.center', 'layer.centerComp', { label: L.visible ? 'Hide' : 'Show', run: () => { L.visible = !L.visible; commit('Visibility'); UI.refreshAll(); } }, { label: L.locked ? 'Unlock' : 'Lock', run: () => { L.locked = !L.locked; if (L.locked) selectLayer(null); commit('Lock'); UI.refreshAll(); } }], e); });
     row.addEventListener('pointerdown', e => {
       if (e.button !== 0 || e.target.closest('.eye,.lockb,.tw,.kd,input')) return;
       if (Pick.active) { Pick.choose(L); return; }
@@ -163,7 +171,7 @@ export const Timeline = {
     const kd = h('div', { class: 'kd', title: 'Add / remove keyframe at the playhead' });
     const val = h('span', { class: 'unit', style: 'font-variant-numeric:tabular-nums;margin-left:auto;padding-right:4px' });
     const rm = h('div', { class: 'kd', title: 'Remove all keyframes (keeps the current value)', html: icon('x', 10) });
-    const row = h('div', { class: 'trow prop' + (isSel(L.id) ? ' on' : '') }, h('span', { style: `width:${38 + depth * 14}px;flex:none` }), kd, h('span', { class: 'nm', style: 'flex:none' }, PD[n].label), val, rm);
+    const row = h('div', { class: 'trow prop' + (isSel(L.id) ? ' on' : '') }, h('span', { style: `width:${38 + depth * 14}px;flex:none` }), kd, h('span', { class: 'nm', style: 'flex:none' }, PD[n].label), L.links?.[n] ? h('span', { class: 'tag', title: 'Follows another property' }, 'link') : null, val, rm);
     KdPaint.bind(kd, () => keyState(L, n), on => setKeyState(L, n, on));
     rm.onclick = () => { clearAnim(L, n); commit('Remove animation'); UI.refreshAll(); };
     row.onclick = e => { if (!e.target.closest('.kd')) { selectLayer(L.id); const p = L.props[n]; if (!e.shiftKey) S.selKeys.clear(); if (p.k) p.k.forEach(k => S.selKeys.add(keyRef(L, n, k))); EaseUI.refresh(); this.draw(); } };
@@ -185,7 +193,7 @@ export const Timeline = {
     frameBox.el.id = 'tc';
     const tc = frameBox.el;
     const tcs = h('div', { class: 'tcs', id: 'tcs' });
-    const ease = dd([['', 'Apply easing…'], ...Object.keys(EASES).map(k => [k, EASE_NAMES[k]])], '', k => { if (!k) return; if (!S.selKeys.size) { toast('Select keyframes first'); } else { EaseUI.set(EASES[k] === 'hold' ? 'hold' : EASES[k].slice(), true); EaseUI.refresh(); } ease.value = ''; }, { title: 'Easing for selected keyframes (double-click a keyframe for the curve editor)' });
+    const ease = dd([['', 'Apply easing…'], ...Object.keys(EASES).map(k => [k, EASE_NAMES[k]])], '', k => { if (!k) return; if (!S.selKeys.size) { toast('Select keyframes first'); } else { EaseUI.set(cloneEase(EASES[k]), true); EaseUI.refresh(); } ease.value = ''; }, { title: 'Easing for selected keyframes (double-click a keyframe for the curve editor)', style: 'width:132px;flex:none' });
     const rec = ib('autokey', tip('Auto-key', 'anim.rec') + ': when on, every change creates a keyframe at the playhead', () => { toggleRec(); }, S.rec);
     rec.id = 'tl-autokey';
     const gear = ib('settings', 'Composition and timeline settings', () => timelineSettingsMenu(gear));
@@ -204,7 +212,10 @@ export const Timeline = {
         speed.el,
         h('div', { class: 'ob-sep' }), gear),
       h('div', { class: 'tl-side end' },
-        h('span', { class: 'unit', id: 'selinfo' }), ease, h('div', { class: 'ob-sep' }),
+        h('span', { class: 'unit', id: 'selinfo' }),
+        ...(Graph.on ? [dd([['value', 'Value graph'], ['speed', 'Speed graph']], Graph.speed ? 'speed' : 'value', v => Graph.setSpeed(v === 'speed'), { title: 'What the curves show: the values themselves, or how fast they change', style: 'width:108px;flex:none', editable: false })] : []),
+        ib('graph', tip('Graph editor', 'anim.graph') + ': the selected layers’ animation as curves', () => Graph.toggle(), Graph.on),
+        ease, h('div', { class: 'ob-sep' }),
         ib('zout', 'Zoom timeline out', () => this.setPPF(this.ppf() / 1.5)), ib('fit', 'Fit timeline', () => { S.tlZoom = null; S.tlScroll = 0; this.draw(); }), ib('zin', 'Zoom timeline in', () => this.setPPF(this.ppf() * 1.5)))
     );
     UI.time();
@@ -217,8 +228,9 @@ export const Timeline = {
     const col = { panel: cssVar('panel'), bg: cssVar('bg'), border: cssVar('border'), line: cssVar('line'), dim: cssVar('dim'), text: cssVar('text'), row: cssVar('row'), acc: cssVar('accent') };
     x.fillStyle = col.panel; x.fillRect(0, 0, W, H);
     const F = frames(), ppf = this.ppf(), endX = this.fx(F);
+    if (Graph.on) Graph.draw(x, W, H);
     // rows
-    this.rows.forEach((r, i) => {
+    else this.rows.forEach((r, i) => {
       const y = RULER + i * ROW - this.scrollY; if (y + ROW < RULER || y > H) return;
       x.fillStyle = r.kind === 'layer' ? (isSel(r.L.id) ? col.row : col.panel) : col.bg; x.fillRect(0, y, W, ROW);
       x.fillStyle = col.border; x.fillRect(0, y + ROW - 1, W, 1);
@@ -233,7 +245,7 @@ export const Timeline = {
       }
     });
     // out-of-range shade
-    if (endX < W) { x.fillStyle = 'rgba(0,0,0,.22)'; x.fillRect(endX, RULER, W - endX, H - RULER); }
+    if (endX < W && !Graph.on) { x.fillStyle = 'rgba(0,0,0,.22)'; x.fillRect(endX, RULER, W - endX, H - RULER); }
     // ruler
     x.fillStyle = col.bg; x.fillRect(0, 0, W, RULER); x.fillStyle = col.border; x.fillRect(0, RULER - 1, W, 1);
     const steps = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600]; const step = steps.find(s => s * ppf >= 46) || 600;
@@ -244,6 +256,7 @@ export const Timeline = {
       if (f % step === 0) { x.fillStyle = col.dim; x.fillRect(X - 0.5, 12, 1, RULER - 13); x.fillText(String(f), X + 3, 3); }
       else if (ppf >= 5 || (step >= 10 && f % (step / 5) === 0 && step / 5 * ppf >= 6)) { x.fillStyle = col.line; x.fillRect(X - 0.5, RULER - 6, 1, 5); }
     }
+    drawMarkers(x, H, RULER);
     // seconds markers
     x.fillStyle = col.line; for (let s = 0; s <= P.duration + 1e-9; s++) { const X = Math.round(this.tx(s)) + 0.5; if (X > 0 && X < W) x.fillRect(X - 0.5, RULER, 1, H - RULER); }
     // marquee
@@ -322,6 +335,9 @@ export const Timeline = {
     if (e.button === 1) { this.drag = { type: 'pan', x0: mx, s0: S.tlScroll }; return; }
     if (e.button !== 0) return;
     EaseUI.closePopover();
+    const mk = markerAt(mx, my, RULER);
+    if (mk) { this.drag = { type: 'marker', mk, x0: mx, t0: mk.t, moved: false }; return; }
+    if (my >= RULER && Graph.on) { this.drag = { type: 'graph' }; Graph.down(e, mx, my); return; }
     if (my < RULER) { if (S.playing) Play.stop(); this.drag = { type: 'scrub' }; setTime(tf(Math.round(this.xToF(mx)))); return; }
     // A keyframe under the pointer always wins over the life bar behind it.
     const hit = this.keysAt(mx, my), bar = hit ? null : this.barAt(mx, my);
@@ -350,12 +366,18 @@ export const Timeline = {
   move(e) {
     const D = this.drag;
     if (!D) {
-      const [mx, my] = this.pos(e), key = my < RULER ? null : this.keysAt(mx, my), bar = key ? null : this.barAt(mx, my);
+      const [mx, my] = this.pos(e), mk = markerAt(mx, my, RULER);
+      if (mk) { dragTip(e, `${mk.name} · frame ${fr(mk.t)}`); this.onMarker = true; this.c.style.cursor = 'grab'; return; }
+      if (this.onMarker) { this.onMarker = false; dragTip(null); }
+      if (Graph.on && my >= RULER) { Graph.move(e, mx, my); return; }
+      const key = my < RULER ? null : this.keysAt(mx, my), bar = key ? null : this.barAt(mx, my);
       this.setHover(key, e);
       this.c.style.cursor = my < RULER ? 'ew-resize' : key ? 'pointer' : !bar ? 'default' : bar.part === 'body' ? 'grab' : 'ew-resize';
       return;
     }
     const [mx, my] = this.pos(e);
+    if (D.type === 'graph') { Graph.move(e, mx, my); return; }
+    if (D.type === 'marker') { const t = snapT(D.t0 + tf(Math.round((mx - D.x0) / this.ppf()))); if (t !== D.mk.t) { D.moved = true; D.mk.t = t; } dragTip(e, `${D.mk.name} · frame ${fr(D.mk.t)}`); this.draw(); return; }
     if (D.type === 'pan') { S.tlScroll = clamp(D.s0 - (mx - D.x0), 0, this.maxScroll()); this.draw(); return; }
     if (D.type === 'scrub') { setTime(tf(Math.round(this.xToF(mx)))); return; }
     if (D.type === 'keys') {
@@ -389,6 +411,8 @@ export const Timeline = {
   },
   up(e) {
     const D = this.drag; this.drag = null; if (!D) return;
+    if (D.type === 'graph') { Graph.up(); return; }
+    if (D.type === 'marker') { dragTip(null); if (D.moved) { P.markers.sort((a, b) => a.t - b.t); commit('Move marker'); } else setTime(D.mk.t); this.draw(); return; }
     if (D.type === 'keys') {
       dragTip(null);
       if (D.moved) {
@@ -408,12 +432,15 @@ export const Timeline = {
       EaseUI.refresh(); this.draw();
     }
   },
-  dbl(e) { const [mx, my] = this.pos(e); const hit = this.keysAt(mx, my); if (hit) EaseUI.openPopover(e.clientX, e.clientY - 6); else if (my < RULER) { } },
+  dbl(e) { const [mx, my] = this.pos(e), mk = markerAt(mx, my, RULER); if (mk) { void renameMarker(mk); return; } if (Graph.on && my >= RULER) { Graph.dbl(e, mx, my); return; } const hit = this.keysAt(mx, my); if (hit) EaseUI.openPopover(e.clientX, e.clientY - 6); else if (my < RULER) { } },
   ctx(e) {
-    const [mx, my] = this.pos(e), hit = this.keysAt(mx, my);
+    const [mx, my] = this.pos(e);
+    if (my < RULER) { e.preventDefault(); markerMenu(markerAt(mx, my, RULER), tf(Math.round(this.xToF(mx))), e); return; }
+    if (Graph.on) { const g = Graph.hit(mx, my); if (g?.kind === 'key') { const ref = keyRef(g.l.L, g.l.n, g.l.keys[g.k]); if (!S.selKeys.has(ref)) { S.selKeys = new Set([ref]); this.draw(); } } Graph.menu(e); return; }
+    const hit = this.keysAt(mx, my);
     if (hit) {
       const refs = hit.list.map(o => keyRef(o.L, o.n, o.k)); if (!refs.every(r => S.selKeys.has(r))) { S.selKeys = new Set(refs); this.draw(); }
-      Menu.context([{ header: 'Easing' }, ...Object.keys(EASES).map(k => ({ label: EASE_NAMES[k], run: () => { EaseUI.set(EASES[k] === 'hold' ? 'hold' : EASES[k].slice(), true); EaseUI.refresh(); } })), { label: 'Curve editor…', run: () => EaseUI.openPopover(e.clientX, e.clientY) }, '-', 'anim.even', 'anim.spread', 'anim.stretch', '-', 'edit.copy', 'edit.paste', { label: 'Delete keyframes', key: 'Del', run: () => { deleteSelKeys(); commit('Delete keyframes'); UI.refreshAll(); } }], e);
+      Menu.context([{ header: 'Easing' }, ...Object.keys(EASES).map(k => ({ label: EASE_NAMES[k], run: () => { EaseUI.set(cloneEase(EASES[k]), true); EaseUI.refresh(); } })), { label: 'Curve editor…', run: () => EaseUI.openPopover(e.clientX, e.clientY) }, '-', 'anim.even', 'anim.spread', 'anim.stretch', '-', 'edit.copy', 'edit.paste', { label: 'Delete keyframes', key: 'Del', run: () => { deleteSelKeys(); commit('Delete keyframes'); UI.refreshAll(); } }], e);
     } else {
       e.preventDefault();
       if (my < RULER) setTime(tf(Math.round(this.xToF(mx))));

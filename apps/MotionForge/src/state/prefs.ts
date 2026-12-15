@@ -24,6 +24,12 @@ const DEFAULTS = {
   keyLook: null as null | Partial<import('../ui/timeline/key-look').KeyLook>,
   /** The color pop-up's picker shape and the format its boxes show (components/color-picker.ts): the HSV square. */
   colorPicker: 'square', colorFormat: 'hsv',
+  /** The Library panel: the library shown, thumbnail size, list view, folded sections, and previews on hover. */
+  library: 'my', libraryPanel: false, libraryThumb: 72, libraryList: false, libraryClosed: [] as string[], libraryHover: true,
+  /** The graph editor shows speeds instead of values. */
+  graphSpeed: false,
+  /** The last choices in Export video or GIF. */
+  video: { format: 'mp4' as 'mp4' | 'webm' | 'gif', scale: 2, quality: 2, repeat: 1, gifFps: 0, clear: true, color: [43, 43, 51, 1] as number[] },
   dockW: 300, tlH: 250, defaultEase: 'smooth', checker: [58, 58, 58, 1], snap: true, snapNodes: true, snapGrid: true, grid: false, gridSize: 16, lockComp: true,
 };
 export type Prefs = typeof DEFAULTS & Record<string, any>;

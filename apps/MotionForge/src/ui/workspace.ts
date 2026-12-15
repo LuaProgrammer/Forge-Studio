@@ -169,6 +169,12 @@ export class PanelHost {
     }
     if (frame?.classList.contains('float-panel')) frame.parentElement?.append(frame);
   }
+  /** Give a panel that is nowhere yet a tab beside the first of `beside` that is docked (it stays in the background). */
+  join(id: string, beside: string[]) {
+    if (this.where(id)) return;
+    const g = beside.map((b) => this.allGroups().find((x) => x.tabs.includes(b))).find(Boolean);
+    if (g) { g.tabs.push(id); this.commit(); }
+  }
   toggle(id: string) { if (this.isOpen(id)) this.close(id); else this.open(id); }
   /** Close: a pop-out folds back into its icon; any other panel goes away (Window menu brings it back). */
   close(id: string) {

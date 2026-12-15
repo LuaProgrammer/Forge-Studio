@@ -2,12 +2,14 @@ import { css } from '../core/color';
 import { clamp, cx, lerp, scratch } from '../core/util';
 import { drawLayerContent } from './draw';
 import { drawHalftone, hardMask, HALFTONE_DEFAULT } from '../vforge/core/paint/halftone';
+import { GL_FX, glEffects } from './glfx';
+import { layerWorld } from './geometry';
 import { FX_DEFS, PT_PROPS, REP_PROPS, extraPropNames } from '../core/model/layer-extras';
 
 export { FX_DEFS, PT_PROPS, REP_PROPS, extraPropNames };
 
 
-export function fxActive(L) { if (!L.fx) return false; for (const k in FX_DEFS) if (L.fx[k] && !(L.fxOff && L.fxOff[k])) return true; return false; }
+export function fxActive(L) { if (!L.fx) return false; for (const k in FX_DEFS) if (k !== 'echo' && L.fx[k] && !(L.fxOff && L.fxOff[k])) return true; return false; }
 /* ---- repeater: draws the layer several times with an extra local transform per copy ---- */
 export function drawLayerBody(ctx, L, ev, t) {
   if (!(L.rep && L.rep.on) || L.type === 'null') return drawLayerContent(ctx, L, ev, t);
@@ -33,6 +35,11 @@ function blurFilter(x: number, y: number) {
   if (Math.max(x, y) <= 0.05) return 'none';
   if (Math.abs(x - y) < 0.05) return `blur(${x}px)`;
   const id = `mfblur-${x.toFixed(1)}-${y.toFixed(1)}`.replace(/\./g, '_');
+  return svgFilter(id, `<feGaussianBlur stdDeviation="${x.toFixed(2)} ${y.toFixed(2)}"/>`);
+}
+/** A canvas filter that turns brightness into opacity. */
+export const lumaFilter = () => svgFilter('mfluma', '<feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  .2126 .7152 .0722 0 0"/>');
+function svgFilter(id: string, inner: string) {
   if (!document.getElementById(id)) {
     let host: Element | null = document.getElementById('mf-filters');
     if (!host) {
@@ -41,7 +48,7 @@ function blurFilter(x: number, y: number) {
       document.body.append(svg); host = svg;
     }
     if (host.childElementCount > 200) host.innerHTML = '';
-    host.insertAdjacentHTML('beforeend', `<filter id="${id}" color-interpolation-filters="sRGB" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="${x.toFixed(2)} ${y.toFixed(2)}"/></filter>`);
+    host.insertAdjacentHTML('beforeend', `<filter id="${id}" color-interpolation-filters="sRGB" x="-50%" y="-50%" width="200%" height="200%">${inner}</filter>`);
   }
   return `url(#${id})`;
 }
@@ -68,11 +75,12 @@ function halftoned(A: HTMLCanvasElement, settings: any, R: number, depth: number
 export function fxTint(name, src, color, W, H) {
   const c = scratch(name, W, H), x = cx(c); x.drawImage(src, 0, 0); x.globalCompositeOperation = 'source-in'; x.fillStyle = css([color[0], color[1], color[2], 1]); x.fillRect(0, 0, W, H); x.globalCompositeOperation = 'source-over'; return c;
 }
-export function compositeFx(ctx, A, L, ev, base, comp, depth, alpha = 1) {
+export function compositeFx(ctx, A, L, ev, base, comp, depth, alpha = 1, t = 0) {
   const W = A.width, H = A.height, k = Math.max(1e-6, Math.hypot(base.a, base.b)), on = n => L.fx[n] && !(L.fxOff && L.fxOff[n]);
   const C = scratch('fxC' + depth, W, H), c = cx(C);
   // Halftone first: shadows, glows and blur then work on the dots.
   if (on('halftone')) A = halftoned(A, L.halftone, Math.max(0.75, (ev.htRadius ?? 8) * k), depth);
+  if (GL_FX.some(on)) { const m = layerWorld(L, t, ev), at = m.transformPoint(new DOMPoint(ev.anchor[0], ev.anchor[1])); A = glEffects(A, L, ev, base, t, [at.x, at.y], depth, on); }
   const blurred = (img, px, alpha, dx = 0, dy = 0, times = 1) => { c.save(); c.globalAlpha = alpha; c.filter = px > 0.05 ? `blur(${px}px)` : 'none'; for (let i = 0; i < times; i++) c.drawImage(img, dx, dy); c.restore(); };
   if (on('shadow')) { const T = fxTint('fxT' + depth, A, ev.shColor, W, H); const o = [ev.shOffset[0] * base.a + ev.shOffset[1] * base.c, ev.shOffset[0] * base.b + ev.shOffset[1] * base.d]; blurred(T, ev.shBlur * k / 2, clamp(ev.shColor[3], 0, 1), o[0], o[1]); }
   if (on('glow')) { const T = fxTint('fxT' + depth, A, ev.glowColor, W, H), st = Math.max(0, ev.glowStrength) / 100, full = Math.floor(st), rest = st - full; if (full) blurred(T, ev.glowSize * k / 2, clamp(ev.glowColor[3], 0, 1), 0, 0, full); if (rest > 0.01) blurred(T, ev.glowSize * k / 2, clamp(ev.glowColor[3], 0, 1) * rest); }

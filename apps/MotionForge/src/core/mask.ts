@@ -32,7 +32,7 @@ export function maskSelection(pick: MaskPick) {
   const M = maskLayerFor(pick);
   if (!M) return null;
   const others = selectionOrder().filter((l) => l !== M);
-  for (const L of others) { L.matte = M.id; L.matteMode = L.matteMode === 'inverted' ? 'inverted' : 'alpha'; }
+  for (const L of others) { L.matte = M.id; L.matteMode = L.matteMode || 'alpha'; }
   // The mask itself only shapes: hide it, and drop a mask it had on itself pointing at one of the masked layers.
   M.visible = false;
   if (M.matte && others.some((l) => l.id === M.matte)) M.matte = null;

@@ -96,3 +96,55 @@ pre.code{background:var(--input);border:1px solid var(--border);border-radius:3p
 .pe-preset:hover{border-color:var(--dim)}
 .pe-preset.on{box-shadow:0 0 0 1px var(--accent);border-color:var(--accent)}
 .pe-pics{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:4px 0}
+
+/* easing graphs */
+.presets.mine{border-top:1px solid var(--line);padding-top:6px}
+.presets.mine .pset span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 2px}
+.presets[hidden],.cbvals[hidden],.easegen[hidden]{display:none}
+.easegen,.easetools{display:flex;align-items:center;gap:6px}
+.easeprev{height:16px;position:relative;background:var(--input);border:1px solid var(--border);border-radius:8px}
+.easeprev .pdot{position:absolute;top:2px;width:10px;height:10px;border-radius:50%;background:var(--accent)}
+
+.prow.linked .pv{opacity:.55;pointer-events:none}
+/* the Library panel (after VectorForge's Libraries) */
+.lib-panel{display:flex!important;flex-direction:column;gap:6px;padding:8px;min-height:0;height:100%;box-sizing:border-box;overflow:hidden}
+.lib-panel[hidden]{display:none!important}
+.lib-top,.lib-find,.lib-foot{display:flex;align-items:center;gap:4px;flex:none}
+.lib-pick{flex:1;min-width:0}.lib-pick>*{width:100%}
+.lib-find .inp{flex:1 1 90px;min-width:60px}.lib-find .sl{flex:1 1 110px;min-width:90px}
+.lib-find .sl[hidden]{display:none}
+.lib-list{flex:1;min-height:60px;overflow:auto;border-radius:3px}
+.lib-sec,.lib-gh{display:flex;align-items:center;gap:5px;width:100%;height:24px;padding:0 6px;margin:4px 0;font:inherit;font-weight:600;color:var(--text);background:var(--panel-hi);border:0;border-radius:4px;text-align:left;cursor:pointer}
+.lib-sec:first-child{margin-top:0}
+.lib-gh{font-weight:500;background:none;padding-left:8px}
+.lib-sec:hover,.lib-gh:hover{background:var(--hover)}
+.lib-sec svg:first-child,.lib-gh svg:first-child{flex:none;transition:transform .12s}
+.lib-sec.shut svg:first-child,.lib-gh.shut svg:first-child{transform:rotate(-90deg)}
+.lib-gname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lib-n{margin-left:auto;color:var(--dim);font-size:10px;font-weight:400}
+.lib-sec.drop,.lib-gh.drop{box-shadow:inset 0 0 0 2px var(--accent);background:var(--accent-soft)}
+.lib-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--lib-size,72px),1fr));gap:6px;margin-bottom:6px}
+.lib-rows{display:flex;flex-direction:column;gap:2px;margin-bottom:6px}
+.lib-item{position:relative;display:flex;flex-direction:column;gap:2px;cursor:grab;touch-action:none;min-width:0;user-select:none}
+.lib-thumb{position:relative;display:grid;place-items:center;aspect-ratio:1;background:var(--input);border:1px solid var(--line);border-radius:4px;overflow:hidden}
+.lib-thumb canvas{width:100%;height:100%;display:block}
+.lib-item:hover .lib-thumb{border-color:var(--accent)}
+.lib-item.flash .lib-thumb{outline:2px solid var(--accent);outline-offset:1px}
+.lib-item.drop-before::before{content:'';position:absolute;z-index:2;left:-4px;top:0;bottom:0;width:2px;background:var(--accent);border-radius:2px}
+.lib-rows .lib-item.drop-before::before{left:0;right:0;top:-2px;bottom:auto;width:auto;height:2px}
+.lib-name{font-size:10px;line-height:1.25;color:var(--dim);text-align:center;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.lib-item:hover .lib-name{color:var(--text)}
+.lib-rows .lib-item{flex-direction:row;align-items:center;gap:8px;padding:3px;border-radius:3px}
+.lib-rows .lib-item:hover{background:var(--hover)}
+.lib-rows .lib-thumb{width:40px;height:40px;flex:none}
+.lib-rows .lib-name{text-align:left;font-size:12px;color:var(--text)}
+.lib-play{position:absolute;right:3px;bottom:3px;width:18px;height:18px;display:grid;place-items:center;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;opacity:.55;cursor:pointer}
+.lib-item:hover .lib-play,.lib-play.on{opacity:1}
+.lib-play:hover,.lib-play.on{background:var(--accent)}
+.lib-rows .lib-play{width:15px;height:15px;right:1px;bottom:1px}
+.lib-used{position:absolute;top:3px;right:3px;min-width:15px;height:15px;padding:0 3px;display:grid;place-items:center;font-size:10px;color:#fff;background:var(--accent);border-radius:8px;box-sizing:border-box}
+.lib-empty{padding:12px 8px;text-align:center;line-height:1.5}
+.lib-foot{border-top:1px solid var(--line);padding-top:6px;flex-wrap:wrap}
+.lib-ghost{position:fixed;z-index:1200;transform:translate(-50%,-50%);pointer-events:none;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;color:#fff;text-shadow:0 1px 3px #000}
+.lib-ghost canvas{width:64px;height:64px;background:var(--panel);border:1px solid var(--accent);border-radius:4px;box-shadow:0 8px 22px var(--shadow);opacity:.9}
+body.lib-dragging,body.lib-dragging *{cursor:copy!important}

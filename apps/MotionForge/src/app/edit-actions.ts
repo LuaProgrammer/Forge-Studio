@@ -6,7 +6,8 @@ import { commit } from '../core/history';
 import { duplicateLayer, selectMany } from '../core/layer-ops';
 import { evalProp } from '../core/model/motion';
 import { P } from '../core/model/project';
-import { deep, fmtNum, uid } from '../core/util';
+import { freshLayers } from '../core/refs';
+import { deep, fmtNum } from '../core/util';
 import { Prefs } from '../state/prefs';
 import { C } from '../demos/demos';
 import { S, layerById, selLayer, selLayers, topSelLayers } from '../state/app-state';
@@ -41,8 +42,7 @@ export const Clip = { layers: null };
 export function doPaste() {
   if (keyClip && selLayer()) { if (pasteKeys()) { commit('Paste keyframes'); UI.refreshAll(); } return; }
   if (Clip.layers && Clip.layers.length) {
-    const map: any = {}, made = deep(Clip.layers).map(n => { const id = uid('L'); map[n.id] = id; n.id = id; for (const k in n.props) if (n.props[k].k) n.props[k].k.forEach(kf => kf.id = uid('k')); return n; });
-    for (const n of made) { if (map[n.parent]) n.parent = map[n.parent]; else if (n.parent && !layerById(n.parent)) n.parent = null; if (map[n.matte]) n.matte = map[n.matte]; else if (n.matte && !layerById(n.matte)) n.matte = null; }
+    const made = freshLayers(Clip.layers, (id) => !!layerById(id));
     const L0 = selLayer(); const i = L0 ? P.layers.indexOf(L0) : 0; P.layers.splice(Math.max(0, i), 0, ...made); normalizeOrder(); const madeIds = new Set(made.map(n => n.id)); selectMany(made.filter(n => !madeIds.has(n.parent)).map(l => l.id), false); commit('Paste'); UI.refreshAll();
   }
 }

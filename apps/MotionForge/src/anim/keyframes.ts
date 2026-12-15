@@ -1,5 +1,5 @@
-import { EASES } from '../core/easing';
-import { getProp, isAnimated, sortKeys } from '../core/model/interp';
+import { EASES, cloneEase } from '../core/easing';
+import { evalPropBase, getProp, isAnimated, sortKeys } from '../core/model/interp';
 import { evalProp } from '../core/model/motion';
 import { P } from '../core/model/project';
 import { layerPropNames } from '../core/model/schema';
@@ -9,7 +9,7 @@ import { Prefs } from '../state/prefs';
 
 
 /* ================= keyframe ops ================= */
-export function defaultEase() { const e = EASES[Prefs.defaultEase] || EASES.smooth; return e === 'hold' ? 'hold' : e.slice(); }
+export function defaultEase() { const e = EASES[Prefs.defaultEase] || EASES.smooth; return cloneEase(e); }
 export function setValue(L, name, v, opts: any = {}) {
   const p = getProp(L, name);
   if ((p.k && p.k.length) || (S.rec && !opts.static)) {
@@ -21,9 +21,11 @@ export function setValue(L, name, v, opts: any = {}) {
     p.v = deep(v);
   } else p.v = deep(v);
 }
-export function toggleKey(L, name) {
-  const p = getProp(L, name), t = snapT(S.t);
-  const cur = evalProp(L, name, S.t);
+export function toggleKey(L, name) { toggleKeyAt(L, name, snapT(S.t), S.t); }
+export function toggleKeyAt(L, name, t, at = t) {
+  const p = getProp(L, name);
+  // The property's own value: what a link or a motion helper adds must not be baked in.
+  const cur = L.links?.[name] || L.mods?.[name]?.length ? evalPropBase(L, name, at) : evalProp(L, name, at);
   if (!p.k) p.k = [];
   const i = p.k.findIndex(k => Math.abs(k.t - t) < EPS());
   if (i >= 0) { p.k.splice(i, 1); if (!p.k.length) { p.v = deep(cur); delete p.k; } }

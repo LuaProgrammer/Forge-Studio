@@ -36,6 +36,7 @@ import { addPaint, extras, movePaint, paintProp, parseDash, removePaint, widthPr
 import { dd } from '../components/dropdown-field';
 import { FACES, faceAngles } from '../../model3d/orient';
 import { ModelGizmo, faceNow, glideTo } from '../../model3d/gizmo';
+import { linkMenu, secLinks } from './section-links';
 import { Menu } from '../components/menu';
 import { numInput, numScrubbing } from '../components/number-input';
 import { makeScrub } from '../components/scrub';
@@ -99,6 +100,7 @@ export const Props = {
     if (!multi && (L0.type === 'shape' || L0.type === 'path')) pane.append(pathFxSection(L0));
     pane.append(this.secEffects(Ls));
     pane.append(this.secHelpers(Ls));
+    pane.append(secLinks(Ls));
     if (!multi) pane.append(this.secMotionPath(L0));
     if (!multi && L0.type === 'null') pane.append(h('div', { class: 'empty' }, 'A group (folder). Moving, rotating, scaling or fading it changes everything inside. Drag layers onto it in the Layers panel to put them inside, or drag one layer onto another to make a new group (Alt+G groups the selection).'));
     this.update();
@@ -147,7 +149,8 @@ export const Props = {
     const d = PD[name], label = labelOverride || d.label;
     const pl = h('div', { class: 'pl', title: label }, label), pv = h('div', { class: 'pv' });
     const r = h('div', { class: 'prow' }, this.kd(Ls, name), pl, pv);
-    if (d.type === 'num' || d.type === 'vec2') { pl.oncontextmenu = e => { e.preventDefault(); Menu.context([{ header: label + ' — motion helpers' }, ...Object.entries(MOD_DEFS).map(([k, md]) => ({ label: 'Add ' + md.label.toLowerCase(), run: () => addHelper(Ls, name, k) }))], e); }; if (Ls.some(l => l.mods && l.mods[name] && l.mods[name].length)) pl.append(h('span', { class: 'modtag', title: 'Has a motion helper (see Motion helpers below)', html: icon('wiggle', 10) })); }
+    if (d.type === 'num' || d.type === 'vec2') { pl.oncontextmenu = e => { e.preventDefault(); Menu.context([{ header: label + ' — motion helpers' }, ...Object.entries(MOD_DEFS).map(([k, md]) => ({ label: 'Add ' + md.label.toLowerCase(), run: () => addHelper(Ls, name, k) })), ...linkMenu(Ls, name)], e); }; if (Ls.some(l => l.mods && l.mods[name] && l.mods[name].length)) pl.append(h('span', { class: 'modtag', title: 'Has a motion helper (see Motion helpers below)', html: icon('wiggle', 10) })); }
+    if (Ls.some(l => l.links?.[name])) { pl.append(h('span', { class: 'modtag', title: 'Follows another property (see Links)', html: icon('link', 11) })); if (Ls.every(l => l.links?.[name] && !l.links[name].off && l.links[name].mode !== 'add')) r.classList.add('linked'); }
     const cur = (l = L) => evalProp(l, name, S.t);
     const commitL = () => commit(label);
     const nm = normOn(name), N = normFor(name);
@@ -211,7 +214,12 @@ export const Props = {
       }, { title: 'Show this layer only where another layer is (alpha mask)' });
       const mdrop = h('div', { class: 'ibtn pickbtn', title: 'Pick the mask layer on the canvas or timeline', html: icon('drop', 13) }); mdrop.onclick = () => Pick.start('mask', Ls);
       kids.push(this.prow('Mask', [mask, mdrop], mmixed ? ' mixed' : '', 'matte'));
-      if (Ls.some(l => l.matte)) kids.push(this.prow('Mask mode', [this.fieldDD(Ls.filter(l => l.matte), 'matteMode', [['alpha', 'Show inside the mask'], ['inverted', 'Show outside the mask']], 'Mask mode')]));
+      if (Ls.some(l => l.matte)) kids.push(this.prow('Mask mode', [this.fieldDD(Ls.filter(l => l.matte), 'matteMode', [['alpha', 'Show inside the mask'], ['inverted', 'Show outside the mask'], ['luma', 'Show where the mask is bright'], ['lumaInv', 'Show where the mask is dark']], 'Mask mode')]));
+    }
+    {
+      const on = h('input', { type: 'checkbox', checked: Ls.every(l => l.mblur) }); on.indeterminate = !on.checked && Ls.some(l => l.mblur);
+      on.onchange = () => { for (const l of Ls) if (on.checked) l.mblur = true; else delete l.mblur; commit('Motion blur'); UI.refreshAll(); };
+      kids.push(this.prow('Motion blur', [h('label', { class: 'chkl', title: 'Fast movement smears as it would in a camera. The shutter is in Composition settings.' }, on, P.noBlur ? 'On (off for this composition)' : `${P.shutter ?? 180}° shutter`)]));
     }
     if (!multi) {
       const users = P.layers.filter(l => l.matte === L.id), kids0 = P.layers.filter(l => l.parent === L.id);

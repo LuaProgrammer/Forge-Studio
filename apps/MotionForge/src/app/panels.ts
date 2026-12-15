@@ -3,11 +3,12 @@
 import type { Shell } from './shell';
 import { PanelHost, type Layout } from '../ui/workspace';
 import { EaseUI } from '../ui/easing/ease-panel';
+import { Prefs, setPrefs } from '../state/prefs';
 import { S } from '../state/app-state';
 
 const column = (width: number, ...groups: string[][]) => ({ width, groups: groups.map((tabs) => ({ tabs, active: tabs[0] })) });
 const WORKSPACES: Record<'animate' | 'sheet', Layout> = {
-  animate: { left: column(260), right: column(300, ['properties', 'easing']), bottom: column(255, ['timeline']), strip: [], open: [], floats: [] },
+  animate: { left: column(260), right: column(300, ['properties', 'easing', 'library']), bottom: column(255, ['timeline']), strip: [], open: [], floats: [] },
   sheet: { left: column(260), right: column(320, ['sheet']), bottom: column(190), strip: [], open: [], floats: [] },
 };
 
@@ -17,6 +18,7 @@ export function buildPanels(shell: Shell) {
   panels = new PanelHost([
     { id: 'properties', title: 'Properties', icon: 'properties', el: shell.panels.properties },
     { id: 'easing', title: 'Easing', icon: 'mfWiggle', el: shell.panels.easing },
+    { id: 'library', title: 'Library', icon: 'library', el: shell.panels.library },
     { id: 'sheet', title: 'Sprite sheet', icon: 'tileGrid', el: shell.panels.sheet },
     { id: 'timeline', title: 'Timeline', icon: 'mfFilm', el: shell.panels.timeline, axis: 'row' },
   ], WORKSPACES);
@@ -31,6 +33,8 @@ export function buildPanels(shell: Shell) {
   panels.onRender(() => requestAnimationFrame(() => EaseUI.refresh()));
   panels.render();
   panels.switchWorkspace('animate'); // the app always starts in Animate; a saved "sheet" layout isn't it
+  // The Library panel is newer than some saved arrangements: it joins them once, beside Easing or Properties.
+  if (!Prefs.libraryPanel) { setPrefs({ libraryPanel: true }); panels.join('library', ['easing', 'properties']); }
 }
 
 function stripWrap(strip: HTMLElement) {
@@ -43,9 +47,9 @@ function stripWrap(strip: HTMLElement) {
 /** The Window menu's entries: show or hide each panel, and put them back where they started. */
 export function panelCommands(): Record<string, { label: string; group: string; run: () => void; checked?: () => boolean; enabled?: () => boolean }> {
   const out: Record<string, { label: string; group: string; run: () => void; checked?: () => boolean; enabled?: () => boolean }> = {};
-  for (const [id, label] of [['properties', 'Properties'], ['easing', 'Easing'], ['sheet', 'Sprite sheet'], ['timeline', 'Timeline']]) {
+  for (const [id, label] of [['properties', 'Properties'], ['easing', 'Easing'], ['library', 'Library'], ['sheet', 'Sprite sheet'], ['timeline', 'Timeline']]) {
     // The Sprite sheet panel belongs to Sheet mode, the others to Animate.
-    out[`window.${id}`] = { label, group: 'Window', run: () => panels.toggle(id), checked: () => panels.isOpen(id), enabled: () => (id === 'sheet') === (S.mode === 'sheet') };
+    out[`window.${id}`] = { label, group: 'Window', run: () => { const el = panels.list().find((p) => p.id === id)!.el; if (panels.isOpen(id) && !el.offsetParent) panels.open(id); else panels.toggle(id); }, checked: () => panels.isOpen(id), enabled: () => (id === 'sheet') === (S.mode === 'sheet') };
   }
   out['window.reset'] = { label: 'Reset panel layout', group: 'Window', run: () => panels.resetWorkspace() };
   return out;

@@ -43,6 +43,7 @@ import { Builder } from '../tools/shape-builder';
 import { TextEdit } from '../tools/text-edit';
 import { textToShapes } from '../tools/text-shapes';
 import { Tip } from '../ui/components/tips';
+import { LibraryPanel } from '../ui/library/panel';
 import { EaseUI } from '../ui/easing/ease-panel';
 import { alignLayers } from '../ui/properties/align';
 import { addHelper } from '../ui/properties/section-helpers';
@@ -50,6 +51,7 @@ import { applyPtPreset } from '../ui/properties/section-particles';
 import { Pop } from '../ui/status-popups';
 import { initTheme } from '../ui/theme';
 import { applyUIScale } from '../ui/uiscale';
+import { Graph } from '../ui/timeline/graph';
 import { Timeline } from '../ui/timeline/timeline';
 import { UI } from '../ui/ui';
 import { Grid } from '../view/grid';
@@ -71,7 +73,7 @@ export async function init() {
   Object.assign(CMDS, panelCommands());
   buildMenus(); initDrop(); buildStatusZoom(); ControlBar.init();
   $$('.mtab').forEach(t => t.onclick = () => setMode(t.dataset.mode));
-  View.init(); Timeline.init(); EaseUI.buildDock();
+  View.init(); Timeline.init(); EaseUI.buildDock(); LibraryPanel.init(document.getElementById('pane-library')!);
   initTheme();
   Docs.onHome = (shown) => {
     if (shown) closeToolbox();
@@ -82,6 +84,7 @@ export async function init() {
     // The canvases were hidden: let everything measure itself again.
     if (!shown) requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
   };
+  Docs.onLoad = () => { LibraryPanel.fill(); void LibraryPanel.sync(); };
   const home = document.querySelector('.mb-home') as HTMLElement;
   home.onclick = () => Docs.showHome();
   home.oncontextmenu = (e) => { e.preventDefault(); Docs.stripMenu(e.clientX, e.clientY); };
@@ -94,7 +97,7 @@ export async function init() {
   // Patterns and picture fills load on their own time: draw again when one is ready.
   onPaintReady(() => View.request());
   initFollowPath(evalLayer);
-  (window as any).MF = { get P() { return P; }, activateTool, Fit, Tools, shapeHandles, evalLayer, Builder, UI, normalize: normalizeProject, S, Sheet, Exporter, View, Timeline, renderFrameCanvas, loadDemo, setMode, Hist, setValue, evalProp, runCmd, Docs, Nodes, TextEdit, textToShapes, FontSource, FontList, openProjectObj, projectJSON, enterNodeEdit, selectLayer, setParent, Prefs, gradPoints, layerBounds, layerWorld, KeyMap, warpMap, warpUnmap, Snap, Grid, Guides, alignLayers, applyPtPreset, addHelper, Pop, Tip, CMDS, panels, groupLayers, ungroupLayer, moveLayersTo, normalizeOrder, isGroup, Measure };
+  (window as any).MF = { get P() { return P; }, activateTool, Fit, Tools, shapeHandles, evalLayer, Builder, UI, normalize: normalizeProject, S, Sheet, Exporter, View, Timeline, renderFrameCanvas, loadDemo, setMode, Hist, setValue, evalProp, runCmd, Docs, Nodes, TextEdit, textToShapes, FontSource, FontList, openProjectObj, projectJSON, enterNodeEdit, selectLayer, setParent, Prefs, gradPoints, layerBounds, layerWorld, KeyMap, warpMap, warpUnmap, Snap, Grid, Guides, alignLayers, applyPtPreset, addHelper, Pop, Tip, CMDS, panels, groupLayers, ungroupLayer, moveLayersTo, normalizeOrder, isGroup, Measure, LibraryPanel, Graph };
 }
 
 /** The tabs from last time. Nothing open (or nothing saved yet) means the app starts on Home. */

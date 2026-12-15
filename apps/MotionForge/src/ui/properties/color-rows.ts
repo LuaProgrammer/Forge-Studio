@@ -7,6 +7,9 @@ import { h } from '../../core/util';
 import { S } from '../../state/app-state';
 import { pickColor } from '../components/color-popup';
 import { numInput } from '../components/number-input';
+import { Menu } from '../components/menu';
+import { icon } from '../icons';
+import { linkMenu } from './section-links';
 import { Props } from './panel';
 import { UI } from '../ui';
 
@@ -24,7 +27,9 @@ export function setupColorRows() {
     hex.onkeydown = e => e.stopPropagation();
     const al = numInput({ value: Math.round(cur()[3] * 100), min: 0, max: 100, width: 44, dec: 0, live: a => { const c = cur(); c[3] = a / 100; set(c); }, onChange: a => { const c = cur(); c[3] = a / 100; set(c); commit(d.label); } });
     this.updaters.push(() => { const c = cur(); sw.firstChild.style.background = css(c); if (document.activeElement !== hex) hex.value = rgba2hex(c); if (document.activeElement !== al) al.value = String(Math.round(c[3] * 100)); });
-    return h('div', { class: 'prow' }, this.kd(Ls, name), h('div', { class: 'pl', title: d.label }, d.label), h('div', { class: 'pv' }, sw, hex, al, h('span', { class: 'unit' }, '%')));
+    const pl = h('div', { class: 'pl', title: d.label }, d.label); pl.oncontextmenu = e => Menu.context(linkMenu(Ls, name), e);
+    const linked = Ls.some(l => l.links?.[name]); if (linked) pl.append(h('span', { class: 'modtag', title: 'Follows another property (see Links)', html: icon('link', 11) }));
+    return h('div', { class: 'prow' + (linked ? ' linked' : '') }, this.kd(Ls, name), pl, h('div', { class: 'pv' }, sw, hex, al, h('span', { class: 'unit' }, '%')));
   };
   Props.anyRow = function (Ls, n, label) { return PD[n].type === 'color' ? this.colorRow(Ls, n) : this.row(Ls, n, label); };
 }

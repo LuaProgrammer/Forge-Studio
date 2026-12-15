@@ -1,4 +1,5 @@
 import { forSelKeys } from '../../anim/keyframes';
+import { cloneEase } from '../../core/easing';
 import { commit } from '../../core/history';
 import { $, clamp, h } from '../../core/util';
 import { S } from '../../state/app-state';
@@ -16,7 +17,7 @@ export function easeTargets() {
 export const EaseUI = {
   dock: null, pop: null,
   get() { const t = easeTargets(); return t.length ? t[0].e : null; },
-  set(e, final) { for (const k of easeTargets()) k.e = e === 'hold' ? 'hold' : e.slice(); UI.live(); if (final) commit('Easing'); },
+  set(e, final) { for (const k of easeTargets()) k.e = cloneEase(e); UI.live(); if (final) commit('Easing'); },
   info() { const n = S.selKeys.size, t = easeTargets().length; if (!n) return 'Select keyframes in the timeline to shape their motion.'; if (!t) return 'Add a second keyframe — easing shapes the motion between two keyframes.'; return `${n} keyframe${n > 1 ? 's' : ''} selected. The curve shapes the motion from each keyframe to the next. Drag past the box for overshoot; Shift-drag keeps a handle flat.`; },
   buildDock() { const p = $('#pane-ease'); p.innerHTML = ''; this.dock = CurveEditor({ get: () => this.get(), set: (e, f) => this.set(e, f), h: 210, preview: true, info: () => this.info() }); p.append(this.dock.el); },
   refresh() { this.dock && this.dock.refresh(); this.pop && this.pop.ed.refresh(); },

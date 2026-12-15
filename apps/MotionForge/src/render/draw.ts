@@ -8,7 +8,8 @@ import { evalLayer } from '../core/model/interp';
 import { Assets, P } from '../core/model/project';
 import { BLENDS } from '../core/model/schema';
 import { clamp, cx, lerp, mkCanvas, scratch } from '../core/util';
-import { compositeFx, drawLayerBody, fxActive } from './effects';
+import { compositeFx, drawLayerBody, fxActive, lumaFilter } from './effects';
+import { drawOverTime, hasTimeFx, needsTime } from './timefx';
 import { fillsOf, strokesOf } from '../core/model/paints';
 import { layerShape, layerWorld, measureCtx, srcBounds, textFont, textLayout, textPieces } from './geometry';
 import { makePaint } from './paint';
@@ -25,7 +26,7 @@ export function drawLayerContent(ctx, L, ev, t, extra?: any, opMul = 1, raw = fa
   ctx.save();
   if (!raw) { const Wm = layerWorld(L, t, ev); ctx.transform(...mArr(extra ? Wm.multiply(extra) : Wm)); }
   if (!raw && warpOn(L, ev) && (L.type === 'text' || L.type === 'image' || L.type === 'model')) { ctx.globalAlpha *= op; drawWarpedRaster(ctx, L, ev, t); ctx.restore(); return; }
-  if (L.type === 'particles') { ctx.globalAlpha *= op; drawParticles(ctx, L, ev, t - (L.shift || 0)); ctx.restore(); return; }
+  if (L.type === 'particles') { ctx.globalAlpha *= op; drawParticles(ctx, L, ev, t - (L.shift || 0), t); ctx.restore(); return; }
   ctx.globalAlpha *= op;
   if (L.type === 'model') { drawModel(ctx, L, ev, t); ctx.restore(); return; }
   if (L.type === 'image') { drawImageLayer(ctx, L, ev); ctx.restore(); return; }
@@ -211,7 +212,7 @@ export function drawArrows(ctx, L, ev, polys, style) {
 }
 /* ---- groups: plain groups just draw their children in place; groups with a mask, effects or a blend mode are drawn offscreen first ---- */
 export let _rd = 0; export const _compG = new Set();
-export function needsComp(G) { return !!(G.matte || fxActive(G) || (G.blend && G.blend !== 'normal') || (G.warpOn && G.props.warp && (G.props.warp.v || []).length >= 8)); }
+export function needsComp(G) { return !!(G.matte || fxActive(G) || hasTimeFx(G) || (G.blend && G.blend !== 'normal') || (G.warpOn && G.props.warp && (G.props.warp.v || []).length >= 8)); }
 /** Layers the next renders leave out (the shape builder draws them as pieces instead). */
 export let skipLayers: Set<string> | null = null;
 export function setSkipLayers(ids: Set<string> | null) { skipLayers = ids; }
@@ -222,12 +223,17 @@ export function drawNode(ctx, L, t, force?: any) {
   drawLayer(ctx, L, t);
 }
 export function drawBody(ctx, L, ev, t) { if (L.type === 'null' && warpOn(L, ev)) { ctx.save(); ctx.transform(...mArr(layerWorld(L, t, ev))); drawWarpedRaster(ctx, L, ev, t); ctx.restore(); return; } if (L.type === 'null') { _compG.add(L.id); try { drawKids(ctx, L.id, t); } finally { _compG.delete(L.id); } } else drawLayerBody(ctx, L, ev, t); }
-/* full layer draw with mask + effects; ctx has comp->pixel base transform */
+/* full layer draw with mask + effects (and, over it, motion blur and echo); ctx has comp->pixel base transform */
 export function drawLayer(ctx, L, t, depth = 0) {
+  if (!needsTime(L)) { drawLayerAt(ctx, L, t, depth, BLENDS[L.blend] || 'source-over'); return; }
+  const d = ++_rd;
+  try { drawOverTime(ctx, L, t, d, (c, at, comp) => drawLayerAt(c, L, at, depth, comp, true)); } finally { _rd--; }
+}
+/** `bare`: without its effects, which then work once on all the moments together (render/timefx.ts). */
+function drawLayerAt(ctx, L, t, depth: number, comp: string, bare = false) {
   const ev = evalLayer(L, t);
-  const comp = BLENDS[L.blend] || 'source-over';
   const src = L.matte && depth < 2 ? P.layers.find(x => x.id === L.matte) : null;
-  const hasFx = fxActive(L), grp = L.type === 'null';
+  const hasFx = !bare && fxActive(L), grp = L.type === 'null';
   if (!src && !hasFx && !grp) { ctx.save(); ctx.globalCompositeOperation = comp; drawLayerBody(ctx, L, ev, t); ctx.restore(); return; }
   const d = ++_rd;
   try {
@@ -235,15 +241,26 @@ export function drawLayer(ctx, L, t, depth = 0) {
     const A = scratch('mA' + d, W, H), ax = cx(A);
     ax.setTransform(base); drawBody(ax, L, ev, t);
     if (src) {
-      const B = scratch('mB' + d, W, H), bx = cx(B); bx.setTransform(base);
+      let B = scratch('mB' + d, W, H); const bx = cx(B), luma = isLuma(L.matteMode); bx.setTransform(base);
       // A mask outside its life bar is empty (After Effects).
-      if (effAlive(src, t)) { if (src.type === 'null') drawBody(bx, src, evalLayer(src, t), t); else drawLayer(bx, src, t, depth + 1); }
-      ax.setTransform(1, 0, 0, 1, 0, 0); ax.globalCompositeOperation = L.matteMode === 'inverted' ? 'destination-out' : 'destination-in'; ax.drawImage(B, 0, 0); ax.globalCompositeOperation = 'source-over';
+      if (effAlive(src, t)) { if (src.type === 'null' && !fxActive(src)) drawBody(bx, src, evalLayer(src, t), t); else drawLayer(bx, src, t, depth + 1); }
+      if (luma) B = brightnessMask(B, d);
+      ax.setTransform(1, 0, 0, 1, 0, 0); ax.globalCompositeOperation = L.matteMode === 'inverted' || L.matteMode === 'lumaInv' ? 'destination-out' : 'destination-in'; ax.drawImage(B, 0, 0); ax.globalCompositeOperation = 'source-over';
     }
     const alpha = grp ? clamp(ev.opacity, 0, 100) / 100 * (L.parent ? groupOpacity(L, t) : 1) : 1;
-    if (hasFx) { compositeFx(ctx, A, L, ev, base, comp, d, alpha); return; }
+    if (hasFx) { compositeFx(ctx, A, L, ev, base, comp, d, alpha, t); return; }
     ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = alpha; ctx.globalCompositeOperation = comp; ctx.drawImage(A, 0, 0); ctx.restore();
   } finally { _rd--; }
+}
+/** Mask modes that go by how bright the mask layer is (After Effects' luma mattes) instead of where it is. */
+export const isLuma = (mode) => mode === 'luma' || mode === 'lumaInv';
+/** The picture's brightness as opacity: white shows, black and empty hide. */
+function brightnessMask(B, d: number) {
+  const bx = cx(B), W = B.width, H = B.height;
+  bx.setTransform(1, 0, 0, 1, 0, 0); bx.globalCompositeOperation = 'destination-over'; bx.fillStyle = '#000'; bx.fillRect(0, 0, W, H); bx.globalCompositeOperation = 'source-over';
+  const out = scratch('mL' + d, W, H), ox = cx(out);
+  ox.filter = lumaFilter(); ox.drawImage(B, 0, 0); ox.filter = 'none';
+  return out;
 }
 /* render composition: base = DOMMatrix comp->canvas pixels */
 export function renderComp(ctx, t, base, opts: any = {}) {

@@ -472,6 +472,19 @@ export const ICONS = {
   mfFx: P_('M11 3c.9 5 3 7.100 8 8-5 .9-7.1 3-8 8-.9-5-3-7.1-8-8 5-.9 7.1-3 8-8Z') + P_('M18.5 2c.4 2 1.100 2.800 3 3.200-1.9 .4-2.6 1.100-3 3.200-.4-2-1.100-2.800-3-3.200 1.900-.4 2.600-1.200 3-3.200Z', SOFT),
   mfRepeat: P_(rr(2, 7.5, 6, 9, 1.5)) + P_(rr(9.5, 7.5, 5.5, 9, 1.5), SOFT) + P_(rr(16.5, 7.5, 5, 9, 1.5), FAINT),
   mfWiggle: P_('M2.500 12c1.2-3.800 2.4-5.700 3.9-5.700 2.8 0 3.4 8.800 5.6 8.800 1.100 0 1.900-1.900 3.1-5.700', SK(2.6)) + P_('M15.100 9.400c1.200-2.100 1.7-3.100 2.5-3.100 1.500 0 2.700 1.900 3.900 5.700', SK(2.6, SOFT)),
+  // Graph editor: a curve with its two handles over soft axes.
+  mfGraph: P_('M3 2.5h2v16.5h16.500v2H3Z', SOFT) + P_(band(cubicPts(7, 16, 13, 16, 12, 5.5, 19, 5.5), 2.2)) + P_(ci(7, 16, 2.2) + ci(19, 5.5, 2.2)),
+  // An easing curve in its box.
+  mfEaseCurve: P_(rr(2.5, 2.5, 19, 19, 2.5), FAINT) + P_(band(cubicPts(5.5, 18, 13, 18, 11, 6, 18.5, 6), 2.6)),
+  // Marker: a flag on the ruler.
+  mfMarker: P_('M5 2.5h11.500l4 4.700-4 4.700H7v9.600H5Z') + P_(rr(2, 20, 20, 2, 1), SOFT),
+  // Save an animation: a key diamond leaving a trail.
+  mfAnimSave: P_('M15.500 5.500 22 12l-6.500 6.500L9 12Z') + P_('M9.500 5.500 11.200 7.200 6.400 12l4.800 4.800-1.700 1.700L3 12Z', SOFT),
+  // A style: a filled swatch with its outline.
+  mfStyle: P_(rr(2.5, 2.5, 19, 19, 4) + rr(5.3, 5.3, 13.4, 13.4, 2), EO) + P_(rr(7, 7, 10, 10, 1.2), SOFT),
+  // Motion blur: a ball and the smear behind it.
+  mfBlur: P_(ci(16, 12, 5.500)) + P_(rr(2, 7.400, 10, 2.200, 1.100) + rr(4.500, 14.400, 7.500, 2.200, 1.100), SOFT) + P_(rr(1, 10.900, 9, 2.200, 1.100), FAINT),
+  mfVideo: P_(rr(2, 5, 14, 14, 2.5)) + P_('M17.200 10.300 22 7v10l-4.800-3.300Z', SOFT),
   mfOnion: P_(ci(8.5, 12, 6), FAINT) + P_(ci(12, 12, 6), SOFT) + P_(ci(15.5, 12, 6)),
   mfChecker: P_(rr(3, 3, 9, 9, 1) + rr(12, 12, 9, 9, 1)) + P_(rr(12, 3, 9, 9, 1) + rr(3, 12, 9, 9, 1), FAINT),
   mfChevronUp: `<g transform="rotate(-90 12 12)">${P_('M8.3 5.2 10.2 3.3 18.9 12l-8.7 8.7-1.9-1.9L15.1 12Z')}</g>`,
