@@ -40,9 +40,6 @@
 .trow .tag{font-size:10px;color:var(--dim);border:1px solid var(--line);border-radius:7px;padding:0 5px;flex:none}
 .trow .tag.m{color:var(--accent);border-color:var(--accent)}
 .trow .kd{flex:none}
-.trow.dragover-top{box-shadow:0 2px 0 var(--accent) inset}
-.trow.dragover-bot{box-shadow:0 -2px 0 var(--accent) inset}
-.trow.dragover-in{background:var(--accent-soft)!important;box-shadow:0 0 0 1px var(--accent) inset}
 .trow .indent{flex:none;display:inline-block}
 .trow.grp .nm{font-weight:600}
 .trow .tw.dim{opacity:.25}

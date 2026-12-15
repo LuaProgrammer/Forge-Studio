@@ -299,6 +299,10 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
 
 - Properties redraws (properties.ts): `schedule` waits while a control is held; `scheduleIdle` (things that loaded by themselves: `tex-loaded`, `library`, `mesh-maps`) also waits while a box in the panels is being typed in.
 
+- Dragging: the suite's engine (see the root CLAUDE.md). dock.ts `startTabDrag` (aim = target + room), minidock.ts `dragTab`, layerspanel.ts `aimLayer` /
+  `dragLayers` / `dragEffect` / `aimAsset` + `dropAsset` (assets are the only drags the browser runs; `library/assetdrag.ts` says which one), tool strip
+  order `sp.tools.order` (`orderedTools` in app.ts).
+
 ## Open items
 
 - None right now. Possible later: smudge, blur and projection in the 2D view, the path tool in UV space; in UV Editing a texel density brush, pack into a region, island list, several UV channels, cut/weld islands directly; sub-graph parameters chosen per setting (now every inner setting shows), exposing them as material Parameters, linked (shared) sub-graph instances.

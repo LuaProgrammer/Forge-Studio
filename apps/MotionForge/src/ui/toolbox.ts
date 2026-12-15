@@ -17,6 +17,7 @@ import { Tip } from './components/tips';
 import { contextMenu } from './ctxmenu';
 import { icon, shapeIcon } from './icons';
 import { TOOL_TIPS } from './tool-tips';
+import { DragCard, DropSlot, dragSession, placeAt, restRect } from '@forge/controls/dragflow';
 
 type Columns = 1 | 2 | 3;
 const COLUMN_NAMES: Record<Columns, string> = { 1: 'Collapsed (1 column)', 2: 'Expanded (2 columns)', 3: 'Extended (3 columns)' };
@@ -147,56 +148,62 @@ function pickFromFlyout(id: string) {
 function target(x: number, y: number): Drop {
   const el = document.elementFromPoint(x, y) as HTMLElement | null;
   if (el?.closest('.tx-drawer, .tx-all')) return { kind: 'remove' };
-  const btns = [...grid!.querySelectorAll<HTMLElement>('.tool-btn')];
   const gr = grid!.getBoundingClientRect();
   if (x < gr.left - 24 || x > gr.right + 24 || y < gr.top - 12 || y > gr.bottom + 24) return null;
-  const btn = el?.closest('.tool-btn') as HTMLElement | null;
-  if (btn && grid!.contains(btn)) {
-    const r = btn.getBoundingClientRect(), gi = +btn.dataset.gi!;
-    const fx = (x - r.left) / r.width, fy = (y - r.top) / r.height;
-    if (fx > 0.25 && fx < 0.75 && fy > 0.25 && fy < 0.75) return { kind: 'join', gi, el: btn };
-    // Edges: before or after it in reading order (left / top = before).
-    const before = columns() === 1 ? fy < 0.5 : fx < 0.5;
-    return { kind: 'at', index: before ? gi : gi + 1, el: btn, after: !before };
+  // The button being dragged is out of the way; the others are judged by where they rest, not where they slide.
+  const all = [...grid!.querySelectorAll<HTMLElement>('.tool-btn')], btns = all.filter((b) => !b.classList.contains('drag-away'));
+  const on = btns.find((b) => { const r = restRect(b); return (columns() === 1 || (x >= r.left && x <= r.right)) && y >= r.top && y <= r.bottom; });
+  if (on) {
+    const r = restRect(on), fx = (x - r.left) / r.width, fy = (y - r.top) / r.height;
+    if ((columns() === 1 || (fx > 0.25 && fx < 0.75)) && fy > 0.25 && fy < 0.75) return { kind: 'join', gi: +on.dataset.gi!, el: on };
   }
-  // Empty space in or around the grid: the nearest gap in reading order.
-  const index = btns.filter((b) => { const r = b.getBoundingClientRect(); return r.bottom < y || (r.top <= y && r.left + r.width / 2 < x); }).length;
-  return { kind: 'at', index, el: btns[index] ?? btns[btns.length - 1] ?? null, after: !btns[index] };
+  const next = btns[placeAt(btns, x, y, columns() === 1 ? 'y' : 'grid')] ?? null;
+  return { kind: 'at', index: next ? +next.dataset.gi! : all.length, el: next, after: false };
 }
 
 /** Drag a tool from the column, a button's flyout or All Tools. `click` runs when it wasn't dragged. */
 function dragTool(e: PointerEvent, id: string, click: () => void, fromDrawer = false) {
-  const x0 = e.clientX, y0 = e.clientY;
-  let ghost: HTMLElement | null = null, mark: HTMLElement | null = null;
-  const unmark = () => { mark?.classList.remove('join-hot', 'drop-before', 'drop-after'); drawer?.classList.remove('drop-hot'); };
-  const mv = (ev: PointerEvent) => {
-    if (!ghost) {
-      if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
+  const slot = new DropSlot();
+  let card: DragCard | null = null, to: Drop = null, soon = -1, since = 0, joined: HTMLElement | null = null;
+  const gi = groups.findIndex((g) => g.includes(id)), btn = grid!.querySelector<HTMLElement>(`.tool-btn[data-gi="${gi}"]`);
+  // A button with only this tool comes along; one that holds others stays.
+  const own = btn && groups[gi]?.length === 1 ? btn : null;
+  const light = (el: HTMLElement | null) => { if (el === joined) return; joined?.classList.remove('drop-in'); el?.classList.add('drop-in'); joined = el; };
+  const tidy = () => { light(null); drawer?.classList.remove('drop-hot'); host().classList.remove('arranging'); };
+  dragSession(e, {
+    threshold: 6, click: () => click(), scroll: () => [grid!.parentElement],
+    start: (ev) => {
       Tip.hide();
-      ghost = h('div', { class: 'tx-ghost', html: icon(toolIcon(id), 16) }, TOOL_BY_ID[id].name);
-      document.body.append(ghost);
+      card = new DragCard({ title: TOOL_BY_ID[id].name, icon: h('span', { html: icon(toolIcon(id), 16) }) }, ev.clientX, ev.clientY);
       host().classList.add('arranging');
       closeFlyout();
+      if (own) { slot.take([own], { width: own.offsetWidth, height: own.offsetHeight }); to = { kind: 'at', index: gi + 1, el: own.nextElementSibling as HTMLElement | null, after: false }; }
+    },
+    move: (x, y) => {
+      card!.move(x, y);
+      if (!(slot.has(x, y) && to?.kind === 'at')) {
+      // The buttons move aside once the pointer stays at an edge for a moment, so one you head for to join doesn't dodge.
+      const t = target(x, y), at = t?.kind === 'at' ? t.index : -1;
+      if (at !== soon) { soon = at; since = performance.now(); }
+      if (at < 0 || performance.now() - since > 70) to = t;
     }
-    ghost.style.left = `${ev.clientX + 12}px`; ghost.style.top = `${ev.clientY + 8}px`;
-    unmark();
-    const t = target(ev.clientX, ev.clientY);
-    if (t?.kind === 'join') { mark = t.el; mark.classList.add('join-hot'); }
-    else if (t?.kind === 'at' && t.el) { mark = t.el; mark.classList.add(t.after ? 'drop-after' : 'drop-before'); }
-    else if (t?.kind === 'remove') drawer?.classList.add('drop-hot');
-  };
-  const up = (ev: PointerEvent) => {
-    window.removeEventListener('pointermove', mv, true);
-    window.removeEventListener('pointerup', up, true);
-    unmark();
-    host().classList.remove('arranging');
-    if (!ghost) { click(); return; }
-    ghost.remove();
-    const t = target(ev.clientX, ev.clientY);
-    if (!(fromDrawer && t?.kind === 'remove')) place(id, t);
-  };
-  window.addEventListener('pointermove', mv, true);
-  window.addEventListener('pointerup', up, true);
+      const one = grid!.querySelector<HTMLElement>('.tool-btn:not(.drag-away)');
+      if (to?.kind === 'at') slot.put(to.el?.parentElement ?? one?.parentElement ?? grid!, to.el ?? null, { width: one?.offsetWidth ?? 30, height: one?.offsetHeight ?? 30 });
+      else if (to?.kind === 'join') slot.quiet(true);   // the buttons stay put while it is over one of them
+      else slot.close();
+      light(to?.kind === 'join' ? to.el : null);
+      drawer?.classList.toggle('drop-hot', to?.kind === 'remove' && !fromDrawer);
+      card!.say(to?.kind === 'join' ? `Share a button with ${groups[to.gi].filter((x) => x !== id).map((x) => TOOL_BY_ID[x].name)[0] ?? 'it'}` : to?.kind === 'remove' && !fromDrawer ? 'Take it off the Tools panel' : '');
+    },
+    drop: (ev) => {
+      if (!(to?.kind === 'at' && slot.has(ev.clientX, ev.clientY))) to = target(ev.clientX, ev.clientY);
+      tidy(); card!.remove(slot.open ? slot.el : null);
+      if (!to || (fromDrawer && to.kind === 'remove')) { slot.cancel(); return; }
+      slot.end();
+      place(id, to);
+    },
+    cancel: () => { tidy(); card!.remove(); slot.cancel(); },
+  });
 }
 
 /** Put a tool where it was dropped. */

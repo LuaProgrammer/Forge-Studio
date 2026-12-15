@@ -49,13 +49,13 @@ for (const Z of [1, 1.25]) {
   await wait(300);
   check('Customize… starts editing, no Done button on the bar', opened && (await W(() => document.querySelector('.cmdbar').classList.contains('arranging') && !document.querySelector('.cmdbar .cmd-done'))));
 
-  // 3. the side bar sits on the edge of the button under the pointer
+  // 3. room opens at the edge of the button under the pointer (the buttons after it move along)
   await press(b3.x + 10, b3.y + 10);
   for (const k of [8, 14, 20]) {
     const t = await rect('.cmd-btn', k);
-    await page.mouse.move(t.r - 4 * Z, t.y + 10, { steps: 5 }); await wait();
-    const s = await rect('.cmd-side');
-    check(`side bar right under the pointer (button ${k})`, (await shown()) === 1 && Math.abs(s.x - t.r) < 5 * Z, JSON.stringify({ side: s?.x, btn: t.r }));
+    await page.mouse.move(t.r - 4 * Z, t.y + 10, { steps: 5 }); await wait(300);
+    const s = await rect('.cmd-slot');
+    check(`room right under the pointer (button ${k})`, (await shown()) === 1 && Math.abs(s.x - t.r) < 5 * Z, JSON.stringify({ side: s?.x, btn: t.r }));
   }
   // and the block highlight in the empty bar lands where the pointer is
   const lb = await rect('.cmd-btn', (await W(() => document.querySelectorAll('.cmd-btn').length)) - 1);

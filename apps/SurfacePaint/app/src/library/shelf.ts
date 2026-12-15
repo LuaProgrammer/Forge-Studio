@@ -23,6 +23,7 @@ import { ASSET_MIME } from '../layers/layerspanel';
 import * as C from '../ui/commands';
 import { libraryHelp } from '../ui/dialogs';
 import { importAssets } from './importer';
+import { assetDrag } from './assetdrag';
 
 type Cat = 'all' | 'favs' | 'smart' | 'materials' | 'alphas' | 'procedural' | 'decals' | 'hdris' | 'smartmasks' | 'generators' | 'filters' | 'brushes';
 // in groups (a thin divider between them), like Substance's shelf: everything; materials; painting; effects; lighting.
@@ -273,8 +274,7 @@ function card(it: LibMaterial | LibImage) {
   const el = h('button.card' + (active ? '.on' : ''), { type: 'button', 'data-id': it.id, title: tip, draggable: 'true' },
     h('span.card-img', {}, img), h('span.card-name', { text: it.name }), isMat && m.source !== 'Local' ? h('span.card-src', { text: m.source }) : '');
   if (isMat && m.unsupported?.length) el.appendChild(h('span.card-flag', { title: 'Some maps are EXR/TIFF and were skipped', html: icon('warn', 12) }));
-  el.addEventListener('dragstart', (e) => { e.dataTransfer!.setData(ASSET_MIME, it.id); e.dataTransfer!.effectAllowed = 'copy'; document.body.classList.add('dragging-asset'); });
-  el.addEventListener('dragend', () => document.body.classList.remove('dragging-asset'));
+  el.addEventListener('dragstart', (e) => { e.dataTransfer!.setData(ASSET_MIME, it.id); e.dataTransfer!.effectAllowed = 'copy'; document.body.classList.add('dragging-asset'); assetDrag(e, it.id, it.name, el); });
   el.addEventListener('dblclick', () => activate(it));
   if (cat === 'hdris') el.addEventListener('click', () => activate(it));
   el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); activate(it); } });
@@ -299,8 +299,7 @@ function smartCard(sm: LibSmart) {
     h('span.card-img', {}, smartPic(sm, u), badge('smart')),
     h('span.card-name', { text: sm.name }), h('span.card-src', { text: sm.error ? 'Could not read' : `${doc?.layers.length || 0} layers` }));
   if (miss.length || sm.error) el.appendChild(h('span.card-flag', { title: sm.error || 'Missing: ' + miss.join(', '), html: icon('warn', 12) }));
-  el.addEventListener('dragstart', (e) => { e.dataTransfer!.setData(ASSET_MIME, sm.id); e.dataTransfer!.effectAllowed = 'copy'; document.body.classList.add('dragging-asset'); });
-  el.addEventListener('dragend', () => document.body.classList.remove('dragging-asset'));
+  el.addEventListener('dragstart', (e) => { e.dataTransfer!.setData(ASSET_MIME, sm.id); e.dataTransfer!.effectAllowed = 'copy'; document.body.classList.add('dragging-asset'); assetDrag(e, sm.id, sm.name, el); });
   el.addEventListener('dblclick', () => activate(sm));
   el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); activate(sm); } });
   return el;
@@ -314,7 +313,7 @@ function presetCard(it: { id: string; name: string; description?: string; doc: a
   const el = h('button.card.preset', { type: 'button', 'data-id': it.id, draggable: 'true', title: `${it.name}\n${isMask ? 'Double-click: put this mask on the selected layer · drag onto a layer' : 'Double-click: use this brush'}` },
     h('span.card-img.preset-img' + (isMask ? '.mask' : ''), { html: icon(isMask ? 'mask' : d.tool === 'particle' ? 'particle' : d.tool === 'smudge' ? 'smudge' : 'brush', 30) }, swatch ? h('span.preset-sw', { style: { background: swatch } }) : '', !isMask && d.brush?.alpha?.url ? h('img.preset-alpha', { src: d.brush.alpha.url, alt: '' }) : ''),
     h('span.card-name', { text: it.name }), h('span.card-src', { text: sub }));
-  el.addEventListener('dragstart', (e) => { e.dataTransfer!.setData(ASSET_MIME, it.id); e.dataTransfer!.effectAllowed = 'copy'; });
+  el.addEventListener('dragstart', (e) => { e.dataTransfer!.setData(ASSET_MIME, it.id); e.dataTransfer!.effectAllowed = 'copy'; document.body.classList.add('dragging-asset'); assetDrag(e, it.id, it.name, el); });
   el.addEventListener('dblclick', () => activate(it as any));
   el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); activate(it as any); } });
   return el;
@@ -333,8 +332,7 @@ function fxCard(it: LibPreset) {
   const el = h('button.card.fx', { type: 'button', 'data-id': it.id, draggable: 'true', title: `${it.name}\n${it.description || ''}\n${where} · double-click or drag onto a layer` },
     h('span.card-img', {}, thumbOrWait(it.id, u, isGen ? 'gen' : 'filter', 28)),
     h('span.card-name', { text: it.name }), h('span.card-src', { text: isGen ? 'Generator' : d.content && d.mask ? 'Filter · layer or mask' : d.content ? 'Filter · layer' : 'Filter · mask' }));
-  el.addEventListener('dragstart', (e) => { e.dataTransfer!.setData(ASSET_MIME, it.id); e.dataTransfer!.effectAllowed = 'copy'; document.body.classList.add('dragging-asset'); });
-  el.addEventListener('dragend', () => document.body.classList.remove('dragging-asset'));
+  el.addEventListener('dragstart', (e) => { e.dataTransfer!.setData(ASSET_MIME, it.id); e.dataTransfer!.effectAllowed = 'copy'; document.body.classList.add('dragging-asset'); assetDrag(e, it.id, it.name, el); });
   el.addEventListener('dblclick', () => activate(it as any));
   el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); activate(it as any); } });
   return el;

@@ -21,6 +21,7 @@ import { numInput } from '../components/number-input';
 import { icon } from '../icons';
 import { Props } from './panel';
 import { UI } from '../ui';
+import { dragBlock } from './drag-block';
 
 const redraw = () => View.request();
 /** A change that adds, removes or reorders something: one undo step, and the panel is built again. */
@@ -114,11 +115,11 @@ export function paintFxRows(Ls: any[], kind: PaintKind, id?: number): any[] {
       if (done) commit(paintFxName(f.kind)); redraw();
     };
     const move = (d: number) => { if (i + d < 0 || i + d >= list.length) return; each((l) => { [l[i], l[i + d]] = [l[i + d], l[i]]; return l; }); rebuilt('Reorder effects'); };
-    out.push(h('div', { class: 'fxhead' + (f.on ? '' : ' off'), title: PAINT_FX.find((x) => x[0] === f.kind)?.[2] }, h('span', null, paintFxName(f.kind)), h('span', { style: 'flex:1' }),
+    out.push(h('div', { class: 'fxblock', 'data-k': 'fx' }, h('div', { class: 'fxhead' + (f.on ? '' : ' off'), title: PAINT_FX.find((x) => x[0] === f.kind)?.[2], onpointerdown: (e) => dragBlock(e, paintFxName(f.kind), (to) => { each((l) => { const [x] = l.splice(i, 1); l.splice(to, 0, x); return l; }); rebuilt('Reorder effects'); }) }, h('span', null, paintFxName(f.kind)), h('span', { style: 'flex:1' }),
       mini(f.on ? 'eye' : 'eyeOff', f.on ? 'Turn off' : 'Turn on', () => { each((l) => { l[i].on = !f.on; return l; }); rebuilt('Toggle effect'); }),
       mini('mfChevronUp', 'Apply it earlier', () => move(-1)), mini('chevronDown', 'Apply it later', () => move(1)),
       mini('x', 'Remove', () => { each((l) => l.filter((_x, j) => j !== i)); rebuilt(`Remove ${paintFxName(f.kind)}`); })),
-      ...paintFxFields(get, put).filter(Boolean));
+      ...paintFxFields(get, put).filter(Boolean)));
   });
   return out;
 }
@@ -248,11 +249,11 @@ export function pathFxSection(L: any) {
     const get = () => L.pathFx?.[i] ?? e;
     const put: Edit = (patch, done) => { if (L.pathFx?.[i]) L.pathFx[i] = { ...L.pathFx[i], ...patch }; if (done) commit(effectName(e.kind)); redraw(); };
     const move = (d: number) => { const l = [...L.pathFx]; if (!l[i + d]) return; [l[i], l[i + d]] = [l[i + d], l[i]]; L.pathFx = l; rebuilt('Reorder path effects'); };
-    kids.push(h('div', { class: 'fxhead' + (e.on ? '' : ' off') }, h('span', null, effectName(e.kind)), h('span', { style: 'flex:1' }),
+    kids.push(h('div', { class: 'fxblock', 'data-k': 'pathfx' }, h('div', { class: 'fxhead' + (e.on ? '' : ' off'), onpointerdown: (ev) => dragBlock(ev, effectName(e.kind), (to) => { const l = [...L.pathFx]; const [x] = l.splice(i, 1); l.splice(to, 0, x); L.pathFx = l; rebuilt('Reorder path effects'); }) }, h('span', null, effectName(e.kind)), h('span', { style: 'flex:1' }),
       mini(e.on ? 'eye' : 'eyeOff', e.on ? 'Turn off' : 'Turn on', () => { put({ on: !e.on }, false); rebuilt('Toggle path effect'); }),
       mini('mfChevronUp', 'Apply it earlier', () => move(-1)), mini('chevronDown', 'Apply it later', () => move(1)),
       mini('x', 'Remove', () => { removePathEffect(L, i); rebuilt('Remove path effect'); })),
-      ...pathFxFields(L, get, put, () => Props.build()).filter(Boolean));
+      ...pathFxFields(L, get, put, () => Props.build()).filter(Boolean)));
   });
   if (!kids.length) kids.push(note(L.type === 'null' ? 'Metaball melts the shapes in this group into each other where they come close, like drops of liquid.' : 'Roughen, Bend, Power Stroke, Dashes, Hatches, Sketch and more. They stay live: node editing still changes the original outline.'));
   return Props.section('Path effects', 'pathfx', kids, h('span', { class: 'act' }, add));

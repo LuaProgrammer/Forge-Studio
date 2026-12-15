@@ -71,6 +71,7 @@ import { decalKey } from '../decals/decaltool';
 import { toast } from './toast';
 import * as C from './commands';
 import { hiddenParts, setParts, setAllParts, invertParts } from '../layers/geomask';
+import { sortDrag } from '@forge/controls/dragflow';
 
 const TOOLS: { id: ToolId; icon: string; label: string; keys: string }[] = [
   { id: 'brush', icon: 'brush', label: 'Paint', keys: '1 or B' }, { id: 'eraser', icon: 'eraser', label: 'Eraser', keys: '2 or E' },
@@ -394,10 +395,31 @@ function buildMenubar(bar: HTMLElement) {
   setInterval(upd, 2000); upd();
 }
 
+const TOOL_ORDER = 'sp.tools.order';
+/** The tools in the order you dragged them into; tools that are new since then come after the one they follow by default. */
+function orderedTools(): typeof TOOLS {
+  let saved: string[] = []; try { saved = JSON.parse(localStorage.getItem(TOOL_ORDER) || '[]'); } catch { /* */ }
+  const out = saved.map((id) => TOOLS.find((t) => t.id === id)).filter(Boolean) as typeof TOOLS;
+  TOOLS.forEach((t, i) => { if (out.includes(t)) return; const prev = i ? out.indexOf(TOOLS[i - 1]) : -1; out.splice(prev + 1, 0, t); });
+  return out;
+}
 function buildToolstrip(el: HTMLElement) {
-  for (const t of TOOLS) {
+  const buttons = () => [...el.querySelectorAll<HTMLElement>(':scope > .tool[data-tool]')];
+  const place = () => { const first = el.querySelector(':scope > .sep'); for (const t of orderedTools()) { const b = el.querySelector(`:scope > .tool[data-tool="${t.id}"]`); if (b) el.insertBefore(b, first); } };
+  for (const t of orderedTools()) {
     const b = h('button.tool', { type: 'button', 'data-tool': t.id, title: `${t.label} (${t.keys})`, 'aria-label': t.label, 'aria-pressed': String(S.tool === t.id), html: icon(t.icon, 18) });
     b.addEventListener('click', () => C.setTool(t.id)); el.appendChild(b);
+    // drag a tool up or down the strip; the others make room
+    b.addEventListener('pointerdown', (e) => sortDrag(e, {
+      el: b, items: buttons(), narrow: true, card: { title: t.label, icon: h('span', { html: icon(t.icon, 16) }) },
+      drop: (to) => { const ids = buttons().map((x) => x.dataset.tool!).filter((x) => x !== t.id); ids.splice(to, 0, t.id); try { localStorage.setItem(TOOL_ORDER, JSON.stringify(ids)); } catch { /* */ } place(); },
+    }));
+    b.addEventListener('contextmenu', (e) => {
+      e.preventDefault(); const ids = buttons().map((x) => x.dataset.tool!); const i = ids.indexOf(t.id);
+      const go = (d: number) => { ids.splice(i, 1); ids.splice(i + d, 0, t.id); try { localStorage.setItem(TOOL_ORDER, JSON.stringify(ids)); } catch { /* */ } place(); };
+      showMenu([{ head: t.label }, { label: 'Move up', disabled: i <= 0, run: () => go(-1) }, { label: 'Move down', disabled: i >= ids.length - 1, run: () => go(1) }, { sep: true },
+        { label: 'Reset the order', disabled: !localStorage.getItem(TOOL_ORDER), run: () => { localStorage.removeItem(TOOL_ORDER); place(); } }], e.clientX, e.clientY);
+    });
     attachToolCard(b, t.id, t.label, t.keys, t.icon);
   }
   el.appendChild(h('div.sep'));

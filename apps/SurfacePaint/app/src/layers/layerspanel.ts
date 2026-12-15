@@ -17,6 +17,8 @@ import { clickSelect, isSelected, multiLayers, selectedLayers, soloLayer, setSel
 import { multiSets, selectedSets } from './sets';
 import { hiddenParts } from './geomask';
 import { textCanvas, defaultText } from '../decals/decals';
+import { DragCard, DropSlot, dragSession, restRect, rowAt } from '@forge/controls/dragflow';
+import { assetDragged } from '../library/assetdrag';
 
 let list: HTMLElement; let chSel: HTMLSelectElement;
 export const ASSET_MIME = 'application/x-surfacepaint-asset';
@@ -82,25 +84,21 @@ export function mountLayers(el: HTMLElement) {
     if (e.key === 'Delete') { C.deleteSelected(); e.preventDefault(); e.stopPropagation(); }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); LSel.ids = new Set(allLayers().map((x) => x.id)); bus.emit('layers'); bus.emit('layer-props'); }
   });
-  // the empty space under the stack: a layer (or a material) dropped there goes to the very bottom, under the last layer
-  const lastRow = () => { const rows = list.querySelectorAll('.lrow'); return rows[rows.length - 1] as HTMLElement | undefined; };
-  const belowAll = (e: DragEvent) => { const r = lastRow(); return !(e.target as HTMLElement).closest('.lrow,.erow') && (!r || e.clientY > r.getBoundingClientRect().bottom - 2); };
+  // an asset dragged over the list: the layers make room for a material, or the layer that takes it lights up
   list.addEventListener('dragover', (e) => {
-    const asset = e.dataTransfer?.types.includes(ASSET_MIME);
-    if ((dragId === null && !asset) || (e.target as HTMLElement).closest('.lrow,.erow')) return;
-    e.preventDefault(); clearDrop();
-    if (belowAll(e)) lastRow()?.classList.add('drop-below'); else if (asset) list.classList.add('drop');
+    if (!e.dataTransfer?.types.includes(ASSET_MIME)) return;
+    e.preventDefault(); e.stopPropagation();
+    if (assetAim && assetSlot.has(e.clientX, e.clientY)) return;
+    assetAim = aimAsset(e.clientX, e.clientY); showAim(assetAim, assetSlot);
   });
-  list.addEventListener('dragleave', (e) => { if (!list.contains(e.relatedTarget as Node)) { list.classList.remove('drop'); clearDrop(); } });
+  const leave = () => { assetAim = null; light(null); assetSlot.close(); };
+  list.addEventListener('dragleave', (e) => { const r = list.getBoundingClientRect(); if (e.clientX < r.left || e.clientX >= r.right || e.clientY < r.top || e.clientY >= r.bottom) leave(); });
+  window.addEventListener('dragend', leave, true);
   list.addEventListener('drop', (e) => {
-    list.classList.remove('drop'); clearDrop();
-    if ((e.target as HTMLElement).closest('.lrow,.erow')) return;
-    const bottom = S.layers.length ? belowAll(e) : false; const at = { list: S.layers, index: bottom ? 0 : S.layers.length };
-    if (dragId !== null) { e.preventDefault(); const D = findLayer(dragId)?.L; if (D && bottom) moveLayer(D, S.layers, 0); return; }
     const id = e.dataTransfer?.getData(ASSET_MIME); if (!id) return;
-    e.preventDefault();
-    if (id.startsWith('smart:')) { const sm = library.index?.smart?.find((x) => x.id === id); if (sm) C.addSmart(sm, at); return; }
-    const m = library.index?.materials.find((x) => x.id === id); if (m) C.addMaterialLayer(m, at);
+    e.preventDefault(); e.stopPropagation();
+    const a = assetAim && assetSlot.has(e.clientX, e.clientY) ? assetAim : aimAsset(e.clientX, e.clientY, id);
+    assetAim = null; light(null); assetSlot.end(); dropAsset(id, a);
   });
   list.addEventListener('contextmenu', (e) => { if (e.defaultPrevented || (e.target as HTMLElement).closest('.lrow,.erow')) return; e.preventDefault(); showMenu([{ label: 'Add paint layer', run: C.addPaintLayer }, { label: 'Add fill layer', run: () => C.addFillLayer(null) }, { label: 'Add folder', run: C.addFolder }, { sep: true }, { label: 'Add ink outline layer', run: () => C.addInkOutline() }], e.clientX, e.clientY); });
   bus.on('layers', render); bus.on('geo', render); bus.on('thumbs', updateThumbs); bus.on('project', render); bus.on('history', render);
@@ -125,7 +123,6 @@ function updateThumbs() {
 
 /** The layer search: shows the layers (and effects) whose name matches, with the folders they are in. */
 const layerQ = panelSearch('Search layers, effects or tag colors', () => render());
-let dragId: number | null = null;
 /** Every layer being dragged: the selection when the dragged row is part of it (stack order, bottom first). */
 let dragIds: number[] = [];
 /** Move the dragged layers together: into a folder (on top of its contents) or above / below a layer. One undo step. */
@@ -135,8 +132,169 @@ function moveDragged(toList: Layer[], index: number) {
   try { let at = index; for (const D of ls) { if (!findLayer(D.id)) continue; moveLayer(D, toList, at); const g = findLayer(D.id); at = g && g.list === toList ? g.index + 1 : at + 1; } }
   finally { endGroup(ls.length > 1 ? `move ${ls.length} layers` : 'move layer'); }
 }
-/** The mask effect being dragged (effects move within their own layer). */
-let fxDrag: { layer: number; id: number } | null = null;
+// ---------------------------------------------------------------- dragging
+/** Where something dragged over the list would go: into a place of the stack (`at`), onto a layer (`on`: a menu asks, or it
+ *  takes the asset), into a folder, onto a mask slot. `ref`: the row the room opens before. */
+interface Aim { at?: { list: Layer[]; index: number }; on?: Layer; into?: FolderLayer; mask?: Layer; ref: Element | null; depth: number; room: boolean; light: HTMLElement | null; lightCls?: string }
+const rowsIn = (sel = '.lrow, .erow') => [...list.querySelectorAll<HTMLElement>(sel)].filter((r) => !r.classList.contains('drag-away'));
+const layerIdOf = (r: HTMLElement) => +(r.dataset.id ?? r.dataset.layer!);
+const depthOf = (r: HTMLElement | null) => +(r?.style.getPropertyValue('--depth') || 0);
+const inside = (F: Layer, id: number): boolean => F.id === id || (F.type === 'folder' && (F as FolderLayer).children.some((c) => inside(c, id)));
+/** The element after a layer's row and all that is shown under it (its effects, a folder's layers). */
+function pastLayer(L: Layer): Element | null {
+  const rows = rowsIn(); let i = rows.findIndex((r) => inside(L, layerIdOf(r))); if (i < 0) return null;
+  while (i + 1 < rows.length && inside(L, layerIdOf(rows[i + 1]))) i++;
+  return rows[i].nextElementSibling;
+}
+let lit: HTMLElement | null = null; let litCls = 'drop-in';
+function light(el: HTMLElement | null, cls = 'drop-in') { if (el === lit && cls === litCls) return; lit?.classList.remove(litCls); lit = el; litCls = cls; el?.classList.add(cls); }
+const room = (depth: number, height = 36) => ({ height, margin: `0 2px 0 ${2 + depth * 14}px` });
+function showAim(a: Aim | null, slot: DropSlot, height = 36) {
+  light(a?.light ?? null, a?.lightCls);
+  if (!a) { slot.close(); return; }
+  if (a.room) slot.put(list, a.ref === slot.el ? slot.el.nextElementSibling : a.ref, room(a.depth, height)); else slot.quiet(true);
+}
+/** The stack place above or below a layer's row. */
+function beside(L: Layer, row: HTMLElement, above: boolean): Aim {
+  const f = findLayer(L.id)!; const rows = rowsIn('.lrow'); const own = rows.find((r) => +r.dataset.id! === L.id) ?? row;
+  return { at: { list: f.list, index: f.index + (above ? 1 : 0) }, ref: above ? own : pastLayer(L), depth: depthOf(own), room: true, light: null };
+}
+/** A dragged layer. The list shows the top of the stack first, so above a row is the next index up. */
+function aimLayer(x: number, y: number): Aim | null {
+  const box = list.getBoundingClientRect(); if (x < box.left - 60 || x > box.right + 60 || y < box.top - 60 || y > box.bottom + 60) return null;
+  const rows = rowsIn(); if (!rows.length) return { at: { list: S.layers, index: S.layers.length }, ref: null, depth: 0, room: true, light: null };
+  const row = rowAt(rows, y);
+  if (!row) return y < restRect(rows[0]).top ? { at: { list: S.layers, index: S.layers.length }, ref: rows[0], depth: 0, room: true, light: null } : { at: { list: S.layers, index: 0 }, ref: rows[rows.length - 1].nextElementSibling, depth: 0, room: true, light: null };
+  const L = findLayer(layerIdOf(row))?.L; if (!L) return null;
+  if (!row.classList.contains('lrow')) return beside(L, row, false);   // an effect's row: under its layer
+  // on the mask slot: the dragged layer becomes this one's mask
+  const slot = row.querySelector<HTMLElement>('.lthumb.mask, .lthumb.nomask'); const r = restRect(row);
+  if (slot && dragIds.length === 1) { const m = slot.getBoundingClientRect(); if (x >= m.left && x <= m.right) return { mask: L, ref: null, depth: 0, room: false, light: slot, lightCls: 'drop-mask' }; }
+  const f = (y - r.top) / r.height;
+  if (f > 0.3 && f < 0.7) {
+    if (L.type === 'folder') return { into: L as FolderLayer, ref: rows.find((q) => { const o = findLayer(layerIdOf(q))?.L; return !!o && o !== L && inside(L, o.id); }) ?? pastLayer(L), depth: depthOf(row) + 1, room: !!(L as FolderLayer).open, light: row };
+    if (dragIds.length === 1) return { on: L, ref: null, depth: 0, room: false, light: row };
+  }
+  return beside(L, row, f < 0.5);
+}
+/** Start dragging a layer's row (the whole selection when it is part of one). */
+function dragLayers(e: PointerEvent, L: Layer) {
+  const slot = new DropSlot('row'); let card: DragCard | null = null; let aim: Aim | null = null;
+  const mine = (id: number) => dragIds.some((d) => { const D = findLayer(d)?.L; return !!D && inside(D, id); });
+  dragSession(e, {
+    scroll: () => [list],
+    start: (ev) => {
+      dragIds = isSelected(L) && multiLayers() ? selectedLayers().reverse().map((x) => x.id) : [L.id];
+      const own = rowsIn().filter((r) => mine(layerIdOf(r))); const first = own.find((r) => r.dataset.id === String(L.id)); const pic = first?.querySelector('.lthumb.main')?.firstElementChild;
+      card = new DragCard({ title: dragIds.length > 1 ? `${dragIds.length} layers` : L.name, picture: pic instanceof HTMLCanvasElement ? canvasCopy(pic) : null, icon: h('span', { html: icon(L.type === 'folder' ? 'folder' : L.type === 'fill' ? 'bucket' : 'brush', 16) }) }, ev.clientX, ev.clientY);
+      if (first) slot.take([first, ...own.filter((r) => r !== first)], room(depthOf(first), first.offsetHeight));
+    },
+    move: (x, y) => {
+      card!.move(x, y);
+      // the list was drawn again meanwhile (a thumbnail, a save): the dragged rows leave the new one too
+      const late = rowsIn().filter((r) => mine(layerIdOf(r))); if (late.length) slot.hide(late);
+      if (!aim || !slot.has(x, y)) aim = aimLayer(x, y);
+      showAim(aim, slot);
+      card!.say(!aim ? '' : aim.mask ? `Use as the mask of ${aim.mask.name}` : aim.into ? `Into ${aim.into.name}` : aim.on ? `Onto ${aim.on.name}…` : '');
+    },
+    cancel: () => { light(null); card!.remove(); slot.cancel(); dragIds = []; },
+    drop: (ev) => {
+      light(null); card!.remove(aim?.room && slot.open ? slot.el : null);
+      const a = aim; const D = findLayer(dragIds[0])?.L;
+      if (!a || !D) { slot.cancel(); dragIds = []; return; }
+      if (a.mask || a.on) slot.cancel(); else slot.end();
+      if (a.mask) C.addLayerAsMask(D, a.mask);
+      else if (a.into) { moveDragged(a.into.children, a.into.children.length); a.into.open = true; bus.emit('layers'); }
+      else if (a.on) {
+        // dropped right on another layer: ask what to do
+        const on = a.on; const f = findLayer(on.id)!;
+        showMenu([
+          { head: `${D.name} onto ${on.name}` },
+          { label: 'Use as its mask (shows where painted)', run: () => C.addLayerAsMask(D, on) },
+          { label: 'Use as its inverted mask (hides where painted)', run: () => C.addLayerAsMask(D, on, true) },
+          { label: 'Put both in a new folder', run: () => { moveLayer(D, f.list, f.index + 1); LSel.ids = new Set([on.id, D.id]); S.active = D.id; C.groupSelection(); } },
+          { sep: true },
+          { label: 'Move above it', run: () => moveLayer(D, f.list, f.index + 1) },
+          { label: 'Move below it', run: () => moveLayer(D, f.list, f.index) },
+        ], ev.clientX, ev.clientY);
+      } else if (a.at) { if (dragIds.length > 1) moveDragged(a.at.list, a.at.index); else moveLayer(D, a.at.list, a.at.index); }
+      dragIds = [];
+    },
+  });
+}
+/** Drag a mask effect: among the effects of its layer or another's, or onto a layer (on top of its effects). Ctrl: a copy. */
+function dragEffect(e: PointerEvent, L: Layer, fx: MaskEffect) {
+  const slot = new DropSlot('row'); let card: DragCard | null = null; let copy = false;
+  let aim: { layer: Layer; to: number; ref: Element | null; light: HTMLElement | null; room: boolean; depth: number } | null = null;
+  const own = () => rowsIn('.erow[data-effect]').find((r) => +r.dataset.effect! === fx.id && +r.dataset.layer! === L.id);
+  const look = (x: number, y: number): typeof aim => {
+    const box = list.getBoundingClientRect(); if (x < box.left - 60 || x > box.right + 60) return null;
+    const row = rowAt(rowsIn(), y); const T = row && findLayer(layerIdOf(row))?.L; if (!row || !T) return null;
+    const fxs = T.mask?.effects ?? []; const depth = depthOf(row);
+    if (row.dataset.effect) {
+      // the rows show the last effect on top: above a row is later in the effects
+      const r = restRect(row), above = y < r.top + r.height / 2; const i = fxs.findIndex((q) => q.id === +row.dataset.effect!);
+      return { layer: T, to: i + (above ? 1 : 0), ref: above ? row : row.nextElementSibling, light: null, room: true, depth };
+    }
+    const top = rowsIn('.erow[data-effect]').find((r) => +r.dataset.layer! === T.id);
+    return { layer: T, to: fxs.length, ref: top ?? row.nextElementSibling, light: T.id === L.id ? null : row, room: !!top || T.id === L.id, depth };
+  };
+  const setCopy = (on: boolean) => { if (on === copy) return; copy = on; if (on) slot.back(); else { const r = own(); if (r) slot.hide([r]); } document.body.classList.toggle('flow-copying', on); };
+  const tidy = () => { light(null); document.body.classList.remove('flow-copying'); };
+  dragSession(e, {
+    scroll: () => [list],
+    start: (ev) => {
+      card = new DragCard({ title: effectLabel(fx), icon: h('span', { html: icon(EFFECT_ICON[fx.type], 16) }) }, ev.clientX, ev.clientY);
+      const r = own(); if (r) slot.take([r], { height: r.offsetHeight, margin: `0 2px 0 ${44 + depthOf(r) * 14}px` });
+    },
+    move: (x, y, ev) => {
+      card!.move(x, y); setCopy(ev.ctrlKey || ev.metaKey);
+      if (!copy) { const r = own(); if (r) slot.hide([r]); }
+      if (!aim || !slot.has(x, y)) aim = look(x, y);
+      light(aim?.light ?? null);
+      if (!aim) { slot.close(); card!.say(''); return; }
+      if (aim.room) slot.put(list, aim.ref === slot.el ? slot.el.nextElementSibling : aim.ref, { height: 26, margin: `0 2px 0 ${44 + aim.depth * 14}px` }); else slot.quiet(true);
+      card!.say(aim.layer.id === L.id ? (copy ? 'Copy here' : '') : `${copy ? 'Copy' : 'Move'} to ${aim.layer.name}`);
+    },
+    cancel: () => { tidy(); card!.remove(); slot.cancel(); },
+    drop: () => {
+      tidy(); card!.remove(slot.open ? slot.el : null); const a = aim;
+      if (!a) { slot.cancel(); return; }
+      slot.end();
+      if (a.layer.id === L.id && !copy) {
+        const from = L.mask!.effects.findIndex((q) => q.id === fx.id); const to = from < a.to ? a.to - 1 : a.to;
+        if (to !== from) C.moveEffectTo(L, fx.id, to); C.select(L, 'mask', fx.id); return;
+      }
+      C.moveEffectToLayer(L, fx.id, a.layer, a.to, copy);
+    },
+  });
+}
+// assets (the browser runs these drags): a material or smart material opens a room; what belongs to one layer lights it
+const assetSlot = new DropSlot('row'); let assetAim: Aim | null = null;
+function aimAsset(x: number, y: number, id = assetDragged.id ?? ''): Aim {
+  const rows = rowsIn(); const row = rowAt(rows, y);
+  if (!row) { const top = !rows.length || y < restRect(rows[0]).top; return { at: { list: S.layers, index: top ? S.layers.length : 0 }, ref: top ? rows[0] ?? null : rows[rows.length - 1].nextElementSibling, depth: 0, room: rows.length > 0, light: rows.length ? null : list }; }
+  const L = findLayer(layerIdOf(row))!.L; const own = rowsIn('.lrow').find((r) => +r.dataset.id! === L.id) ?? row;
+  const r = restRect(own), f = (y - r.top) / r.height; const smart = id.startsWith('smart:');
+  const placed = smart || !!library.index?.materials.some((m) => m.id === id);
+  // a material on the middle of a fill layer replaces that fill's material
+  if (!placed || (!smart && L.type === 'fill' && f > 0.25 && f < 0.75)) return { on: L, ref: null, depth: 0, room: false, light: own };
+  return beside(L, row, f < 0.5);
+}
+function dropAsset(id: string, a: Aim) {
+  if (id.startsWith('smart:')) { const sm = library.index?.smart?.find((x) => x.id === id); if (sm) C.addSmart(sm, a.at ?? { list: S.layers, index: S.layers.length }); return; }
+  const m = library.index?.materials.find((x) => x.id === id);
+  if (m) { if (a.on) C.applyMaterial(a.on as FillLayer, m); else C.addMaterialLayer(m, a.at!); return; }
+  const L = a.on; if (!L) return;
+  if (id.startsWith('gen:') || id.startsWith('filt:')) {
+    const x = [...(library.index?.generators || []), ...(library.index?.filters || [])].find((q) => q.id === id);
+    if (x) { C.select(L); if (id.startsWith('gen:')) C.addGeneratorAsset(L, x); else C.addFilterAsset(L, x); }
+    return;
+  }
+  if (id.startsWith('smask:')) { const sm = library.index?.smartmasks?.find((x) => x.id === id); if (sm) { C.select(L); C.applySmartMask(sm.doc, L); } return; }
+  const im = [...(library.index?.alphas || []), ...(library.index?.decals || [])].find((x) => x.id === id);
+  if (im) { C.select(L); C.addImageFillEffect(im); }
+}
 function render() {
   list.innerHTML = '';
   const nSel = selectedLayers().length; const sets = selectedSets().length;
@@ -232,7 +390,7 @@ function layerRow(L: Layer, depth: number) {
   const kind = L.type === 'fill' ? ((L as FillLayer).mat ? (L as FillLayer).mat!.name : 'Fill') : L.type === 'folder' ? `${(L as FolderLayer).children.length} layer${(L as FolderLayer).children.length === 1 ? '' : 's'}` : paintKind(L);
   name.title = `${L.name} · ${kind}`;
   const row = h('div.lrow' + (on ? (S.target === 'content' ? '.on' : S.effect != null ? '.on3' : '.on2') : '') + (!on && LSel.ids.has(L.id) && multiLayers() ? '.msel' : '') + (L.visible ? '' : '.hid') + (L.type === 'folder' ? '.folder' : ''), {
-    'data-id': L.id, role: 'treeitem', 'aria-selected': String(on), draggable: 'true', style: { '--depth': depth } as any,
+    'data-id': L.id, role: 'treeitem', 'aria-selected': String(on), style: { '--depth': depth } as any,
   }, eye, caret || '', thumb, h('div.ltext', {}, name), maskSlot, blendOpacity(L));
   const tg = tagOf(L); if (tg) { row.classList.add('tagged'); row.style.setProperty('--tag', tg.col); row.appendChild(h('span.ltag', { title: tg.label + ' tag' })); }
   row.addEventListener('click', (e) => {
@@ -267,82 +425,11 @@ function layerRow(L: Layer, depth: number) {
     // the row may have been re-drawn between the two clicks: rename the name box that is on the page now
     const n = name.isConnected ? name : (list.querySelector(`[data-id="${L.id}"] .lname`) as HTMLElement | null); if (n) rename(L, n);
   });
-  // drop another layer on the mask slot to use where it has paint as this layer's mask
-  maskSlot.addEventListener('dragover', (e) => { if (dragId === null || dragId === L.id) return; e.preventDefault(); e.stopPropagation(); clearDrop(); maskSlot.classList.add('drop-mask'); });
-  maskSlot.addEventListener('dragleave', () => maskSlot.classList.remove('drop-mask'));
-  maskSlot.addEventListener('drop', (e) => {
-    if (dragId === null || dragId === L.id) return; e.preventDefault(); e.stopPropagation(); maskSlot.classList.remove('drop-mask');
-    const D = findLayer(dragId)?.L; if (D) C.addLayerAsMask(D, L);
-  });
   row.addEventListener('contextmenu', (e) => { e.preventDefault(); C.select(L); showMenu(multiLayers() ? multiContext() : layerContext(L), e.clientX, e.clientY); });
-  // drag to reorder; drop on the middle of a folder to move inside it
-  row.addEventListener('dragstart', (e) => {
-    dragId = L.id; dragIds = isSelected(L) && multiLayers() ? selectedLayers().reverse().map((x) => x.id) : [L.id];
-    e.dataTransfer!.effectAllowed = 'move'; e.dataTransfer!.setData('text/plain', 'layer'); row.classList.add('dragging');
-    if (dragIds.length > 1) { for (const id of dragIds) list.querySelector(`.lrow[data-id="${id}"]`)?.classList.add('dragging'); const g = h('div.ldrag-ghost', { text: `${dragIds.length} layers` }); document.body.appendChild(g); e.dataTransfer!.setDragImage(g, 10, 10); setTimeout(() => g.remove(), 0); }
-  });
-  row.addEventListener('dragend', () => { dragId = null; dragIds = []; list.querySelectorAll('.lrow.dragging').forEach((x) => x.classList.remove('dragging')); clearDrop(); });
-  row.addEventListener('dragover', (e) => {
-    if (fxDrag) { e.preventDefault(); e.stopPropagation(); clearDrop(); e.dataTransfer!.dropEffect = e.ctrlKey ? 'copy' : 'move'; row.classList.add(fxDrag.layer === L.id ? 'drop-below' : 'drop-on'); return; }
-    const asset = e.dataTransfer?.types.includes(ASSET_MIME);
-    if (dragId === null && !asset) return;
-    e.preventDefault(); e.stopPropagation(); clearDrop();
-    const zone = dropZone(e, row, L);
-    if (!asset && zone === 'in' && L.type === 'folder' && !dragIds.includes(L.id)) { row.classList.add('drop-into'); return; }
-    row.classList.add(asset && (L.type === 'fill' || zone === 'in') ? 'drop-on' : zone === 'in' || zone === 'on' ? 'drop-on' : zone === 'above' ? 'drop-above' : 'drop-below');
-  });
-  row.addEventListener('dragleave', () => row.classList.remove('drop-above', 'drop-below', 'drop-on', 'drop-into'));
-  row.addEventListener('drop', (e) => {
-    if (fxDrag) {
-      // an effect dropped on a layer: on top of that layer's mask effects (its own layer: moved to the top)
-      const d = fxDrag; fxDrag = null; e.preventDefault(); e.stopPropagation(); clearDrop();
-      if (d.layer === L.id && !e.ctrlKey) { if (L.mask) { C.moveEffectTo(L, d.id, L.mask.effects.length - 1); C.select(L, 'mask', d.id); } return; }
-      const src = findLayer(d.layer)?.L; if (src) C.moveEffectToLayer(src, d.id, L, L.mask ? L.mask.effects.length : 0, e.ctrlKey);
-      return;
-    }
-    e.preventDefault(); e.stopPropagation(); clearDrop();
-    const f = findLayer(L.id)!; const zone = dropZone(e, row, L);
-    const assetId = e.dataTransfer?.getData(ASSET_MIME);
-    if (assetId) {
-      if (assetId.startsWith('smart:')) { const sm = library.index?.smart?.find((x) => x.id === assetId); if (sm) C.addSmart(sm, { list: f.list, index: f.index + (zone === 'below' ? 0 : 1) }); return; }
-      if (assetId.startsWith('gen:') || assetId.startsWith('filt:')) {
-        const a = [...(library.index?.generators || []), ...(library.index?.filters || [])].find((x) => x.id === assetId);
-        if (a) { C.select(L); if (assetId.startsWith('gen:')) C.addGeneratorAsset(L, a); else C.addFilterAsset(L, a); }
-        return;
-      }
-      if (assetId.startsWith('smask:')) { const sm = library.index?.smartmasks?.find((x) => x.id === assetId); if (sm) { C.select(L); C.applySmartMask(sm.doc, L); } return; }
-      const m = library.index?.materials.find((x) => x.id === assetId);
-      if (m) { if (L.type === 'fill') C.applyMaterial(L as FillLayer, m); else C.addMaterialLayer(m, { list: f.list, index: f.index + (zone === 'below' ? 0 : 1) }); return; }
-      const im = [...(library.index?.alphas || []), ...(library.index?.decals || [])].find((x) => x.id === assetId);
-      if (im) { C.select(L); C.addImageFillEffect(im); }
-      return;
-    }
-    if (dragId === null) return;
-    const D = findLayer(dragId)?.L; if (!D || D === L || dragIds.includes(L.id) && dragIds.length > 1) return;
-    if (zone === 'in' && L.type === 'folder') { moveDragged(L.children, L.children.length); L.open = true; bus.emit('layers'); return; }
-    if (dragIds.length > 1 && zone !== 'on') { moveDragged(f.list, f.index + (zone === 'above' ? 1 : 0)); return; }
-    else if (zone === 'on') {
-      // dropped right on another layer: ask what to do
-      showMenu([
-        { head: `${D.name} onto ${L.name}` },
-        { label: 'Use as its mask (shows where painted)', run: () => C.addLayerAsMask(D, L) },
-        { label: 'Use as its inverted mask (hides where painted)', run: () => C.addLayerAsMask(D, L, true) },
-        { label: 'Put both in a new folder', run: () => { moveLayer(D, f.list, f.index + 1); LSel.ids = new Set([L.id, D.id]); S.active = D.id; C.groupSelection(); } },
-        { sep: true },
-        { label: 'Move above it', run: () => moveLayer(D, f.list, f.index + 1) },
-        { label: 'Move below it', run: () => moveLayer(D, f.list, f.index) },
-      ], e.clientX, e.clientY);
-    }
-    else moveLayer(D, f.list, f.index + (zone === 'above' ? 1 : 0));
-  });
+  // drag to reorder; the middle of a folder takes it in, the middle of a layer or its mask slot offers to use it as a mask
+  row.addEventListener('pointerdown', (e) => { if (e.button !== 0 || (e.target as HTMLElement).closest('button, input, .lfold')) return; dragLayers(e, L); });
   return row;
 }
-function dropZone(e: DragEvent, row: HTMLElement, L: Layer): 'above' | 'below' | 'in' | 'on' {
-  const r = row.getBoundingClientRect(); const t = (e.clientY - r.top) / r.height;
-  if (t > 0.3 && t < 0.7) return L.type === 'folder' ? 'in' : 'on';
-  return t < 0.5 ? 'above' : 'below';
-}
-const clearDrop = () => list.querySelectorAll('.drop-above,.drop-below,.drop-on,.drop-into').forEach((x) => x.classList.remove('drop-above', 'drop-below', 'drop-on', 'drop-into'));
 
 /** A mask effect's blend mode and opacity, editable right in the stack (levels and filters change what is below
  *  them instead of blending, so they only have opacity). */
@@ -444,25 +531,7 @@ function effectRow(L: Layer, e: MaskEffect, depth: number) {
     h('button.ib.mini.erm', { type: 'button', title: 'Remove this effect', html: icon('close', 10), onclick: (ev: MouseEvent) => { ev.stopPropagation(); C.deleteEffect(L, e.id); } }));
   row.addEventListener('click', () => C.select(L, 'mask', e.id));
   // drag to reorder the effects, or onto another layer to move it there (Ctrl: copy). The rows show the last effect on top.
-  row.draggable = true;
-  row.addEventListener('dragstart', (ev) => { fxDrag = { layer: L.id, id: e.id }; ev.dataTransfer!.effectAllowed = 'copyMove'; ev.dataTransfer!.setData('text/plain', 'effect'); row.classList.add('dragging'); ev.stopPropagation(); });
-  row.addEventListener('dragend', () => { fxDrag = null; row.classList.remove('dragging'); clearDrop(); });
-  const half = (ev: DragEvent) => { const r = row.getBoundingClientRect(); return ev.clientY < r.top + r.height / 2 ? 'above' : 'below'; };
-  row.addEventListener('dragover', (ev) => {
-    if (!fxDrag) return;
-    ev.preventDefault(); ev.stopPropagation(); clearDrop(); ev.dataTransfer!.dropEffect = ev.ctrlKey ? 'copy' : 'move';
-    if (fxDrag.id !== e.id || ev.ctrlKey) row.classList.add('drop-' + half(ev));
-  });
-  row.addEventListener('drop', (ev) => {
-    if (!fxDrag) return;
-    ev.preventDefault(); ev.stopPropagation(); clearDrop(); const d = fxDrag; fxDrag = null; if (!L.mask) return;
-    const copy = ev.ctrlKey; if (d.id === e.id && !copy) return;
-    const a = L.mask.effects; let to = a.findIndex((x) => x.id === e.id);
-    // above in the list = later in the effects
-    if (half(ev) === 'above') to += 1;
-    if (d.layer === L.id && !copy) { const from = a.findIndex((x) => x.id === d.id); if (from < to) to -= 1; C.moveEffectTo(L, d.id, to); C.select(L, 'mask', d.id); return; }
-    const S0L = findLayer(d.layer)?.L; if (S0L) C.moveEffectToLayer(S0L, d.id, L, to, copy);
-  });
+  row.addEventListener('pointerdown', (ev) => { if (ev.button !== 0 || (ev.target as HTMLElement).closest('button, input')) return; dragEffect(ev, L, e); });
   row.addEventListener('contextmenu', (ev) => {
     ev.preventDefault(); C.select(L, 'mask', e.id);
     // generators and filters can be kept as Library presets right from here (also in Properties › ⋯)

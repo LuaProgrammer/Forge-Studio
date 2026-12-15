@@ -20,6 +20,12 @@ One repository for VectorForge, MotionForge and SurfacePaint (`apps/<name>/`), b
   each app's components/props.ts; SurfacePaint has none). SurfacePaint keeps its own `slider()` in ui/widgets.ts as a thin wrapper (number
   formats, onStart / onEnd = one undo step, X / Y pairs) and turns every `<select>` into the shared dropdown (`installDropdowns({ fit: true })`).
   Tests: `tests/e2e-controls.mjs`. Changing a control: compare screenshots of all three apps before and after.
+- Dragging things into place is one engine too: `packages/controls/src/dragflow.ts`. `dragSession` (a press that may become a drag: threshold,
+  `move` once per frame and on until things rest, edge scrolling, modifier keys, Esc), `DragCard` (the card; `say` = what letting go does),
+  `DropSlot` (the lit room: `take` the dragged element away, `put` it elsewhere, `quiet` when something else is the target, `grow` for docked
+  panels), `sortDrag` (a plain list), `nativeCard` (drags the browser runs). Judge places by `restRect` / `placeAt` / `rowAt`, never by where things
+  are mid-slide; when the pointer is in the open room (`slot.has`) keep the target. What is lit is what you get. A slot's extra class is
+  `slot-<cls>` (SurfacePaint has global `.row`, `.panel`, `.grow`). No insertion lines. Test: `tests/e2e-drag.mjs` (`SHOTS=` keeps pictures).
 - Between apps (`packages/drawing/src/exchange.ts`): an SVG with a `NodeBundle` in its metadata. An app's own original rides in
   `node.data.<app>` together with how it left, and `keepChanges(original, was, now)` merges it back. MotionForge: `io/drawing-export.ts`
   (layers → objects), `io/vforge-convert.ts` (objects → layers; `comeBack`, `L.vforge` = the VectorForge object a layer came from when it

@@ -28,6 +28,7 @@ import { EaseUI, easeTargets } from '../easing/ease-panel';
 import { icon } from '../icons';
 import { cssVar } from '../theme';
 import { UI } from '../ui';
+import { DragCard, DropSlot, dragSession, placeAt } from '@forge/controls/dragflow';
 
 const SECTIONS: { kind: LibKind; name: string }[] = [
   { kind: 'graphic', name: 'Graphics and VFX' }, { kind: 'anim', name: 'Animations' }, { kind: 'fx', name: 'Effects' }, { kind: 'ease', name: 'Easing curves' },
@@ -194,26 +195,53 @@ export const LibraryPanel = {
   /** Drag an item: onto the canvas, or inside the panel to arrange it. A press without moving is a click. */
   drag(el: HTMLElement, it: LibItem) {
     el.onpointerdown = (e) => {
-      if (e.button !== 0) return; const x0 = e.clientX, y0 = e.clientY; let ghost: HTMLElement | null = null, over: { el: Element; before?: string | null; group?: string | null } | null = null; const builtin = !!this.lib().builtin;
-      const clear = () => this.list.querySelectorAll('.drop,.drop-before').forEach((n) => n.classList.remove('drop', 'drop-before'));
-      const onCanvas = (ev: PointerEvent) => document.elementFromPoint(ev.clientX, ev.clientY) === View.c;
-      const mv = (ev: PointerEvent) => {
-        if (!ghost) { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return; const c = mkCanvas(96, 96); this.still(it, c); ghost = h('div', { class: 'lib-ghost' }, c, h('span', null)); document.body.append(ghost!); document.body.classList.add('lib-dragging'); }
-        ghost!.style.left = ev.clientX + 'px'; ghost!.style.top = ev.clientY + 'px'; clear(); over = null;
-        const hint = ghost!.lastChild as HTMLElement; hint.textContent = '';
-        if (onCanvas(ev)) { const L = it.kind === 'graphic' || it.kind === 'ease' ? null : hitLayer(View.evt(ev).c, S.t, View.hitCtx); hint.textContent = it.kind === 'graphic' ? (ev.altKey ? 'Place a linked copy' : 'Place (Alt: linked)') : it.kind === 'ease' ? '' : L ? `On “${L.name}”` : 'Drop on a layer'; return; }
-        if (builtin) return;
-        const t = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.lib-item,.lib-gh,.lib-sec') as HTMLElement | null; if (!t || !this.list.contains(t) || t === el) return;
-        if (t.matches('.lib-gh')) { t.classList.add('drop'); over = { el: t, before: null, group: t.dataset.group }; } else if (t.matches('.lib-sec')) { if (t.dataset.kind === it.kind) { t.classList.add('drop'); over = { el: t, before: null, group: null }; } } else { const o = this.tiles.get(t.dataset.id!)?.it; if (o?.kind === it.kind) { t.classList.add('drop-before'); over = { el: t, before: o.id }; } }
-      };
-      const done = (ev: PointerEvent) => {
-        removeEventListener('pointermove', mv); removeEventListener('pointerup', done); removeEventListener('pointercancel', done); clear(); const was = ghost; ghost?.remove(); document.body.classList.remove('lib-dragging');
-        if (ev.type === 'pointercancel') return;
-        if (!was) { void this.use(it, { linked: it.kind === 'graphic' && ev.altKey, stroke: ev.shiftKey }); return; }
-        if (onCanvas(ev)) { const c = View.evt(ev).c; if (it.kind === 'graphic') void this.use(it, { at: c, linked: ev.altKey }); else if (it.kind !== 'ease') { const L = hitLayer(c, S.t, View.hitCtx); if (L) void this.use(it, { layer: L, stroke: ev.shiftKey }); else toast('Drop it on a layer'); } return; }
-        if (over) reorderItem(this.lib().id, it.id, over.before ?? null, over.group);
-      };
-      addEventListener('pointermove', mv); addEventListener('pointerup', done); addEventListener('pointercancel', done);
+      if (e.button !== 0) return;
+      const builtin = !!this.lib().builtin, slot = new DropSlot(), home = el.parentElement, graphic = it.kind === 'graphic';
+      let card: DragCard | null = null, lit: HTMLElement | null = null, to: { before: string | null; group: string | null } | null = null;
+      const light = (m: HTMLElement | null) => { if (m === lit) return; lit?.classList.remove('drop'); m?.classList.add('drop'); lit = m; };
+      const onCanvas = (x: number, y: number) => document.elementFromPoint(x, y) === View.c;
+      const tidy = () => { light(null); document.body.classList.remove('lib-dragging'); };
+      dragSession(e, {
+        scroll: () => [this.list, this.list.closest('.dock-body')],
+        click: (ev) => { void this.use(it, { linked: graphic && ev.altKey, stroke: ev.shiftKey }); },
+        start: (ev) => {
+          const c = mkCanvas(96, 96); this.still(it, c);
+          card = new DragCard({ title: it.name, picture: c }, ev.clientX, ev.clientY);
+          document.body.classList.add('lib-dragging');
+          // A library that came with the app keeps its order: the item stays where it is.
+          if (!builtin) slot.take([el], { height: el.offsetHeight });
+        },
+        move: (x, y, ev) => {
+          card!.move(x, y);
+          let hint = '';
+          if (onCanvas(x, y)) { const L = graphic || it.kind === 'ease' ? null : hitLayer(View.evt(ev).c, S.t, View.hitCtx); hint = graphic ? (ev.altKey ? 'Place a linked copy' : 'Place (Alt: linked)') : it.kind === 'ease' ? '' : L ? `On “${L.name}”` : 'Drop on a layer'; }
+          card!.say(hint);
+          if (builtin || (to && slot.has(x, y))) return;
+          light(null); to = null;
+          const t = document.elementFromPoint(x, y) as HTMLElement | null;
+          if (!t || !this.list.contains(t)) { slot.close(); return; }
+          const gh = t.closest<HTMLElement>('.lib-gh'), sec = t.closest<HTMLElement>('.lib-sec');
+          if (gh || (sec && sec.dataset.kind === it.kind)) { to = { before: null, group: gh ? gh.dataset.group! : null }; light(gh ?? sec); slot.close(); card!.say(gh ? `Into ${gh.dataset.group}` : 'Out of its group'); return; }
+          const box = t.closest<HTMLElement>('.lib-grid, .lib-rows') ?? home, kinds = (q: HTMLElement) => this.tiles.get(q.dataset.id!)?.it;
+          const all = box ? [...box.querySelectorAll<HTMLElement>(':scope > .lib-item')].filter((q) => kinds(q)?.kind === it.kind) : [];
+          if (!box || !all.length) { slot.close(); return; }
+          const rest = all.filter((q) => q !== el), next = rest[placeAt(rest, x, y, box.classList.contains('lib-rows') ? 'y' : 'grid')] ?? null;
+          to = { before: next?.dataset.id ?? null, group: kinds(rest[0] ?? el)?.group ?? null };
+          const ref = next ?? rest[rest.length - 1]?.nextElementSibling ?? null;
+          slot.put(box, ref === slot.el ? slot.el.nextElementSibling : ref, { height: (rest[0] ?? el).offsetHeight || undefined });
+        },
+        drop: (ev) => {
+          tidy();
+          card!.remove(to && slot.open ? slot.el : null);
+          if (to) { const t = to; slot.finish(() => reorderItem(this.lib().id, it.id, t.before, t.before ? undefined : t.group)); return; }
+          slot.cancel();
+          if (!onCanvas(ev.clientX, ev.clientY)) return;
+          const c = View.evt(ev).c;
+          if (graphic) void this.use(it, { at: c, linked: ev.altKey });
+          else if (it.kind !== 'ease') { const L = hitLayer(c, S.t, View.hitCtx); if (L) void this.use(it, { layer: L, stroke: ev.shiftKey }); else toast('Drop it on a layer'); }
+        },
+        cancel: () => { tidy(); card!.remove(); slot.cancel(); },
+      });
     };
   },
   /* ---------- menus ---------- */

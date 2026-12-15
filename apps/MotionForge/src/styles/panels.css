@@ -23,9 +23,6 @@
 .sec-grip { flex: none; display: grid; place-items: center; width: 16px; height: 16px; margin-left: 2px; color: var(--faint); opacity: 0; cursor: grab; border-radius: 3px; }
 .vsec-h:hover .sec-grip, .sec-grip:focus-visible { opacity: .55; }
 .vsec-h .sec-grip:hover { opacity: 1; color: var(--text-hi); background: var(--hover); }
-body.sec-dragging, body.sec-dragging * { cursor: grabbing !important; }
-.sec-moving { opacity: .5; }
-.sec-drop { position: fixed; height: 2px; background: var(--accent); z-index: 9999; pointer-events: none; border-radius: 1px; }
 .vsec:not(.closed) > .vsec-h { border-bottom: 1px solid var(--sec-edge); }
 .vsec-b { padding: 6px 8px 8px; }
 .vsec.closed > .vsec-b { display: none; }
@@ -157,8 +154,6 @@ pre.code{background:var(--input);border:1px solid var(--border);border-radius:3p
 .lib-thumb canvas{width:100%;height:100%;display:block}
 .lib-item:hover .lib-thumb{border-color:var(--accent)}
 .lib-item.flash .lib-thumb{outline:2px solid var(--accent);outline-offset:1px}
-.lib-item.drop-before::before{content:'';position:absolute;z-index:2;left:-4px;top:0;bottom:0;width:2px;background:var(--accent);border-radius:2px}
-.lib-rows .lib-item.drop-before::before{left:0;right:0;top:-2px;bottom:auto;width:auto;height:2px}
 .lib-name{font-size:10px;line-height:1.25;color:var(--dim);text-align:center;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .lib-item:hover .lib-name{color:var(--text)}
 .lib-rows .lib-item{flex-direction:row;align-items:center;gap:8px;padding:3px;border-radius:3px}
@@ -172,6 +167,4 @@ pre.code{background:var(--input);border:1px solid var(--border);border-radius:3p
 .lib-used{position:absolute;top:3px;right:3px;min-width:15px;height:15px;padding:0 3px;display:grid;place-items:center;font-size:10px;color:#fff;background:var(--accent);border-radius:8px;box-sizing:border-box}
 .lib-empty{padding:12px 8px;text-align:center;line-height:1.5}
 .lib-foot{border-top:1px solid var(--line);padding-top:6px;flex-wrap:wrap}
-.lib-ghost{position:fixed;z-index:1200;transform:translate(-50%,-50%);pointer-events:none;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;color:#fff;text-shadow:0 1px 3px #000}
-.lib-ghost canvas{width:64px;height:64px;background:var(--panel);border:1px solid var(--accent);border-radius:4px;box-shadow:0 8px 22px var(--shadow);opacity:.9}
 body.lib-dragging,body.lib-dragging *{cursor:copy!important}

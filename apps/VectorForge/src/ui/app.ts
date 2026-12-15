@@ -913,8 +913,7 @@ export class App {
     let best = -1, d = 64;
     gaps.forEach((gx, i) => { const dd = Math.abs(x - gx); if (dd < d) { d = dd; best = i; } });
     if (best < 0) return { at: 'float' };
-    const w = 40, gx = gaps[best];
-    return { at: best <= 1 ? 'left' : 'right', slot: best, hint: { left: Math.max(m.left, Math.min(m.right - w, gx - w / 2)), top: m.top, width: w, height: m.height } };
+    return { at: best <= 1 ? 'left' : 'right', slot: best, room: { box: main, order: [5, 15, 25, 35, 45][best] } };
   }
 
   /** Where a dragged panel strip would dock: either window edge, beside the left dock, or between the canvas and the right dock. */
@@ -927,8 +926,7 @@ export class App {
     let best: [number, ToolsSlot] | null = null, d = 64;
     for (const g of gaps) { const dd = Math.abs(x - g[0]); if (dd < d) { d = dd; best = g; } }
     if (!best) return { at: 'float' };
-    const w = 40;
-    return { at: best[1] <= 1 ? 'left' : 'right', slot: best[1], hint: { left: Math.max(m.left, Math.min(m.right - w, best[0] - w / 2)), top: m.top, width: w, height: m.height } };
+    return { at: best[1] <= 1 ? 'left' : 'right', slot: best[1], room: { box: main, order: [6, 16, 30, 30, 46][best[1]] } };
   }
 
   /** The top and bottom bars, in their order. */
@@ -939,14 +937,13 @@ export class App {
   /** A bar dragged near the top or bottom of the work area: which dock, and its place among the bars there. */
   private barZone(kind: BarKey, x: number, y: number): BarZone {
     void x;
-    const m = (this.appEl.querySelector('.main') as HTMLElement).getBoundingClientRect(), app = this.appEl.getBoundingClientRect();
+    const m = (this.appEl.querySelector('.main') as HTMLElement).getBoundingClientRect();
     const at = y < m.top + 70 ? 'top' : y > m.bottom - 70 ? 'bottom' : null;
     if (!at) return { at: 'float' };
     const dock = at === 'top' ? this.barsTop : this.barsBottom;
-    const wraps = [...dock.children].filter((w): w is HTMLElement => w !== this.barWrap(kind) && !(w as HTMLElement).hidden && !w.classList.contains('floating')) as HTMLElement[];
+    const wraps = [...dock.children].filter((w): w is HTMLElement => w !== this.barWrap(kind) && !(w as HTMLElement).hidden && !w.classList.contains('floating') && !w.classList.contains('drop-slot')) as HTMLElement[];
     const slot = wraps.filter((w) => { const r = w.getBoundingClientRect(); return r.top + r.height / 2 < y; }).length;
-    const line = wraps.length ? (slot < wraps.length ? wraps[slot].getBoundingClientRect().top : wraps[wraps.length - 1].getBoundingClientRect().bottom) : at === 'top' ? m.top : m.bottom;
-    return { at, slot, hint: { left: app.left, top: line - 3, width: app.width, height: 6 } };
+    return { at, slot, room: { box: dock, ref: wraps[slot] ?? null } };
   }
 
   /** Put a top/bottom bar where it was dropped (slot = its place among the bars docked there). */

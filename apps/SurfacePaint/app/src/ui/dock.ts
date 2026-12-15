@@ -4,6 +4,7 @@
 import { bus, h, clamp } from '../util';
 import { icon } from './icons';
 import { requestRender } from '../core/core';
+import { DragCard, DropSlot, dragSession, placeAt, type SlotSize } from '@forge/controls/dragflow';
 
 /** `app`: a panel of one workspace only (Material Graph's Nodes library): it is in that workspace's layout and
  *  nowhere else. */
@@ -263,7 +264,8 @@ function renderBar() {
   const first = barEl.firstChild;
   for (const id of L.bar) {
     const p = panels.get(id)!;
-    const b = h('button.ib.dock', { type: 'button', title: p.title + ' (drag the tab out of the pop-out to dock it)', 'aria-label': p.title, 'aria-pressed': String(flyOpen === id), html: icon(p.icon, 18) });
+    const b = h('button.ib.dock', { type: 'button', title: p.title + ' (drag it along the bar, or out to dock it)', 'aria-label': p.title, 'aria-pressed': String(flyOpen === id), html: icon(p.icon, 18) });
+    b.addEventListener('pointerdown', (e) => { if (e.button === 0) startTabDrag(e, id, () => {}); });
     b.addEventListener('click', () => { flyOpen = flyOpen === id ? null : id; renderFly(); renderBar(); });
     barEl.insertBefore(b, first);
   }
@@ -280,10 +282,10 @@ function renderFly() {
 }
 
 // ---------------------------------------------------------------- dragging tabs
-// Like Substance and Roblox Studio: over a tab strip the tabs make room and the tab slides into place (drop it there to
-// reorder or join that group); over a panel or the 3D view a compass shows where it can dock (center: join as a tab /
-// float; arrows: dock on that side). Anywhere else over the 3D view it floats.
-type Target = { kind: 'tab'; area: Area | 'float'; gi: number; index?: number } | { kind: 'split'; area: Area; gi: number; after: boolean } | { kind: 'edge'; area: Area } | { kind: 'bar' } | { kind: 'float'; x: number; y: number };
+// Like Substance: over a tab strip the tabs make room for it, near an end of a docked panel the panels move apart, over a
+// panel's middle it joins as a tab, over the side bar the buttons make room. Over the 3D view a compass offers its sides;
+// anywhere else there it floats. The room that opens (lit) is where it goes.
+type Target = { kind: 'tab'; area: Area | 'float'; gi: number; index?: number } | { kind: 'split'; area: Area; gi: number; after: boolean } | { kind: 'edge'; area: Area } | { kind: 'bar'; index?: number } | { kind: 'float'; x: number; y: number };
 type Dir = 'c' | 't' | 'b' | 'l' | 'r';
 let compass: HTMLElement | null = null;
 function makeCompass() {
@@ -314,87 +316,98 @@ function headAt(x: number, y: number): { head: HTMLElement; area: Area | 'float'
   }
   return null;
 }
-/** Move `el` among a strip's tabs to position `idx`, the others sliding over (FLIP). */
-function placeTab(head: HTMLElement, el: HTMLElement, idx: number) {
-  const tabs = [...head.querySelectorAll<HTMLElement>(':scope > .dtab')];
-  const others = tabs.filter((t) => t !== el);
-  const before = others[idx] || head.querySelector<HTMLElement>(':scope > .grow');
-  if (el.parentElement === head && (el.nextElementSibling === before || (before === el))) return;
-  const first = new Map(tabs.map((t) => [t, t.getBoundingClientRect().left] as const));
-  head.insertBefore(el, before);
-  for (const t of head.querySelectorAll<HTMLElement>(':scope > .dtab')) {
-    const was = first.get(t); if (was == null || t === el) continue;
-    const dx = was - t.getBoundingClientRect().left; if (!dx) continue;
-    t.style.transition = 'none'; t.style.transform = `translateX(${dx}px)`;
-    void t.offsetWidth; t.style.transition = 'transform .14s ease-out'; t.style.transform = '';
-  }
-}
+interface Aim { t: Target | null; slot?: DropSlot; box?: Element; ref?: Element | null; size?: SlotSize; light?: HTMLElement | null }
 function startTabDrag(e: PointerEvent, id: string, click: () => void) {
-  const sx = e.clientX, sy = e.clientY; let dragging = false; let ghost: HTMLElement | null = null; let hint: HTMLElement | null = null; let target: Target | null = null;
-  const tgt = e.currentTarget as HTMLElement; tgt.setPointerCapture(e.pointerId);
-  const home = tgt.parentElement as HTMLElement; const homeNext = tgt.nextSibling;
-  let ph: HTMLElement | null = null;   // the stand-in tab in another strip
-  const restore = () => { ph?.remove(); ph = null; if (tgt.parentElement !== home || tgt.nextSibling !== homeNext) home.insertBefore(tgt, homeNext); };
-  const mv = (ev: PointerEvent) => {
-    if (!dragging && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 6) return;
-    if (!dragging) {
-      dragging = true; ghost = h('div.dghost', { text: panels.get(id)!.title }); hint = h('div.dhint'); compass = makeCompass(); compass.hidden = true;
-      document.body.append(hint, compass, ghost); document.body.classList.add('dock-dragging'); tgt.classList.add('dsrc');
-    }
-    const x = ev.clientX, y = ev.clientY;
-    ghost!.style.left = x + 12 + 'px'; ghost!.style.top = y + 8 + 'px';
-    // over a tab strip: the tab goes in among the others, right where it is dropped
+  const tgt = e.currentTarget as HTMLElement; const onBar = tgt.classList.contains('ib');
+  const tabs = new DropSlot('tab'), icons = new DropSlot(), tall = new DropSlot('panel', 'height'), wide = new DropSlot('panel', 'width'); const slots = [tabs, icons, tall, wide];
+  let card: DragCard | null = null; let hint: HTMLElement | null = null; let aim: Aim = { t: null }; let lit: HTMLElement | null = null; let tabW = 90;
+  const alone = (grp: { tabs: string[] } | undefined) => !!grp && grp.tabs.length === 1 && grp.tabs[0] === id;
+  const next = (ref: Element | null, s: DropSlot) => (ref === s.el ? ref.nextElementSibling : ref);
+  /** Among a strip's tabs (`x` null: after the last). */
+  const among = (head: HTMLElement, area: Area | 'float', gi: number, x: number | null, light: HTMLElement | null = null): Aim => {
+    if (alone(area === 'float' ? L.floats[gi] : groupsOf(area)[gi])) return { t: null };
+    const list = [...head.querySelectorAll<HTMLElement>(':scope > .dtab:not(.drag-away)')]; const k = x === null ? list.length : placeAt(list, x, 0, 'x');
+    return { t: { kind: 'tab', area, gi, index: k }, slot: tabs, box: head, ref: next(list[k] ?? head.querySelector(':scope > .grow'), tabs), size: { width: tabW }, light };
+  };
+  const look = (x: number, y: number): Aim => {
     const hd = headAt(x, y);
-    if (hd && !(hd.area === 'float' && L.floats[hd.gi]?.tabs.length === 1 && L.floats[hd.gi].tabs[0] === id)) {
-      compass!.hidden = true; hint!.hidden = true; ghost!.hidden = true;
-      const el = hd.head === home ? (ph?.remove(), ph = null, tgt) : (ph ||= (() => { const c = tgt.cloneNode(true) as HTMLElement; c.classList.add('dph'); c.classList.remove('dsrc'); return c; })());
-      if (el === ph && tgt.parentElement !== home) restore();
-      const tabs = [...hd.head.querySelectorAll<HTMLElement>(':scope > .dtab')].filter((t) => t !== el && t !== tgt);
-      const idx = tabs.filter((t) => { const r = t.getBoundingClientRect(); return r.left + r.width / 2 < x; }).length;
-      placeTab(hd.head, el, idx);
-      target = { kind: 'tab', area: hd.area, gi: hd.gi, index: idx };
-      tgt.classList.toggle('dsrc-in', el === tgt);
-      return;
+    if (hd) { if (compass) compass.hidden = true; return among(hd.head, hd.area, hd.gi, x); }
+    const b = barEl.getBoundingClientRect();
+    if (x >= b.left - 4 && x <= b.right && y >= b.top && y <= b.bottom) {
+      if (compass) compass.hidden = true;
+      const list = [...barEl.querySelectorAll<HTMLElement>(':scope > .ib.dock:not(.drag-away)')]; const k = placeAt(list, x, y, 'y');
+      return { t: { kind: 'bar', index: k }, slot: icons, box: barEl, ref: next(list[k] ?? list[list.length - 1]?.nextElementSibling ?? barEl.firstElementChild, icons), size: { width: 30, height: 30 } };
     }
-    if (ph || tgt.parentElement !== home || tgt.nextSibling !== homeNext) restore();
-    tgt.classList.remove('dsrc-in'); ghost!.hidden = false;
-    target = hitTest(x, y, id);
-    const rc = targetRect(target); if (rc) { hint!.hidden = false; Object.assign(hint!.style, { left: rc.left + 'px', top: rc.top + 'px', width: rc.width + 'px', height: rc.height + 'px' }); } else hint!.hidden = true;
-    compass?.querySelectorAll('.dc-b').forEach((b) => b.classList.toggle('on', !!target && (b as HTMLElement).dataset.dir === lastDir));
+    const t = hitTest(x, y, id);
+    if (t?.kind === 'split') {
+      const box = areaEls[t.area], els = box.querySelectorAll<HTMLElement>(':scope > .dgroup'); const at = t.gi + (t.after ? 1 : 0); const row = t.area === 'bottom';
+      const own = groupsOf(t.area).findIndex(alone); if (own >= 0 && (at === own || at === own + 1)) return { t: null };
+      const room = Math.round(clamp((row ? box.clientWidth : box.clientHeight) * 0.28, 56, 180));
+      return { t, slot: row ? wide : tall, box, ref: els[at] ?? null, size: row ? { width: room } : { height: room } };
+    }
+    if (t?.kind === 'tab') {
+      const el = t.area === 'float' ? floatLayer.querySelector<HTMLElement>(`.dfloat[data-fi="${t.gi}"]`) : areaEls[t.area].querySelector<HTMLElement>(`:scope > .dgroup[data-gi="${t.gi}"]`);
+      if (el) return among(el.querySelector<HTMLElement>(':scope > .dhead')!, t.area, t.gi, null, el);
+    }
+    return { t };
   };
-  const up = () => {
-    tgt.removeEventListener('pointermove', mv); tgt.removeEventListener('pointerup', up); tgt.removeEventListener('pointercancel', up);
-    ghost?.remove(); hint?.remove(); compass?.remove(); compass = null; ph?.remove(); tgt.classList.remove('dsrc', 'dsrc-in'); document.body.classList.remove('dock-dragging');
-    if (!dragging) { click(); return; }
-    if (target) drop(id, target); else render();
+  const SIDE: Record<Area, string> = { left: 'left', left2: 'left', right: 'right', right2: 'right', bottom: 'at the bottom' };
+  const say = (t: Target | null) => {
+    if (!t) return 'Stays here';
+    if (t.kind === 'bar') return 'On the side bar'; if (t.kind === 'float') return 'Float here'; if (t.kind === 'split' || t.kind === 'edge') return 'Dock ' + SIDE[t.area];
+    const grp = t.area === 'float' ? L.floats[t.gi] : groupsOf(t.area)[t.gi]; const mate = grp?.tabs.find((x) => x !== id); return grp?.tabs.includes(id) ? 'Move here' : 'Join ' + (mate ? panels.get(mate)?.title ?? '' : '');
   };
-  tgt.addEventListener('pointermove', mv); tgt.addEventListener('pointerup', up); tgt.addEventListener('pointercancel', up);
+  const tidy = () => { lit?.classList.remove('drop-in'); hint?.remove(); compass?.remove(); compass = null; tgt.classList.remove('dsrc'); tgt.closest('.dgroup')?.classList.remove('dsrc'); document.body.classList.remove('dock-dragging'); };
+  dragSession(e, {
+    threshold: 6, click: () => click(),
+    start: (ev) => {
+      card = new DragCard({ title: panels.get(id)!.title, icon: h('span', { html: icon(panels.get(id)!.icon, 16) }) }, ev.clientX, ev.clientY);
+      hint = h('div.dhint', { hidden: '' }); compass = makeCompass(); compass.hidden = true;
+      document.body.append(hint, compass); document.body.classList.add('dock-dragging');
+      const f = [...AREAS.flatMap((a) => groupsOf(a)), ...L.floats].find((q) => q.tabs.includes(id));
+      // its tab or button leaves a room behind; a panel that is all its group has only fades
+      if (onBar) icons.take([tgt], { width: 30, height: 30 });
+      else { tabW = tgt.offsetWidth; if (f && !alone(f)) tabs.take([tgt], { width: tabW }); else (tgt.closest('.dgroup') ?? tgt).classList.add('dsrc'); }
+      if (onBar) { const p = document.querySelector<HTMLElement>('.darea .dtab'); if (p) tabW = p.offsetWidth; }
+    },
+    move: (x, y) => {
+      card!.move(x, y);
+      if (!slots.some((s) => s.has(x, y)) || !aim.t) aim = look(x, y);
+      for (const s of slots) if (s !== aim.slot) s.close();
+      if (aim.slot) aim.slot.put(aim.box!, aim.ref ?? null, aim.size!);
+      const l = aim.light ?? null; if (l !== lit) { lit?.classList.remove('drop-in'); l?.classList.add('drop-in'); lit = l; }
+      const rc = aim.slot ? null : targetRect(aim.t);
+      if (rc) { const was = hint!.hidden; hint!.hidden = false; if (was) hint!.style.transition = 'none'; Object.assign(hint!.style, { left: rc.left + 'px', top: rc.top + 'px', width: rc.width + 'px', height: rc.height + 'px' }); if (was) { void hint!.offsetWidth; hint!.style.transition = ''; } } else hint!.hidden = true;
+      compass?.querySelectorAll('.dc-b').forEach((b) => b.classList.toggle('on', !!aim.t && (b as HTMLElement).dataset.dir === lastDir));
+      card!.say(say(aim.t));
+    },
+    drop: () => {
+      tidy(); card!.remove(aim.slot?.el);
+      if (!aim.t) { for (const s of slots) s.cancel(); return; }
+      for (const s of slots) s.end();
+      drop(id, aim.t);
+    },
+    cancel: () => { tidy(); card!.remove(); for (const s of slots) s.cancel(); },
+  });
 }
 let lastDir: Dir | null = null;
 function hitTest(x: number, y: number, id: string): Target | null {
   lastDir = null;
-  const bar = barEl.getBoundingClientRect();
-  if (x >= bar.left - 4 && x <= bar.right && y >= bar.top && y <= bar.bottom) { if (compass) compass.hidden = true; return { kind: 'bar' }; }
-  // the container under the pointer gets the compass: a floating window (on top), a docked group, or the 3D view
+  // a floating window (on top) is joined by its title bar (headAt); over its contents nothing happens
   const fl = [...floatLayer.querySelectorAll<HTMLElement>('.dfloat')].reverse();
   for (const w of fl) {
     const r = w.getBoundingClientRect(); if (!inside(r, x, y)) continue;
-    const fi = +w.dataset.fi!; const self = L.floats[fi].tabs.length === 1 && L.floats[fi].tabs[0] === id;
-    if (self) { if (compass) compass.hidden = true; return null; }
-    showCompass(r, ['c'], 'Join this window as a tab');
-    const d = compassDir(x, y); lastDir = d;
-    return d === 'c' ? { kind: 'tab', area: 'float', gi: fi } : null;
+    if (compass) compass.hidden = true;
+    return null;
   }
   for (const el of document.querySelectorAll<HTMLElement>('.darea > .dgroup')) {
     const r = el.getBoundingClientRect(); if (!inside(r, x, y)) continue;
     const area = el.dataset.area as Area, gi = +el.dataset.gi!;
     const grp = groupsOf(area)[gi]; const only = grp.tabs.length === 1 && grp.tabs[0] === id;
-    const dirs: Dir[] = area === 'bottom' ? ['l', 'c', 'r'] : ['t', 'c', 'b'];
-    showCompass(r, only ? dirs.filter((d) => d !== 'c') : dirs, 'Join this panel as a tab');
-    const d = compassDir(x, y); lastDir = d;
-    if (!d) return null;
-    if (d === 'c') return only ? null : { kind: 'tab', area, gi };
-    return { kind: 'split', area, gi, after: d === 'b' || d === 'r' };
+    if (compass) compass.hidden = true;
+    if (only) return null;
+    const f = area === 'bottom' ? (x - r.left) / r.width : (y - r.top) / r.height;
+    return f < 0.28 ? { kind: 'split', area, gi, after: false } : f > 0.72 ? { kind: 'split', area, gi, after: true } : { kind: 'tab', area, gi };
   }
   const c = centerEl.getBoundingClientRect();
   if (inside(c, x, y)) {
@@ -408,7 +421,10 @@ function hitTest(x: number, y: number, id: string): Target | null {
     return { kind: 'float', x: x - 40, y: y - 12 };
   }
   if (compass) compass.hidden = true;
-  for (const a of AREAS) { const r = areaEls[a].getBoundingClientRect(); if (!areaEls[a].hidden && inside(r, x, y)) return { kind: 'edge', area: a }; }
+  for (const a of AREAS) { const r = areaEls[a].getBoundingClientRect(); if (areaEls[a].hidden || !inside(r, x, y)) continue;
+    // on the bar between two panels (or below them all): the gap there
+    const els = [...areaEls[a].querySelectorAll<HTMLElement>(':scope > .dgroup')]; if (!els.length) return { kind: 'edge', area: a };
+    const k = placeAt(els, x, y, a === 'bottom' ? 'x' : 'y'); return k < els.length ? { kind: 'split', area: a, gi: k, after: false } : { kind: 'split', area: a, gi: k - 1, after: true }; }
   return { kind: 'float', x: x - 40, y: y - 12 };
 }
 const inside = (r: DOMRect, x: number, y: number) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
@@ -433,7 +449,7 @@ function drop(id: string, t: Target) {
   const ref = t.kind === 'tab' ? (t.area === 'float' ? L.floats[t.gi] : (t.area === 'bottom' ? L.bottom : col(t.area)).groups[t.gi]) : t.kind === 'split' ? (t.area === 'bottom' ? L.bottom : col(t.area)).groups[t.gi] : null;
   if (t.kind === 'tab' && ref && ref.tabs.length === 1 && ref.tabs[0] === id) { render(); return; }   // its own lone tab
   detach(id);
-  if (t.kind === 'bar') L.bar.push(id);
+  if (t.kind === 'bar') L.bar.splice(t.index ?? L.bar.length, 0, id);
   else if (t.kind === 'float') L.floats.push({ tabs: [id], active: id, x: t.x, y: t.y, w: 320, h: 420 });
   else if (t.kind === 'edge') (t.area === 'bottom' ? L.bottom : col(t.area)).groups.push(g([id], t.area === 'bottom' ? 1 : 0.6));
   else if (t.kind === 'tab' && ref) { ref.tabs.splice(t.index == null ? ref.tabs.length : Math.min(t.index, ref.tabs.length), 0, id); ref.active = id; if (!L.floats.includes(ref as Float) && !AREAS.some((a) => (a === 'bottom' ? L.bottom : col(a)).groups.includes(ref as Group))) L.right.groups.push(g([id])); }

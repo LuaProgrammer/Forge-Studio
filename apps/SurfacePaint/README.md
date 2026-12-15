@@ -376,7 +376,7 @@ on Windows (REBRAND.md). If Explorer still shows the old project-file icon, it i
 
 The default layout matches Substance Painter 9/10: the Assets panel on the left, the 2D and 3D views in the middle, and the Texture set list, Layers / Texture set settings and Properties on the right. Display settings, History and Log sit in the side bar on the far right.
 
-- **Move any panel** by dragging its tab. Over another panel, over a floating window or over the viewport a **compass** appears in the middle: drop on its center to join that panel as a tab (over the viewport: float it), or on an arrow to dock above, below or beside it (over the viewport: dock at its left, right or bottom). Over a tab strip the other tabs slide aside and the tab drops right there, which also **reorders** tabs. Drop on the side bar to tuck it away, or anywhere else over the viewport to float it.
+- **Move any panel** by dragging its tab. Near the top or bottom of another panel the panels move apart and the lit room is where it docks; over its middle, or among its tabs, it joins as a tab. Over the viewport a **compass** appears in the middle: its center floats the panel, its arrows dock it at the left, right or bottom. Side bar buttons drag too. Over a tab strip the other tabs slide aside and the tab drops right there, which also **reorders** tabs. Drop on the side bar to tuck it away, or anywhere else over the viewport to float it.
 - **Window › Workspace** switches between layouts (Substance default, Substance classic, Properties on the left, Big viewport) and saves your own.
 - Closed panels come back from the **Window** menu.
 - F1 shows 2D + 3D, F2 2D only, F3 3D only, F4 swaps them, with the pointer over the viewport; **anywhere else F2 renames** the selected layer (the same in Material Lab, where F2 over the previews shows only the tile, and in Material Graph, where F2 over the graph renames the selected node, like Blender). With both showing, **drag the bar between the two views** to change their sizes (double-click it to reset; the split is remembered). The sun button in the 3D header turns the emissive glow preview on and off.
@@ -435,6 +435,7 @@ The Assets panel works like Substance's: *All libraries* at the top, the search 
 
 ## Painting tools
 
+**Drag a tool** up or down the tool strip to put it where you like (right-click: *Reset the order*).
 Hover a tool in the tool strip for a card that explains it and how to use it (it stays open while the mouse is on it).
 
 - **Straight lines**: Shift+drag draws a straight line along the surface, in 15° steps (hold Ctrl for any angle). Shift+click continues from where the last stroke ended.
@@ -543,6 +544,13 @@ width or dot size, **Softness**, **Lay out** in UV or on the **Model** (projecte
   (0 is the model's center). **Make path** turns the longest cut into a closed path in one click; **Pick a spot** then a
   click on the model cuts through that spot instead. **Make rings** adds parallel rings, *Rings each side* on both sides of
   the plane at *Ring spacing* apart (one undo step). With the magnet on, path points snap onto the cut line.
+
+## Dragging things into place
+
+Whatever you drag (a panel, a tool, a layer, a mask effect, a material from Assets), a small card follows the pointer and the things
+around it **slide aside: the room that opens lights up, and that is where it lands**. Over the middle of a folder it goes in; over the
+middle of a layer you are asked what to do with it; a mask slot takes a layer as the mask. A material goes between layers, or onto
+the middle of a fill layer to replace its material. **Ctrl** drops a copy of a mask effect. **Esc** calls a drag off.
 
 ## Sliders, number boxes and dropdowns
 

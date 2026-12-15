@@ -82,12 +82,14 @@ export function moveLayersTo(Ls, target, mode) {
   if (mode === 'into' && !isGroup(target)) { groupLayers([target, ...Ls], { order: [...Ls, target], parent: target.parent || null, at: P.layers.indexOf(target) }); return true; }
   const pid = mode === 'into' ? target.id : (target.parent || null);
   for (const L of Ls) if ((L.parent || null) !== pid) setParent(L, pid);
-  for (const L of Ls) P.layers.splice(P.layers.indexOf(L), 1);
+  // A group brings its layers along (left behind, they would pull it back up to where they are).
+  const all = Ls.flatMap(L => [L, ...descendantsOf(L)]);
+  for (const L of all) P.layers.splice(P.layers.indexOf(L), 1);
   let at;
   if (mode === 'into') at = P.layers.indexOf(target) + 1;
   else if (mode === 'before') at = P.layers.indexOf(target);
   else at = P.layers.indexOf(target) + 1 + descendantsOf(target).length;
-  for (const L of Ls) P.layers.splice(at++, 0, L);
+  for (const L of all) P.layers.splice(at++, 0, L);
   normalizeOrder(); return true;
 }
 /* bring forward / send backward among siblings */

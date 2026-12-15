@@ -12,6 +12,7 @@ import { EFFECT_GROUPS, effectGroup, effectThumb, ownEffect } from '../fxthumbs'
 import { h, svgIcon } from '../dom';
 import { ICONS } from '../icons';
 import { Panel } from '../widgets';
+import { sortDrag } from '@forge/controls/dragflow';
 
 const CAN = new Set(['path', 'rect', 'ellipse', 'star', 'offset', 'boolean', 'text', 'group']);
 /** What a group can take: Metaball makes it one shape, then the shape effects can follow it. */
@@ -228,12 +229,22 @@ export class EffectsPanel extends Panel {
           this.row(this.check('Repeated', () => !!e.repeat, (v) => upd(e, { repeat: v }, true)), e.repeat ? num('Spacing', 'spacing', { suffix: 'px' }) : null as unknown as HTMLElement));
       }
       return h('div', { class: `fx-card${e.on ? '' : ' off'}` },
-        h('div', { class: 'fx-head' },
+        h('div', { class: 'fx-head', title: list.length > 1 ? 'Drag to reorder' : undefined },
           h('button', { class: 'icon-btn small', title: e.on ? 'Turn off' : 'Turn on', onclick: () => upd(e, { on: !e.on }, true) }, svgIcon(ICONS[e.on ? 'eye' : 'eyeOff'], 13)),
           h('i', { class: 'fx-badge', title: 'A path effect' }, 'fx'), h('b', {}, name), h('span', { style: { flex: '1' } }),
           btn('chevronDown', 'Move up', () => move(-1), i === 0), btn('chevronDown', 'Move down', () => move(1), i === list.length - 1), btn('trash', 'Remove', () => this.remove(e))),
         ...rows.filter((x): x is HTMLElement => !!x));
     });
+    // Drag a card by its heading: the others make room where it lands.
+    cards.forEach((c, i) => c.querySelector<HTMLElement>('.fx-head')!.addEventListener('pointerdown', (ev) => {
+      if ((ev.target as HTMLElement).closest('button, input') || cards.length < 2) return;
+      ev.preventDefault();
+      sortDrag(ev, {
+        el: c, items: cards, maxHeight: 34, later: true, scroll: this.el.closest('.dock-body'),
+        card: { title: EFFECTS.find((x) => x[0] === list[i].kind)![1], icon: svgIcon(ICONS.grip, 14), note: 'Path effect' },
+        drop: (to) => { const l = [...list]; const [x] = l.splice(i, 1); l.splice(to, 0, x); this.set(l, 'Reorder path effects'); },
+      });
+    }));
     // The first "move" chevron points up.
     for (const c of cards) (c.querySelectorAll('.fx-head .icon-btn')[1] as HTMLElement | undefined)?.classList.add('fx-up');
     this.el.append(h('div', { class: 'row' }, add, list.length ? this.btn('Apply', () => { if (bakeNode(this.ed.store, n.id)) { this.ed.store.commit('Apply path effects'); this.schedule(); } }, '', 'Bake the effects into the outline (Object to Path)') : null as unknown as HTMLElement),

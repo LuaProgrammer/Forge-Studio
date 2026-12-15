@@ -10,11 +10,6 @@
 .toolbox .tool-btn{width:var(--tx-btn);height:var(--tx-btn)}
 .tx-arrow{position:absolute;right:1px;bottom:1px;pointer-events:none;border:3px solid transparent;border-right-color:var(--dim);border-bottom-color:var(--dim)}
 .toolbox.editing .tool-btn{cursor:grab}
-.toolbox .tool-btn.join-hot{box-shadow:inset 0 0 0 2px var(--accent);background:var(--accent-soft)}
-.toolbox[data-cols="1"] .tool-btn.drop-before{box-shadow:0 -2px 0 var(--accent)}
-.toolbox[data-cols="1"] .tool-btn.drop-after{box-shadow:0 2px 0 var(--accent)}
-.toolbox:not([data-cols="1"]) .tool-btn.drop-before{box-shadow:-2px 0 0 var(--accent)}
-.toolbox:not([data-cols="1"]) .tool-btn.drop-after{box-shadow:2px 0 0 var(--accent)}
 .tx-sep{width:100%;height:1px;flex:none;background:var(--line);margin:5px 0}
 .tx-all{width:var(--tx-btn);height:18px;flex:none;display:grid;place-items:center;color:var(--dim);border-radius:3px}
 .tx-all:hover,.tx-all.on{color:var(--text-hi);background:var(--hover)!important}
@@ -38,4 +33,3 @@
 .tx-drawer .tx-tool.active{background:var(--row)}
 .tx-drawer .tx-tool:hover{background:var(--hover)}
 .tx-drawer .tx-hint{margin:0;padding:6px 8px}
-.tx-ghost{position:fixed;z-index:1200;display:flex;align-items:center;gap:7px;padding:5px 10px;background:var(--menu);border:1px solid var(--accent);border-radius:4px;box-shadow:0 8px 22px var(--shadow);pointer-events:none}

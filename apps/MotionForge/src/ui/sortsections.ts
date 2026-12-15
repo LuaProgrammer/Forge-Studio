@@ -2,6 +2,7 @@
 // The order is kept per panel in Preferences (`sectionOrder`). Sections are the container's children with `data-sk`.
 import { h, svgIcon } from './dom';
 import { ICONS } from './glyphs';
+import { sortDrag } from '@forge/controls/dragflow';
 import { PREFS, setPrefs } from './ui-prefs';
 
 const items = (box: HTMLElement) => [...box.children].filter((c): c is HTMLElement => c instanceof HTMLElement && !!c.dataset.sk);
@@ -41,31 +42,17 @@ export function sectionGrip(sec: HTMLElement, key: string) {
     e.preventDefault(); e.stopPropagation();
     const box = sec.parentElement;
     if (!box) return;
-    const line = h('div', { class: 'sec-drop' });
-    document.body.append(line);
-    sec.classList.add('sec-moving');
-    document.body.classList.add('sec-dragging');
-    let before: HTMLElement | null = null, ok = false;
-    const mv = (ev: PointerEvent) => {
-      const list = items(box).filter((el) => el !== sec);
-      before = list.find((el) => { const r = el.getBoundingClientRect(); return ev.clientY < r.top + r.height / 2; }) ?? null;
-      const ref = before ?? list[list.length - 1];
-      if (!ref) return;
-      const r = ref.getBoundingClientRect(), b = box.getBoundingClientRect();
-      Object.assign(line.style, { left: `${b.left}px`, width: `${b.width}px`, top: `${(before ? r.top : r.bottom) - 1}px` });
-      ok = true;
-    };
-    const up = () => {
-      window.removeEventListener('pointermove', mv, true);
-      window.removeEventListener('pointerup', up, true);
-      line.remove(); sec.classList.remove('sec-moving'); document.body.classList.remove('sec-dragging');
-      if (!ok) return;
-      if (before) box.insertBefore(sec, before);
-      else { const list = items(box); const last = list[list.length - 1]; if (last && last !== sec) last.after(sec); }
-      save(box, key);
-    };
-    window.addEventListener('pointermove', mv, true);
-    window.addEventListener('pointerup', up, true);
+    const list = items(box);
+    const scroll = (() => { for (let p: HTMLElement | null = box; p; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowY)) return p; return null; })();
+    sortDrag(e, {
+      el: sec, items: list, maxHeight: 44, scroll,
+      card: { title: sec.querySelector('.vsec-t')?.textContent?.trim() || sec.dataset.sk || 'Section', icon: svgIcon(ICONS.grip, 14) },
+      drop: (to) => {
+        const rest = list.filter((x) => x !== sec), next = rest[to];
+        if (next) box.insertBefore(sec, next); else rest[rest.length - 1]?.after(sec);
+        save(box, key);
+      },
+    });
   });
   return g;
 }

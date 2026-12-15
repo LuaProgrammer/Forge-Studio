@@ -23,6 +23,7 @@ import { type TextStyle, defaultText, charStyles } from '../decals/decals';
 import { type Spline, type SNode, svgSplines, traceLoops } from './splines';
 import { parseSvg, viewBoxOf, parseTransform, shapeToD, SAMPLE_SVG, prettySvg } from './svgdoc';
 import { type MPoly, type Ring, type Poly, elementSplines, splinePts, fillArea, polysToD, union, inter, diff, xor, planarRegions, inPoly, strokeArea, dashes, offsetArea, simplifyPts, smoothPathD, roughPts, roundCorners, cornerInfo, maxRadius, mpArea, type Brush, BRUSHES, brushStroke, svgMotif } from './svgops';
+import { DragCard, DropSlot, dragSession, restRect, rowAt } from '@forge/controls/dragflow';
 
 export const SVG_EDITABLE = new Set(['svg', 'splsvg']);
 /** The node's SVG document text (an older SVG to Spline node only had path data: wrapped into a document). */
@@ -913,25 +914,41 @@ export function openSvgEditor(o: SvgEditorOpts) {
   }
   /** Click selects; a drag moves the object above / below another row, or into a folder (its place on the page kept). */
   function layerDrag(e: PointerEvent, c: Element, row: HTMLElement, list: HTMLElement) {
-    let moving = false; let target: { el: Element; where: 'above' | 'below' | 'into' } | null = null; const line = h('div.sve-ldrop');
-    const mv = (ev: PointerEvent) => {
-      if (!moving && Math.abs(ev.clientY - e.clientY) < 5) return; if (!moving) { moving = true; list.append(line); row.classList.add('drag'); }
-      const over = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest('.sve-lrow') as HTMLElement | null; target = null; line.style.display = 'none';
-      if (!over || over === row) return; const el = (over as any).__el as Element; if (!el || c.contains(el)) return;
-      const r = over.getBoundingClientRect(), lr = list.getBoundingClientRect(); const f = (ev.clientY - r.top) / r.height; const grp = el.tagName.toLowerCase() === 'g' && !isRich(el);
-      target = { el, where: grp && f > 0.28 && f < 0.72 ? 'into' : f < 0.5 ? 'above' : 'below' };
-      Object.assign(line.style, { display: '', top: (target.where === 'into' ? r.top : target.where === 'above' ? r.top - 1 : r.bottom - 1) - lr.top + list.scrollTop + 'px', height: target.where === 'into' ? r.height + 'px' : '2px' });
-      line.classList.toggle('into', target.where === 'into');
+    type Aim = { el: Element; where: 'above' | 'below' | 'into'; ref: Element | null; depth: number; light: HTMLElement | null; room: boolean };
+    const slot = new DropSlot('row'); let card: DragCard | null = null; let target: Aim | null = null; let lit: HTMLElement | null = null;
+    const of = (r: HTMLElement) => (r as any).__el as Element; const depthOf = (r: HTMLElement) => Math.round(((parseFloat(r.style.paddingLeft) || 4) - 4) / 16);
+    const rows = () => [...list.querySelectorAll<HTMLElement>(':scope > .sve-lrow:not(.drag-away)')];
+    const past = (r: HTMLElement) => { const all = rows(); let i = all.indexOf(r); while (i + 1 < all.length && of(r).contains(of(all[i + 1]))) i++; return all[i].nextElementSibling; };
+    const size = (depth: number) => ({ height: row.offsetHeight || 36, margin: `0 4px 0 ${4 + depth * 16}px` });
+    const light = (el: HTMLElement | null) => { if (el === lit) return; lit?.classList.remove('drop-in'); el?.classList.add('drop-in'); lit = el; };
+    const look = (x: number, y: number): Aim | null => {
+      const all = rows(), lr = (list.closest('.sve-pb') ?? list).getBoundingClientRect(); if (!all.length || x < lr.left - 60 || x > lr.right + 60 || y < lr.top - 60 || y > lr.bottom + 60) return null;
+      const over = rowAt(all, y) ?? (y < restRect(all[0]).top ? all[0] : all[all.length - 1]); const el = of(over), r = restRect(over), f = (y - r.top) / r.height, d = depthOf(over); const grp = el.tagName.toLowerCase() === 'g' && !isRich(el);
+      if (grp && f > 0.28 && f < 0.72) return { el, where: 'into', ref: over.nextElementSibling, depth: d + 1, light: over, room: !folded.has(el) };
+      return f < 0.5 ? { el, where: 'above', ref: over, depth: d, light: null, room: true } : { el, where: 'below', ref: past(over), depth: d, light: null, room: true };
     };
-    const up = (ev: PointerEvent) => {
-      window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); line.remove(); row.classList.remove('drag');
-      if (!moving) { if (locked(c)) return; sel = ev.shiftKey || ev.ctrlKey ? (sel.includes(c) ? sel.filter((x) => x !== c) : [...sel, c]) : [c]; styleFromSel(); afterSel(); return; }
-      if (!target) return; mark(); const doc = ctm(c); const t = target;
-      // the list runs top to bottom = last to first in the document
-      if (t.where === 'into') t.el.appendChild(c); else if (t.where === 'above') t.el.after(c); else t.el.before(c);
-      c.setAttribute('transform', mStr(mul(inv(parentM(c)), doc))); done();
-    };
-    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+    dragSession(e, {
+      scroll: () => [list.closest('.sve-pb')],
+      click: (ev) => { if (locked(c)) return; sel = ev.shiftKey || ev.ctrlKey ? (sel.includes(c) ? sel.filter((x) => x !== c) : [...sel, c]) : [c]; styleFromSel(); afterSel(); },
+      start: (ev) => {
+        card = new DragCard({ title: row.querySelector('.sve-on')?.textContent || 'Object', picture: row.querySelector('.sve-lt')?.cloneNode(true) ?? null }, ev.clientX, ev.clientY);
+        slot.take([row, ...rows().filter((r) => r !== row && c.contains(of(r)))], size(depthOf(row)));
+      },
+      move: (x, y) => {
+        card!.move(x, y); if (!target || !slot.has(x, y)) target = look(x, y);
+        light(target?.light ?? null); if (!target) { slot.close(); return; }
+        if (target.room) slot.put(list, target.ref === slot.el ? slot.el.nextElementSibling : target.ref, size(target.depth)); else slot.quiet(true);
+        card!.say(target.where === 'into' ? 'Into the group' : '');
+      },
+      cancel: () => { light(null); card!.remove(); slot.cancel(); },
+      drop: () => {
+        light(null); card!.remove(target && slot.open ? slot.el : null);
+        if (!target) { slot.cancel(); return; } slot.end(); mark(); const doc = ctm(c); const t = target;
+        // the list runs top to bottom = last to first in the document
+        if (t.where === 'into') t.el.appendChild(c); else if (t.where === 'above') t.el.after(c); else t.el.before(c);
+        c.setAttribute('transform', mStr(mul(inv(parentM(c)), doc))); done();
+      },
+    });
   }
   const PANELS: { id: string; title: string; icon: string; build: () => (HTMLElement | null)[] }[] = [
     { id: 'layers', title: 'Layers', icon: 'folder', build: () => [layersList()] },

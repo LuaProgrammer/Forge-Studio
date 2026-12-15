@@ -32,14 +32,12 @@ const sel = (id) => `.layer-row[data-id="${id}"]`;
 /** Click after the panel's next frame (rows are rebuilt on a frame after every change). */
 const click = async (q, opts) => { await wait(80); await page.click(q, opts); await wait(80); };
 /** HTML5 drag & drop between two elements (synthetic events with a real DataTransfer). */
-const dnd = (from, to, yFrac = 0.5) => W((from, to, yFrac) => {
-  const a = document.querySelector(from), b = document.querySelector(to), dt = new DataTransfer();
-  const r = b.getBoundingClientRect(), opt = { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + r.width / 2, clientY: r.top + r.height * yFrac };
-  a.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }));
-  b.dispatchEvent(new DragEvent('dragover', opt));
-  b.dispatchEvent(new DragEvent('drop', opt));
-  a.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt }));
-}, from, to, yFrac);
+/** Drag a row with the mouse onto something, following it if it slides aside. */
+const dnd = async (from, to, yFrac = 0.5) => {
+  const at = (q, fy) => W((q, fy) => { const r = document.querySelector(q).getBoundingClientRect(); return [r.left + Math.min(r.width / 2, 60), r.top + r.height * fy]; }, q, fy);
+  await page.mouse.move(...await at(from, 0.5)); await page.mouse.down(); await page.mouse.move(...await at(to, yFrac), { steps: 8 }); await wait(250);
+  await page.mouse.move(...await at(to, yFrac), { steps: 4 }); await wait(250); await page.mouse.up(); await wait(120);
+};
 
 // Art: two rectangles and an ellipse grouped with one of them.
 await page.keyboard.press('r'); await drag([200, 200], [330, 300]);

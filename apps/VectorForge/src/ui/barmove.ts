@@ -3,15 +3,19 @@
 // status bar, or floats. Positions are part of the workspace.
 import { h, svgIcon } from './dom';
 import { ICONS } from './icons';
+import { DropSlot, dragSession } from '@forge/controls/dragflow';
 
 export type BarKind = 'tools' | 'control' | 'commands' | 'swatch' | 'strip';
 export type BarPlace = 'left' | 'right' | 'top' | 'bottom' | 'float';
 
-/** A drop spot worked out by the bar's owner: where it docks, which slot, and the box to highlight. */
-export interface BarZone { at: BarPlace; slot?: number; hint?: { left: number; top: number; width: number; height: number } }
+/**
+ * A drop spot worked out by the bar's owner: where it docks, which slot, and where room opens for it (in `box` before
+ * `ref`; `order`: its place in a row laid out with CSS order).
+ */
+export interface BarZone { at: BarPlace; slot?: number; room?: { box: Element; ref?: Element | null; order?: number } }
 
-/** Wrap a bar with a grip; `drop` gets where it ended up. `zoneAt` replaces the edge zones (the Tools panel's slots). */
-export function movableBar(kind: BarKind, bar: HTMLElement, drop: (at: BarPlace, pos: { x: number; y: number }, slot?: number) => void, zoneAt?: (x: number, y: number) => BarZone) {
+/** Wrap a bar with a grip; `drop` gets where it ended up. `zoneAt` says where it would dock. */
+export function movableBar(kind: BarKind, bar: HTMLElement, drop: (at: BarPlace, pos: { x: number; y: number }, slot?: number) => void, zoneAt: (x: number, y: number) => BarZone) {
   const tall = kind === 'tools' || kind === 'strip';
   const what = { tools: 'the Tools panel', strip: 'the panel strip', commands: 'the commands bar', control: 'the tool controls bar', swatch: 'the swatch bar' }[kind];
   const grip = h('div', { class: `bar-grip ${tall ? 'tools' : 'control'}`, title: tall ? `Drag to move ${what}: either window edge, beside a panel dock, or floating` : `Drag to move ${what}: above or below the canvas, in any order with the other bars, or floating` }, svgIcon(ICONS.grip, 10));
@@ -19,38 +23,35 @@ export function movableBar(kind: BarKind, bar: HTMLElement, drop: (at: BarPlace,
   grip.onpointerdown = (e) => {
     if (e.button !== 0) return;
     e.preventDefault();
+    const was = { at: (wrap.dataset.at ?? 'float') as BarPlace, pos: { x: parseFloat(wrap.style.left) || 0, y: parseFloat(wrap.style.top) || 0 } };
     const r = wrap.getBoundingClientRect(), ox = e.clientX - r.left, oy = e.clientY - r.top;
-    let moved = false;
-    const hint = h('div', { class: 'bar-drop-hint' });
-    const zone = (x: number, y: number): BarPlace => {
-      // Generous zones: anywhere in the outer fifth of the window (at least 120 px) docks the bar.
-      const zx = Math.max(120, window.innerWidth * 0.2), zy = Math.max(110, window.innerHeight * 0.18);
-      if (tall) return x < zx ? 'left' : x > window.innerWidth - zx ? 'right' : 'float';
-      return y < zy ? 'top' : y > window.innerHeight - zy ? 'bottom' : 'float';
-    };
-    const mv = (ev: PointerEvent) => {
-      if (!moved) { if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 4) return; moved = true; document.body.append(hint); wrap.classList.add('dragging'); }
-      wrap.classList.add('floating');
-      wrap.style.left = `${ev.clientX - ox}px`; wrap.style.top = `${ev.clientY - oy}px`;
-      if (zoneAt) {
-        const z = zoneAt(ev.clientX, ev.clientY);
-        hint.className = `bar-drop-hint slot${z.hint ? '' : ' float'}`;
-        if (z.hint) Object.assign(hint.style, { left: `${z.hint.left}px`, top: `${z.hint.top}px`, width: `${z.hint.width}px`, height: `${z.hint.height}px` });
-        return;
-      }
-      const z = zone(ev.clientX, ev.clientY);
-      hint.className = `bar-drop-hint ${z}`;
-    };
-    const up = (ev: PointerEvent) => {
-      window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up);
-      hint.remove(); wrap.classList.remove('dragging');
-      if (!moved) return;
+    const slot = new DropSlot('bar', tall ? 'width' : 'height'), size = tall ? { width: r.width } : { height: r.height };
+    let zone: BarZone = { at: 'float' }, first = true;
+    const put = (ev: PointerEvent) => {
       const x = Math.max(0, Math.min(window.innerWidth - 60, ev.clientX - ox)), y = Math.max(0, Math.min(window.innerHeight - 30, ev.clientY - oy));
-      const pos = { x: Math.round(x), y: Math.round(y) };
-      if (zoneAt) { const z = zoneAt(ev.clientX, ev.clientY); drop(z.at, pos, z.slot); return; }
-      drop(zone(ev.clientX, ev.clientY), pos);
+      return { x: Math.round(x), y: Math.round(y) };
     };
-    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+    dragSession(e, {
+      threshold: 4,
+      start: () => { wrap.classList.add('dragging'); },
+      move: (x, y) => {
+        wrap.classList.add('floating');
+        wrap.style.left = `${x - ox}px`; wrap.style.top = `${y - oy}px`;
+        if (!slot.has(x, y)) {
+          zone = zoneAt(x, y);
+          const at = zone.room, order = at?.order === undefined ? '' : String(at.order);
+          if (!at) slot.close();
+          else {
+            // The room it leaves is there at once (nothing jumps); after that it opens wherever the bar would dock.
+            if (slot.el.style.order !== order) { slot.close(); slot.el.style.order = order; }
+            slot.put(at.box, at.ref ?? null, size, first);
+          }
+        }
+        first = false;
+      },
+      drop: (ev) => { slot.end(); wrap.classList.remove('dragging'); drop(zone.at, put(ev), zone.slot); },
+      cancel: () => { slot.end(); wrap.classList.remove('dragging'); placeBar(wrap, was.at, was.pos); },
+    });
   };
   return wrap;
 }

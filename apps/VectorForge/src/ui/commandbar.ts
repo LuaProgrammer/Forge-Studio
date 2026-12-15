@@ -42,8 +42,6 @@ export class CommandBar {
   private row = h('div', { class: 'cmd-row' });
   /** A block-sized highlight (an empty block under the pointer, or where a dragged button lands). */
   private slot = h('i', { class: 'cmd-slot', hidden: true });
-  /** The side of a button a dragged one will go beside. */
-  private side = h('i', { class: 'cmd-side', hidden: true });
   constructor(private keys: Keymap, private icons: Record<string, IconName>) {
     // A customized bar from before the transform toggles gets them once, before Document Properties.
     const saved = PREFS.commandBar;
@@ -57,7 +55,7 @@ export class CommandBar {
     // A bar arranged before the spring: the snapping controls at its end stay against the right edge (once).
     const old = PREFS.commandBar;
     if (old && !PREFS.cmdSpring) setPrefs({ commandBar: !old.includes(SPRING) && old[old.length - 1] === SNAP ? [...old.slice(0, -1), SPRING, SNAP] : old, cmdSpring: true });
-    this.el.append(this.row, this.slot, this.side);
+    this.el.append(this.row, this.slot);
     this.el.oncontextmenu = (e) => { const t = e.target as HTMLElement; if (t === this.el || t === this.row || t.classList.contains('cmd-gap') || t.classList.contains('cmd-spring')) { e.preventDefault(); this.menu(e.clientX, e.clientY); } };
     this.render();
   }
@@ -154,24 +152,35 @@ export class CommandBar {
     const blocks = Math.max(0, Math.floor((Math.min(p.x, stop - 1) - start) / BLOCK));
     return { kind: 'end', blocks, left: start + blocks * BLOCK };
   }
-  private hideMarks() { this.slot.hidden = true; this.side.hidden = true; }
+  private hideMarks() { this.slot.hidden = true; this.shift([], 0); }
+  /** Slide these items along by `w` to make room (and every other one back to its place). */
+  private shift(items: HTMLElement[], w: number) {
+    const go = new Set(items), to = `${w}px 0px`;
+    for (const k of this.rowItems()) { const v = go.has(k) ? to : ''; if (k.style.translate !== v) k.style.translate = v; }
+  }
   /** A button's top and height (the highlights are always a button tall). */
   private rowBox() {
     const ref = this.rowItems().find((k) => k.classList.contains('cmd-btn') && !k.classList.contains('lifted'));
     return ref ? { top: ref.offsetTop, height: ref.offsetHeight } : { top: 2, height: 26 };
   }
-  /** Show a target (while dragging): a block highlight, or a bar along the side of a button. */
+  /** Show a target (while dragging): the block it would take, with the buttons after it moved along. */
   private showTarget(t: Target) {
-    this.hideMarks();
-    const box = this.rowBox();
-    const block = (left: number, w = BLOCK) => { Object.assign(this.slot.style, { left: `${left}px`, top: `${box.top}px`, width: `${w - 1}px`, height: `${box.height}px` }); this.slot.hidden = false; };
+    const box = this.rowBox(), kids = this.rowItems(), w = Math.max(BLOCK, (this.row.querySelector<HTMLElement>('.lifted')?.offsetWidth ?? BLOCK - 1) + 1);
+    const block = (left: number, wide = BLOCK) => { Object.assign(this.slot.style, { left: `${left}px`, top: `${box.top}px`, width: `${wide - 1}px`, height: `${box.height}px` }); this.slot.hidden = false; };
+    if (t.kind === 'side') {
+      const at = t.idx + (t.after ? 1 : 0), next = kids.find((k) => Number(k.dataset.idx) === at), left = next ? next.offsetLeft : t.el.offsetLeft + t.el.offsetWidth;
+      // An empty block there takes it; otherwise what follows moves along.
+      if (next?.classList.contains('cmd-gap')) { this.shift([], 0); block(left); return; }
+      const spring = kids.findIndex((k) => k.classList.contains('cmd-spring')), from = next ? kids.indexOf(next) : kids.length;
+      this.shift(kids.slice(from, spring > from ? spring : undefined).filter((k) => !k.classList.contains('lifted')), w);
+      block(left, w);
+      return;
+    }
+    this.shift([], 0);
     if (t.kind === 'gap') block(t.el.offsetLeft);
     else if (t.kind === 'end') block(t.left);
     else if (t.kind === 'right') block(t.left, t.width);
-    else if (t.kind === 'side') {
-      Object.assign(this.side.style, { left: `${t.after ? t.el.offsetLeft + t.el.offsetWidth - 2 : t.el.offsetLeft - 1}px`, top: `${box.top}px`, height: `${box.height}px` });
-      this.side.hidden = false;
-    }
+    else this.slot.hidden = true;
   }
 
   /**

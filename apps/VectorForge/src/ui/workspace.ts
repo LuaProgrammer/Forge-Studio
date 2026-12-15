@@ -3,6 +3,7 @@ import { ICONS, type IconName } from './icons';
 import { modal } from './dialogs';
 import { PREFS, setPrefs } from './prefs';
 import { Compass, compassDirs, type CompassDir } from './compass';
+import { DragCard, DropSlot, dragSession, placeAt, type SlotSize } from '@forge/controls/dragflow';
 import { placeOnStrip } from './stripflow';
 
 /** Does this window remember the size it was resized to? (On unless turned off in its ≡ menu.) */
@@ -90,7 +91,11 @@ export const BUILTIN_WORKSPACES: Record<string, Layout> = { Essentials: ESSENTIA
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 export type Side = 'left' | 'right' | 'top' | 'bottom';
 const SIDES: Side[] = ['left', 'right', 'top', 'bottom'];
-type Spot = { kind: 'group'; g: Group } | { kind: 'gap'; side: Side; at: number; col?: number } | { kind: 'newcol'; side: 'left' | 'right'; at: number } | { kind: 'edgecol'; side: 'left' | 'right' } | { kind: 'strip'; at: number } | { kind: 'float'; f: Floating } | { kind: 'loose'; x: number; y: number };
+/** A docked section knows its place. */
+type Placed = HTMLElement & { _spot?: Spot; _at?: { side: Side; col: number; gi: number; g: Group } };
+/** Where a drag is headed: what letting go does, and the room to open for it (or the thing to light). */
+interface Aim { spot: Spot | null; slot?: DropSlot; box?: Element; ref?: Element | null; size?: SlotSize; hot?: HTMLElement | null }
+type Spot = { kind: 'group'; g: Group; at?: number } | { kind: 'gap'; side: Side; at: number; col?: number } | { kind: 'newcol'; side: 'left' | 'right'; at: number } | { kind: 'edgecol'; side: 'left' | 'right' } | { kind: 'strip'; at: number } | { kind: 'float'; f: Floating; at?: number } | { kind: 'loose'; x: number; y: number };
 
 /**
  * Panels, Illustrator-style: docked in tab groups on either side, iconized on the quick-access strip (click an icon to
@@ -548,31 +553,18 @@ export class PanelHost {
 
   /** The strip's entries on screen, in order: the buttons, or the sections when expanded. */
   private stripEntries() { return [...this.strip.querySelectorAll<HTMLElement>(this.layout.stripMode === 'expanded' ? '.qs-grp' : '.qs-btn')]; }
-  /** Where a pointer at height `y` puts a panel on the strip: before the first entry whose middle is below it. */
-  private stripPlace(y: number): Spot {
-    const all = this.stripEntries();
-    const at = all.findIndex((el) => { const r = el.getBoundingClientRect(); return y < r.top + r.height / 2; });
-    return { kind: 'strip', at: at < 0 ? all.length : at };
-  }
-
-  private marks: { slot: HTMLElement; side: HTMLElement } | null = null;
-  private hideStripMarks() { this.marks?.slot.remove(); this.marks?.side.remove(); this.marks = null; }
-  /** A line where the panel would go, or a box on its own button when it would stay put. Never the whole strip. */
-  private markStrip(spot: Spot | null, id: string) {
-    if (!spot || spot.kind !== 'strip') { this.hideStripMarks(); return; }
-    this.marks ??= { slot: document.body.appendChild(h('div', { class: 'qs-slot' })), side: document.body.appendChild(h('div', { class: 'qs-side' })) };
-    const { slot, side } = this.marks;
-    const body = (this.strip.querySelector('.qs-body') ?? this.strip).getBoundingClientRect();
-    const box = (el: HTMLElement, x: number, y: number, w: number, hh: number) => { el.hidden = false; Object.assign(el.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${hh}px` }); };
-    const all = this.stripEntries(), own = this.layout.strip.indexOf(id);
-    if (own >= 0 && all[own] && (spot.at === own || spot.at === own + 1)) {
-      const r = (all[own].querySelector('header') ?? all[own]).getBoundingClientRect();
-      side.hidden = true; box(slot, r.left, r.top, r.width, r.height);
-      return;
-    }
-    const next = all[spot.at]?.getBoundingClientRect(), last = all[all.length - 1]?.getBoundingClientRect();
-    const y = next ? next.top - 1 : last ? last.bottom + 1 : body.top + 2;
-    slot.hidden = true; box(side, body.left + 3, y - 1.5, Math.max(8, body.width - 6), 3);
+  /** Over the panel strip: the place between its entries, and the room to open there. */
+  private stripAim(x: number, y: number, slot: DropSlot): Aim {
+    const all = this.stripEntries(), rest = all.filter((el) => !el.classList.contains('drag-away')), k = placeAt(rest, x, y, 'y');
+    const wide = this.layout.stripMode === 'expanded';
+    const box = all[0]?.parentElement ?? this.strip.querySelector(wide ? '.qs-body' : '.qs-grp') ?? this.strip.querySelector('.qs-body') ?? this.strip;
+    const last = rest[rest.length - 1], one = rest[0];
+    let ref: Element | null = rest[k] ?? last?.nextElementSibling ?? null;
+    if (ref === slot.el) ref = ref.nextElementSibling;
+    return {
+      spot: { kind: 'strip', at: rest[k] ? all.indexOf(rest[k]) : all.length }, slot, box, ref,
+      size: wide ? { height: 34 } : { width: one?.offsetWidth ?? 30, height: one?.offsetHeight ?? 28 },
+    };
   }
 
   // ───────────── showing drop places only up close ─────────────
@@ -800,6 +792,7 @@ export class PanelHost {
       head.ondblclick = (e) => { if (!(e.target as HTMLElement).closest('.dock-tab, button')) { g.collapsed = !g.collapsed; this.commit(); } };
       const grp = h('section', { class: `dock-group${g.collapsed ? ' collapsed' : ''}` }, head, body);
       if (!g.collapsed) grp.style.flex = `${g.height ?? 25} 1 0`;
+      (grp as Placed)._at = { side, col: colIdx, gi, g };
       kids.push(grp);
       const next = col.groups.slice(gi + 1).find((x) => !x.collapsed);
       if (!g.collapsed && next) {
@@ -879,18 +872,22 @@ export class PanelHost {
     if (group.size === 1 && dockable) compass.show(document.querySelector('.main')!.getBoundingClientRect(), ['l', 'r']);
     const mv0 = mv;
     // Over the panel strip: its insertion mark and a card asking to attach; letting go there attaches the panel.
-    let attach: Spot | null = null, card: HTMLElement | null = null;
+    let attach: Spot | null = null, card: DragCard | null = null;
+    const room = new DropSlot();
     const overStrip = (ev: PointerEvent): Spot | null => {
       if (group.size !== 1 || !dockable || ev.shiftKey) return null;
       const r = this.strip.getBoundingClientRect();
       if (!r.width || ev.clientX < r.left - 4 || ev.clientX > r.right + 4 || ev.clientY < r.top || ev.clientY > r.bottom) return null;
-      return this.stripPlace(ev.clientY);
+      if (room.has(ev.clientX, ev.clientY)) return attach;
+      const a = this.stripAim(ev.clientX, ev.clientY, room);
+      room.put(a.box!, a.ref!, a.size!);
+      return a.spot;
     };
     const mv2 = (ev: PointerEvent) => {
       mv0(ev);
       if (group.size === 1 && dockable) this.nearTargets(ev.clientX, ev.clientY);
       attach = overStrip(ev);
-      this.markStrip(attach, f.active);
+      if (!attach) room.close();
       compass.near(ev.clientX, ev.clientY);
       const d = compass.hover(ev.clientX, ev.clientY);
       if (d && sideOf[d]) { dockTo = sideOf[d]; this.showEdge(dockTo); }
@@ -898,11 +895,9 @@ export class PanelHost {
         dockTo = null; this.showEdge(null);
         if (!card) {
           const p = this.panels.get(f.active)!;
-          card = document.body.appendChild(h('div', { class: 'drag-ghost attach-ask' }, h('span', { class: 'dg-ic' }, svgIcon(ICONS[p.icon], 16)), h('span', { class: 'dg-t' }, h('b', {}, p.title), h('small', {}, 'Attach to the panel strip? Let go to attach'))));
-          card.style.left = card.style.top = '0px';
+          card = new DragCard({ title: p.title, icon: svgIcon(ICONS[p.icon], 16), note: 'Attach to the panel strip? Let go to attach' }, ev.clientX, ev.clientY);
         }
-        const onRight = this.stripOnRight(), sr = this.strip.getBoundingClientRect();
-        card.style.transform = `translate(${Math.round(onRight ? sr.left - card.offsetWidth - 8 : sr.right + 8)}px, ${Math.round(ev.clientY - 20)}px)`;
+        card.move(ev.clientX, ev.clientY);
       } else { card?.remove(); card = null; }
     };
     window.removeEventListener('pointermove', mv);
@@ -910,7 +905,7 @@ export class PanelHost {
       window.removeEventListener('pointermove', mv2); window.removeEventListener('pointerup', up);
       compass.hide();
       this.showEdge(null);
-      this.hideStripMarks(); this.clearNear(); card?.remove();
+      this.clearNear(); card?.remove(attach ? room.el : null); room.end();
       if (attach) {
         // The panel's tabs go on the strip where the mark showed (the first there, the rest after it).
         const [first, ...rest] = [f.active, ...f.tabs.filter((t) => t !== f.active)];
@@ -977,105 +972,142 @@ export class PanelHost {
   private dragFrom(e: PointerEvent, id: string, click: () => void) {
     if (e.button !== 0) return;
     e.preventDefault();
-    const x0 = e.clientX, y0 = e.clientY;
-    let ghost: HTMLElement | null = null, hot: HTMLElement | null = null;
-    const app = document.body;
+    const panel = this.panels.get(id)!, body = document.body;
     const compass = new Compass();
-    const from = SIDES.find((sd) => this.col(sd).groups.some((g) => g.tabs.includes(id))) ?? null;
+    const from = SIDES.find((sd) => this.cols(sd).some((c) => c.groups.some((g) => g.tabs.includes(id)))) ?? null;
     const src = (e.currentTarget as HTMLElement | null) ?? null;
-    // A button already on the icon strip is rearranged in place: it is lifted, a line shows where it lands (the others
-    // close up around it), and letting go away from the strip detaches it.
-    const pinned = !!src?.closest('.qs-btn') && this.strip.contains(src) && this.layout.stripMode !== 'expanded';
-    let lifted: HTMLElement | null = null, grab = { x: 0, y: 0 };
+    // Rooms that open for it: on the icon strips and among tabs its neighbors slide; between docked panels they give way.
+    const icons = new DropSlot(), tabs = new DropSlot('tab'), tall = new DropSlot('panel', 'height'), wide = new DropSlot('panel', 'width');
+    const slots = [icons, tabs, tall, wide];
+    let card: DragCard | null = null, aim: Aim = { spot: null }, hot: HTMLElement | null = null, tabW = 70;
+    const pinned = this.layout.strip.includes(id);
+    const alone = (g: { tabs: string[] }) => g.tabs.length === 1 && g.tabs[0] === id;
     const compassSpot = (d: CompassDir | null): Spot | null => {
       if (!d) return null;
       if (d === 'c') return { kind: 'loose', x: window.innerWidth / 2 - 130, y: window.innerHeight / 2 - 170 };
       const side: Side = d === 'l' ? 'left' : d === 'r' ? 'right' : d === 't' ? 'top' : 'bottom';
       return { kind: 'gap', side, at: this.col(side).groups.length };
     };
-    const spotAt = (x: number, y: number): { spot: Spot; el: HTMLElement | null } => {
+    /** Between the sections of a docked column (or row): they move apart by part of the panel's size. */
+    const between = (side: Side, col: number, at: number, groups: HTMLElement): Aim => {
+      const c = this.cols(side)[col], own = c?.groups.findIndex(alone) ?? -1;
+      if (own >= 0 && (at === own || at === own + 1)) return { spot: null };
+      const row = side === 'top' || side === 'bottom', secs = [...groups.querySelectorAll<HTMLElement>(':scope > .dock-group')];
+      const room = Math.round(Math.max(56, Math.min(170, (row ? groups.clientWidth : groups.clientHeight) * 0.28)));
+      return {
+        spot: { kind: 'gap', side, at, col }, slot: row ? wide : tall, box: groups, ref: secs[at] ?? null,
+        size: row ? { width: room } : { height: room },
+      };
+    };
+    /** Among the tabs of a group; `x` null: after the last one. */
+    const among = (strip: HTMLElement, o: { g?: Group; f?: Floating }, x: number | null, light: HTMLElement | null = null): Aim => {
+      if (alone((o.g ?? o.f)!)) return { spot: null };
+      const list = [...strip.querySelectorAll<HTMLElement>(':scope > .dock-tab:not(.drag-away)')], k = x === null ? list.length : placeAt(list, x, 0, 'x');
+      let ref: Element | null = list[k] ?? list[list.length - 1]?.nextElementSibling ?? null;
+      if (ref === tabs.el) ref = ref.nextElementSibling;
+      return { spot: o.g ? { kind: 'group', g: o.g, at: k } : { kind: 'float', f: o.f!, at: k }, slot: tabs, box: strip, ref, size: { width: tabW, height: list[0]?.offsetHeight ?? 24 }, hot: light };
+    };
+    const look = (x: number, y: number): Aim => {
       const viaCompass = compassSpot(compass.hover(x, y));
-      if (viaCompass) return { spot: viaCompass, el: null };
+      if (viaCompass) return { spot: viaCompass };
       // Right at the window's left or right edge: a new column of icons there (up to three columns a side).
       const far = this.farEdge(x, y);
-      if (far) return { spot: { kind: 'edgecol', side: far }, el: null };
-      let el = document.elementFromPoint(x, y) as HTMLElement | null;
-      if (el?.closest('.qstrip')) return { spot: this.stripPlace(y), el: null };
-      while (el && !(el as HTMLElement & { _spot?: Spot })._spot) el = el.parentElement;
-      if (el) return { spot: (el as HTMLElement & { _spot: Spot })._spot, el };
+      if (far) return { spot: { kind: 'edgecol', side: far } };
+      const el = document.elementFromPoint(x, y) as HTMLElement | null;
+      if (el?.closest('.qstrip')) return this.stripAim(x, y, icons);
+      // Over a header: among its tabs.
+      // (The strip that offers a new column lies over the ends of the headers: there the tabs come first.)
+      const under = el?.classList.contains('dock-newcol') ? [...document.querySelectorAll<HTMLElement>('.dock-group > header')].find((q) => { const r = q.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; }) : null;
+      const head = under ?? el?.closest<HTMLElement>('header'), strip = head?.querySelector<Placed>('.dock-tabs'), on = strip?._spot;
+      if (strip && on?.kind === 'group') return among(strip, { g: on.g }, x);
+      if (strip && on?.kind === 'float') return among(strip, { f: on.f }, x);
+      // Over a docked section: near its ends the sections move apart, in its middle the panel joins it.
+      const sec = el?.closest<Placed>('.dock-group'), at = sec?._at;
+      if (sec && at) {
+        if (alone(at.g)) return { spot: null };
+        const r = sec.getBoundingClientRect(), row = at.side === 'top' || at.side === 'bottom';
+        const f = row ? (x - r.left) / r.width : (y - r.top) / r.height, groups = sec.parentElement!;
+        if (f < 0.28) return between(at.side, at.col, at.gi, groups);
+        if (f > 0.72) return between(at.side, at.col, at.gi + 1, groups);
+        return among(sec.querySelector<HTMLElement>('.dock-tabs')!, { g: at.g }, null, sec);
+      }
+      let up = el as Placed | null;
+      while (up && !up._spot) up = up.parentElement as Placed | null;
+      const spot = up?._spot;
+      if (up && spot?.kind === 'group') {
+        // A column folded to icons: among the buttons of one group.
+        if (alone(spot.g)) return { spot: null };
+        const list = [...up.querySelectorAll<HTMLElement>('.qs-btn:not(.drag-away)')], k = placeAt(list, x, y, 'y');
+        let ref: Element | null = list[k] ?? null;
+        if (ref === icons.el) ref = ref.nextElementSibling;
+        return { spot: { kind: 'group', g: spot.g, at: k }, slot: icons, box: up, ref, size: { width: list[0]?.offsetWidth ?? 30, height: list[0]?.offsetHeight ?? 28 } };
+      }
+      if (up && spot?.kind === 'gap') {
+        // On the bar between two sections, or below them all: the gap there.
+        if (!up.classList.contains('qs-body')) return between(spot.side, spot.col ?? 0, placeAt([...up.querySelectorAll<HTMLElement>(':scope > .dock-group')], x, y, spot.side === 'top' || spot.side === 'bottom' ? 'x' : 'y'), up);
+        const list = [...up.querySelectorAll<HTMLElement>(':scope > .qs-grp')], k = placeAt(list, x, y, 'y');
+        return { spot: { ...spot, at: k }, slot: icons, box: up, ref: list[k] ?? null, size: { width: 30, height: 28, margin: '3px auto' } };
+      }
+      if (up && spot) return { spot, hot: up };
       // Anywhere near an edge of the work area docks there (at the end of that dock).
       const side = this.edgeAt(x, y);
-      if (side) return { spot: { kind: 'gap', side, at: this.col(side).groups.length }, el: null };
-      return { spot: { kind: 'loose', x: x - 30, y: y - 12 }, el: null };
-    };
-    // The ghost: a small card that glides after the pointer and says what letting go will do.
-    let gx = x0, gy = y0, tx = x0, ty = y0, raf = 0, what: HTMLElement | null = null;
-    const glide = () => {
-      raf = 0;
-      if (!ghost) return;
-      gx += (tx - gx) * 0.35; gy += (ty - gy) * 0.35;
-      ghost.style.transform = `translate(${Math.round(gx + 14)}px, ${Math.round(gy + 10)}px)`;
-      if (Math.abs(tx - gx) > 0.5 || Math.abs(ty - gy) > 0.5) raf = requestAnimationFrame(glide);
+      if (side) return { spot: { kind: 'gap', side, at: this.col(side).groups.length } };
+      return { spot: { kind: 'loose', x: x - 30, y: y - 12 } };
     };
     const say = (spot: Spot) => {
-      const name = (g: { tabs: string[] }) => this.panels.get(g.tabs[0])?.title ?? 'panel';
-      return spot.kind === 'group' ? `Group with ${name(spot.g)}` : spot.kind === 'float' ? `Group with ${name(spot.f)}` : spot.kind === 'gap' ? `Dock ${spot.side}` : spot.kind === 'newcol' ? 'New column' : spot.kind === 'edgecol' ? 'New icon column' : spot.kind === 'strip' ? (this.layout.strip.includes(id) ? 'Move on the panel strip' : 'Attach to the panel strip? Let go to attach') : pinned ? 'Detach: float here' : 'Float here';
+      const name = (g: { tabs: string[] }) => this.panels.get(g.tabs.find((x) => x !== id) ?? g.tabs[0])?.title ?? 'panel';
+      const own = (g: { tabs: string[] }) => (g.tabs.includes(id) ? 'Move here' : `Group with ${name(g)}`);
+      return spot.kind === 'group' ? own(spot.g) : spot.kind === 'float' ? own(spot.f) : spot.kind === 'gap' ? `Dock ${spot.side}` : spot.kind === 'newcol' ? 'New column' : spot.kind === 'edgecol' ? 'New icon column' : spot.kind === 'strip' ? (this.layout.strip.includes(id) ? 'Move on the panel strip' : 'Attach to the panel strip? Let go to attach') : pinned ? 'Detach: float here' : 'Float here';
     };
-    const mv = (ev: PointerEvent) => {
-      if (!ghost) {
-        if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return;
-        what = h('small', {}, '');
-        ghost = h('div', { class: 'drag-ghost' }, h('span', { class: 'dg-ic' }, svgIcon(ICONS[this.panels.get(id)!.icon], 16)), h('span', { class: 'dg-t' }, h('b', {}, this.panels.get(id)!.title), what));
-        ghost.style.left = '0px'; ghost.style.top = '0px';
-        document.body.append(ghost);
-        src?.classList.add('dragging-src');
-        app.classList.add('panel-dragging');
+    const tidy = () => {
+      hot?.classList.remove('drop-hot', 'drop-in');
+      this.showEdge(null); this.clearNear(); compass.hide();
+      src?.classList.remove('dragging-src'); src?.closest('.dock-group')?.classList.remove('dragging-src');
+      body.classList.remove('panel-dragging');
+    };
+    dragSession(e, {
+      click: () => click(),
+      scroll: () => [this.strip.querySelector('.qs-body'), tabs.el.parentElement],
+      start: (ev) => {
+        card = new DragCard({ title: panel.title, icon: svgIcon(ICONS[panel.icon], 16) }, ev.clientX, ev.clientY);
+        body.classList.add('panel-dragging');
         this.closeMenu();
         compass.show(document.querySelector('.main')!.getBoundingClientRect(), compassDirs(from));
-        if (pinned && src) {
-          const r = src.getBoundingClientRect();
-          grab = { x: x0 - r.left, y: y0 - r.top };
-          lifted = src.cloneNode(true) as HTMLElement;
-          lifted.classList.add('qs-lifted');
-          Object.assign(lifted.style, { width: `${r.width}px`, height: `${r.height}px` });
-          document.body.append(lifted);
-          src.classList.add('qs-from');
+        // As wide as its tab: the one it has, or the one it would get.
+        if (src?.classList.contains('dock-tab')) tabW = src.offsetWidth;
+        else {
+          const probe = document.querySelector('.dock-tabs')?.appendChild(h('button', { class: 'dock-tab', style: { position: 'absolute', visibility: 'hidden' } }, panel.title));
+          if (probe) { tabW = probe.offsetWidth || tabW; probe.remove(); }
         }
-      }
-      tx = ev.clientX; ty = ev.clientY;
-      if (!raf) raf = requestAnimationFrame(glide);
-      this.nearTargets(ev.clientX, ev.clientY);
-      compass.near(ev.clientX, ev.clientY);
-      const { el, spot } = spotAt(ev.clientX, ev.clientY);
-      this.markStrip(spot, id);
-      // Over its own strip the button itself is what moves; away from it the card says what letting go does.
-      const onStrip = !!lifted && spot.kind === 'strip';
-      if (lifted) { lifted.hidden = !onStrip; lifted.style.left = `${ev.clientX - grab.x}px`; lifted.style.top = `${ev.clientY - grab.y}px`; ghost.hidden = onStrip; }
-      if (el !== hot) { hot?.classList.remove('drop-hot'); el?.classList.add('drop-hot'); hot = el; }
-      if (what) what.textContent = say(spot);
-      this.showEdge(!el && spot.kind === 'gap' ? spot.side : null, spot.kind === 'edgecol' ? spot.side : null);
-      // Over a tab strip that scrolls: near its ends it scrolls that way.
-      const strip = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest<HTMLElement>('.dock-tabs');
-      if (strip && strip.scrollWidth > strip.clientWidth) { const r = strip.getBoundingClientRect(); if (ev.clientX < r.left + 24) strip.scrollLeft -= 12; else if (ev.clientX > r.right - 24) strip.scrollLeft += 12; }
-    };
-    const up = (ev: PointerEvent) => {
-      window.removeEventListener('pointermove', mv);
-      window.removeEventListener('pointerup', up);
-      // Where it lands is read before the highlight goes: a highlighted slot is wider than a plain one.
-      const spot = ghost ? spotAt(ev.clientX, ev.clientY).spot : null;
-      hot?.classList.remove('drop-hot');
-      this.showEdge(null);
-      cancelAnimationFrame(raf);
-      src?.classList.remove('dragging-src', 'qs-from');
-      this.hideStripMarks(); this.clearNear(); lifted?.remove();
-      if (!ghost || !spot) { click(); return; }
-      ghost.remove();
-      app.classList.remove('panel-dragging');
-      compass.hide();
-      this.drop(id, spot);
-    };
-    window.addEventListener('pointermove', mv);
-    window.addEventListener('pointerup', up);
+        // Its button or tab leaves a room behind; a section that is all it has only fades.
+        const strip = src?.closest<Placed>('.dock-tabs'), g = strip?._spot;
+        if (src?.classList.contains('qs-btn')) icons.take([src], { width: src.offsetWidth, height: src.offsetHeight });
+        else if (src && g && ((g.kind === 'group' && !alone(g.g)) || (g.kind === 'float' && !alone(g.f)))) tabs.take([src], { width: tabW, height: src.offsetHeight });
+        else (src?.closest('.dock-group') ?? src)?.classList.add('dragging-src');
+      },
+      move: (x, y) => {
+        card!.move(x, y);
+        this.nearTargets(x, y);
+        compass.near(x, y);
+        // In the open room nothing has to change.
+        if (!slots.some((s) => s.has(x, y)) || !aim.spot) aim = look(x, y);
+        for (const s of slots) if (s !== aim.slot) s.close();
+        if (aim.slot) aim.slot.put(aim.box!, aim.ref ?? null, aim.size!);
+        const light = aim.hot ?? null;
+        if (light !== hot) { hot?.classList.remove('drop-hot', 'drop-in'); light?.classList.add(light.classList.contains('dock-newcol') ? 'drop-hot' : 'drop-in'); hot = light; }
+        card!.say(aim.spot ? say(aim.spot) : 'Stays here');
+        const spot = aim.spot;
+        this.showEdge(spot?.kind === 'gap' && !aim.slot ? spot.side : null, spot?.kind === 'edgecol' ? spot.side : null);
+      },
+      drop: () => {
+        tidy();
+        card!.remove(aim.slot?.el);
+        if (!aim.spot) { for (const s of slots) s.cancel(); return; }
+        for (const s of slots) s.end();
+        this.drop(id, aim.spot);
+      },
+      cancel: () => { tidy(); card!.remove(); for (const s of slots) s.cancel(); },
+    });
   }
 
   private drop(id: string, spot: Spot) {
@@ -1090,8 +1122,8 @@ export class PanelHost {
         if (wasOpen && had) L.open = [...L.open.filter((x) => x !== id), id];
         break;
       }
-      case 'group': if (spot.g.tabs.length === 1 && spot.g.tabs[0] === id) return; this.detach(id); spot.g.tabs.push(id); spot.g.active = id; spot.g.collapsed = false; break;
-      case 'float': if (spot.f.tabs.length === 1 && spot.f.tabs[0] === id) return; this.detach(id); spot.f.tabs.push(id); spot.f.active = id; spot.f.collapsed = false; break;
+      case 'group': if (spot.g.tabs.length === 1 && spot.g.tabs[0] === id) return; this.detach(id); spot.g.tabs.splice(spot.at ?? spot.g.tabs.length, 0, id); spot.g.active = id; spot.g.collapsed = false; break;
+      case 'float': if (spot.f.tabs.length === 1 && spot.f.tabs[0] === id) return; this.detach(id); spot.f.tabs.splice(spot.at ?? spot.f.tabs.length, 0, id); spot.f.active = id; spot.f.collapsed = false; break;
       case 'newcol': {
         const ex = this.extraCols(spot.side);
         if (ex.length >= 2) return;

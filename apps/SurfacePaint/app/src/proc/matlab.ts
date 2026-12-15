@@ -58,6 +58,7 @@ import { packMaterial, unpackMaterial } from './matfile';
 import type JSZip from 'jszip';
 import { splitter } from '../ui/splitter';
 import { busy } from '../ui/progress';
+import { sortDrag } from '@forge/controls/dragflow';
 export { TEMPLATES };
 
 type View = 'split' | '3d' | '2d';
@@ -805,14 +806,13 @@ function sub(L: MLayer) {
   if (L.type === 'material') return L.p.src === 'lib' ? (library.index?.materials.find((m) => m.id === L.p.libId)?.name || 'Library material') : L.p.src === 'proc' ? (PROC_DEFS.find((d) => d.id === L.p.procId)?.name || 'Procedural') : 'Plain';
   return LTYPE.get(L.type)!.label;
 }
-let dragUid: number | null = null;
 function renderLayers() {
   const d = ML.doc!; const rows: HTMLElement[] = [];
   for (let i = d.layers.length - 1; i >= 0; i--) {
     const L = d.layers[i];
     const eye = h('button.ib' + (L.on ? '' : '.off'), { type: 'button', title: L.on ? 'Hide' : 'Show', html: icon(L.on ? 'eye' : 'eyeOff', 14), onclick: (e: Event) => { e.stopPropagation(); touch(); L.on = !L.on; changed(); renderLayers(); } });
     const pk = picking ? (picking.ok.has(L.uid) ? '.pickable' : L.uid === picking.home ? '.pick-home' : '.nopick') : '';
-    const row = h('div.ml-row' + (ML.sel === L.uid ? '.on' : '') + (L.on ? '' : '.hid') + pk, { draggable: picking ? 'false' : 'true', 'data-uid': L.uid, onclick: () => {
+    const row = h('div.ml-row' + (ML.sel === L.uid ? '.on' : '') + (L.on ? '' : '.hid') + pk, { 'data-uid': L.uid, onclick: () => {
       if (picking) { if (picking.ok.has(L.uid)) { const p = picking; picking = null; p.done(L.uid); hiRow(null); } else toast(L.uid === picking.home ? 'Pick a layer below this one (Esc cancels)' : 'Only layers below it can be used: pick one under it'); return; }
       ML.sel = L.uid; if (ML.graphOf != null && ML.graphOf !== L.uid) closeGraph(); renderLayers(); renderProps(); if (ML.solo || ML.maskView || ML.compare) rebuild(); } },
       eye, h('span.ml-ic', { html: icon(LICON[L.type] || 'texset', 16) }),
@@ -821,16 +821,14 @@ function renderLayers() {
     row.addEventListener('dblclick', () => { if (!picking) renameLayer(L, row); });
     row.addEventListener('contextmenu', (e) => { e.preventDefault(); if (picking) { endPick(); return; } ML.sel = L.uid; renderLayers(); renderProps();
       showMenu([{ label: 'Rename', run: () => renameLayer(L, row) }, { label: 'Duplicate', run: duplicate }, { label: 'Create Instance Link', run: () => instanceOf(L) }, { label: L.on ? 'Hide' : 'Show', run: () => { touch(); L.on = !L.on; changed(); renderLayers(); } }, { sep: true }, { label: 'Delete', run: removeSel }], e.clientX, e.clientY); });
-    row.addEventListener('dragstart', (e) => { dragUid = L.uid; e.dataTransfer!.effectAllowed = 'move'; e.dataTransfer!.setData('text/plain', 'ml-layer'); });
-    row.addEventListener('dragover', (e) => { if (dragUid == null) return; e.preventDefault(); const r = row.getBoundingClientRect(); row.classList.toggle('drop-above', e.clientY < r.top + r.height / 2); row.classList.toggle('drop-below', e.clientY >= r.top + r.height / 2); });
-    row.addEventListener('dragleave', () => row.classList.remove('drop-above', 'drop-below'));
-    row.addEventListener('drop', (e) => {
-      if (dragUid == null) return; e.preventDefault(); e.stopPropagation(); const above = row.classList.contains('drop-above'); row.classList.remove('drop-above', 'drop-below');
-      const from = d.layers.findIndex((x) => x.uid === dragUid); if (from < 0 || dragUid === L.uid) { dragUid = null; return; }
-      touch(); const [m] = d.layers.splice(from, 1); let to = d.layers.findIndex((x) => x.uid === L.uid); if (above) to++;   // the list shows the top first
-      d.layers.splice(to, 0, m); dragUid = null; changed(); renderLayers();
+    // the list shows the top layer first
+    row.addEventListener('pointerdown', (e) => {
+      if (picking || (e.target as HTMLElement).closest('button, input')) return;
+      sortDrag(e, {
+        el: row, items: rows, scroll: layersEl.closest('.dock-body') ?? layersEl, card: { title: L.name, icon: h('span', { html: icon(LICON[L.type] || 'texset', 16) }), note: 'Layer' },
+        drop: (to) => { const cur = ML.doc!; const from = cur.layers.findIndex((x) => x.uid === L.uid); if (from < 0) return; touch(); const [m] = cur.layers.splice(from, 1); cur.layers.splice(cur.layers.length - to, 0, m); changed(); renderLayers(); },
+      });
     });
-    row.addEventListener('dragend', () => (dragUid = null));
     rows.push(row);
   }
   layersEl.classList.toggle('picking', !!picking);
@@ -841,7 +839,7 @@ function renameLayer(L: MLayer, _row?: HTMLElement) {
   // the row on screen now: a click (or the right-click) draws the list again first, so the row the event came from
   // is gone by the time this runs
   const row = layersEl.querySelector(`.ml-row[data-uid="${L.uid}"]`) as HTMLElement | null; const nm = row?.querySelector('.ml-rn'); if (!row || !nm) return;
-  const inp = h('input.ml-ren', { type: 'text', value: L.name, spellcheck: 'false' }) as HTMLInputElement; nm.replaceWith(inp); row.draggable = false; inp.focus(); inp.select();
+  const inp = h('input.ml-ren', { type: 'text', value: L.name, spellcheck: 'false' }) as HTMLInputElement; nm.replaceWith(inp); inp.focus(); inp.select();
   for (const ev of ['click', 'dblclick', 'pointerdown', 'mousedown']) inp.addEventListener(ev, (e) => e.stopPropagation());
   // once only: drawing the list again takes the box away, and a focused box taken away fires blur a second time
   let over = false;

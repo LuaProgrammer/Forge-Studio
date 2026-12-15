@@ -7,6 +7,7 @@ import { Graph, snapshot } from './engine';
 import { pixelsToCanvas } from '../gl/gpu';
 import { NODES, GENS, newNode, compileGraph, outKind, type GraphDoc } from './graph';
 import { genDefaults } from './stack';
+import { nativeCard } from '@forge/controls/dragflow';
 
 /** `ins` / `out`: whether it takes an input and gives an output (a wire dropped on nothing only offers the ones that fit). */
 export interface NodeCard { key: string; name: string; cat: string; sub?: string; desc: string; icon: string; ins: boolean; out: boolean }
@@ -114,7 +115,7 @@ export function createNodeLibrary(add: (key: string) => void) {
       const b = h('div.nl-it' + (isFav(c.key) ? '.fav' : ''), { role: 'button', tabindex: 0, draggable: 'true', title: `${c.name}\n${c.desc}\nClick to add, or drag it into the graph · the star (or right-click): ${isFav(c.key) ? 'remove from' : 'add to'} Favorites` }, picEl(c), h('span', { text: c.name }), starBtn(c.key, draw));
       b.addEventListener('click', () => { noteUsed(c.key); add(c.key); });
       b.addEventListener('contextmenu', (e) => { e.preventDefault(); if (c.key.startsWith('sub:')) { setSavedSubs(savedSubs().filter((x) => 'sub:' + x.name !== c.key)); return; } toggleFav(c.key); draw(); });
-      b.addEventListener('dragstart', (e) => { noteUsed(c.key); e.dataTransfer!.setData(NODE_MIME, c.key); e.dataTransfer!.effectAllowed = 'copy'; });
+      b.addEventListener('dragstart', (e) => { noteUsed(c.key); e.dataTransfer!.setData(NODE_MIME, c.key); e.dataTransfer!.effectAllowed = 'copy'; nativeCard(e, { title: c.name, picture: b.querySelector('svg, img, canvas')?.cloneNode(true) ?? null, note: 'Drop it in the graph' }); });
       return b;
     }) : [h('div.nl-none', { text: 'No node called “' + q + '”' })]));
   };

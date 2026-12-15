@@ -177,6 +177,7 @@ export class TaskBar {
     b.classList.add('lifted');
     const slots = [...grid.querySelectorAll<HTMLElement>('.tb-slot')];
     const cols = Math.max(...slots.map((sl) => +sl.style.gridColumn)), rows = Math.max(...slots.map((sl) => +sl.style.gridRow));
+    const others = [...grid.querySelectorAll<HTMLElement>('.tb-item')].filter((x) => x !== b);
     const cellAt = (ev: PointerEvent): [number, number] => {
       const r = grid.getBoundingClientRect();
       const left = r0.left + ev.clientX - x0, top = r0.top + ev.clientY - y0;
@@ -195,10 +196,19 @@ export class TaskBar {
         sl.classList.toggle('hot', on && fits(cx, cy));
         sl.classList.toggle('bad', on && !fits(cx, cy));
       }
+      // The icons it would land on slide over to the place it came from.
+      const home = cells.get(id)!;
+      for (const el of others) {
+        const c = cells.get(el.dataset.id!);
+        const push = !!c && !out && fits(cx, cy) && !(cx === home[0] && cy === home[1]) && c[1] === cy && c[0] < cx + w && cx < c[0] + this.span(el.dataset.id!);
+        const to = push ? `${(home[0] - c![0]) * 32}px ${(home[1] - c![1]) * 30}px` : '';
+        if (el.style.translate !== to) el.style.translate = to;
+      }
     };
     b.onpointerup = (ev) => {
       b.onpointermove = b.onpointerup = null;
       b.classList.remove('lifted'); b.style.transform = '';
+      for (const el of others) el.style.translate = '';
       this.el.classList.remove('removing');
       if (outside(ev)) { this.removeItem(id); return; }
       const [cx, cy] = cellAt(ev);

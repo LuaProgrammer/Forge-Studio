@@ -37,6 +37,7 @@ import { timelineSettingsMenu } from './settings-menu';
 import { toggleRec } from '../comp-actions';
 import { UI } from '../ui';
 import { View } from '../../view/viewport';
+import { DragCard, DropSlot, dragSession, restRect, rowAt } from '@forge/controls/dragflow';
 
 
 /** A button's tip with its shortcut. */
@@ -49,6 +50,8 @@ const LAYER_KEY = 5, PROP_KEY = 6, KEY_REACH = 10;
 /** The scroll bars' thickness (--sb). */
 const SB = 14;
 export const Timeline = {
+  /** While rows are dragged: where row `i` is on screen (null: taken away). */
+  flow: null as null | ((i: number) => number | null),
   RULER, c: null, x: null, rows: [], drag: null, hover: '', onMarker: false, scrollY: 0, rowEls: null, updaters: [],
   init() {
     this.c = $('#tlcanvas'); this.x = cx(this.c);
@@ -142,30 +145,83 @@ export const Timeline = {
       if (e.ctrlKey || e.metaKey) { toggleSelect(L.id); return; }
       if (e.shiftKey && S.sel) { const a = P.layers.findIndex(l => l.id === S.sel), b = P.layers.indexOf(L); const ids = P.layers.slice(Math.min(a, b), Math.max(a, b) + 1).map(l => l.id); selectMany(ids, true); return; }
       if (!isSel(L.id)) selectLayer(L.id); else if (S.sel !== L.id) { S.sel = L.id; UI.refreshProps(); UI.refreshTimeline(); }
-      const y0 = e.clientY; let dragging = false, target: any = null;
-      const clear = () => $$('.trow.layer').forEach(r => r.classList.remove('dragover-top', 'dragover-bot', 'dragover-in'));
-      const mv = ev => {
-        if (!dragging && Math.abs(ev.clientY - y0) > 5) { dragging = true; document.body.classList.add('lyrdrag'); } if (!dragging) return;
-        clear();
-        const el = document.elementFromPoint(ev.clientX, ev.clientY), tr: any = el && el.closest('.trow.layer');
-        if (tr && tr.dataset.id !== L.id) { const rr = tr.getBoundingClientRect(), u = (ev.clientY - rr.top) / rr.height, mode = u < 0.28 ? 'before' : u > 0.72 ? 'after' : 'into'; tr.classList.add(mode === 'before' ? 'dragover-top' : mode === 'after' ? 'dragover-bot' : 'dragover-in'); target = { id: tr.dataset.id, mode }; } else target = null;
-        const tl = $('#tlrows'), r0 = tl.getBoundingClientRect(); if (ev.clientY < r0.top + 16) { this.scrollY = Math.max(0, this.scrollY - 8); this.applyScrollY(); this.draw(); } else if (ev.clientY > r0.bottom - 16) { this.scrollY = Math.min(this.maxScrollY(), this.scrollY + 8); this.applyScrollY(); this.draw(); }
-        dragTip(ev, target ? (target.mode === 'into' ? (isGroup(layerById(target.id)) ? 'Put inside “' + layerById(target.id).name + '”' : 'Group with “' + layerById(target.id).name + '”') : target.mode === 'before' ? 'Move above' : 'Move below') : '');
-      };
-      const up = () => {
-        removeEventListener('pointermove', mv); removeEventListener('pointerup', up); clear(); dragTip(null); document.body.classList.remove('lyrdrag');
-        if (dragging && target) {
-          const T = layerById(target.id), moving = isSel(L.id) ? topSelLayers() : [L];
-          if (!T || moving.includes(T)) return;
-          if (moving.some(m => ancestorsOf(T).includes(m))) { toast('Can’t move a group inside itself'); return; }
-          const wasGroup = isGroup(T);
-          if (moveLayersTo(moving, T, target.mode)) { commit(target.mode === 'into' ? (wasGroup ? 'Move into group' : 'Group layers') : 'Reorder layers'); if (target.mode === 'into' && !wasGroup) toast('Made a group — the dragged layer is on top'); UI.refreshAll(); View.request(); }
-        }
-      };
-      addEventListener('pointermove', mv); addEventListener('pointerup', up);
+      this.dragRows(e, L);
     });
     row.dataset.id = L.id;
     return row;
+  },
+  /** Drag layers: the rows (and their lanes) make room where they would land; the middle of a row takes them in. */
+  dragRows(e: PointerEvent, L: any) {
+    const host = $('#tlrows'), inner = host.firstChild as HTMLElement, slot = new DropSlot('row');
+    const moving = isSel(L.id) ? topSelLayers() : [L];
+    const mine = (l: any) => moving.includes(l) || moving.some((m) => ancestorsOf(l).includes(m));
+    type Aim = { id: string; mode: 'before' | 'after' | 'into'; ref: Element | null; depth: number; light: HTMLElement | null; room: boolean };
+    let card: DragCard | null = null, aim: Aim | null = null, lit: HTMLElement | null = null, els: HTMLElement[] = [], until = 0;
+    const light = (el: HTMLElement | null) => { if (el === lit) return; lit?.classList.remove('drop-in'); el?.classList.add('drop-in'); lit = el; };
+    const busy = () => { until = performance.now() + 260; };
+    const rest = () => els.filter((r) => !r.classList.contains('drag-away'));
+    const layerOf = (r: HTMLElement) => layerById(r.dataset.id);
+    const depthOf = (l: any) => ancestorsOf(l).length;
+    const size = (depth: number) => ({ height: ROW, margin: `0 4px 0 ${4 + depth * 14}px` });
+    /** What follows a layer and all that is shown under it (its properties, a group's layers). */
+    const past = (l: any): Element | null => {
+      const rows = rest(); let i = rows.findIndex((r) => r.dataset.id === l.id);
+      while (i + 1 < rows.length && (rows[i + 1].dataset.id === l.id || ancestorsOf(layerOf(rows[i + 1])).includes(l))) i++;
+      return rows[i]?.nextElementSibling ?? null;
+    };
+    const look = (x: number, y: number): Aim | null => {
+      const box = host.getBoundingClientRect(), rows = rest();
+      if (x < box.left - 60 || x > box.right + 400 || !rows.length) return null;
+      const row = rowAt(rows, y) ?? (y < box.top + ROW ? rows[0] : rows[rows.length - 1]), T = layerOf(row), r = restRect(row), u = (y - r.top) / r.height, d = depthOf(T);
+      if (row.dataset.prop) return { id: T.id, mode: 'after', ref: past(T), depth: d, light: null, room: true };
+      if (u < 0.28) return { id: T.id, mode: 'before', ref: row, depth: d, light: null, room: true };
+      if (u > 0.72) return { id: T.id, mode: 'after', ref: past(T), depth: d, light: null, room: true };
+      return { id: T.id, mode: 'into', ref: row.nextElementSibling, depth: d + 1, light: row, room: isGroup(T) && !T.collapsed };
+    };
+    const tidy = () => { light(null); document.body.classList.remove('lyrdrag'); };
+    const still = () => { this.flow = null; this.draw(); };
+    dragSession(e, {
+      start: (ev) => {
+        document.body.classList.add('lyrdrag');
+        els = [...inner.querySelectorAll<HTMLElement>(':scope > .trow')];
+        card = new DragCard({ title: moving.length > 1 ? `${moving.length} layers` : L.name, icon: h('span', { html: icon(LAYER_ICON(L), 16) }) }, ev.clientX, ev.clientY);
+        const own = els.filter((r) => mine(layerOf(r))), first = own.find((r) => r.dataset.id === L.id && !r.dataset.prop);
+        if (first) slot.take([first, ...own.filter((r) => r !== first)], size(depthOf(L)));
+        this.flow = (i) => { const r = els[i]; return !r || r.classList.contains('drag-away') ? null : RULER + r.getBoundingClientRect().top - host.getBoundingClientRect().top; };
+        busy();
+      },
+      tick: (_x, y) => {
+        const r = host.getBoundingClientRect(), was = this.scrollY;
+        if (y < r.top - 60 || y > r.bottom + 60) { if (performance.now() < until) this.draw(); return false; }
+        const dy = y - e.clientY;
+        if (y < r.top + 16 && dy < -8) this.scrollY = Math.max(0, this.scrollY - 6); else if (y > r.bottom - 16 && dy > 8) this.scrollY = Math.min(this.maxScrollY(), this.scrollY + 6);
+        const moved = this.scrollY !== was;
+        if (moved) this.applyScrollY();
+        if (moved || performance.now() < until) this.draw();
+        return moved;
+      },
+      move: (x, y) => {
+        card!.move(x, y);
+        if (!slot.has(x, y) || !aim) aim = look(x, y);
+        light(aim?.light ?? null);
+        if (!aim) { slot.close(); card!.say(''); busy(); return; }
+        if (aim.room) slot.put(inner, aim.ref === slot.el ? slot.el.nextElementSibling : aim.ref, size(aim.depth)); else slot.quiet(true);
+        const T = layerById(aim.id);
+        card!.say(aim.mode === 'into' ? (isGroup(T) ? `Put inside “${T.name}”` : `Group with “${T.name}”`) : '');
+        busy();
+      },
+      drop: () => {
+        tidy();
+        const to = aim, T = to && layerById(to.id);
+        card!.remove(to && slot.open ? slot.el : null);
+        if (!to || !T) { slot.cancel(); busy(); still(); return; }
+        if (moving.some((m) => ancestorsOf(T).includes(m))) { slot.cancel(); still(); toast('Can’t move a group inside itself'); return; }
+        const wasGroup = isGroup(T);
+        slot.end(); this.flow = null;
+        if (moveLayersTo(moving, T, to.mode)) { commit(to.mode === 'into' ? (wasGroup ? 'Move into group' : 'Group layers') : 'Reorder layers'); if (to.mode === 'into' && !wasGroup) toast('Made a group — the dragged layer is on top'); UI.refreshAll(); View.request(); } else this.draw();
+      },
+      cancel: () => { tidy(); card!.remove(); slot.cancel(); still(); },
+    });
   },
   propRow(L, n, depth = 0) {
     const kd = h('div', { class: 'kd', title: 'Add / remove keyframe at the playhead' });
@@ -251,7 +307,10 @@ export const Timeline = {
     if (Graph.on) Graph.draw(x, W, H);
     // rows
     else this.rows.forEach((r, i) => {
-      const y = RULER + i * ROW - this.scrollY; if (y + ROW < RULER || y > H) return;
+      // While rows are dragged the lanes go along with them.
+      const at = this.flow?.(i);
+      if (at === null) return;
+      const y = at ?? RULER + i * ROW - this.scrollY; if (y + ROW < RULER || y > H) return;
       x.fillStyle = r.kind === 'layer' ? (isSel(r.L.id) ? col.row : col.panel) : this.isCur(r.L, r.n) ? cssVar('row-cur') || col.row : col.bg; x.fillRect(0, y, W, ROW);
       x.fillStyle = col.border; x.fillRect(0, y + ROW - 1, W, 1);
       if (r.kind === 'layer') {

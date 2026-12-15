@@ -88,8 +88,7 @@ button { cursor: pointer; }
 .dfloat { position: fixed; display: flex; flex-direction: column; background: var(--panel); border: 1px solid #0c0c0c; border-radius: 4px; box-shadow: 0 14px 40px rgba(0, 0, 0, .55); pointer-events: auto; resize: both; overflow: hidden; min-width: 200px; min-height: 140px; }
 .fhead { cursor: move; }
 .dflyout { position: fixed; width: var(--fly-w, 300px); display: flex; flex-direction: column; background: var(--panel); border: 1px solid #0c0c0c; box-shadow: -10px 0 30px rgba(0, 0, 0, .45); z-index: 45; }
-.dghost { position: fixed; z-index: 1200; pointer-events: none; background: var(--accent); color: #fff; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; padding: 3px 8px; border-radius: 3px; box-shadow: 0 6px 18px rgba(0, 0, 0, .5); }
-.dhint { position: fixed; z-index: 1100; pointer-events: none; background: rgba(47, 128, 224, .22); border: 2px solid var(--accent-hi); border-radius: 3px; transition: all .06s; }
+.dhint { position: fixed; z-index: 1100; pointer-events: none; background: rgba(47, 128, 224, .22); border: 2px solid var(--accent-hi); border-radius: 3px; transition: left .14s ease-out, top .14s ease-out, width .14s ease-out, height .14s ease-out; }
 body.dock-dragging, body.dock-dragging * { cursor: grabbing !important; user-select: none; }
 .iconbar .ib.dock[aria-pressed="true"] { background: var(--accent-soft); color: var(--text-hi); box-shadow: inset 2px 0 0 var(--accent); }
 .shelf { display: flex; flex-direction: column; }
@@ -319,9 +318,6 @@ div.lrow.msel, div.tsl-row.msel { background: #22374f; box-shadow: inset 2px 0 0
 .lrow:hover .lfold, .lfold:focus-visible { filter: brightness(1.18) drop-shadow(0 0 3px rgba(255,255,255,.12)); }
 .lfold:active { transform: scale(.94); }
 .lfold:focus-visible { outline: none; }
-.lrow.folder.drop-into { background: color-mix(in srgb, var(--accent) 22%, transparent) !important; box-shadow: inset 0 0 0 2px var(--accent-hi); }
-.lrow.folder.drop-into .lfold { filter: brightness(1.3); transform: scale(1.08); }
-.ldrag-ghost { position: fixed; top: -100px; left: -100px; padding: 4px 10px; background: var(--accent); color: #fff; border-radius: 4px; font: 600 12px system-ui; }
 .lthumb.dec { background: repeating-conic-gradient(#2e2e2e 0 25%, #222 0 50%) 0 0 / 8px 8px; }
 .lthumb .dthumb { width: 100%; height: 100%; object-fit: contain; display: block; padding: 2px; box-sizing: border-box; }
 .lthumb.mask { box-shadow: 0 0 0 1px #111, inset 0 0 0 1px #555; cursor: pointer; }
@@ -336,10 +332,6 @@ div.lrow.msel, div.tsl-row.msel { background: #22374f; box-shadow: inset 2px 0 0
 .bo { display: flex; flex-direction: column; gap: 1px; }
 .bo button { height: 17px; min-width: 38px; border: 0; border-radius: 2px; background: rgba(0, 0, 0, .25); color: var(--muted); font-size: 11px; padding: 0 4px; font-variant-numeric: tabular-nums; }
 .bo button:hover { background: rgba(0, 0, 0, .45); color: var(--text-hi); }
-.lrow.drop-above::before, .lrow.drop-below::after { content: ''; position: absolute; left: 0; right: 0; height: 2px; background: var(--accent-hi); }
-.lrow.drop-above::before { top: -2px; } .lrow.drop-below::after { bottom: -2px; }
-.lrow.drop-on { box-shadow: inset 0 0 0 2px var(--accent-hi); }
-.lrow.dragging { opacity: .5; }
 .erow { display: grid; grid-template-columns: 20px 14px 26px minmax(0, 1fr) auto; align-items: center; gap: 6px; padding: 2px 6px 2px calc(60px + var(--depth, 0) * 14px); background: #292929; border-radius: 2px; min-height: 30px; position: relative; }
 .erow::before { content: ''; position: absolute; left: calc(48px + var(--depth, 0) * 14px); top: 0; bottom: 0; width: 1px; background: #444; }
 .erow:hover { background: #313131; }
@@ -1341,9 +1333,6 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .lrow.on, .lrow.folder.on { background: #284a73; }
 .lrow.on2 { background: #2b3a4c; }
 .erow.on { background: #2b4566; }
-.erow.drop-above::before, .erow.drop-below::after { content: ''; position: absolute; left: 0; right: 0; height: 2px; background: var(--accent-hi); z-index: 1; }
-.erow.drop-above::before { top: -1px; } .erow.drop-below::after { bottom: -1px; }
-.erow.dragging { opacity: .5; }
 .tsl-row { border-radius: 0; background: #383838; box-shadow: inset 0 -1px 0 #262626; }
 .tsl-row:hover:not(.on) { background: #3e3e3e; }
 .tsl-row.on { background: #284a73; }
@@ -1448,8 +1437,6 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 
 /* docking: the tab being dragged, its stand-in in another strip, and the compass */
 .dtab.dsrc { opacity: .35; }
-.dtab.dsrc.dsrc-in, .dtab.dph { opacity: 1; background: #3a3a3a; color: var(--text-hi); box-shadow: inset 0 2px 0 var(--accent), 0 0 0 1px var(--accent-hi); z-index: 2; position: relative; }
-.dtab.dph { pointer-events: none; }
 .dcompass { position: fixed; z-index: 1150; width: 0; height: 0; pointer-events: none; }
 .dc-b { position: absolute; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 4px; background: rgba(28, 28, 28, .92); border: 1px solid #4a4a4a; box-shadow: 0 3px 10px rgba(0,0,0,.5); display: grid; place-items: center; }
 .dc-b[hidden] { display: none; }
@@ -1560,8 +1547,6 @@ body.ml-on .toolprops { visibility: hidden; overflow: hidden; min-height: 0; hei
 .ml-row:hover { border-color: var(--line-2); }
 .ml-row.on { border-color: var(--accent); background: var(--accent-soft); }
 .ml-row.hid { opacity: .55; }
-.ml-row.drop-above { box-shadow: 0 -2px 0 var(--accent-hi); }
-.ml-row.drop-below { box-shadow: 0 2px 0 var(--accent-hi); }
 .ml-ic { display: inline-flex; color: var(--muted); }
 .ml-rt { min-width: 0; flex: 1; }
 .ml-rn { color: var(--text-hi); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -2425,8 +2410,6 @@ details > summary:hover { background: #474747; }
 .mdk-b { overflow: hidden; }
 .sve-pb { overflow: auto; padding: 8px 10px 30px; display: block; }
 .sve-pb > * + * { margin-top: 6px; }
-.mdk-ghost { position: fixed; z-index: 2000; pointer-events: none; padding: 3px 8px; background: var(--accent); color: #fff; font-size: 11px; border-radius: 3px; text-transform: uppercase; letter-spacing: .06em; }
-.mdk-mark { position: fixed; z-index: 1999; pointer-events: none; background: rgba(74,140,255,.18); border: 2px solid var(--accent); border-radius: 3px; }
 .sve-floats .dfloat { z-index: 960; }
 .sve-b span { margin-left: 2px; }
 .sve-b.txt.wide { justify-content: flex-start; gap: 6px; height: 28px; }
@@ -2449,7 +2432,6 @@ details > summary:hover { background: #474747; }
 .sve-lrow:hover { background: #333; }
 .sve-lrow.on { background: #2c4a72; color: #fff; }
 .sve-lrow.hid { opacity: .5; }
-.sve-lrow.drag { opacity: .4; }
 .sve-lt { flex: none; width: 30px; height: 30px; border-radius: 3px; background: conic-gradient(#3a3a3a 25%, #2c2c2c 0 50%, #3a3a3a 0 75%, #2c2c2c 0) 0 0 / 8px 8px; overflow: hidden; display: grid; place-items: center; border: 1px solid #1a1a1a; }
 .sve-ltsvg { width: 28px; height: 28px; display: block; overflow: visible; }
 .sve-lic { flex: none; display: grid; place-items: center; color: #a9a9a9; }
@@ -2461,8 +2443,6 @@ span.sve-fold { visibility: hidden; }
 .sve-lb { flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 3px; background: none; color: #bbb; display: grid; place-items: center; cursor: pointer; }
 .sve-lb:hover { background: #444; color: #fff; }
 .sve-lb.off { color: #777; } .sve-lb.dim { color: #6a6a6a; } .sve-lb.on { color: #ffcf5a; }
-.sve-ldrop { position: absolute; left: 4px; right: 4px; background: var(--accent); pointer-events: none; z-index: 2; }
-.sve-ldrop.into { background: rgba(74,140,255,.22); border: 1px solid var(--accent); }
 .sv-mode { gap: 4px; margin-bottom: 6px; } .sv-mode .btn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 
 /* pop-ups opened from inside a dialog (SVG editor, Save to Library) sit above it */
@@ -2518,3 +2498,9 @@ body:has(.modal-back) .pk-pop, body:has(.modal-back) .gw, body:has(.modal-back) 
 .ml-fh { display: grid; grid-template-columns: minmax(0, 11em) minmax(0, 1fr); gap: 8px; padding: 2px 0; font-size: 11.5px; line-height: 1.4; }
 .ml-fh code { color: #cfe3f3; font: 11.5px/1.4 ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
 .ml-fh span { color: #a8a8a8; }
+
+/* Rooms that open while things are dragged (the slot itself is in @forge/controls) */
+.dhint[hidden] { display: none; }
+.dgroup.dsrc, .dfloat.dsrc { opacity: .45; }
+.dhead > .drop-slot { align-self: stretch; }
+.sve-layers > .drop-slot, .layers > .drop-slot { flex: none; }

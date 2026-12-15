@@ -145,7 +145,7 @@ const lib = await btn('library'), fs = await btn('fillstroke');
 // into the empty space below the last button: it stays pinned and moves to the end, leaving no gap
 await page.mouse.move(fs.x, fs.y); await page.mouse.down();
 await page.mouse.move(fs.x, lib.bottom + 80, { steps: 8 }); await wait();
-check('The whole strip is not highlighted', (await stripLit()) === 0 && (await page.$$('.qs-slot, .qs-side')).length >= 1);
+check('The whole strip is not highlighted', (await stripLit()) === 0 && (await page.$$('.qstrip .drop-slot')).length === 1);
 check('No new-column boxes while rearranging on the strip', (await targets()).newcol === 0, JSON.stringify(await targets()));
 await shot('strip-drag');
 await page.mouse.up(); await wait(300);

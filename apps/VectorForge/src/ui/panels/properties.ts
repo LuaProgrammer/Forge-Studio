@@ -40,6 +40,7 @@ import { withCloneToggle } from '../components/clonetoggle';
 import { CLONE_PROPS, setAllCloneOwn } from '@forge/drawing/cloneown';
 import { selectOriginal, unlinkSelection } from '@forge/drawing/commands';
 import type { CloneNode, CloneProp } from '@forge/drawing/model/types';
+import { sortDrag } from '@forge/controls/dragflow';
 
 /**
  * Properties (Illustrator's main panel): only what applies to the current selection — Transform, the shape's own
@@ -661,7 +662,7 @@ export class PropertiesPanel extends Panel {
     if (label) ed.store.commit(label);
   }
   /**
-   * Drag a paint row by its grip: a line shows where it lands; let go to move it there. With Alt held (at any time
+   * Drag a paint row by its grip: the others make room where it lands. With Alt held (at any time
    * during the drag) a copy drops there instead and the original stays; Alt+click puts a copy right above it.
    */
   private dragPaint(e: PointerEvent, row: HTMLElement, list: HTMLElement, which: 'fill' | 'stroke') {
@@ -669,45 +670,21 @@ export class PropertiesPanel extends Panel {
     e.preventDefault();
     const rows = [...list.querySelectorAll<HTMLElement>(':scope > .pl-row')];
     const from = rows.indexOf(row), i = Number(row.dataset.k) - 1;
-    let copy = e.altKey, gap = -1, moved = false;
-    const x0 = e.clientX, y0 = e.clientY;
-    if (rows.length < 2 && !copy) return;
-    const line = h('div', { class: 'pl-drop' });
-    list.append(line);
-    line.style.display = 'none';
-    const look = () => { row.classList.toggle('lifted', !copy); row.classList.toggle('copying', copy); document.body.classList.toggle('pl-copy-cursor', copy); };
-    look();
-    const mv = (ev: PointerEvent) => {
-      if (ev.altKey !== copy) { copy = ev.altKey; look(); }
-      if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 3) return;
-      moved = true;
-      // The gap nearest the pointer (0 = above the first row … n = below the last).
-      gap = rows.length;
-      for (let k = 0; k < rows.length; k++) { const r = rows[k].getBoundingClientRect(); if (ev.clientY < r.top + r.height / 2) { gap = k; break; } }
-      const ref = gap < rows.length ? rows[gap] : rows[rows.length - 1];
-      const lr = list.getBoundingClientRect(), rr = ref.getBoundingClientRect();
-      line.style.display = '';
-      line.style.top = `${(gap < rows.length ? rr.top : rr.bottom) - lr.top + list.scrollTop - 1}px`;
-      // Near the list's edges it scrolls.
-      if (ev.clientY < lr.top + 12) list.scrollTop -= 8; else if (ev.clientY > lr.bottom - 12) list.scrollTop += 8;
-    };
-    const key = (ev: KeyboardEvent) => { if (ev.key === 'Alt' && ev.altKey !== copy) { copy = ev.altKey; look(); } };
-    const up = (ev: PointerEvent) => {
-      window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up);
-      window.removeEventListener('keydown', key, true); window.removeEventListener('keyup', key, true);
-      copy = ev.altKey;
-      line.remove(); row.classList.remove('lifted', 'copying'); document.body.classList.remove('pl-copy-cursor');
-      if (copy) { this.duplicatePaint(which, i, moved && gap >= 0 ? gap : null); return; }
-      if (!moved || gap < 0) return;
-      const to = gap > from ? gap - 1 : gap;
-      if (to === from) return;
-      // Rows are top first; the stack is bottom first.
-      const n = rows.length, a = n - 1 - from, b = n - 1 - to;
-      this.reorderPaints(which, (st) => { const [x] = st.splice(a, 1); st.splice(b, 0, x); if (st[0]) delete st[0].hidden; return st; }, `Reorder ${which}s`);
-      this.schedule();
-    };
-    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
-    window.addEventListener('keydown', key, true); window.addEventListener('keyup', key, true);
+    sortDrag(e, {
+      el: row, items: rows, scroll: list, threshold: 3, later: true,
+      // A row takes its open settings and effects along.
+      block: (r) => { const out = [r]; for (let n = r.nextElementSibling; n instanceof HTMLElement && !n.classList.contains('pl-row') && !n.classList.contains('drop-slot'); n = n.nextElementSibling) out.push(n); return out; },
+      copy: (ev) => ev.altKey,
+      card: { title: which === 'fill' ? 'Fill' : 'Stroke', picture: row.querySelector<HTMLElement>('.ci-sw, .pl-sw')?.cloneNode(true) ?? null },
+      click: (copy) => { if (copy) this.duplicatePaint(which, i, null); },
+      drop: (to, copy) => {
+        if (copy) { this.duplicatePaint(which, i, to); return; }
+        // Rows are top first; the stack is bottom first.
+        const n = rows.length, a = n - 1 - from, b = n - 1 - to;
+        this.reorderPaints(which, (st) => { const [x] = st.splice(a, 1); st.splice(b, 0, x); if (st[0]) delete st[0].hidden; return st; }, `Reorder ${which}s`);
+        this.schedule();
+      },
+    });
   }
 
   /** Fill, stroke, opacity (a group's own: it fades as a whole) and, for rectangles, the corner radii. */

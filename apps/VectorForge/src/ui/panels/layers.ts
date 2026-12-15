@@ -29,6 +29,7 @@ import { openList, type ListItem } from '@forge/controls/listpop';
 import { clearMeasures, lenText, measureMenu, measureState, removeMeasure, setMeasureGuides } from '../../core/measures';
 import type { Measure } from '@forge/drawing/model/types';
 import { askText } from '../dialogs';
+import { DragCard, DropSlot, dragSession, placeAt, restRect, rowAt } from '@forge/controls/dragflow';
 
 const TYPE_NAMES: Record<VNode['type'], string> = { layer: 'Layer', group: 'Group', path: 'Path', rect: 'Rectangle', ellipse: 'Ellipse', star: 'Star', image: 'Image', text: 'Text', boolean: 'Compound Shape', radial: 'Radial Array', offset: 'Offset', clone: 'Clone' };
 const BLENDS: BlendMode[] = ['normal', 'darken', 'multiply', 'color-burn', 'lighten', 'screen', 'color-dodge', 'overlay', 'soft-light', 'hard-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity'];
@@ -36,6 +37,8 @@ const niceBlend = (m: string) => m.replace('-', ' ').replace(/^./, (c) => c.toUp
 const INDENT = 14;
 type DropMode = 'before' | 'after' | 'into';
 interface Drag { ids: string[]; layers: boolean }
+/** Where dragged rows are headed: onto a footer button, to an end of the stack, or at a row (`light`: the row that takes them in). */
+type Aim = { btn: HTMLElement } | { end: 'top' | 'bottom'; before?: HTMLElement | null } | { n: VNode; mode: DropMode; ref: Element | null; depth: number; light: HTMLElement | null; room: boolean } | null;
 
 /** Layer thumbnails are on (Preferences › Interface › Layers panel; default on). */
 const thumbsOn = () => PREFS.layerThumbs !== false;
@@ -74,7 +77,6 @@ export class LayersPanel {
   /** The row being renamed: the list is not rebuilt meanwhile (that would throw the text box away). */
   private renaming: string | null = null;
   private hoverId: string | null = null;
-  private drag: Drag | null = null;
   private thumbs = new Map<string, { key: string; url: string }>();
   /** Runs an app command (set by the app). */
   onKey: (id: string) => void = () => {};
@@ -88,8 +90,6 @@ export class LayersPanel {
     this.count = h('span', { class: 'ly-count' });
     this.addBtn = this.footButton('newLayer', 'New Layer — drop layers or objects here to duplicate them', () => addLayer(s));
     this.delBtn = this.footButton('trash', 'Delete Layer — drop layers or objects here to delete them', () => this.deletePicked());
-    this.dropTarget(this.addBtn, (d) => this.duplicateDrag(d));
-    this.dropTarget(this.delBtn, (d) => this.deleteDrag(d));
     const foot = h('footer', { class: 'ly-foot' }, this.count, h('span', { class: 'spacer' }), this.addBtn, this.delBtn);
     // The filter button (right of the search): a floating list of every property query, picked to add it.
     this.filterBtn = h('button', { class: 'icon-btn ly-filter', title: 'Filter by property — w>100, fill:none, type:text, is:hidden… (click for the list)' }, svgIcon(ICONS.filter, 15));
@@ -98,24 +98,6 @@ export class LayersPanel {
 
     this.el.addEventListener('pointerenter', () => { this.hovering = true; });
     this.el.addEventListener('pointerleave', () => { this.hovering = false; this.hoverId = null; });
-    // Dragging below the last row — however far — still lands under it (and above the first row, over the search box).
-    const ends = (where: 'bottom' | 'top') => (e: DragEvent) => {
-      if (!this.drag?.ids.length) return;
-      if ((e.target as HTMLElement).closest('.layer-row')) return;
-      e.preventDefault(); e.dataTransfer!.dropEffect = 'move';
-      this.clearDropMarks();
-      this.list.classList.add(where === 'bottom' ? 'end-hot' : 'start-hot');
-    };
-    const endDrop = (where: 'bottom' | 'top') => (e: DragEvent) => {
-      if ((e.target as HTMLElement).closest('.layer-row')) return;
-      e.preventDefault();
-      const d = this.drag; this.drag = null; this.el.classList.remove('dragging'); this.clearDropMarks();
-      if (d) this.dropAtEnd(where, d);
-    };
-    this.list.addEventListener('dragover', ends('bottom'));
-    this.list.addEventListener('drop', endDrop('bottom'));
-    this.el.querySelector('.ly-top')!.addEventListener('dragover', ends('top') as EventListener);
-    this.el.querySelector('.ly-top')!.addEventListener('drop', endDrop('top') as EventListener);
     this.list.addEventListener('dragleave', (e) => { if (e.target === this.list) this.list.classList.remove('end-hot', 'start-hot'); });
     this.list.addEventListener('contextmenu', (e) => { e.preventDefault(); this.menu(null, e.clientX, e.clientY); });
     this.list.addEventListener('click', (e) => { if (e.target === this.list) { this.picked.clear(); this.render(); } });
@@ -405,7 +387,6 @@ export class LayersPanel {
     const active = s.activeLayer === n.id || (!!s.activeLayer && s.layerOf(s.activeLayer) === n.id);
     const row = h('div', {
       class: `layer-row is-layer${this.picked.has(n.id) ? ' selected' : ''}${active ? ' active-layer' : ''}${n.visible ? '' : ' hidden'}${n.locked ? ' locked' : ''}`,
-      draggable: 'true',
     }, this.caret(n), icon, this.name(n), ...this.switches(n, false), bar);
     row.dataset.id = n.id;
     row.style.setProperty('--ly', tag);
@@ -428,7 +409,6 @@ export class LayersPanel {
     } else thumb = h('span', { class: 'ly-kind' }, svgIcon(ICONS[kindIcon(n)], 13));
     const row = h('div', {
       class: `layer-row is-object type-${n.type}${selected ? ' selected' : ''}${n.visible ? '' : ' hidden'}${inert ? ' inert' : ''}${n.locked ? ' locked' : ''}`,
-      draggable: inert ? 'false' : 'true',
     }, h('span', { class: 'ly-indent', style: { width: `${depth * INDENT}px` } }), this.caret(n), thumb, this.name(n), ...this.switches(n, inert),
       h('span', { class: 'ly-tag', style: { background: tag || 'transparent' } }));
     row.dataset.id = n.id;
@@ -449,39 +429,11 @@ export class LayersPanel {
       else if (!inert && !s.selection.includes(n.id)) s.setSelection([n.id]);
       this.menu(n, e.clientX, e.clientY);
     };
-    row.ondragstart = (e) => {
-      if (inert) { e.preventDefault(); return; }
-      if (n.type === 'layer') {
-        if (!this.picked.has(n.id)) this.picked = new Set([n.id]);
-        this.drag = { ids: layersIn(s, [...this.picked]), layers: true };
-      } else {
-        const ids = s.selection.includes(n.id) ? topLevelSelection(s) : [n.id];
-        this.drag = { ids: ids.filter((id) => !s.inLockedLayer(id)), layers: false };
-      }
-      e.dataTransfer!.effectAllowed = 'copyMove';
-      e.dataTransfer!.setData('text/plain', this.drag.ids.join(','));
-      this.el.classList.add('dragging');
-    };
-    row.ondragend = () => { this.drag = null; this.el.classList.remove('dragging'); this.clearDropMarks(); };
-    row.ondragover = (e) => {
-      const mode = this.dropMode(n, row, e);
-      this.clearDropMarks();
-      if (!mode) return;
-      e.preventDefault();
-      e.dataTransfer!.dropEffect = 'move';
-      row.classList.add(`drop-${mode}`);
-    };
-    row.ondragleave = () => row.classList.remove('drop-before', 'drop-after', 'drop-into');
-    row.ondrop = (e) => {
-      e.preventDefault();
-      const mode = this.dropMode(n, row, e), d = this.drag;
-      this.clearDropMarks();
-      this.drag = null;
-      if (mode && d) this.dropOn(n, mode, d);
-    };
+    row.addEventListener('pointerdown', (e) => {
+      if (inert || e.button !== 0 || this.renaming || (e.target as HTMLElement).closest('button, input, .caret, .ly-tag')) return;
+      this.dragRows(e, n);
+    });
   }
-
-  private clearDropMarks() { this.list.classList.remove('end-hot', 'start-hot'); for (const r of this.el.querySelectorAll('.drop-before, .drop-after, .drop-into, .drop-hot')) r.classList.remove('drop-before', 'drop-after', 'drop-into', 'drop-hot'); }
 
   // ───────────── clicks ─────────────
   /** A second plain click on the same row soon after the first is a double-click: rename. */
@@ -537,7 +489,6 @@ export class LayersPanel {
     const label = row?.querySelector<HTMLElement>('.name');
     if (!row || !label) return;
     row.scrollIntoView({ block: 'nearest' });
-    row.draggable = false;
     this.renaming = id;
     inlineTextEdit(label, n.name, (text) => {
       this.renaming = null;
@@ -547,20 +498,94 @@ export class LayersPanel {
   }
 
   // ───────────── drag & drop ─────────────
-  /** Where a drag may land on a row, or null where it can't. */
-  private dropMode(n: VNode, row: HTMLElement, e: DragEvent): DropMode | null {
-    const s = this.s, d = this.drag;
-    if (!d || !d.ids.length || d.ids.includes(n.id) || d.ids.some((id) => s.isAncestor(id, n.id))) return null;
-    const r = row.getBoundingClientRect(), y = (e.clientY - r.top) / r.height;
+  /** Drag rows (the ones selected, when the one pressed is): the rest make room where they would land. */
+  private dragRows(e: PointerEvent, n: VNode) {
+    const s = this.s, list = this.list, slot = new DropSlot('row');
+    let d: Drag = { ids: [], layers: false }, card: DragCard | null = null, aim: Aim = null, hot: HTMLElement | null = null;
+    const rows = () => [...list.querySelectorAll<HTMLElement>(':scope > .layer-row[data-id]')];
+    const mine = (id: string) => d.ids.includes(id) || d.ids.some((x) => s.isAncestor(x, id));
+    const btns = [[this.addBtn, (x: Drag) => this.duplicateDrag(x), 'Duplicate'], [this.delBtn, (x: Drag) => this.deleteDrag(x), 'Delete']] as const;
+    const light = (el: HTMLElement | null) => { if (el === hot) return; hot?.classList.remove('drop-in'); el?.classList.add('drop-in'); hot = el; };
+    const tidy = () => { light(null); this.el.classList.remove('dragging'); };
+    dragSession(e, {
+      scroll: () => [list],
+      start: (ev) => {
+        if (n.type === 'layer') {
+          if (!this.picked.has(n.id)) this.picked = new Set([n.id]);
+          d = { ids: layersIn(s, [...this.picked]), layers: true };
+        } else {
+          const ids = s.selection.includes(n.id) ? topLevelSelection(s) : [n.id];
+          d = { ids: ids.filter((id) => !s.inLockedLayer(id)), layers: false };
+        }
+        this.el.classList.add('dragging');
+        const row = rows().find((r) => r.dataset.id === n.id), pic = row?.querySelector<HTMLElement>('.ly-thumb')?.cloneNode() as HTMLElement | undefined;
+        card = new DragCard({ title: d.ids.length > 1 ? `${d.ids.length} ${d.layers ? 'layers' : 'objects'}` : n.name || TYPE_NAMES[n.type], picture: pic ?? null, icon: svgIcon(ICONS[n.type === 'layer' ? 'layer' : kindIcon(n)], 16) }, ev.clientX, ev.clientY);
+        const own = rows().filter((r) => mine(r.dataset.id!));
+        // The room opens at the row that was pressed, as tall as one row.
+        const at = own.findIndex((r) => r.dataset.id === n.id);
+        slot.take(at > 0 ? [own[at], ...own.filter((_, i) => i !== at)] : own, this.rowRoom(row ?? null, 0));
+      },
+      move: (x, y) => {
+        card!.move(x, y);
+        // The list was drawn again meanwhile: its new rows of what is dragged go away too.
+        for (const r of rows()) if (mine(r.dataset.id!) && !r.classList.contains('drag-away')) slot.hide([r]);
+        if (!slot.has(x, y) || !aim) aim = this.aimAt(x, y, d, rows().filter((r) => !r.classList.contains('drag-away')));
+        if (!aim || 'btn' in aim) { slot.close(); light(aim ? aim.btn : null); card!.say(aim ? btns.find((b) => b[0] === (aim as { btn: HTMLElement }).btn)![2] : ''); return; }
+        if ('end' in aim) { light(null); const all = rows(); slot.put(list, aim.end === 'top' ? all[0] ?? null : all.length ? all[all.length - 1].nextElementSibling === slot.el ? slot.el.nextElementSibling : all[all.length - 1].nextElementSibling : null, this.rowRoom(all[0] ?? null, 0)); card!.say(''); return; }
+        light(aim.light);
+        if (aim.room) slot.put(list, aim.ref === slot.el ? slot.el.nextElementSibling : aim.ref, this.rowRoom(rows()[0] ?? null, aim.depth));
+        else slot.quiet(true);
+        card!.say(aim.mode === 'into' ? `Into ${aim.n.name || TYPE_NAMES[aim.n.type]}` : '');
+      },
+      drop: () => {
+        tidy();
+        const to = aim;
+        card!.remove(slot.open && to && !('btn' in to) ? slot.el : null);
+        if (!to || !d.ids.length) { slot.cancel(); return; }
+        slot.finish(() => {
+          if ('btn' in to) btns.find((b) => b[0] === to.btn)![1](d);
+          else if ('end' in to) this.dropAtEnd(to.end, d);
+          else this.dropOn(to.n, to.mode, d);
+        });
+      },
+      cancel: () => { tidy(); card!.remove(); slot.cancel(); },
+    });
+  }
+  /** The room for dropped rows: a row's height, indented to the level they land on. */
+  private rowRoom(row: HTMLElement | null, depth: number) { return { height: row?.offsetHeight || 28, margin: `0 4px 0 ${4 + depth * INDENT}px` }; }
+
+  /** What the pointer means for dragged rows, judged by where the rows rest. `rows`: the ones that stay. */
+  private aimAt(x: number, y: number, d: Drag, rows: HTMLElement[]): Aim {
+    const s = this.s, over = (el: HTMLElement) => { const r = el.getBoundingClientRect(); return x >= r.left - 3 && x <= r.right + 3 && y >= r.top - 3 && y <= r.bottom + 3; };
+    for (const b of [this.addBtn, this.delBtn]) if (over(b)) return { btn: b };
+    const box = this.el.getBoundingClientRect(), lr = this.list.getBoundingClientRect();
+    if (x < box.left - 60 || x > box.right + 60 || y < box.top - 60 || y > box.bottom + 60) return null;
+    const node = (r: HTMLElement) => s.get(r.dataset.id!)!;
+    /** The element after a row and everything inside it. */
+    const past = (r: HTMLElement) => { let i = rows.indexOf(r) + 1; while (i < rows.length && s.isAncestor(r.dataset.id!, rows[i].dataset.id!)) i++; return rows[i] ?? rows[rows.length - 1].nextElementSibling; };
+    if (!rows.length) return { end: 'top' };
     if (d.layers) {
-      // Layers only reorder among layers.
-      if (n.type !== 'layer') return null;
-      return y < 0.5 ? 'before' : 'after';
+      // Layers only reorder among layers: a layer counts with everything shown in it.
+      const tops = rows.filter((r) => node(r).type === 'layer');
+      if (!tops.length) return { end: 'top' };
+      const mid = tops.map((r) => { const a = restRect(r), i = rows.indexOf(r); let k = i; while (k + 1 < rows.length && s.isAncestor(r.dataset.id!, rows[k + 1].dataset.id!)) k++; return (a.top + restRect(rows[k]).bottom) / 2; });
+      const k = mid.findIndex((m) => y < m), at = tops[k < 0 ? tops.length - 1 : k];
+      return { n: node(at), mode: k < 0 ? 'after' : 'before', ref: k < 0 ? past(at) : at, depth: 0, light: null, room: true };
     }
-    if (n.type === 'layer') return n.locked ? null : 'into';
+    if (y < lr.top) return { end: 'top' };
+    const row = rowAt(rows, y);
+    if (!row) return placeAt(rows, x, y, 'y') === 0 ? { end: 'top' } : { end: 'bottom' };
+    const n = node(row), r = restRect(row), f = (y - r.top) / r.height;
+    const depth = Math.round((parseFloat(row.querySelector<HTMLElement>('.ly-indent')?.style.width ?? '') || 0) / INDENT);
+    const into = (): Aim => {
+      // An open layer or group shows the room at its top, where they land; a closed one just lights up.
+      const open = n.type === 'layer' || isContainer(n) ? (n as { expanded?: boolean }).expanded !== false : false;
+      return { n, mode: 'into', ref: row.nextElementSibling, depth: depth + 1, light: row, room: open };
+    };
+    if (n.type === 'layer') return n.locked ? null : into();
     if (s.inLockedLayer(n.id)) return null;
-    const container = n.type === 'group' && !n.locked;
-    return container && y > 0.25 && y < 0.75 ? 'into' : y < 0.5 ? 'before' : 'after';
+    if (n.type === 'group' && !n.locked && f > 0.25 && f < 0.75) return into();
+    return f < 0.5 ? { n, mode: 'before', ref: row, depth, light: null, room: true } : { n, mode: 'after', ref: past(row), depth, light: null, room: true };
   }
 
   private dropOn(n: VNode, mode: DropMode, d: Drag) {
@@ -595,13 +620,6 @@ export class LayersPanel {
     const b = h('button', { class: 'icon-btn small ly-foot-btn', title }, svgIcon(ICONS[icon], 16));
     b.onclick = run;
     return b;
-  }
-
-  /** A footer button that takes dropped rows (Photoshop): the button's action happens to them. */
-  private dropTarget(btn: HTMLElement, run: (d: Drag) => void) {
-    btn.addEventListener('dragover', (e) => { if (!this.drag?.ids.length) return; e.preventDefault(); e.dataTransfer!.dropEffect = 'copy'; btn.classList.add('drop-hot'); });
-    btn.addEventListener('dragleave', () => btn.classList.remove('drop-hot'));
-    btn.addEventListener('drop', (e) => { e.preventDefault(); btn.classList.remove('drop-hot'); const d = this.drag; this.drag = null; this.el.classList.remove('dragging'); if (d?.ids.length) run(d); });
   }
 
   private duplicateDrag(d: Drag) {

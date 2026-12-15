@@ -1,10 +1,11 @@
 // A small dock inside a window (the SVG editor's panels), made of the main dock's parts: groups of tabbed panels
 // (`.dgroup`, `.dhead`, `.dtab`, `.dbody`) in a left and a right column, and floating windows (`.dfloat`). A tab is
-// dragged onto another group's tabs (joins it), onto the upper or lower half of a group (a new group above / below),
+// dragged among another group's tabs (joins it there), onto the top or bottom of a group (a new group above / below),
 // onto a column (added at its end) or anywhere else (floats there). The header's button floats a panel; a floating
 // panel's button docks it back. Column widths drag at their inner edge. The layout is saved under `key`.
 import { h } from '../util';
 import { icon } from './icons';
+import { DragCard, DropSlot, dragSession, placeAt } from '@forge/controls/dragflow';
 
 export interface MiniPanel { id: string; title: string; icon: string; el: HTMLElement }
 type Grp = { tabs: string[]; active: string; size: number };
@@ -76,45 +77,64 @@ export function createMiniDock(o: { left: HTMLElement; right: HTMLElement; float
       const mv = (ev: PointerEvent) => { L[side].w = Math.max(180, Math.min(560, w0 + (side === 'left' ? 1 : -1) * (ev.clientX - x0))); o[side].style.width = L[side].w + 'px'; o.changed?.(); };
       const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); save(); }; window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); });
   }
-  // dragging a tab
+  // dragging a tab: the tabs of a strip, or the panels of a column, make room where it would go
   function dragTab(e: PointerEvent, id: string, click: () => void) {
-    let ghost: HTMLElement | null = null, mark: HTMLElement | null = null; let target: any = null;
+    const src = e.currentTarget as HTMLElement; const tabs = new DropSlot('tab'), room = new DropSlot('panel', 'height');
+    let card: DragCard | null = null; let target: any = null; let lit: HTMLElement | null = null; let w = 80;
+    const alone = (g?: { tabs: string[] }) => !!g && g.tabs.length === 1 && g.tabs[0] === id;
     const where = (x: number, y: number) => {
-      for (const g of [...o.left.querySelectorAll('.dgroup'), ...o.right.querySelectorAll('.dgroup'), ...o.floats.querySelectorAll('.dfloat')] as HTMLElement[]) {
+      for (const g of [...o.floats.querySelectorAll('.dfloat'), ...o.left.querySelectorAll('.dgroup'), ...o.right.querySelectorAll('.dgroup')] as HTMLElement[]) {
         const r = g.getBoundingClientRect(); if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
-        const head = g.querySelector('.dhead')!.getBoundingClientRect();
-        if (g.classList.contains('dfloat')) return { kind: 'tabs', fi: +g.dataset.fi!, r: head };
-        const side = g.dataset.side as Side, gi = +g.dataset.gi!;
-        if (y <= head.bottom) return { kind: 'tabs', side, gi, r: head };
-        const top = y < (r.top + r.bottom) / 2; return { kind: 'split', side, gi: top ? gi : gi + 1, r: new DOMRect(r.left, top ? r.top : (r.top + r.bottom) / 2, r.width, r.height / 2) };
+        const head = g.querySelector<HTMLElement>('.dhead')!; const fl = g.classList.contains('dfloat'); const side = g.dataset.side as Side, gi = +(g.dataset.gi ?? 0);
+        const grp = fl ? L.floats[+g.dataset.fi!] : L[side].groups[gi]; if (alone(grp)) return null;
+        const f = (y - r.top) / r.height; const inHead = y <= head.getBoundingClientRect().bottom;
+        if (inHead || fl || (f >= 0.28 && f <= 0.72)) {
+          const list = [...head.querySelectorAll<HTMLElement>(':scope > .dtab:not(.drag-away)')]; const k = inHead ? placeAt(list, x, 0, 'x') : list.length;
+          let ref: Element | null = list[k] ?? head.querySelector(':scope > .grow'); if (ref === tabs.el) ref = ref.nextElementSibling;
+          return { kind: 'tabs', fi: fl ? +g.dataset.fi! : null, side, gi, at: k, box: head, ref, light: inHead ? null : g };
+        }
+        return split(side, f < 0.5 ? gi : gi + 1);
       }
-      for (const side of ['left', 'right'] as Side[]) { const c = o[side]; if (c.hidden) continue; const r = c.getBoundingClientRect(); if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return { kind: 'split', side, gi: L[side].groups.length, r }; }
+      for (const side of ['left', 'right'] as Side[]) { const c = o[side]; if (c.hidden) continue; const r = c.getBoundingClientRect(); if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return split(side, placeAt([...c.querySelectorAll<HTMLElement>(':scope > .dgroup')], x, y, 'y')); }
       // an empty column: its edge of the window
       const win = o.left.parentElement!.getBoundingClientRect();
-      if (L.left.groups.length === 0 && x < win.left + 60) return { kind: 'split', side: 'left', gi: 0, r: new DOMRect(win.left, win.top, 200, win.height) };
-      if (L.right.groups.length === 0 && x > win.right - 60) return { kind: 'split', side: 'right', gi: 0, r: new DOMRect(win.right - 200, win.top, 200, win.height) };
-      return { kind: 'float', x: x - 60, y: y - 12, r: new DOMRect(x - 60, y - 12, 260, 220) };
+      if (L.left.groups.length === 0 && x < win.left + 60) return { kind: 'split', side: 'left', gi: 0 };
+      if (L.right.groups.length === 0 && x > win.right - 60) return { kind: 'split', side: 'right', gi: 0 };
+      return { kind: 'float', x: x - 60, y: y - 12 };
     };
-    const mv = (ev: PointerEvent) => {
-      if (!ghost && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 6) return;
-      if (!ghost) { ghost = h('div.mdk-ghost', { text: P.get(id)!.title }); mark = h('div.mdk-mark'); document.body.append(mark, ghost); }
-      ghost.style.left = ev.clientX + 10 + 'px'; ghost.style.top = ev.clientY + 8 + 'px';
-      target = where(ev.clientX, ev.clientY); const r = target.r as DOMRect; Object.assign(mark!.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
-    };
-    const up = () => {
-      window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); ghost?.remove(); mark?.remove();
-      if (!ghost || !target) { click(); return; }
-      const t = target;
-      // the target's group, found again after the panel leaves (indexes may shift)
-      const tg = t.kind === 'tabs' ? (t.fi != null ? L.floats[t.fi] : L[t.side as Side].groups[t.gi]) : null;
-      const beforeGrp = t.kind === 'split' && t.gi < L[t.side as Side]?.groups.length ? L[t.side as Side].groups[t.gi] : null;
-      detach(id);
-      if (t.kind === 'tabs' && tg) { tg.tabs.push(id); tg.active = id; if (!L.floats.includes(tg as Flt) && !L.left.groups.includes(tg as Grp) && !L.right.groups.includes(tg as Grp)) L.right.groups.push({ tabs: [id], active: id, size: 0.5 }); }
-      else if (t.kind === 'split') { const gs = L[t.side as Side].groups; const at = beforeGrp ? gs.indexOf(beforeGrp) : gs.length; gs.splice(at < 0 ? gs.length : at, 0, { tabs: [id], active: id, size: 1 / Math.max(1, gs.length) }); }
-      else L.floats.push({ tabs: [id], active: id, x: t.x, y: t.y, w: 280, h: 300 });
-      render();
-    };
-    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+    const split = (side: Side, gi: number) => { const own = L[side].groups.findIndex(alone); if (own >= 0 && (gi === own || gi === own + 1)) return null; return { kind: 'split', side, gi, box: o[side], ref: o[side].querySelectorAll(':scope > .dgroup')[gi] ?? null }; };
+    const light = (el: HTMLElement | null) => { if (el === lit) return; lit?.classList.remove('drop-in'); el?.classList.add('drop-in'); lit = el; };
+    const tidy = () => { light(null); src.closest('.dgroup, .dfloat')?.classList.remove('dsrc'); };
+    dragSession(e, {
+      threshold: 6, click: () => click(),
+      start: (ev) => {
+        card = new DragCard({ title: P.get(id)!.title, icon: h('span', { html: icon(P.get(id)!.icon, 16) }) }, ev.clientX, ev.clientY); w = src.offsetWidth;
+        const own = [...L.left.groups, ...L.right.groups, ...L.floats].find((g) => g.tabs.includes(id));
+        if (alone(own)) src.closest('.dgroup, .dfloat')?.classList.add('dsrc'); else tabs.take([src], { width: w });
+      },
+      move: (x, y) => {
+        card!.move(x, y);
+        if (!target || !(tabs.has(x, y) || room.has(x, y))) target = where(x, y);
+        const t = target; if (t?.kind !== 'tabs') tabs.close(); if (t?.kind !== 'split' || !t.box) room.close();
+        if (t?.kind === 'tabs') tabs.put(t.box, t.ref, { width: w }); else if (t?.box) room.put(t.box, t.ref, { height: Math.round(Math.max(56, Math.min(160, t.box.clientHeight * 0.28))) });
+        light(t?.light ?? null);
+        card!.say(!t ? 'Stays here' : t.kind === 'float' ? 'Float here' : t.kind === 'split' ? 'Dock ' + t.side : 'Move here');
+      },
+      cancel: () => { tidy(); card!.remove(); tabs.cancel(); room.cancel(); },
+      drop: () => {
+        tidy(); card!.remove(target?.kind === 'tabs' ? tabs.el : target?.box ? room.el : null);
+        const t = target; if (!t) { tabs.cancel(); room.cancel(); return; }
+        tabs.end(); room.end();
+        // the target's group, found again after the panel leaves (indexes may shift)
+        const tg = t.kind === 'tabs' ? (t.fi != null ? L.floats[t.fi] : L[t.side as Side].groups[t.gi]) : null;
+        const beforeGrp = t.kind === 'split' && t.gi < L[t.side as Side]?.groups.length ? L[t.side as Side].groups[t.gi] : null;
+        detach(id);
+        if (t.kind === 'tabs' && tg) { tg.tabs.splice(t.at, 0, id); tg.active = id; if (!L.floats.includes(tg as Flt) && !L.left.groups.includes(tg as Grp) && !L.right.groups.includes(tg as Grp)) L.right.groups.push({ tabs: [id], active: id, size: 0.5 }); }
+        else if (t.kind === 'split') { const gs = L[t.side as Side].groups; const at = beforeGrp ? gs.indexOf(beforeGrp) : gs.length; gs.splice(at < 0 ? gs.length : at, 0, { tabs: [id], active: id, size: 1 / Math.max(1, gs.length) }); }
+        else L.floats.push({ tabs: [id], active: id, x: t.x, y: t.y, w: 280, h: 300 });
+        render();
+      },
+    });
   }
   render();
   /** Bring a panel's tab to the front (floats and docked groups alike). */

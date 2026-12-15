@@ -89,7 +89,7 @@ await page.mouse.up();
 await wait();
 check('Drag a tab into a dock group', (await where('transformalign')) === 'dock');
 // Drag a docked tab onto the strip
-const at = await (await page.$$('.dock.right .dock-tab')).at(-1).boundingBox();
+const at = await (await page.evaluateHandle(() => [...document.querySelectorAll('.dock.right .dock-tab')].find((t) => /Align/.test(t.textContent)))).asElement().boundingBox();
 const strip = await (await page.$('.qstrip')).boundingBox();
 await page.mouse.move(at.x + 10, at.y + 8); await page.mouse.down();
 for (let i = 1; i <= 12; i++) await page.mouse.move(at.x + 10 + (strip.x + 15 - at.x - 10) * i / 12, at.y + 8 + (strip.y + strip.height - 20 - at.y - 8) * i / 12);

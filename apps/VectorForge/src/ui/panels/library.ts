@@ -26,6 +26,7 @@ import { ICONS } from '../icons';
 import { PREFS, setPrefs } from '../prefs';
 import { paintPreview } from '@forge/drawing/renderer/paint';
 import { hoverObjectZone, objectZoneAt } from '../objdrop';
+import { DragCard, DropSlot, dragSession, placeAt } from '@forge/controls/dragflow';
 
 type Kind = 'color' | 'text' | 'style' | 'graphic';
 const kindOf = (it: LibItem): Kind => it.kind ?? 'graphic';
@@ -377,62 +378,59 @@ export class LibraryPanel {
   private drag(el: HTMLElement, it: LibItem) {
     el.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
-      const x0 = e.clientX, y0 = e.clientY;
-      let ghost: HTMLElement | null = null;
-      let mark: HTMLElement | null = null;
-      const setMark = (m: HTMLElement | null, cls = 'drop') => { if (mark && mark !== m) mark.classList.remove('drop', 'drop-before', 'drop-after'); mark = m; m?.classList.add(cls); };
-      /** What the pointer is over inside this panel: another tile of the same kind, a group heading or the Graphics heading. */
-      type Spot = { tile: HTMLElement; other: LibItem } | { group: string | null; el: HTMLElement };
-      const spot = (x: number, y: number): Spot | null => {
-        const t = document.elementFromPoint(x, y) as HTMLElement | null;
-        if (!t || !this.el.contains(t)) return null;
-        const tile = t.closest<HTMLElement>('.lib-tile');
-        if (tile && tile !== el) { const other = this.lib().items.find((x) => x.id === tile.dataset.id); if (other && kindOf(other) === kindOf(it)) return { tile, other }; }
-        if (kindOf(it) === 'graphic') {
-          const gh = t.closest<HTMLElement>('.lib-gh'); if (gh) return { group: gh.dataset.group!, el: gh };
-          const sec = t.closest<HTMLElement>('.lib-sec[data-sec="graphic"]'); if (sec) return { group: null, el: sec };
-        }
-        return null;
-      };
-      const mv = (ev: PointerEvent) => {
-        if (!ghost) {
-          if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return;
-          ghost = h('div', { class: 'lib-ghost' }, it.thumb ? h('img', { src: it.thumb, alt: '' }) : (el.querySelector('.lib-style-sw')?.cloneNode(true) as HTMLElement | null));
-          document.body.append(ghost); document.body.classList.add('lib-dragging');
-        }
-        ghost.style.left = `${ev.clientX}px`; ghost.style.top = `${ev.clientY}px`;
-        const sp = spot(ev.clientX, ev.clientY);
-        if (sp && 'tile' in sp) { const r = sp.tile.getBoundingClientRect(); const after = PREFS.libraryList ? ev.clientY > r.top + r.height / 2 : ev.clientX > r.left + r.width / 2; setMark(null); setMark(sp.tile, after ? 'drop-after' : 'drop-before'); }
-        else setMark(sp?.el ?? null);
-        if (kindOf(it) === 'graphic') hoverObjectZone(ev.clientX, ev.clientY, 'libItem');
-      };
-      const up = (ev: PointerEvent) => {
-        window.removeEventListener('pointermove', mv, true); window.removeEventListener('pointerup', up, true);
-        if (!ghost) return;
-        ghost.remove(); document.body.classList.remove('lib-dragging'); setMark(null);
-        el.addEventListener('click', (c) => { c.stopImmediatePropagation(); }, { capture: true, once: true });
-        if (kindOf(it) === 'graphic') hoverObjectZone(-1, -1, 'libItem');
-        const sp = spot(ev.clientX, ev.clientY);
-        if (sp) {
-          if ('tile' in sp) {
-            const r = sp.tile.getBoundingClientRect(), after = PREFS.libraryList ? ev.clientY > r.top + r.height / 2 : ev.clientX > r.left + r.width / 2;
-            const items = this.lib().items, i = items.indexOf(sp.other);
-            // After the target: before the item that follows it in the same kind and group (or the group's end).
-            const next = after ? items.slice(i + 1).find((x) => kindOf(x) === kindOf(it) && (x.group ?? '') === (sp.other.group ?? '') && x !== it) : sp.other;
-            reorderItem(this.current, it.id, next ? next.id : null, next ? undefined : (sp.other.group ?? null));
-          } else reorderItem(this.current, it.id, null, sp.group);
-          return;
-        }
-        if (kindOf(it) !== 'graphic') return;
-        // Onto a drop zone (the Custom Pattern window): it takes the item.
-        const zone = objectZoneAt(ev.clientX, ev.clientY);
-        if (zone?.zone.libItem) { zone.zone.libItem(it); return; }
-        const c = document.querySelector<HTMLCanvasElement>('canvas.vf-canvas');
-        const r = c?.getBoundingClientRect();
-        if (!c || !r || ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom || !document.elementFromPoint(ev.clientX, ev.clientY)?.closest('canvas.vf-canvas')) return;
-        this.place(it, this.ed.viewport.toWorld({ x: ev.clientX - r.left, y: ev.clientY - r.top }), ev.altKey);
-      };
-      window.addEventListener('pointermove', mv, true); window.addEventListener('pointerup', up, true);
+      const kind = kindOf(it), slot = new DropSlot();
+      let card: DragCard | null = null, lit: HTMLElement | null = null;
+      /** Where it lands in this panel: before a tile (null: the end of `group`), or into a group by its heading. */
+      let to: { before: string | null; group: string | null } | null = null;
+      const light = (m: HTMLElement | null) => { if (m === lit) return; lit?.classList.remove('drop'); m?.classList.add('drop'); lit = m; };
+      const tiles = () => [...this.list.querySelectorAll<HTMLElement>('.lib-tile')].filter((t) => { const o = this.lib().items.find((x) => x.id === t.dataset.id); return !!o && kindOf(o) === kind; });
+      const canvasAt = (x: number, y: number) => document.elementFromPoint(x, y)?.closest<HTMLCanvasElement>('canvas.vf-canvas') ?? null;
+      const home = el.parentElement;
+      const tidy = () => { light(null); document.body.classList.remove('lib-dragging'); if (kind === 'graphic') hoverObjectZone(-1, -1, 'libItem'); };
+      dragSession(e, {
+        scroll: () => [this.list],
+        start: (ev) => {
+          const pic = it.thumb ? h('img', { src: it.thumb, alt: '' }) : (el.querySelector('.lib-style-sw')?.cloneNode(true) as HTMLElement | null);
+          card = new DragCard({ title: it.name, picture: pic }, ev.clientX, ev.clientY);
+          document.body.classList.add('lib-dragging');
+          slot.take([el], { height: el.offsetHeight });
+        },
+        move: (x, y, ev) => {
+          card!.move(x, y);
+          if (kind === 'graphic') hoverObjectZone(x, y, 'libItem');
+          const c = canvasAt(x, y);
+          card!.say(c && kind === 'graphic' ? (ev.altKey ? 'Place a linked copy' : 'Place (Alt: linked)') : '');
+          if (to && slot.has(x, y)) return;
+          light(null); to = null;
+          const t = document.elementFromPoint(x, y) as HTMLElement | null;
+          if (!t || !this.el.contains(t)) { slot.close(); return; }
+          if (kind === 'graphic') {
+            const gh = t.closest<HTMLElement>('.lib-gh'), sec = t.closest<HTMLElement>('.lib-sec[data-sec="graphic"]');
+            if (gh || sec) { to = { before: null, group: gh ? gh.dataset.group! : null }; light(gh ?? sec); slot.close(); card!.say(gh ? `Into ${gh.dataset.group}` : 'Out of its group'); return; }
+          }
+          // Among the tiles of the block under the pointer (or the one it came from).
+          const all = tiles(), box = t.closest<HTMLElement>('.lib-grid, .lib-rows, .lib-styles, .lib-colors, .lib-texts') ?? home;
+          if (!box || !(all.some((q) => q.parentElement === box))) { slot.close(); return; }
+          const rest = all.filter((q) => q.parentElement === box && q !== el), k = placeAt(rest, x, y, PREFS.libraryList ? 'y' : 'grid'), next = rest[k] ?? null;
+          const mate = this.lib().items.find((q) => q.id === (rest[0] ?? el).dataset.id);
+          to = { before: next?.dataset.id ?? null, group: mate?.group ?? null };
+          const ref = next ?? rest[rest.length - 1]?.nextElementSibling ?? null;
+          slot.put(box, ref === slot.el ? slot.el.nextElementSibling : ref, { height: (rest[0] ?? el).offsetHeight || undefined });
+        },
+        drop: (ev) => {
+          tidy();
+          card!.remove(to && slot.open ? slot.el : null);
+          if (to) { const t = to; slot.finish(() => reorderItem(this.current, it.id, t.before, t.before ? undefined : t.group)); return; }
+          slot.cancel();
+          if (kind !== 'graphic') return;
+          // Onto a drop zone (the Custom Pattern window): it takes the item.
+          const zone = objectZoneAt(ev.clientX, ev.clientY);
+          if (zone?.zone.libItem) { zone.zone.libItem(it); return; }
+          const c = canvasAt(ev.clientX, ev.clientY), r = c?.getBoundingClientRect();
+          if (r) this.place(it, this.ed.viewport.toWorld({ x: ev.clientX - r.left, y: ev.clientY - r.top }), ev.altKey);
+        },
+        cancel: () => { tidy(); card!.remove(); slot.cancel(); },
+      });
     });
   }
 

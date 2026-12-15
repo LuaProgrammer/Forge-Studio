@@ -55,6 +55,7 @@ import { UI } from '../ui';
 import { View } from '../../view/viewport';
 import { KINDS } from '../../io/files';
 import { importFiles } from '../../app/import-files';
+import { dragBlock } from './drag-block';
 
 
 /** Properties with a natural default to go back to (a shape's own measurements and 0 have none, as in VectorForge). */
@@ -456,12 +457,15 @@ export const Props = {
   extraPaints(Ls, kind) {
     const ids = l => extras(l, kind).map(x => x.id).join();
     if (Ls.some(l => ids(l) !== ids(Ls[0]))) return [h('div', { class: 'unit', style: 'padding:8px 0 2px 40px;line-height:1.4' }, `The selected layers have different extra ${kind}s — select one layer to edit them.`)];
-    const L = Ls[0], out: any[] = [], word = kind === 'fill' ? 'Fill' : 'Stroke';
+    const L = Ls[0], all: any[] = [], word = kind === 'fill' ? 'Fill' : 'Stroke';
     const redo = label => { commit(label); UI.refreshAll(); View.request(); };
     const each = (id, fn) => { for (const l of Ls) fn(extras(l, kind).find(x => x.id === id), l); };
     const mini = (ic, title, run) => { const b = h('div', { class: 'ibtn', title, html: icon(ic, 12) }); b.onclick = run; return b; };
-    for (const x of extras(L, kind)) {
-      out.push(h('div', { class: 'paintx' + (x.hidden ? ' off' : '') }, h('b', null, `${word} ${x.id}`),
+    extras(L, kind).forEach((x, i) => {
+      // One block per fill or stroke: its heading drags it among the others.
+      const out: any[] = [];
+      const move = (to) => { for (const l of Ls) for (let k = 0; k < Math.abs(to - i); k++) movePaint(l, kind, x.id, Math.sign(to - i)); redo(`Reorder ${word.toLowerCase()}s`); };
+      out.push(h('div', { class: 'paintx' + (x.hidden ? ' off' : ''), onpointerdown: e => dragBlock(e, `${word} ${x.id}`, move) }, h('b', null, `${word} ${x.id}`),
         mini(x.hidden ? 'eyeOff' : 'eye', x.hidden ? 'Show' : 'Hide', () => { const v = !x.hidden; each(x.id, e => { e.hidden = v; }); redo(`${v ? 'Hide' : 'Show'} ${word.toLowerCase()}`); }),
         mini('mfChevronUp', 'Draw it higher', () => { for (const l of Ls) movePaint(l, kind, x.id, 1); redo(`Reorder ${word.toLowerCase()}s`); }),
         mini('chevronDown', 'Draw it lower', () => { for (const l of Ls) movePaint(l, kind, x.id, -1); redo(`Reorder ${word.toLowerCase()}s`); }),
@@ -481,8 +485,9 @@ export const Props = {
           this.prow('Order', [dd([['', 'Same as main'], ['0', 'Above the fill'], ['1', 'Below the fill']], x.under == null ? '' : x.under ? '1' : '0', v => { each(x.id, e => { if (v === '') delete e.under; else e.under = v === '1'; }); redo('Stroke order'); })]));
       }
       out.push(...paintFxRows(Ls, kind, x.id));
-    }
-    return out;
+      all.push(h('div', { class: 'fxblock', 'data-k': kind }, ...out.filter(Boolean)));
+    });
+    return all;
   },
   /** One fill or stroke: VectorForge's color selector (None · Color · Gradient · Pattern · Image), see paint-editor.ts. */
   paintRows(Ls, name) {

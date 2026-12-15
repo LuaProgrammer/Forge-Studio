@@ -241,7 +241,11 @@ Drawing and node editing work as in VectorForge.
 The toolbar editor is VectorForge's.
 
 * A button with a small arrow holds several tools: hold it or right-click to see them, Alt+click to cycle.
-* **•••** (All Tools) lists every tool. While it is open, drag to arrange: between buttons moves a tool, onto another
+* **Dragging things into place**: whatever you drag (a panel, a tab, a tool, a bar, a section, a layer, a fill, an effect, a Library item), a small card
+  follows the pointer and says what letting go does, the things around it **slide aside, and the room that opens lights up**: that is where it lands.
+  Docked panels move apart; over the middle of one it joins as a tab. Folders, groups and buttons that would take it in light up instead. Lists scroll near
+  their ends, and **Esc** calls it off.
+* **•••** (All Tools) lists every tool. While it is open, drag to arrange (the buttons make room): between buttons moves a tool, onto another
   tool joins their button, onto the list takes it off the column, and from the list onto the column puts it back.
 * The button above the column switches between 1, 2 and 3 columns.
 
