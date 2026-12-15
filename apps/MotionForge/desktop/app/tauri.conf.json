@@ -1,0 +1,21 @@
+{
+  "productName": "MotionForge",
+  "version": "../../package.json",
+  "identifier": "app.motionforge.desktop",
+  "build": {
+    "frontendDist": "blank"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": false,
+    "icon": [
+      "../../brand/app.ico",
+      "../../public/icons/icon-512.png"
+    ]
+  }
+}

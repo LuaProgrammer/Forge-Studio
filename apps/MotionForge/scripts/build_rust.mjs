@@ -1,11 +1,11 @@
 // Builds the Rust parts:
 //   node scripts/build_rust.mjs wasm     wasm-engine → src/engine/pkg (spell check, path booleans, ZIP); the output is committed
-//   node scripts/build_rust.mjs native   native → public/native/mf-native.exe (the Windows desktop helper)
+//   (wasm-engine holds the geometry engine shared with VectorForge, wasm-geometry/.)
 // Uses the rustup target when it's installed; otherwise builds the standard library from rust-src
 // (RUSTC_BOOTSTRAP=1 -Zbuild-std), which only needs the `rust-src` component (or the matching rust-lang/rust
 // `library/` folder placed at <sysroot>/lib/rustlib/src/rust). wasm-bindgen-cli must match Cargo.lock's version.
 import { execSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -31,10 +31,4 @@ if (what === 'wasm') {
   const js = await import(pathToFileURL(join(root, 'src/engine/pkg/wasm_engine.js')).href);
   js.initSync({ module: readFileSync(join(root, wasm)) });
   console.log('engine built and loads');
-} else if (what === 'native') {
-  const t = 'x86_64-pc-windows-gnu';
-  cargo('native/Cargo.toml', t);
-  mkdirSync(join(root, 'public/native'), { recursive: true });
-  copyFileSync(join(root, `native/target/${t}/release/mf-native.exe`), join(root, 'public/native/mf-native.exe'));
-  console.log('public/native/mf-native.exe written');
-} else { console.error('usage: build_rust.mjs wasm | native'); process.exit(1); }
+} else { console.error('usage: build_rust.mjs wasm'); process.exit(1); }

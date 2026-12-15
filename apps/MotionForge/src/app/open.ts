@@ -2,7 +2,7 @@
 import { Docs } from '../core/documents';
 import { KINDS, baseName, openDialog, readPath } from '../io/files';
 import { Importer } from '../io/importer';
-import { native } from '../io/neutralino';
+import { native } from '../desktop';
 import { loadProjectCopy, openProjectObj } from '../io/persistence';
 import { loadRecentCopy, removeRecent, type RecentDoc } from '../io/recents';
 import { isModelFile } from '../model3d/load';

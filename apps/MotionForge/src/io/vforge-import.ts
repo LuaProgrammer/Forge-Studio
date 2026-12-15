@@ -1,5 +1,6 @@
 // Bringing a VectorForge drawing into MotionForge, as if both were one suite: dropped into a composition it becomes
 // one group named after the file, centered; opened on its own it is a new composition of the drawing's size.
+import { MAX_SIDE } from '../core/limits';
 import { Docs } from '../core/documents';
 import { normalizeOrder } from '../core/groups';
 import { commit } from '../core/history';
@@ -81,7 +82,7 @@ export async function importVforge(file: File, at?: number[]) {
 /** The drawing as a new composition of its page's size. */
 export async function openVforge(file: File) {
   const v = await read(file);
-  const k = Math.min(1, 4096 / Math.max(v.w, v.h));
+  const k = Math.min(1, MAX_SIDE / Math.max(v.w, v.h));
   const p = newProject({ name: v.name, w: Math.round(v.w * k), h: Math.round(v.h * k), fps: Prefs.lastComp?.fps ?? 30, duration: Prefs.lastComp?.duration ?? 2, bg: v.background, layers: v.layers });
   if (v.guides.length) p.guides = v.guides.map((g) => ({ a: g.a, v: g.v * k }));
   if (k < 1) {

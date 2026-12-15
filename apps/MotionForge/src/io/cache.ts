@@ -1,8 +1,7 @@
 // What Preferences › Cache can clear. Only things the app can build again: no project, setting or shortcut is ever touched.
 // Each item says what it holds, how much, and clears itself.
-import { native } from './neutralino';
+import { native } from '../desktop';
 import { clearRecents, listRecents } from './recents';
-import { setProjectIcon } from './project-icon';
 
 export interface CacheItem {
   id: string;
@@ -53,10 +52,7 @@ export const CACHE_ITEMS: CacheItem[] = [
     note: 'Windows remembers the icon of every file type. This puts the MFPROJ icon back and tells Explorer to forget its icon pictures.',
     size: async () => '',
     clear: async () => {
-      const n = native(); if (!n) return;
-      await setProjectIcon();
-      await n.os.execCommand('ie4uinit.exe -ClearIconCache').catch(() => null);
-      await n.os.execCommand('ie4uinit.exe -show').catch(() => null);
+      await native()?.types.redrawIcons();
     },
   },
   {

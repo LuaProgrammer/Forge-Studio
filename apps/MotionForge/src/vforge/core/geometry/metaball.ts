@@ -95,6 +95,14 @@ export function metaballRings(bodies: RingSet[], blend: number, quality: Metabal
   const reach = drop + k + h, reach2 = reach * reach;
   // The distance only has to be good to a fraction of a cell: fewer edges, same picture.
   const prepared = live.map((r) => prepare(r, h * 0.15)).filter((b): b is Body => !!b);
+  if (e.metaballOutline) {
+    // The Rust engine samples and outlines the same field.
+    const buf = new Float64Array(prepared.reduce((n, b) => n + 1 + b.edges.length, 0));
+    let i = 0;
+    for (const b of prepared) { buf[i++] = b.edges.length / 4; buf.set(b.edges, i); i += b.edges.length; }
+    const c = e.metaballOutline(buf, Float64Array.of(ox, oy, h, gw, gh, k, reach, round ? 1 : 0));
+    return c.length ? e.boolean('union', c, 1, union, 1) : union;
+  }
   const BIG = 1e30;
   const fieldAt = (px: number, py: number): number => {
     let f = BIG;

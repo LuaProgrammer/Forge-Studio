@@ -1,3 +1,4 @@
+import { MAX_SIDE } from '../core/limits';
 import { subsBounds } from '../core/geometry/path';
 import { commit } from '../core/history';
 import { addLayer } from '../core/layer-ops';
@@ -28,7 +29,7 @@ async function sizeOf(file): Promise<[number, number]> {
   } catch { return [512, 512]; } finally { URL.revokeObjectURL(url); }
 }
 async function newCompositionFor(f) {
-  const [w, hh] = await sizeOf(f), k = Math.min(1, 4096 / Math.max(w, hh));
+  const [w, hh] = await sizeOf(f), k = Math.min(1, MAX_SIDE / Math.max(w, hh));
   Docs.open(newProject({ name: f.name.replace(/\.[^.]+$/, ''), w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(hh * k)), fps: Prefs.lastComp?.fps ?? 30, duration: Prefs.lastComp?.duration ?? 2 }));
 }
 

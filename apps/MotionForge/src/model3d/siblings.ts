@@ -1,5 +1,5 @@
 // In MotionForge.exe a model's folder can be read, so its textures come along without picking them one by one.
-import { native } from '../io/neutralino';
+import { native } from '../desktop';
 import { TEXTURE_EXT, extOf, isModelFile, referencedFiles } from './load';
 
 const TEXTURE_FOLDERS = ['', 'textures', 'texture', 'maps'];
@@ -19,7 +19,7 @@ export async function siblingFiles(file: File, path: string | null, have: File[]
     const p = found.get(name);
     if (!p || names.has(name)) return null;
     names.add(name);
-    const f = new File([await n.filesystem.readBinaryFile(p)], p.split(/[\\/]/).pop()!);
+    const f = new File([await n.filesystem.readBlob(p)], p.split(/[\\/]/).pop()!);
     out.push(f);
     return f;
   };

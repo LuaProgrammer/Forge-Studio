@@ -8,7 +8,7 @@ import { toast } from '../ui/components/toast';
 import { notify } from '../ui/notify';
 import { UI } from '../ui/ui';
 import { KINDS, baseName, revealPath, saveAsFile, writePath } from './files';
-import { native } from './neutralino';
+import { native } from '../desktop';
 import { noteActive } from './note-recent';
 import { projectJSON, saveProjectCopy } from './persistence';
 import { gatherFonts } from './project-fonts';

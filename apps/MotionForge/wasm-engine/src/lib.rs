@@ -1,5 +1,7 @@
-//! MotionForge engine (Rust → WebAssembly): spelling, path booleans and ZIP files.
-
+//! MotionForge engine (Rust → WebAssembly): GIF frames, the shape builder's booleans and ZIP files, together with the
+//! geometry engine it shares with VectorForge (`../wasm-geometry`: booleans, offsets, curve fitting, strokes, halftones,
+//! metaballs, picture adjustments, spelling). One module holds them all.
 pub mod boolean;
-pub mod spell;
+pub mod gif;
 pub mod zip;
+pub use wasm_geometry;

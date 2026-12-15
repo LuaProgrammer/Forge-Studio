@@ -5,10 +5,10 @@ import * as opentype from 'opentype.js';
 import { h } from '../core/util';
 import { Dialog } from '../ui/components/dialog';
 import { toast } from '../ui/components/toast';
-import { scanFontFolders, styleScore, styleWeight, type Face } from './font-files';
+import { desktopFaces, styleScore, styleWeight, type Face } from './font-files';
 import { KINDS, openFiles } from './files';
 import { primaryFamily } from '../core/css-font';
-import { native } from './neutralino';
+import { native } from '../desktop';
 
 interface LocalFont { family: string; style: string; blob(): Promise<Blob> }
 const localFonts = () => (window as unknown as { queryLocalFonts?: () => Promise<LocalFont[]> }).queryLocalFonts;
@@ -21,7 +21,7 @@ async function browserFaces(): Promise<Face[]> {
 
 let faces: Promise<Face[]> | null = null;
 export function scanFaces(): Promise<Face[]> {
-  return (faces ??= (native() ? scanFontFolders(native()!) : browserFaces()).then((f) => { if (!f.length) faces = null; return f; }, (e) => { console.warn('local fonts unavailable', e); faces = null; return []; }));
+  return (faces ??= (native() ? desktopFaces(native()!) : browserFaces()).then((f) => { if (!f.length) faces = null; return f; }, (e) => { console.warn('local fonts unavailable', e); faces = null; return []; }));
 }
 
 /* ================= the font list ================= */

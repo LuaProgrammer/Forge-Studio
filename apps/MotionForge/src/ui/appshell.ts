@@ -2,7 +2,7 @@
 // find, reload, zoom, bookmarks…), no browser context menu (text fields get our own, with spelling suggestions), no
 // page zoom with Ctrl+wheel, no image or link dragging, no middle-click autoscroll, no back / forward.
 import { installTextMenus } from './spell/textmenu';
-import { native } from '../io/neutralino';
+import { native } from '../desktop';
 
 const EDIT_KEYS = new Set(['a', 'c', 'v', 'x', 'z', 'y']);
 const isText = (t: EventTarget | null): t is HTMLInputElement | HTMLTextAreaElement =>

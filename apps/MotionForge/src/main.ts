@@ -1,3 +1,6 @@
+// First: it puts the settings kept on disk in place before anything reads them.
+import { native } from './desktop';
+import { IMAGE_FILLS } from './vforge/core/renderer/paint';
 import { setupNodeEditor } from './tools/node-editor';
 import { setupColorRows } from './ui/properties/color-rows';
 import { setupEffectsSection } from './ui/properties/section-effects';
@@ -19,6 +22,10 @@ import './styles/overlays.css';
 import './styles/prefs.css';
 import './styles/home.css';
 
+// MotionForge.exe keeps picture fills at up to 8192 px a side (a browser 2048), in up to an eighth of the computer's RAM.
+const ram = native()?.info.system.ram;
+if (ram) Object.assign(IMAGE_FILLS, { side: ram >= 8 * 2 ** 30 ? 8192 : 4096, pixels: Math.max(IMAGE_FILLS.pixels, ram / 8 / 4) });
+
 setupNodeEditor();
 setupColorRows();
 setupEffectsSection();
@@ -28,9 +35,9 @@ setupAlignBar();
 setupKeyLabels();
 init();
 
-// MotionForge.exe serves the app itself (files are inside the exe) and injects a new connection token into the page on
-// every launch, so it must never run from the offline cache: drop any worker and cache left by an older build.
-const desktop = location.hostname === '127.0.0.1' && location.port === '37431';
+// MotionForge.exe serves the app itself (the files are inside the exe), so it must never run from the offline cache:
+// drop any worker and cache left by an older build.
+const desktop = !!native();
 if (desktop && 'serviceWorker' in navigator) {
   void navigator.serviceWorker.getRegistrations().then(async (regs) => {
     if (!regs.length) return;

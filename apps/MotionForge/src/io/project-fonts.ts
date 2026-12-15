@@ -7,11 +7,11 @@ import { Prefs } from '../state/prefs';
 import { toast } from '../ui/components/toast';
 import { isSlanted, styleScore, styleWeight, tableAt } from './font-files';
 import { FontList, FontSource, GENERIC_UI, PRESET_FONTS, scanFaces } from './fonts';
-import { native } from './neutralino';
+import { native } from '../desktop';
 
 export interface ProjectFont { family: string; style: string; data: string }
-/** All the fonts of one project together may take this much of it. */
-export const FONT_LIMIT = 8 * 1024 * 1024;
+/** All the fonts of one project together may take this much of it (in MotionForge.exe, as much as they need). */
+export const FONT_LIMIT = native() ? Infinity : 8 * 1024 * 1024;
 
 /** Read from this computer, for saving into files. */
 const local = new Map<string, ProjectFont>();

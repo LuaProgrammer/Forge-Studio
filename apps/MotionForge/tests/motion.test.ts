@@ -2,7 +2,9 @@
 import { describe, expect, it } from 'vitest';
 import { EASES, cloneEase, cubicEase, easeName, graphEase, toGraph } from '../src/core/easing';
 import { freshLayers, shiftLayers } from '../src/core/refs';
-import { count, frameBlock, gifHeader, lookup, lzw, newHistogram, palette } from '../src/io/gif-core';
+import { readFileSync } from 'node:fs';
+import { loadEngineFrom } from '../src/engine';
+import { count, frameMaker, gifHeader, lzw, newHistogram, palette } from '../src/io/gif-core';
 
 describe('easing graphs', () => {
   it('start at 0, end at 1 and say what they are', () => {
@@ -42,6 +44,7 @@ function unlzw(b: Uint8Array) {
   }
 }
 describe('GIF', () => {
+  loadEngineFrom(readFileSync(new URL('../src/engine/pkg/wasm_engine_bg.wasm', import.meta.url)));
   it('LZW comes back as it went in, at every length and code size', () => {
     let seed = 7; const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
     for (const [n, max, min] of [[1, 2, 2], [2, 4, 2], [300, 4, 2], [5000, 16, 4], [70000, 256, 8], [66000, 3, 8], [20000, 256, 8]] as const) { const a = Uint8Array.from({ length: n }, () => Math.floor(rnd() * max)); expect(Buffer.compare(Buffer.from(unlzw(lzw(a, min))), Buffer.from(a))).toBe(0); }
@@ -51,7 +54,7 @@ describe('GIF', () => {
     const px = new Uint8ClampedArray(8 * 8 * 4); for (let i = 0; i < 64; i++) px.set(i % 2 ? [255, 0, 0, 255] : [0, 80, 255, 255], i * 4);
     const H = newHistogram(); count(H, px); const pal = palette(H, 255); expect(pal.length).toBe(6);
     const next = px.slice(); next.set([255, 0, 0, 255], (3 * 8 + 4) * 4);
-    const b = frameBlock(next, 8, 8, lookup(pal), { clear: 2, bits: 2, delay: 3, prev: px, dither: 0, seeThrough: false });
+    const b = frameMaker(pal, { W: 8, H: 8, clear: 2, bits: 2, dither: 0, seeThrough: false })(next, 3, px);
     expect([b[9], b[11], b[13], b[15]]).toEqual([4, 3, 1, 1]);
     expect(gifHeader(8, 8, pal, 2, 0).length).toBe(13 + 12 + 19);
   });

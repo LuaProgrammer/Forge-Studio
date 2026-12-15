@@ -10,7 +10,7 @@ import { numInput } from '../ui/components/number-input';
 import { checkField } from '../ui/components/check-field';
 import { toast } from '../ui/components/toast';
 import { pickSave, type FileKind } from './files';
-import { Cancelled, KIND, LOOPS, ableFormats, exportVideo, gifRate, videoBitrate, videoSize, type VideoFormat, type VideoOptions } from './video';
+import { Cancelled, KIND, LOOPS, ableFormats, exportVideo, gifRate, maxVideoSide, videoBitrate, videoSize, type VideoFormat, type VideoOptions } from './video';
 
 const FORMATS: Record<VideoFormat, { label: string; kind: FileKind; note: string }> = {
   mp4: { label: 'MP4 (H.264)', kind: { name: 'MP4 video', ext: ['mp4'], mime: 'video/mp4' }, note: 'Plays everywhere: Discord, X, YouTube, editors. No transparency.' },
@@ -43,7 +43,7 @@ export function videoDialog() {
     const sw = h('div', { class: 'cswatch', title: 'The color behind transparent parts' }, h('i', { style: `background:${css(s.color)}` })); sw.onclick = () => pickColor(s.color, (c) => { s.color = [c[0], c[1], c[2], 1]; (sw.firstChild as HTMLElement).style.background = css(s.color); }, () => set({ color: s.color }, false));
     body.replaceChildren(
       frow('Format', dd(GROUPS.flatMap((g, i) => [...(i ? [['-']] : []), ...g.map((k) => [k, FORMATS[k].label + (can && !can.has(k) ? ' — not on this computer' : '')])]), s.format, (v) => set({ format: v as VideoFormat }), { style: 'width:190px' })),
-      frow('Size', dd([0.5, 1, 1.5, 2, 3, 4, 6, 8].filter((k) => Math.max(P.w, P.h) * k <= (LOOPS.has(s.format) && s.format !== 'png' ? 2048 : 4096) || k === 1).map((k) => [k, `${k * 100} %  ·  ${Math.round(P.w * k)} × ${Math.round(P.h * k)}`]), s.scale, (v) => set({ scale: +v }, false), { style: 'width:170px', title: 'Shapes are drawn at this size, so enlarging stays sharp' })),
+      frow('Size', dd([0.5, 1, 1.5, 2, 3, 4, 6, 8].filter((k) => Math.max(P.w, P.h) * k <= maxVideoSide(s.format) || k === 1).map((k) => [k, `${k * 100} %  ·  ${Math.round(P.w * k)} × ${Math.round(P.h * k)}`]), s.scale, (v) => set({ scale: +v }, false), { style: 'width:170px', title: 'Shapes are drawn at this size, so enlarging stays sharp' })),
       ...(KIND[s.format].still === 'image/png' ? [] : [frow('Quality', dd([[1, 'Small file'], [2, 'Good'], [3, 'Best']], s.quality, (v) => set({ quality: +v }, false), { style: 'width:170px', editable: false }))]),
       ...(s.format === 'png' ? [] : LOOPS.has(s.format) ? [frow('Frame rate', dd([[0, `Same as here (${s.format === 'gif' ? gifRate(P.fps) : P.fps})`], [50, '50 fps'], [30, '30 fps'], [25, '25 fps'], [20, '20 fps'], [15, '15 fps'], [10, '10 fps']], s.gifFps, (v) => set({ gifFps: +v }, false), { style: 'width:170px', editable: false, title: 'Fewer frames make a smaller file' }))]
         : [frow('Play it', numInput({ value: s.repeat, min: 1, max: 60, int: true, dec: 0, width: 54, title: 'A short loop is easier to watch when it repeats', live: (v) => { s.repeat = v; info(); }, onChange: (v) => set({ repeat: v }, false) }), h('span', { class: 'unit' }, 'times in a row'))]),
@@ -57,14 +57,16 @@ export function videoDialog() {
 
 async function run(o: VideoOptions) {
   const f = FORMATS[o.format], name = `${safeName(P.name)}${o.format === 'png' ? '_frames' : ''}.${f.kind.ext[0]}`, to = await pickSave(`Export ${f.label}`, name, f.kind); if (!to) return;
+  // Videos go to the disk as they are made; formats made of whole pictures are put together at the end.
+  const out = KIND[o.format].codec ? to.stream?.() : undefined;
   let stop = false, ended = false; const bar = h('i'), lbl = h('div', { class: 'unit' }, 'Starting…'), t0 = performance.now();
   const d = Dialog.open({ title: `Exporting ${f.label}`, width: 360, body: h('div', null, lbl, h('div', { class: 'progress' }, bar)), buttons: [{ label: 'Stop' }], onClose: () => { if (!ended) stop = true; } });
   try {
-    const r = await exportVideo(o, (i, n) => { bar.style.width = `${i / n * 100}%`; const ms = performance.now() - t0; lbl.textContent = `Frame ${i} of ${n} · ${Math.round(i / ms * 1000)} a second · ${secs(ms / Math.max(1, i) * (n - i))} left`; }, () => stop);
-    lbl.textContent = 'Saving…'; const saved = await to.write(r.blob);
+    const r = await exportVideo(o, (i, n) => { bar.style.width = `${i / n * 100}%`; const ms = performance.now() - t0; lbl.textContent = `Frame ${i} of ${n} · ${Math.round(i / ms * 1000)} a second · ${secs(ms / Math.max(1, i) * (n - i))} left`; }, () => stop, out?.file);
+    lbl.textContent = 'Saving…'; const saved = r.blob ? await to.write(r.blob) : out!.name;
     ended = true; d.close(null);
-    toast(`Saved ${saved} · ${size(r.blob.size)} · ${r.frames} frames in ${secs(r.ms)}`, 5000);
-    (window as any).__lastVideo = { ms: r.ms, frames: r.frames, hardware: r.hardware, size: r.blob.size };
+    toast(`Saved ${saved} · ${size(r.size)} · ${r.frames} frames in ${secs(r.ms)}`, 5000);
+    (window as any).__lastVideo = { ms: r.ms, frames: r.frames, hardware: r.hardware, size: r.size };
   } catch (e) {
     ended = true; d.close(null);
     if (e instanceof Cancelled) { toast('Export stopped'); return; }

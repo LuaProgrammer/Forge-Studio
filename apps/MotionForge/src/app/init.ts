@@ -1,3 +1,4 @@
+import { noteActive } from '../io/note-recent';
 import { CMDS } from './commands';
 import { setValue } from '../anim/keyframes';
 import { runCmd } from './commands';
@@ -7,7 +8,7 @@ import { buildShell } from './shell';
 import { buildPanels, panelCommands, panels, startView } from './panels';
 import { openProjectsFromWindows } from './open-requests';
 import { loadEngine } from '../engine';
-import { connectNative } from '../io/neutralino';
+import { onClose } from '../desktop';
 import { installAppShell } from '../ui/appshell';
 import { initTooltips } from '../ui/tooltip';
 import { installSliderGlide } from '../ui/mathfield';
@@ -67,7 +68,6 @@ import { activateTool } from '../tools/tool-list';
 
 
 export async function init() {
-  connectNative();
   applyUIScale();
   await loadEngine();
   buildPanels(buildShell());
@@ -96,6 +96,8 @@ export async function init() {
   S.fitPending = true; UI.refreshAll(); View.fit(); FontList.init();
   if (!Docs.list.length || Prefs.startScreen) Docs.showHome();
   addEventListener('beforeunload', () => { void Autosave.save(); });
+  // The desktop window waits for this before it closes.
+  onClose(async () => { await noteActive(); await Autosave.save(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') void Autosave.save(); });
   void openProjectsFromWindows();
   // Patterns and picture fills load on their own time: draw again when one is ready.

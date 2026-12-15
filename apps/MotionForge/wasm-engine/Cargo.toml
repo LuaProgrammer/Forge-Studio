@@ -2,7 +2,7 @@
 name = "wasm-engine"
 version = "0.1.0"
 edition = "2021"
-description = "MotionForge engine (Rust → WebAssembly): spell checking, path booleans for the shape builder, and ZIP writing."
+description = "MotionForge engine (Rust → WebAssembly): GIF frames, path booleans for the shape builder, ZIP writing, and the geometry engine shared with VectorForge."
 license = "MIT"
 repository = "https://github.com/LuaProgrammer/MotionForge"
 
@@ -11,7 +11,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 wasm-bindgen = "0.2"
-spellbook = "0.3"
+wasm-geometry = { path = "../wasm-geometry" }
 i_overlay = "4.5"
 
 [profile.release]

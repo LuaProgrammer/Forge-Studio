@@ -1,19 +1,10 @@
-// The app's own files: the tabs to bring back, saved projects and copies of recent files. They live in the private
-// file system (OPFS, as in VectorForge), or in localStorage where there is none (a browser without it).
+// The app's own files: the tabs to bring back, saved projects and copies of recent files. On disk in MotionForge.exe (no
+// limit but the disk); in a browser's private file system (OPFS), or in localStorage where there is none.
+import { filesRoot } from '../desktop/files';
 
 export interface StoredFile { name: string; size: number; modified: number }
 
-let opfs: Promise<FileSystemDirectoryHandle | null> | null = null;
-function root(): Promise<FileSystemDirectoryHandle | null> {
-  opfs ??= (async () => {
-    try {
-      const r = await navigator.storage.getDirectory();
-      await r.getDirectoryHandle('projects', { create: true });
-      return r;
-    } catch { return null; }
-  })();
-  return opfs;
-}
+const root = filesRoot;
 const LS = 'mf.fs:';
 async function folder(dir: string) {
   const r = await root();

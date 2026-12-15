@@ -1,4 +1,4 @@
-//! Spell checking (Hunspell dictionaries, through spellbook) for the app's own text-field menu.
+//! Spell checking (Hunspell dictionaries, through spellbook) for the text boxes' own right-click menu.
 
 use spellbook::Dictionary;
 use wasm_bindgen::prelude::*;
@@ -40,9 +40,9 @@ mod tests {
 
     #[test]
     fn checks_and_suggests_english() {
-        let aff = include_str!("../../src/engine/dict/en_US.aff");
-        let dic = include_str!("../../src/engine/dict/en_US.dic");
-        let mut s = Speller::new(aff, dic).expect("dictionary");
+        // (Where each app keeps it.)
+        let read = |ext: &str| ["../src/ui/spell", "../src/engine/dict"].iter().find_map(|d| std::fs::read_to_string(format!("{d}/en_US.{ext}")).ok()).expect("dictionary file");
+        let mut s = Speller::new(&read("aff"), &read("dic")).expect("dictionary");
         assert!(s.check("animation"));
         assert!(!s.check("animaton"));
         assert!(s.suggest("animaton", 8).iter().any(|w| w == "animation"));

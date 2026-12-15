@@ -13,12 +13,6 @@ edit('index.html', (s) => s
   .replace(/<meta name="description" content="[^"]*"/, `<meta name="description" content="${BRAND.name} — ${BRAND.description}"`)
   .replace(/<meta name="theme-color" content="[^"]*"/, `<meta name="theme-color" content="${BRAND.themeColor}"`));
 edit('public/manifest.json', (s) => { const m = JSON.parse(s); Object.assign(m, { name: BRAND.name, short_name: BRAND.name, description: BRAND.description, theme_color: BRAND.themeColor }); return JSON.stringify(m, null, 2) + '\n'; });
-edit('neutralino.config.json', (s) => {
-  const c = JSON.parse(s);
-  Object.assign(c, { applicationId: BRAND.appId, applicationName: BRAND.name, description: BRAND.name, author: BRAND.name });
-  if (c.modes?.window) c.modes.window.title = BRAND.name;
-  if (c.cli) c.cli.binaryName = BRAND.name;
-  return JSON.stringify(c, null, 2) + '\n';
-});
+edit('desktop/app/tauri.conf.json', (s) => { const c = JSON.parse(s); Object.assign(c, { productName: BRAND.name, identifier: BRAND.appId }); return JSON.stringify(c, null, 2) + '\n'; });
 copyFileSync(join(root, 'brand', BRAND.logo), join(root, 'public/icons/favicon.svg'));
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) console.log(`Brand applied: ${BRAND.name}`);

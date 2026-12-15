@@ -19,7 +19,7 @@ export function touch() {
 }
 
 /** `delay` 0 = right now. Untouched empty compositions aren't noted. */
-export function noteActive(delay = 0) {
+export function noteActive(delay = 0): Promise<void> | void {
   clearTimeout(later);
   if (delay) { later = window.setTimeout(() => noteActive(), delay); return; }
   const d = Docs.cur();
@@ -30,5 +30,5 @@ export function noteActive(delay = 0) {
     thumb = renderFrameCanvas(S.t, Math.max(1, Math.round(P.w * k)), Math.max(1, Math.round(P.h * k))).toDataURL('image/png');
   } catch (e) { console.warn('thumbnail failed', e); }
   const prev = listRecents().find((r) => r.id === d.uid);
-  void noteRecent({ id: d.uid, name: P.name, edited: edited.get(d.uid) ?? prev?.edited ?? Date.now(), w: P.w, h: P.h, fps: P.fps, duration: P.duration, thumb, path: d.filePath ?? undefined }, JSON.stringify(projectJSON()));
+  return noteRecent({ id: d.uid, name: P.name, edited: edited.get(d.uid) ?? prev?.edited ?? Date.now(), w: P.w, h: P.h, fps: P.fps, duration: P.duration, thumb, path: d.filePath ?? undefined }, JSON.stringify(projectJSON()));
 }

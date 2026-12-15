@@ -1,3 +1,4 @@
+import { MAX_SIDE } from '../core/limits';
 import { setTime } from '../anim/playback';
 import { applyOrder } from '../ui/sortsections';
 import { Keys } from '../app/keymap';
@@ -343,13 +344,13 @@ export const Sheet = {
     // layout
     const lay = [row('Layout', seg('layout', [['grid', 'Grid (ImageLabel)'], ['flipbook', 'Particle flipbook']])), h('div', { class: 'unit', style: 'margin:-2px 0 4px 92px;line-height:1.4' }, s.layout === 'grid' ? 'For ImageLabels / ImageButtons (any frame count, any size).' : 'For ParticleEmitter flipbooks: square texture, 2×2 / 4×4 / 8×8 grid.')];
     if (s.layout === 'grid') {
-      const [fw, lk, fh] = sizePair({ w: s.fw, h: s.fh, min: 1, max: 4096, getLock: () => s.lock, setLock: v => { s.lock = v; }, onChange: (a, b) => { s.fw = a; s.fh = b; commit('Frame size'); this.panel(); } });
+      const [fw, lk, fh] = sizePair({ w: s.fw, h: s.fh, min: 1, max: MAX_SIDE, getLock: () => s.lock, setLock: v => { s.lock = v; }, onChange: (a, b) => { s.fw = a; s.fh = b; commit('Frame size'); this.panel(); } });
       const fitBtn = h('button', { class: 'btn sm', title: 'Largest frame size that fits every frame on one sheet', onclick: () => { const [sw, sh] = this.srcSize(); const [a, b] = fitFrameSize(this.srcFrames().length, sw, sh, sheetMax(s)[0], s.pad, sheetMax(s)[1]); s.fw = a; s.fh = b; commit('Frame size'); this.panel(); } }, 'Fit 1 sheet');
       const quick = dd([['', 'Size preset…'], ...[32, 48, 64, 96, 128, 192, 256].map(v => [v, v + ' px'])], '', v => { if (!v) return; const [sw, sh] = this.srcSize(); const k = +v / Math.max(sw, sh); s.fw = Math.max(1, Math.round(sw * k)); s.fh = Math.max(1, Math.round(sh * k)); commit('Frame size'); this.panel(); });
       lay.push(row('Frame size', fw, lk, fh), row('', quick, fitBtn));
       lay.push(row('Padding', numInput({ value: s.pad, min: 0, max: 32, int: true, width: 44, dec: 0, onChange: v => up('pad', v, true) }), h('span', { class: 'unit' }, 'px (stops bleeding)')));
       lay.push(row('Columns', numInput({ value: s.cols, min: 0, max: 256, int: true, width: 44, dec: 0, onChange: v => up('cols', v, true) }), h('span', { class: 'unit' }, '0 = automatic')));
-      const [mw, mh] = sheetMax(s), sizes = [128, 256, 512, 1024, 2048, 4096].map(v => [v, v + ' px']);
+      const [mw, mh] = sheetMax(s), sizes = [128, 256, 512, 1024, 2048, 4096, 8192, 16384].filter(v => v <= MAX_SIDE).map(v => [v, v + ' px']);
       lay.push(row('Sheet shape', dd([['', 'Shape…'], ['sq', 'Square'], ['wide', 'Wide (2 : 1)'], ['tall', 'Tall (1 : 2)'], ['swap', 'Swap width / height']], '', v => {
         if (!v) return; const big = Math.max(mw, mh);
         if (v === 'sq') { s.max = big; s.maxH = big; } else if (v === 'wide') { s.max = big; s.maxH = Math.max(8, big / 2); } else if (v === 'tall') { s.max = Math.max(8, big / 2); s.maxH = big; } else { s.max = mh; s.maxH = mw; }

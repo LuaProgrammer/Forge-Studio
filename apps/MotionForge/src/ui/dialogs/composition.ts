@@ -1,3 +1,4 @@
+import { MAX_SIDE } from '../../core/limits';
 import { commit } from '../../core/history';
 import { P } from '../../core/model/project';
 import { clamp, h } from '../../core/util';
@@ -14,7 +15,7 @@ import { UI } from '../ui';
 export function compForm(o) {
   const st = { w: o.w, h: o.h, lock: false };
   const name = h('input', { class: 'inp', value: o.name, style: 'width:200px', spellcheck: 'true' });
-  const [w, lk, hh] = sizePair({ w: o.w, h: o.h, min: 1, max: 4096, width: 64, getLock: () => st.lock, setLock: v => st.lock = v, onChange: (a, b) => { st.w = a; st.h = b; } });
+  const [w, lk, hh] = sizePair({ w: o.w, h: o.h, min: 1, max: MAX_SIDE, width: 64, getLock: () => st.lock, setLock: v => st.lock = v, onChange: (a, b) => { st.w = a; st.h = b; } });
   const pre = h('button', { class: 'btn sm', onclick: () => presetMenu(pre, (a, b) => { st.w = a; st.h = b; w.value = a; hh.value = b; }) }, 'Presets ▾');
   const fps = numInput({ value: o.fps, min: 1, max: 120, int: true, width: 54, dec: 0, unit: ' fps', live: () => upd(), onChange: () => upd() });
   const dur = numInput({ value: o.duration, min: 0.05, max: 600, step: 0.1, width: 64, unit: ' s', live: () => upd(), onChange: () => upd() });

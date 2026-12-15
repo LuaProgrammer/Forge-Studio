@@ -1,7 +1,5 @@
 // Preferences › Files.
-import { native } from '../../io/neutralino';
-import { registerFileTypes } from '../../io/nativehelper';
-import { setProjectIcon } from '../../io/project-icon';
+import { native } from '../../desktop';
 import { h } from '../../core/util';
 import { toast } from '../components/toast';
 import { clearRecents } from '../../io/recents';
@@ -16,7 +14,7 @@ export function filesPane(): HTMLElement[] {
     row('Recent files', h('button', { class: 'btn sm', onclick: () => void clearRecents().then(() => toast('Recent files cleared')) }, 'Clear recent files')),
   ];
   // The exe only: double-clicking a project in Explorer opens it here.
-  if (native()) out.push(row('Project files', h('button', { class: 'btn sm', onclick: async () => { const ok = await registerFileTypes(); if (ok) await setProjectIcon(); toast(ok ? '.mfproj files now open with MotionForge' : 'Could not set up the file type', 2600); } }, 'Open .mfproj files with MotionForge')));
+  if (native()) out.push(row('Project files', h('button', { class: 'btn sm', onclick: async () => { const ok = await native()!.types.register().catch(() => false); toast(ok ? '.mfproj files now open with MotionForge' : 'Could not set up the file type', 2600); } }, 'Open .mfproj files with MotionForge')));
   else out.push(hint('MotionForge.exe can also be set to open .mfproj files.'));
   return out;
 }

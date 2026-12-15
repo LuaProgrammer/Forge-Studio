@@ -1,6 +1,7 @@
 // New Composition (VectorForge's New Document window): category tabs along the top, preset cards, and Preset Details
 // on the right. One component in two sizes: `page` fills the Home page (Recent files, saved Projects, Demos and a
 // search), `dialog` is the compact window of Ctrl+N and the + tab.
+import { MAX_SIDE } from '../../core/limits';
 import { openFileDialog, openRecent, openStoredProject } from '../../app/open';
 import { hex2rgba, rgba2hex } from '../../core/color';
 import { Docs } from '../../core/documents';
@@ -158,9 +159,9 @@ export function newView(o: { variant: 'page' | 'dialog'; done: (s: CompSpec) => 
     const details = h('div', { class: 'ndx-details' },
       h('div', { class: 'ndx-h' }, 'PRESET DETAILS'),
       h('div', { class: 'ndx-namerow' }, name, savePreset), naamRow,
-      lab('Width'), num(() => st.w, (v) => { st.w = Math.round(v); picked = ''; }, { min: 1, max: 4096, suffix: ' px' }),
+      lab('Width'), num(() => st.w, (v) => { st.w = Math.round(v); picked = ''; }, { min: 1, max: MAX_SIDE, suffix: ' px' }),
       h('div', { class: 'ndx-two' }, lab('Height'), lab('Orientation')),
-      h('div', { class: 'ndx-two' }, num(() => st.h, (v) => { st.h = Math.round(v); picked = ''; }, { min: 1, max: 4096, suffix: ' px' }), orient),
+      h('div', { class: 'ndx-two' }, num(() => st.h, (v) => { st.h = Math.round(v); picked = ''; }, { min: 1, max: MAX_SIDE, suffix: ' px' }), orient),
       lab('Frame rate'), num(() => st.fps, (v) => { st.fps = Math.round(v); }, { min: 1, max: 120, suffix: ' fps', presets: [12, 15, 24, 30, 60] }),
       lab(`Length (${Math.round(st.duration * st.fps)} frames)`), num(() => st.duration, (v) => { st.duration = v; }, { min: 0.05, max: 600, suffix: ' s', decimals: 2 }),
       lab('Background contents'), h('div', { class: 'ndx-bgrow' }, bg.el, swatch));

@@ -4,7 +4,7 @@ import { Hist, commit } from '../../core/history';
 import { P } from '../../core/model/project';
 import { clamp, h, store } from '../../core/util';
 import { icon } from '../icons';
-import { canPickScreenColor, pickScreenColor } from '../../io/nativehelper';
+import { canPickScreenColor, pickScreenColor } from '../../io/screen-pick';
 
 
 /* ================= color picker (popover) ================= */

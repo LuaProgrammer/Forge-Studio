@@ -1,13 +1,17 @@
 // Video and GIF export, made to be quick: frames are drawn straight to a canvas and handed to the computer's own video
 // encoder (the graphics card's when it has one), which works beside the drawing instead of after it. Nothing is turned into
 // pictures or files in between. GIF frames are packed by several workers at once. (Mediabunny writes the MP4 and WebM files.)
+import { MAX_SIDE } from '../core/limits';
 import { P } from '../core/model/project';
+import { native } from '../desktop';
 import { css } from '../core/color';
 import { cx, mkCanvas, safeName } from '../core/util';
+import { engineUrl } from '../engine';
 import { makeZip } from '../engine/zip';
 import { renderComp } from '../render/draw';
 import { Play } from '../anim/playback';
 import { frames } from '../state/app-state';
+import type { FileStream } from './files';
 import { count, gifHeader, newHistogram, palette } from './gif-core';
 
 export type VideoFormat = 'mp4' | 'hevc' | 'av1' | 'mov' | 'movpng' | 'webm' | 'webmav1' | 'webmvp8' | 'mkv' | 'gif' | 'webp' | 'apng' | 'png';
@@ -30,14 +34,16 @@ export const ableFormats = () => (able ??= (async () => {
   return out;
 })());
 export interface VideoOptions { format: VideoFormat; scale: number; /** 1 small … 3 best. */ quality: number; /** How many times the composition plays (videos). */ repeat: number; /** What see-through parts are drawn on; null keeps them (WebM and GIF). */ background: number[] | null; fps?: number; from?: number; to?: number }
-export interface VideoResult { blob: Blob; ms: number; frames: number; hardware: boolean | null }
+export interface VideoResult { /** Null when it went straight to `file`. */ blob: Blob | null; size: number; ms: number; frames: number; hardware: boolean | null }
 export class Cancelled extends Error {}
 
 export const videoSize = (o: VideoOptions) => { const w = Math.max(1, Math.round(P.w * o.scale)), h = Math.max(1, Math.round(P.h * o.scale)); return !KIND[o.format].codec ? [w, h] : [w + (w & 1), h + (h & 1)]; };
+/** The largest side offered: what browsers manage, and more in MotionForge.exe (the encoder has the last word). */
+export const maxVideoSide = (f: VideoFormat) => (f === 'png' ? MAX_SIDE : LOOPS.has(f) ? (native() ? 8192 : 2048) : native() ? 8192 : 4096);
 /** Bits per second: enough for flat artwork and particles to stay clean at each quality. */
 export const videoBitrate = (W: number, H: number, fps: number, quality: number, codec: string = 'avc') => Math.round(Math.max(4e5, W * H * Math.sqrt(fps * 30) * [0.07, 0.16, 0.36][quality - 1] * (codec === 'av1' ? 0.6 : codec === 'hevc' ? 0.7 : 1)));
 
-export async function exportVideo(o: VideoOptions, progress: (done: number, total: number) => void, cancelled: () => boolean): Promise<VideoResult> {
+export async function exportVideo(o: VideoOptions, progress: (done: number, total: number) => void, cancelled: () => boolean, file?: FileStream): Promise<VideoResult> {
   Play.stop();
   const t0 = performance.now(), [W, H] = videoSize(o), first = o.from ?? 0, N = Math.max(1, (o.to ?? frames()) - first), seen = P;
   const c = mkCanvas(W, H), x = c.getContext('2d', { alpha: !o.background || !KIND[o.format].codec, willReadFrequently: o.format === 'gif' })!, base = new DOMMatrix([W / P.w, 0, 0, H / P.h, 0, 0]);
@@ -45,17 +51,20 @@ export async function exportVideo(o: VideoOptions, progress: (done: number, tota
   let breath = performance.now();
   /** Let the window draw and take clicks now and then; most frames don't wait for it. */
   const rest = async (done: number, total: number) => { if (cancelled() || P !== seen) throw new Cancelled(); if (performance.now() - breath > 120) { progress(done, total); await new Promise((r) => setTimeout(r, 0)); breath = performance.now(); } };
-  if (KIND[o.format].still) { const blob = await stills(o, W, H, first, N, draw, c, rest); return { blob, ms: performance.now() - t0, frames: N, hardware: null }; }
-  if (o.format === 'gif') { const blob = await gif(o, W, H, first, N, draw, cx(c), rest); return { blob, ms: performance.now() - t0, frames: N, hardware: null }; }
+  if (KIND[o.format].still) { const blob = await stills(o, W, H, first, N, draw, c, rest); return { blob, size: blob.size, ms: performance.now() - t0, frames: N, hardware: null }; }
+  if (o.format === 'gif') { const blob = await gif(o, W, H, first, N, draw, cx(c), rest); return { blob, size: blob.size, ms: performance.now() - t0, frames: N, hardware: null }; }
 
   const mb = await import('./video-file'), kind = KIND[o.format], codec = kind.codec!, alpha = kind.alpha && !o.background ? 'keep' : 'discard', fps = P.fps, bitrate = videoBitrate(W, H, fps, o.quality, codec);
   const can = (hardwareAcceleration: 'prefer-hardware' | 'no-preference') => mb.canEncodeVideo(codec, { width: W, height: H, bitrate, hardwareAcceleration });
   // Transparency is a second picture only the software encoder takes reliably.
   const hardware = alpha === 'discard' && await can('prefer-hardware');
   if (!hardware && !await can('no-preference')) throw new Error(`This computer can’t encode ${{ avc: 'H.264', hevc: 'H.265', av1: 'AV1', vp9: 'VP9', vp8: 'VP8' }[codec]} at this size. Try a smaller size, or another format: MP4 (H.264) and WebM (VP9) work on nearly every computer.`);
-  const target = new mb.BufferTarget(), out = new mb.Output({ format: kind.box === 'mp4' ? new mb.Mp4OutputFormat({ fastStart: 'in-memory' }) : kind.box === 'mov' ? new mb.MovOutputFormat({ fastStart: 'in-memory' }) : kind.box === 'mkv' ? new mb.MkvOutputFormat() : new mb.WebMOutputFormat(), target });
+  // Straight to the disk where that's possible (the index at the front is kept room for), so a long video takes no memory.
+  let size = 0;
+  const target = file ? new mb.StreamTarget(new WritableStream({ write: async (w) => { size = Math.max(size, w.position + w.data.length); await file.write(w.position, w.data); } }), { chunked: true, chunkSize: 8 << 20 }) : new mb.BufferTarget();
+  const fastStart = file ? 'reserve' as const : 'in-memory' as const, out = new mb.Output({ format: kind.box === 'mp4' ? new mb.Mp4OutputFormat({ fastStart }) : kind.box === 'mov' ? new mb.MovOutputFormat({ fastStart }) : kind.box === 'mkv' ? new mb.MkvOutputFormat() : new mb.WebMOutputFormat(), target });
   const src = new mb.VideoSampleSource({ codec, bitrate, alpha, latencyMode: 'quality', keyFrameInterval: 2, hardwareAcceleration: hardware ? 'prefer-hardware' : 'no-preference' });
-  out.addVideoTrack(src, { frameRate: fps });
+  out.addVideoTrack(src, { frameRate: fps, maximumPacketCount: N * o.repeat + 8 });
   const total = N * o.repeat, kept: ImageBitmap[] = [], keep = o.repeat > 1 && N * W * H * 4 < 3e8;
   try {
     await out.start();
@@ -69,8 +78,10 @@ export async function exportVideo(o: VideoOptions, progress: (done: number, tota
       await rest(i + 1, total);
     }
     src.close(); await out.finalize();
-  } catch (e) { await out.cancel().catch(() => {}); throw e; } finally { for (const b of kept) b.close(); }
-  return { blob: new Blob([target.buffer!], { type: kind.mime }), ms: performance.now() - t0, frames: total, hardware };
+  } catch (e) { await out.cancel().catch(() => {}); await file?.cancel(); throw e; } finally { for (const b of kept) b.close(); }
+  if (file) { await file.done(); return { blob: null, size, ms: performance.now() - t0, frames: total, hardware }; }
+  const blob = new Blob([(target as InstanceType<typeof mb.BufferTarget>).buffer!], { type: kind.mime });
+  return { blob, size: blob.size, ms: performance.now() - t0, frames: total, hardware };
 }
 
 /** Formats made of whole pictures: PNG or WebP frames packed by several workers at once, then put in one file. */
@@ -111,8 +122,8 @@ async function gif(o: VideoOptions, W: number, H: number, first: number, N: numb
   const pool = Array.from({ length: Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 2) - 1)) }, () => new Worker(new URL('./gif-worker.ts', import.meta.url), { type: 'module' }));
   const parts: Uint8Array[] = new Array(M), waiting: (() => void)[] = []; let busy = 0, failed: Error | null = null;
   for (const w of pool) {
-    w.postMessage({ pal, o: { W, H, clear: n, bits, dither: n < 250 && o.quality === 1 ? 10 : 14, seeThrough } });
-    w.onmessage = (e) => { parts[e.data.i] = e.data.b; busy--; waiting.shift()?.(); };
+    w.postMessage({ engine: engineUrl(), pal, o: { W, H, clear: n, bits, dither: n < 250 && o.quality === 1 ? 10 : 14, seeThrough } });
+    w.onmessage = (e) => { if (e.data.error) failed = new Error(e.data.error); else parts[e.data.i] = e.data.b; busy--; waiting.shift()?.(); };
     w.onerror = (e) => { failed = new Error(e.message || 'The GIF worker stopped'); busy--; waiting.shift()?.(); };
   }
   try {

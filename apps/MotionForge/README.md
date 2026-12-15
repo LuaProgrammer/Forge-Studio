@@ -2,15 +2,15 @@
 
 A 2D mostly keyframe animation editor built with the intent of usage for Roblox.
 
-An offline-first PWA written in TypeScript, with a Rust engine (WebAssembly) and a small Rust helper for Windows. It makes
+An offline-first PWA written in TypeScript, with a Rust engine (WebAssembly) and a Tauri 2 desktop app in Rust for Windows. It makes
 UI effects and sprite sheets: layers and parenting, a timeline with easing curves, node editing, a shape builder,
 gradients, effects, warps, particles, motion blur, a library of reusable pieces, text to shapes, 3D model layers, PNG
 sequence, sprite sheet, video and GIF export, and Roblox Lua export.
 
 ## Just use it
 
-* **`MotionForge.exe`** (Windows 10/11): the whole app in a native window (Neutralinojs + Microsoft WebView2). Nothing to
-  install. The app is served from `http://127.0.0.1:37431`, so autosave and settings persist between runs.
+* **`MotionForge.exe`** (Windows 10/11): the whole app in a native window (Tauri 2 + Microsoft WebView2). Nothing to install;
+  keep `WebView2Loader.dll` beside it. See *The desktop app*.
 * The PWA itself is in `dist/` after `npm run build`; host it over HTTPS to install it.
 
 The version and build time are in Help › About.
@@ -25,7 +25,7 @@ npm test               # unit tests
 npm run wasm:test      # Rust engine tests
 npm run preview        # then, in a second terminal:
 npm run smoke          # end-to-end check in headless Chrome (CHROME=/path/to/chrome)
-npm run exe            # MotionForge.exe (builds the web app first; downloads the Neutralino binaries into bin/ once)
+npm run exe            # MotionForge.exe and WebView2Loader.dll (builds the web app first)
 npm run icons          # PNG and ICO icons from the SVGs in brand/
 ```
 
@@ -33,9 +33,9 @@ npm run icons          # PNG and ICO icons from the SVGs in brand/
 
 1. `node scripts/bump.mjs` (or `minor` / `major` / `x.y.z`).
 2. `npm run typecheck` and `npm test`.
-3. If `wasm-engine/` or `native/` changed: `npm run wasm` / `npm run native`.
+3. If `wasm-engine/` or `wasm-geometry/` changed: `npm run wasm`. If `desktop/` changed: `npm run desktop:test`.
 4. `npm run exe`.
-5. Commit the sources together with `MotionForge.exe`, and push `main`.
+5. Commit the sources together with `MotionForge.exe` and `WebView2Loader.dll`, and push `main`.
 
 `MotionForge.exe` has the app built into it: source changes don't reach it until it is rebuilt.
 
@@ -54,8 +54,9 @@ npm run icons          # PNG and ICO icons from the SVGs in brand/
 | `src/app/` | Startup, commands, menus, shortcuts. |
 | `src/vforge/` | Code copied from VectorForge (corners, booleans, effects, fills, text outlines, `.vforge` model). |
 | `src/engine/` | The Rust engine's loader, its built WebAssembly (`pkg/`, committed) and the dictionary. |
-| `wasm-engine/` | Rust: spell checking, path booleans for the shape builder, ZIP writing. |
-| `native/` | Rust: `mf-native.exe`, the screen color picker and `.mfproj` file association. |
+| `wasm-engine/` | Rust: GIF frames, path booleans for the shape builder, ZIP writing; it carries the geometry engine too. |
+| `wasm-geometry/` | Rust: VectorForge's geometry engine, unchanged: booleans, offsets, curve fitting, strokes, halftones, metaballs, picture adjustments, spelling. |
+| `desktop/`, `src/desktop/` | The Tauri 2 desktop app and the page's side of it. |
 
 `MotionForge.exe` in the root is the built desktop app (the PWA is `dist/`). `index.html` is only the developer entry.
 
@@ -227,7 +228,7 @@ Drawing and node editing work as in VectorForge.
   every gap in the selection). Add Ctrl for five times the step.
 * The weight list offers the weights the font really has (where the installed fonts can be read).
 * **Fonts travel with the project**: a saved `.mfproj` carries the fonts its texts use (not the ones every Windows PC
-  has; 8 MB at most), so it looks the same elsewhere. Switch it off in Preferences › Files. Only share a font whose
+  has; 8 MB at most in a browser), so it looks the same elsewhere. Switch it off in Preferences › Files. Only share a font whose
   license allows it. Font collections (`.ttc`) can't be carried.
 * **Fonts**: the font box searches as you type and draws each name in its face: System UI, the preset fonts, then the
   installed ones. Installed fonts are read again at every launch; the button beside the box reads them right away, and
@@ -316,7 +317,7 @@ The outlines and effects come from VectorForge's own code, copied into `src/vfor
 
 Click a cell of the sheet, or drag the pink frame box across it, to see that frame on the canvas.
 
-**Sheet size**: *Max sheet* is a width and a height (128 to 4096 each), so a sheet can be wide or tall, not only square.
+**Sheet size**: *Max sheet* is a width and a height (128 to 4096 each, to 16384 in `MotionForge.exe`), so a sheet can be wide or tall, not only square.
 *Sheet shape* sets Square, Wide (2 : 1), Tall (1 : 2) or swaps the two. With automatic columns the grid aims for the shape of
 the page. Older projects keep their square page. The Particle flipbook stays square (Roblox needs that).
 
@@ -360,22 +361,47 @@ image dragging, middle-click autoscroll, back / forward and autofill are off.
 Spell checking is on for names and text. The red underlines come from Windows (WebView2). Right-clicking anywhere on a
 misspelled word selects it and offers corrections from the Rust engine, using the English (US) dictionary only.
 
-## Desktop security
+## The desktop app (Tauri 2)
 
-The exe serves the app on a local port, and its native API can read and write files and run commands. Keep these two
-settings in `neutralino.config.json` (a test checks them):
+`MotionForge.exe` is a [Tauri 2](https://tauri.app) window around the web app, built the way SurfacePaint's is. The web app is inside
+the exe and served on `http://127.0.0.1:37431` by a small Rust server, next to an API that gives the page what a browser can't:
 
-* `"tokenSecurity": "one-time"`: only the app's own window gets the access token. With `"none"`, any page open on the
-  computer that can reach the local port can read it and use the API.
-* `"injectGlobals": false` with `"injectClientLibrary": true`: the library injection already includes the token. Turning
-  both on injects a second, blank token and the native API stops answering.
+* **Files of any size.** Opening and saving are streamed between the page and the disk, never held whole in memory. A save
+  goes to a file beside the target first and is swapped in when complete, so a failed save never harms the old file.
+* **Any folder.** Windows' own open, save and folder dialogs, with full paths.
+* **Storage on disk, with no quota.** Settings, open tabs, recent files and saved projects are plain files in
+  `%APPDATA%\MotionForge\data`. The first start brings over what earlier versions kept in their browser profile
+  (`%APPDATA%\MotionForge.exe`), and leaves the originals there.
+* **The whole computer.** Video exports go straight to the disk as they are encoded, so length and size don't matter. Picture fills keep up to 8192 px a side (2048 in
+  a browser). The page's script memory may grow to 4 GB, the most the browser engine allows; large pictures and files are
+  kept outside it.
+* **Closing waits** until the page has written what it still holds.
+
+Keep **`WebView2Loader.dll` next to the exe** (both are in this folder). Windows 10 and 11 have WebView2 itself.
+
+| Folder | What's in it |
+|---|---|
+| `desktop/shell/` | The window, the server, files, dialogs, storage, fonts, the PNG / JPG encoder, the screen picker, file types (Rust). The same in VectorForge and MotionForge. |
+| `desktop/app/` | What is MotionForge's own: its name, file types (Rust). |
+| `src/desktop/` | The page's side of it: `native()` is null in a browser. The same in both apps. |
+
+`npm run shared -- <path to the other app>` says whether the shared parts (with `wasm-geometry/`) still match; `--take`
+copies the other app's here.
+
+**Security.** The server answers only on this computer, only by its own address, and every API call needs a key made at each start
+and written into the app's own page; calls that come from any other site are refused. It can't run commands. Tests check this.
+
+**Building.** `npm run exe` makes `MotionForge.exe` and `WebView2Loader.dll`: on Windows with Visual Studio's build tools, or anywhere
+with mingw-w64 (`rustup target add x86_64-pc-windows-gnu`; without it the standard library is built from `rust-src`).
+`npm run desktop:test` runs the shell's tests. `npm run desktop:serve` starts the server without a window, to try the desktop side in any
+Chromium browser.
 
 ## Building the Rust parts
 
-The built engine and `public/native/mf-native.exe` are committed, so this is only needed after changing Rust code.
+The built engine is committed, so this is only needed after changing Rust code.
 
-* Targets: `wasm32-unknown-unknown` (engine) and `x86_64-pc-windows-gnu` (helper), installed with `rustup target add`.
-  Without them, `scripts/build_rust.mjs` builds the standard library from `rust-src` instead.
+* Target: `wasm32-unknown-unknown`, installed with `rustup target add`. Without it, `scripts/build_rust.mjs` builds the standard
+  library from `rust-src` instead.
 * `wasm-bindgen-cli` must be the same version as `wasm-bindgen` in `wasm-engine/Cargo.lock`.
 * `wasm-opt` comes from the `binaryen` dev dependency. Don't use an old system copy: version 108 produces an engine that
   doesn't start.
