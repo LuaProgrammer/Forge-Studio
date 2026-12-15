@@ -1,0 +1,21 @@
+{
+  "name": "wasm-geometry",
+  "type": "module",
+  "description": "VectorForge high-precision geometry engine: path booleans, offsetting, simplification and PNG alpha edge-bleed.",
+  "version": "0.1.0",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/LuaProgrammer/VectorForge"
+  },
+  "files": [
+    "wasm_geometry_bg.wasm",
+    "wasm_geometry.js",
+    "wasm_geometry.d.ts"
+  ],
+  "main": "wasm_geometry.js",
+  "types": "wasm_geometry.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}

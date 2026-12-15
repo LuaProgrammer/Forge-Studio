@@ -1,0 +1,38 @@
+// The snap compass: dragging a panel shows it; hovering an option and letting go docks that way.
+import puppeteer from 'puppeteer-core';
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'], defaultViewport: { width: 1500, height: 900 } });
+const page = await browser.newPage();
+const errors = [];
+page.on('pageerror', (e) => errors.push(String(e)));
+await page.goto(process.argv[2] ?? 'http://localhost:4173/', { waitUntil: 'networkidle0' });
+await page.waitForSelector('.home-page', { timeout: 3000 }).catch(() => {});
+await page.evaluate(() => { const a = window.vectorforge; if (a?.docs?.home) a.docs.switchTo(a.docs.index); });
+await wait(300);
+let fail = 0;
+const check = (n, ok, d = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} ${n} ${ok ? '' : d}`); if (!ok) fail++; };
+const W = (f, ...a) => page.evaluate(f, ...a);
+const center = async (q) => { const r = await (await page.$(q)).boundingBox(); return [r.x + r.width / 2, r.y + r.height / 2]; };
+const layers = await page.$('.dock.right .dock-tab[data-id="layers"], .dock.right [data-panel="layers"]');
+const tabQ = await W(() => { const t = [...document.querySelectorAll('.dock.right .dock-tab')].find((b) => /^Layers/.test(b.textContent.trim())); if (!t) return null; t.setAttribute('data-test-tab', '1'); return '[data-test-tab="1"]'; });
+check('Found the Layers tab', !!tabQ);
+const [x, y] = await center(tabQ);
+await page.mouse.move(x, y); await page.mouse.down();
+for (let i = 1; i <= 6; i++) await page.mouse.move(x - i * 20, y + i * 20);
+check('Far from the middle there is no compass yet', await W(() => [...document.querySelectorAll('.dcompass')].every((e) => getComputedStyle(e).display === 'none')));
+// It shows once the pointer comes near where it sits.
+const [mx, my] = await W(() => { const st = document.querySelector('.dcompass').style; return [parseFloat(st.left), parseFloat(st.top)]; });
+await page.mouse.move(mx, my + 70, { steps: 8 });
+const opts = await W(() => [...document.querySelectorAll('.dcompass .dc-b')].map((b) => b.dataset.dir).join());
+check('Dragging a panel shows the compass (left, center, right)', opts === 'l,c,r', opts + ' ' + errors.join('|'));
+const [lx, ly] = await center('.dc-b[data-dir="l"]');
+await page.mouse.move(lx, ly, { steps: 6 });
+const on = await W(() => document.querySelector('.dc-b.on')?.dataset.dir);
+check('Hovering an option highlights it', on === 'l', String(on));
+await page.mouse.up(); await wait(250);
+const side = await W(() => document.querySelector('.dock.left')?.textContent.includes('Layers') && !document.querySelector('.dock.right')?.textContent.includes('Layers'));
+check('Letting go snaps the panel to that side', side === true);
+check('The compass goes away afterwards', !(await page.$('.dcompass')));
+check('No page errors', errors.length === 0, errors.join('|'));
+await browser.close();
+process.exit(fail ? 1 : 0);

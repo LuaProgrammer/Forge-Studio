@@ -1,0 +1,22 @@
+// Import 3D Model: closing the window keeps the model; reopening shows it again (only a restart clears it).
+import puppeteer from 'puppeteer-core';
+const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const page = await browser.newPage();
+await page.setViewport({ width: 1600, height: 950 });
+const errors = []; page.on('pageerror', (e) => errors.push(e.message));
+await page.goto(process.argv[2] ?? 'http://localhost:4173/', { waitUntil: 'networkidle0' });
+await page.evaluate(() => { const a = window.vectorforge; if (a?.docs?.home) a.docs.switchTo(a.docs.index); });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const info = () => page.evaluate(() => document.querySelector('.m3-info')?.textContent ?? '');
+await page.evaluate(() => window.vectorforge.keys.run('ext.import3d')); await sleep(900);
+await page.evaluate(() => [...document.querySelectorAll('.m3 .btn')].find((b) => b.textContent === 'Sample').click()); await sleep(600);
+const first = await info();
+await page.evaluate(() => [...document.querySelectorAll('.m3 .btn')].find((b) => b.textContent === 'Close').click()); await sleep(300);
+await page.evaluate(() => window.vectorforge.keys.run('ext.import3d')); await sleep(900);
+const again = await info();
+const empty = await page.evaluate(() => document.querySelector('.m3-empty')?.hidden);
+await page.evaluate(() => [...document.querySelectorAll('.m3 .btn')].find((b) => b.textContent === 'Place as vector').click()); await sleep(900);
+const placed = await page.evaluate(() => window.vectorforge.ext.selection().length);
+console.log(first, '|', again);
+console.log(`${first && first === again && empty && placed ? 'PASS' : 'FAIL'} 3D model kept after closing`, errors);
+await browser.close();

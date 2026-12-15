@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+    <meta name="theme-color" content="#18191b" />
+    <meta name="description" content="VectorForge — offline vector & game-UI design tool for Roblox UI, HUD icons and radial menus." />
+    <title>VectorForge</title>
+    <link rel="manifest" href="./manifest.json" />
+    <link rel="icon" type="image/svg+xml" href="./icons/favicon.svg" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+  </head>
+  <body>
+    <div id="app"></div>
+    <script>
+      // This file is the developer entry (it needs `npm run dev`). Opened from disk, point to the ready-made app.
+      if (location.protocol === 'file:') document.getElementById('app').innerHTML =
+        '<div style="font:15px/1.5 system-ui;color:#e0e0e0;background:#535353;height:100%;display:grid;place-items:center;text-align:center">' +
+        '<div><b>This is the developer page.</b><br>Double-click <b>VectorForge.exe</b> in the same folder to open the app<br>(or <b>VectorForge.html</b> for a browser-only copy).</div></div>';
+    </script>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
