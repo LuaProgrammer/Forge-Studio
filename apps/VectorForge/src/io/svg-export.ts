@@ -1,3 +1,4 @@
+import { typeCss } from '../core/geometry/typeset';
 import { shapeTextLayout } from '../core/geometry/textshape';
 import { gradxBox, gradxCanvas, gradxPixels, isGradX } from '../core/paint/gradx';
 import { isIntertwine, raisedCopies, ringsToD } from '../core/weave';
@@ -149,7 +150,7 @@ class Writer {
   private textElement(n: TextNode, attrs: string, style: string): string {
     const tp = n.onPath ? textPathLayout(this.store, n) : null;
     if (tp && n.onPath) {
-      const font = `font-family="${esc(n.fontFamily)}" font-size="${n6(n.fontSize)}" font-weight="${n.fontWeight}"${n.fontStyle === 'italic' ? ' font-style="italic"' : ''}${n.letterSpacing ? ` letter-spacing="${n6(n.letterSpacing)}"` : ''}`;
+      const font = `font-family="${esc(n.fontFamily)}" font-size="${n6(n.fontSize)}" font-weight="${n.fontWeight}"${n.fontStyle === 'italic' ? ' font-style="italic"' : ''}${n.letterSpacing ? ` letter-spacing="${n6(n.letterSpacing)}"` : ''}${typeAttrs(n)}`;
       const op = n.onPath;
       if (op.effect === 'rainbow') {
         // An SVG textPath on a copy of the path in the text's own coordinates (already turned around when flipped).
@@ -187,7 +188,7 @@ class Writer {
     if (ts) {
       // Inside a shape: every span placed where VectorForge laid it out, so it looks the same everywhere (SVG 2's
       // shape-inside isn't drawn by browsers). data-vf-shape keeps the link for VectorForge.
-      const font = `font-family="${esc(n.fontFamily)}" font-size="${n6(n.fontSize)}" font-weight="${n.fontWeight}"${n.fontStyle === 'italic' ? ' font-style="italic"' : ''}${n.letterSpacing ? ` letter-spacing="${n6(n.letterSpacing)}"` : ''}`;
+      const font = `font-family="${esc(n.fontFamily)}" font-size="${n6(n.fontSize)}" font-weight="${n.fontWeight}"${n.fontStyle === 'italic' ? ' font-style="italic"' : ''}${n.letterSpacing ? ` letter-spacing="${n6(n.letterSpacing)}"` : ''}${typeAttrs(n)}`;
       const runAttrs = (cs: CharStyle) => [cs.color && this.runColors ? `fill="${esc(cs.color)}"` : '', cs.bold !== undefined ? `font-weight="${pieceWeight(n, cs)}"` : '', cs.italic !== undefined ? `font-style="${cs.italic ? 'italic' : 'normal'}"` : '', cs.under ? 'text-decoration="underline"' : ''].filter(Boolean).join(' ');
       const spans = ts.spans.map((sp) => `<tspan x="${n6(sp.x)}" y="${n6(sp.y)}">${sp.pieces.map((p) => { const a = runAttrs(p.cs); return a ? `<tspan ${a}>${esc(p.text)}</tspan>` : esc(p.text); }).join('')}</tspan>`).join('');
       return `<text ${attrs} xml:space="preserve" data-vf-shape="${esc(n.inShape!.ref)}" data-vf-padding="${n6(n.inShape!.padding)}" ${font} ${style}>${spans}</text>`;
@@ -202,8 +203,8 @@ class Writer {
         return a ? `<tspan ${a}>${esc(p.text)}</tspan>` : esc(p.text);
       }).join('');
     };
-    const spans = layout.lines.map((l, i) => `<tspan sodipodi:role="line" x="${n6(ax)}" y="${n6(textBaseline(n, i))}">${lineBody(l, i)}</tspan>`).join('');
-    const font = `font-family="${esc(n.fontFamily)}" font-size="${n6(n.fontSize)}" font-weight="${n.fontWeight}"${n.fontStyle === 'italic' ? ' font-style="italic"' : ''}${n.align !== 'start' ? ` text-anchor="${n.align}"` : ''}${n.letterSpacing ? ` letter-spacing="${n6(n.letterSpacing)}"` : ''}`;
+    const spans = layout.lines.map((l, i) => `<tspan sodipodi:role="line" x="${n6(ax)}" y="${n6(textBaseline(n, i))}"${typeCss(n) ? ` style="${esc(typeCss(n))}"` : ''}>${lineBody(l, i)}</tspan>`).join('');
+    const font = `font-family="${esc(n.fontFamily)}" font-size="${n6(n.fontSize)}" font-weight="${n.fontWeight}"${n.fontStyle === 'italic' ? ' font-style="italic"' : ''}${n.align !== 'start' ? ` text-anchor="${n.align}"` : ''}${n.letterSpacing ? ` letter-spacing="${n6(n.letterSpacing)}"` : ''}${typeAttrs(n)}`;
     return `<text ${attrs} xml:space="preserve" ${font} ${style}>${spans}</text>`;
   }
 
@@ -446,3 +447,10 @@ function canvasToDataUrl(c: OffscreenCanvas, W: number, H: number): string | nul
   return d.toDataURL('image/png');
 }
 void gradxPixels;
+
+/** A text's type settings: kept exactly for VectorForge (data-vf-type). */
+function typeAttrs(n: TextNode): string {
+  const o: Partial<TextNode> = {};
+  for (const k of ['ot', 'axes', 'caps', 'kerning', 'wordSpacing'] as const) if (n[k] !== undefined) (o as Record<string, unknown>)[k] = n[k];
+  return Object.keys(o).length ? ` data-vf-type="${esc(JSON.stringify(o))}"` : '';
+}

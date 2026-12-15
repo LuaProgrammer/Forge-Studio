@@ -6,7 +6,8 @@ import { textGlyphs, type TextGlyphs } from './textglyphs';
 import { engine } from './boolean';
 import { maskRings } from './maskrings';
 import { densify, fitRing } from './fit';
-import { multiply, type Mat, type Vec } from '../math/matrix';
+import { apply, multiply, type Mat, type Vec } from '../math/matrix';
+import { canvasTextSettings, runOutline } from './typeset';
 
 const cache = new Map<string, PathData>();
 
@@ -35,10 +36,22 @@ export function letterRing(ring: Vec[]): SubPath | null {
 }
 
 export function textOutlines(t: TextNode, g: TextGlyphs = textGlyphs(null, t)): PathData {
-  const key = JSON.stringify([t.text, t.runs, t.fontFamily, t.fontSize, t.fontWeight, t.fontStyle, t.letterSpacing, t.lineHeight, t.align, t.boxWidth,
+  const key = JSON.stringify([t.text, t.runs, t.fontFamily, t.fontSize, t.fontWeight, t.fontStyle, t.letterSpacing, t.lineHeight, t.align, t.boxWidth, t.ot, t.axes, t.caps, t.kerning, t.wordSpacing, g.runs.some((r) => r.shaped),
     g.placed ? g.runs.map((r) => r.m!.map((v) => Math.round(v * 1000))) : 0, t.inShape ? g.runs.map((r) => [r.text, Math.round(r.x * 100), Math.round(r.y * 100)]) : 0, g.runs.map((r) => (r.color ?? '') + r.text)]);
   const hit = cache.get(key);
   if (hit) return hit;
+  // Shaped text has its real outlines: no tracing.
+  if (g.runs.length && g.runs.every((r) => !r.text || r.shaped)) {
+    const out: PathData = [];
+    for (const r of g.runs) {
+      if (!r.shaped) { if (r.under) out.push(rectSub(r.under, r.m)); continue; }
+      for (const sp of runOutline(r.shaped.sh, r.shaped.x, r.shaped.y)) out.push(r.m ? mapSub(sp, r.m) : sp);
+      if (r.under) out.push(rectSub(r.under, r.m));
+    }
+    if (cache.size > 256) cache.clear();
+    cache.set(key, out);
+    return out;
+  }
   const L = g.box, pad = t.fontSize * 0.5;
   // About 160 px per letter height: smooth curves after fitting, and never past 4096 px a side.
   let S = Math.max(0.25, Math.min(40, 160 / Math.max(1, t.fontSize)));
@@ -52,6 +65,7 @@ export function textOutlines(t: TextNode, g: TextGlyphs = textGlyphs(null, t)): 
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = g.align;
   if ('letterSpacing' in ctx) (ctx as unknown as { letterSpacing: string }).letterSpacing = `${g.letterSpacing}px`;
+  canvasTextSettings(ctx as unknown as Record<string, string>, t);
   for (const r of g.runs) {
     ctx.setTransform(...(r.m ? multiply(base, r.m) : base));
     ctx.font = r.font;
@@ -70,4 +84,13 @@ export function textOutlines(t: TextNode, g: TextGlyphs = textGlyphs(null, t)): 
   if (cache.size > 256) cache.clear();
   cache.set(key, out);
   return out;
+}
+
+function mapSub(sp: SubPath, m: Mat): SubPath {
+  return { closed: sp.closed, nodes: sp.nodes.map((a) => { const p = apply(m, a), i = apply(m, { x: a.ix, y: a.iy }), o = apply(m, { x: a.ox, y: a.oy }); return { ...a, x: p.x, y: p.y, ix: i.x, iy: i.y, ox: o.x, oy: o.y }; }) };
+}
+function rectSub(u: { x: number; y: number; w: number; h: number }, m?: Mat): SubPath {
+  const pt = (x: number, y: number) => ({ x, y, ix: x, iy: y, ox: x, oy: y });
+  const sp: SubPath = { closed: true, nodes: [pt(u.x, u.y), pt(u.x + u.w, u.y), pt(u.x + u.w, u.y + u.h), pt(u.x, u.y + u.h)] };
+  return m ? mapSub(sp, m) : sp;
 }

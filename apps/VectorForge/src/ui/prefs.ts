@@ -113,6 +113,8 @@ export interface Prefs {
   keepStrokeWidth?: boolean;
   /** The Fill & Stroke widget's Keep last used toggle. */
   keepLastUsed?: boolean;
+  /** The perspective grid's how-to card was read. */
+  perspHelp?: boolean;
   /** What Keep last used carries over to new objects (core/keepstyle.ts `KEEP_PROPS` ids; unset: fill, stroke, stroke width). */
   keepProps?: string[];
   /** Show the Start screen when the app opens. */

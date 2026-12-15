@@ -1,6 +1,7 @@
 import { textOutlines } from './textoutline';
 import { MARKER_REACH, markerShift } from './markers';
 import { textGlyphs } from './textglyphs';
+import { canvasTextSettings, runWidth } from './typeset';
 import { DEG, identity, invert, multiply, rectUnion, rotate, transformRect, transformToMatrix, translate, type Mat, type Rect, type Vec } from '../math/matrix';
 import type { Store } from '../model/store';
 import type { PathData, RadialNode, Style, TextNode, VNode } from '../model/types';
@@ -349,7 +350,8 @@ export function pieceWidth(t: TextNode, p: TextPiece): number {
   const ctx = measurer();
   if (!ctx) return p.text.length * (t.fontSize * 0.55 + t.letterSpacing);
   ctx.font = pieceFont(t, p.cs);
-  return ctx.measureText(p.text).width + p.text.length * t.letterSpacing;
+  canvasTextSettings(ctx, t);
+  return runWidth(t, p.text, ctx.font, () => ctx.measureText(p.text).width) + p.text.length * t.letterSpacing;
 }
 export function textLayout(t: TextNode): { lines: string[]; width: number; height: number; widths: number[] } {
   const l = textLayoutRaw(t);
@@ -367,17 +369,19 @@ function textLayoutRaw(t: TextNode): { lines: string[]; width: number; height: n
   const widths = lines.map((l) => {
     if (!ctx) return l.length * t.fontSize * 0.55;
     ctx.font = fontString(t);
-    return ctx.measureText(l).width + Math.max(0, l.length - 1) * t.letterSpacing;
+    canvasTextSettings(ctx, t);
+    return runWidth(t, l, fontString(t), () => ctx.measureText(l).width) + Math.max(0, l.length - 1) * t.letterSpacing;
   });
   return { lines, widths, width: Math.max(1, ...widths), height: lines.length * t.fontSize * t.lineHeight };
 }
 
 /** Width of a string in a CSS font (a rough guess when there is no canvas). */
-export function measureText(s: string, font: string, fontSize: number): number {
+export function measureText(s: string, font: string, fontSize: number, t?: TextNode): number {
   const ctx = measurer();
   if (!ctx) return s.length * fontSize * 0.55;
   ctx.font = font;
-  return ctx.measureText(s).width;
+  canvasTextSettings(ctx, t ?? null);
+  return t ? runWidth(t, s, font, () => ctx.measureText(s).width) : ctx.measureText(s).width;
 }
 
 /** Bounds in the node's own local space. */

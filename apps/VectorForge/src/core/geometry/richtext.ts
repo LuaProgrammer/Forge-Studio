@@ -2,6 +2,7 @@
 // their own are kept as character runs (`TextNode.runs`: color, bold, italic, underline). Everything else (font,
 // size, the fill's paint, stroke) is the text object's own. A run's color replaces the fill for those letters.
 import type { TextNode, TextRun } from '../model/types';
+import { canvasTextSettings, casedText, runWidth, typeEpoch } from './typeset';
 
 export type CharStyle = Omit<TextRun, 's' | 'e'>;
 const KEYS: (keyof CharStyle)[] = ['color', 'bold', 'italic', 'under'];
@@ -57,32 +58,32 @@ const wrapCache = new WeakMap<TextNode, { key: string; text: string }>();
  */
 export function shownText(t: TextNode): string {
   const W = t.boxWidth;
-  if (!(W && W > 0) || t.onPath || t.inShape) return t.text;
-  const key = JSON.stringify([t.text, t.runs, W, t.fontFamily, t.fontSize, t.fontWeight, t.fontStyle, t.letterSpacing]);
+  if (!(W && W > 0) || t.onPath || t.inShape) return casedText(t);
+  const key = JSON.stringify([t.text, t.runs, W, t.fontFamily, t.fontSize, t.fontWeight, t.fontStyle, t.letterSpacing, t.caps, t.ot, t.axes, t.kerning, t.wordSpacing, typeEpoch]);
   const hit = wrapCache.get(t);
   if (hit && hit.key === key) return hit.text;
-  const ctx = wrapMeasurer(), cs = charStyles(t.text, t.runs);
+  const ctx = wrapMeasurer(), cs = charStyles(t.text, t.runs), src = casedText(t);
   // Width of text[a, b), piece by piece (styles change the font), with the letter spacing after each letter.
   const width = (a: number, b: number) => {
     let w = 0;
     for (let i = a; i < b;) {
       let j = i + 1;
       while (j < b && sameStyle(cs[j], cs[i])) j++;
-      const piece = t.text.slice(i, j);
-      if (ctx) { ctx.font = pieceFont(t, cs[i]); w += ctx.measureText(piece).width; } else w += piece.length * t.fontSize * 0.55;
+      const piece = src.slice(i, j);
+      if (ctx) { ctx.font = pieceFont(t, cs[i]); canvasTextSettings(ctx, t); w += runWidth(t, piece, ctx.font, () => ctx.measureText(piece).width); } else w += piece.length * t.fontSize * 0.55;
       w += piece.length * t.letterSpacing;
       i = j;
     }
     return w - (b > a ? t.letterSpacing : 0);
   };
-  const out = t.text.split('');
+  const out = src.split('');
   let lineStart = 0, lastSpace = -1;
-  for (let i = 0; i <= t.text.length; i++) {
-    const ch = t.text[i];
-    if (i === t.text.length || ch === '\n') { lineStart = i + 1; lastSpace = -1; continue; }
+  for (let i = 0; i <= src.length; i++) {
+    const ch = src[i];
+    if (i === src.length || ch === '\n') { lineStart = i + 1; lastSpace = -1; continue; }
     if (ch === ' ') { lastSpace = i; continue; }
     // At the end of each word: if it runs past the box, wrap at the space before it (if the line has one).
-    const next = t.text[i + 1];
+    const next = src[i + 1];
     if (next !== undefined && next !== ' ' && next !== '\n') continue;
     if (lastSpace >= lineStart && width(lineStart, i + 1) > W) {
       out[lastSpace] = '\n';

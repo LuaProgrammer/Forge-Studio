@@ -11,6 +11,7 @@ import { flattenPath } from './path';
 import { engine } from './boolean';
 import { geomKey, metaballOf, nodeGeometry } from './compute';
 import { charStyles, pieceFont, sameStyle, type CharStyle, type TextPiece } from './richtext';
+import { canvasTextSettings, casedText, runWidth, typeEpoch } from './typeset';
 
 /** One line's span: the characters [a, b) at x (left edge of the letters), on a baseline. */
 export interface ShapeSpan { a: number; b: number; x: number; y: number; w: number; pieces: TextPiece[] }
@@ -85,7 +86,7 @@ const cache = new WeakMap<TextNode, { key: string; lay: ShapeTextLayout | null }
 function keyOf(store: Store, t: TextNode): string {
   const ref = t.inShape!.ref, f = (m: Mat) => m.map((v) => v.toFixed(4)).join(',');
   const deep = (id: string): string => { const n = store.get(id); if (!n) return 'x'; return `${geomKey(store, id)}@${f(store.worldMatrix(id))}${n.visible === false ? 'h' : ''}${'children' in n && n.type === 'group' ? `[${n.children.map(deep).join(';')}]` : ''}`; };
-  return JSON.stringify([t.text, t.runs, t.fontFamily, t.fontSize, t.fontWeight, t.fontStyle, t.letterSpacing, t.lineHeight, t.align, t.inShape, deep(ref), f(store.worldMatrix(t.id))]);
+  return JSON.stringify([typeEpoch, t.text, t.runs, t.caps, t.ot, t.axes, t.kerning, t.wordSpacing, t.fontFamily, t.fontSize, t.fontWeight, t.fontStyle, t.letterSpacing, t.lineHeight, t.align, t.inShape, deep(ref), f(store.worldMatrix(t.id))]);
 }
 
 /** The text's layout inside its shape (null when the shape is gone or has no inside). */
@@ -110,14 +111,14 @@ function layout(store: Store, t: TextNode): ShapeTextLayout | null {
   for (const r of rings) for (const p of r) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
   const region = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 
-  const text = t.text, cs = charStyles(text, t.runs), ctx = measurer();
+  const text = casedText(t), cs = charStyles(t.text, t.runs), ctx = measurer();
   const width = (a: number, b: number) => {
     let w = 0;
     for (let i = a; i < b;) {
       let j = i + 1;
       while (j < b && sameStyle(cs[j], cs[i])) j++;
       const piece = text.slice(i, j);
-      if (ctx) { ctx.font = pieceFont(t, cs[i]); w += ctx.measureText(piece).width; } else w += piece.length * t.fontSize * 0.55;
+      if (ctx) { ctx.font = pieceFont(t, cs[i]); canvasTextSettings(ctx, t); w += runWidth(t, piece, ctx.font, () => ctx.measureText(piece).width); } else w += piece.length * t.fontSize * 0.55;
       w += piece.length * t.letterSpacing;
       i = j;
     }

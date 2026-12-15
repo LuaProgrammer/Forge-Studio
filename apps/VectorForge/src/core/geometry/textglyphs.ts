@@ -7,6 +7,7 @@ import { fontString, pieceWidth, textBaseline, textLayout } from './compute';
 import { hasRuns, pieceFont, styledLines } from './richtext';
 import { textPathBounds, textPathLayout } from './textpath';
 import { shapeTextLayout } from './textshape';
+import { runPath2D, shapeRun, wantsShaping, type Shaped } from './typeset';
 
 export interface GlyphRun {
   /** The letters drawn in one call (empty: only an underline). */
@@ -18,6 +19,9 @@ export interface GlyphRun {
   /** The run's own color (rich text): replaces the main fill. */
   color?: string;
   under?: { x: number; y: number; w: number; h: number };
+  /** Shaped by HarfBuzz (OpenType features, variable axes): the letters' outlines, drawn instead of the text. */
+  path?: Path2D | null;
+  shaped?: { sh: Shaped; x: number; y: number };
 }
 export interface TextGlyphs {
   runs: GlyphRun[];
@@ -27,10 +31,38 @@ export interface TextGlyphs {
   box: Rect;
   /** Every run has its own matrix (text on a path). */
   placed: boolean;
+  /** The text (its kerning, caps and word spacing settings for the canvas). */
+  node?: TextNode;
 }
 
 /** `store` is only needed for text on a path (null: laid out straight). */
 export function textGlyphs(store: Store | null, t: TextNode): TextGlyphs {
+  const T = layoutGlyphs(store, t);
+  T.node = t;
+  if (wantsShaping(t)) shapeGlyphs(t, T);
+  return T;
+}
+
+/** Shaped text: each run's letters as outlines, placed where the canvas would have drawn the run. */
+const paths = new WeakMap<Shaped, Map<string, Path2D | null>>();
+function shapeGlyphs(t: TextNode, T: TextGlyphs) {
+  for (const r of T.runs) {
+    if (!r.text) continue;
+    const sh = shapeRun(t, r.text, r.font);
+    if (!sh) continue;
+    // The canvas aligns by the run's whole width (letter spacing included).
+    const full = sh.width + t.letterSpacing * r.text.length;
+    const x = T.align === 'center' ? r.x - full / 2 : T.align === 'right' ? r.x - full : r.x;
+    let byPos = paths.get(sh);
+    if (!byPos) { byPos = new Map(); paths.set(sh, byPos); }
+    const k = `${x}|${r.y}`;
+    if (!byPos.has(k)) byPos.set(k, runPath2D(sh, x, r.y));
+    r.path = byPos.get(k)!;
+    r.shaped = { sh, x, y: r.y };
+  }
+}
+
+function layoutGlyphs(store: Store | null, t: TextNode): TextGlyphs {
   const underH = Math.max(0.5, t.fontSize * 0.06);
   const tp = store && t.onPath ? textPathLayout(store, t) : null;
   if (tp) {

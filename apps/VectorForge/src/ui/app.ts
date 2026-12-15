@@ -92,6 +92,7 @@ import { PropertiesPanel } from './panels/properties';
 import { LayersPanel } from './panels/layers';
 import { ColorPanel, GradientPanel } from './panels/color';
 import { SwatchesPanel } from './panels/swatches';
+import { GlobalColorsPanel } from './panels/globalcolors';
 import { AlignPanel, PathfinderPanel, StrokePanel, TransformPanel, TransparencyPanel } from './panels/arrange';
 import { documentDialog, provideFiles, type DocSpecX, type FilesHooks } from './docdialog';
 import { canPatternToObjects, objectsToPattern, patternToObjects } from './docpatterns';
@@ -110,6 +111,11 @@ import { noteCopied, setLiveStore } from './components/props';
 import { docExtras, embedBundle, extractBundle, placeNodes, type NodeBundle } from '../core/placement';
 import { goTo } from './goto';
 import { KEEP_DEFAULT, keepSummary, keptKeys } from '../core/keepstyle';
+import { familyList, typeHooks } from '../core/geometry/typeset';
+import { perspectiveWidget } from './perspwidget';
+import { installPerspectiveGrid, PerspectiveGridTool, presetGrid, toggleGrid } from '../core/tools/perspgrid-tool';
+import { attachToPlane, perspLeaves, releaseFromPlane } from '../core/perspgrid';
+import { fontFileFor } from '../io/fonts';
 import { LibraryPanel, libraryActions, overLibrary } from './panels/library';
 import { hoverObjectZone, objectZoneAt } from './objdrop';
 import { initTooltips } from './tooltip';
@@ -245,6 +251,14 @@ export class App {
     ed.keepStrokeWidth = !!PREFS.keepStrokeWidth;
     ed.keepLastUsed = !!PREFS.keepLastUsed;
     ed.keepProps = PREFS.keepProps ?? [...KEEP_DEFAULT];
+    // OpenType features and variable axes: HarfBuzz reads the installed font files; once one is ready, text in that
+    // family is measured and drawn again with it (and Properties shows what the font offers).
+    typeHooks.load = (family, weight, italic) => fontFileFor(family, weight, italic);
+    typeHooks.ready = (family) => {
+      const s = this.store ?? ed.store, f = family.toLowerCase();
+      for (const n of Object.values(s.doc.nodes)) if (n.type === 'text' && familyList(n.fontFamily).some((x) => x.toLowerCase() === f)) s.changed(n.id);
+      s.emit('selection'); ed.requestRender();
+    };
     ed.setKeepLastUsed = (on) => { ed.keepLastUsed = on; setPrefs({ keepLastUsed: on }); ed.currentStyle = { ...ed.currentStyle }; ed.status(on ? `Keep last used: on (${keepSummary(ed.keepProps)})` : 'Keep last used: off'); };
     onPrefs((c) => { if (!('keepProps' in c)) return; ed.keepProps = PREFS.keepProps ?? [...KEEP_DEFAULT]; ed.currentStyle = { ...ed.currentStyle }; ed.store.emit('change'); });
     // Keep last used: a kept property given to a selected object (or one inside a selected group), by any panel or
@@ -281,16 +295,19 @@ export class App {
       new PaintBucketTool(ed), new TweakTool(ed), new SprayTool(ed), new CalligraphyTool(ed),
       new GradientTool(ed), new PatternTool(ed), new EyedropperTool(ed), new MeasureTool(ed), new HandTool(ed), new ZoomTool(ed), new ArtboardTool(ed),
       new MeshTool(ed), new EnvelopeWarpTool(ed), new PerspectiveWarpTool(ed), new PathEraserTool(ed),
-      new LiquifyTool(ed), new WidthTool(ed), new BlendTool(ed), new SymmetryTool(ed), new IntertwineTool(ed),
+      new LiquifyTool(ed), new WidthTool(ed), new BlendTool(ed), new SymmetryTool(ed), new IntertwineTool(ed), new PerspectiveGridTool(ed),
     ]) ed.register(t);
     installSymmetry(ed);
+    installPerspectiveGrid(ed);
     this.canvas = new CanvasView(ed);
+    perspectiveWidget(ed, this.canvas.el);
     this.docs = new Documents(ed);
     this.hooks();
     // Panels
     const props = new PropertiesPanel(ed);
     this.props = props;
     props.onOpenPanel = (id) => this.openPanel(id);
+    props.onRunAction = (id) => this.keys.run(id);
     const color = new ColorPanel(ed);
     const gradient = new GradientPanel(ed);
     gradient.onEditStop = (i) => color.editStop(i);
@@ -318,6 +335,7 @@ export class App {
       effects: { title: 'Path Effects', icon: 'pathEffects', el: new EffectsPanel(ed).el },
       solid3d: { title: '3D and Materials', icon: 'solid3d', el: new Solid3DPanel(ed).el },
       library: { title: 'Libraries', icon: 'library', el: this.library.el },
+      globals: { title: 'Global Colors', icon: 'globalColors', el: new GlobalColorsPanel(ed).el },
       textpath: { title: 'Text on Path', icon: 'textPath', el: new TextPathPanel(ed).el },
       halftone: { title: 'Halftone', icon: 'halftone', el: new HalftonePanel(ed).el },
       cleanup: { title: 'Clean Up Path', icon: 'cleanPath', el: new CleanupPanel(ed).el },
@@ -558,6 +576,24 @@ export class App {
       A('view.zoomPage', 'Zoom Page / Fit Artboard', 'View', () => this.canvas.fitArtboard()),
       A('view.outline', 'Outline View', 'View', () => { ed.outlineMode = !ed.outlineMode; ed.requestRender(); this.docs.label(); }),
       A('view.pixelGrid', 'Pixel Grid', 'View', () => { ed.showPixelGrid = !ed.showPixelGrid; ed.requestRender(); }),
+      A('view.perspGrid', 'Perspective Grid', 'View', () => toggleGrid(ed)),
+      A('view.persp1', 'One-Point Perspective', 'View', () => presetGrid(ed, 1)),
+      A('view.persp2', 'Two-Point Perspective', 'View', () => presetGrid(ed, 2)),
+      A('view.persp3', 'Three-Point Perspective', 'View', () => presetGrid(ed, 3)),
+      A('view.perspLock', 'Lock Perspective Grid', 'View', () => { const g = s.doc.perspective; if (!g) return; s.doc.perspective = { ...g, locked: !g.locked }; s.commit(g.locked ? 'Unlock perspective grid' : 'Lock perspective grid'); ed.hooks.toolOptionsChanged?.(); }, () => !!s.doc.perspective),
+      A('object.perspAttach', 'Put on Perspective Plane', 'Object', () => {
+        const g = s.doc.perspective;
+        if (!g?.active) { toast('Show the perspective grid and pick a plane first (the cube at the top left of the canvas)', 'error'); return; }
+        const ids = cmd.topLevelSelection(s).filter((id) => !s.get(id)?.persp);
+        const n = attachToPlane(s, ids, g.active);
+        if (n) { s.commit('Put on perspective plane'); ed.requestRender(); } else toast('Nothing could go on that plane (pictures and clones can’t; the floor has no room above the horizon)', 'error');
+      }, () => sel() && !!s.doc.perspective?.show && !!s.doc.perspective.active),
+      A('object.perspRelease', 'Release from Perspective', 'Object', () => { if (releaseFromPlane(s, cmd.topLevelSelection(s))) { s.commit('Release from perspective'); ed.requestRender(); } }, () => cmd.topLevelSelection(s).some((id) => !!s.get(id)?.persp)),
+      A('object.perspExpand', 'Expand Perspective', 'Object', () => {
+        let n = 0;
+        for (const id of cmd.topLevelSelection(s)) { if (!s.get(id)?.persp) continue; for (const leaf of perspLeaves(s, id)) if (cmd.bakeNode(s, leaf)) n++; s.update(id, { persp: undefined } as Partial<VNode>, true); }
+        if (n) { s.commit('Expand perspective'); ed.requestRender(); }
+      }, () => cmd.topLevelSelection(s).some((id) => !!s.get(id)?.persp)),
       A('view.showGrid', 'Grid', 'View', () => { const d = s.doc; d.grid = { type: 'rect', spacing: 10, ...(d.grid ?? {}), show: !(d.grid?.show) }; s.emit('change'); ed.requestRender(); }),
       A('view.isoGrid', 'Isometric Grid', 'View', () => { const d = s.doc; const iso = d.grid?.type !== 'iso'; d.grid = { spacing: 10, ...(d.grid ?? {}), type: iso ? 'iso' : 'rect', show: true }; s.emit('change'); ed.requestRender(); }),
       A('view.rulers', 'Rulers', 'View', () => { setPrefs({ rulers: PREFS.rulers === false }); setRulersVisible(PREFS.rulers !== false); ed.requestRender(); }),
@@ -630,7 +666,8 @@ export class App {
       ['Select', ['select.all', 'select.allLayers', 'select.none', 'select.invert', null, 'select.next', 'select.prev', null, { label: 'Same', sub: SAME_MENU }]],
       ['Effect', [{ label: '3D and Materials', sub: ['effect.extrude', 'effect.revolve', 'effect.inflate', 'effect.rotate3d', null, 'effect.materials'] }, null, 'effect.release3d', 'effect.remove3d']],
       ['View', ['view.zoomIn', 'view.zoomOut', 'view.zoom100', 'view.zoomSelection', 'object.goTo', 'view.zoomDrawing', 'view.zoomPage', null,
-        chk('view.outline', () => ed.outlineMode), chk('view.seamless', () => !!this.store.doc.seamless), chk('view.rulers', () => PREFS.rulers !== false), chk('view.showGrid', () => !!this.store.doc.grid?.show), chk('view.isoGrid', () => this.store.doc.grid?.type === 'iso'), chk('view.pixelGrid', () => ed.showPixelGrid), chk('view.guides', () => sn.guides), null,
+        chk('view.outline', () => ed.outlineMode), chk('view.seamless', () => !!this.store.doc.seamless), chk('view.rulers', () => PREFS.rulers !== false), chk('view.showGrid', () => !!this.store.doc.grid?.show), chk('view.isoGrid', () => this.store.doc.grid?.type === 'iso'), chk('view.pixelGrid', () => ed.showPixelGrid), chk('view.guides', () => sn.guides),
+        { label: 'Perspective Grid', sub: [chk('view.perspGrid', () => !!this.store.doc.perspective?.show), null, chk('view.persp1', () => this.store.doc.perspective?.mode === 1), chk('view.persp2', () => this.store.doc.perspective?.mode === 2), chk('view.persp3', () => this.store.doc.perspective?.mode === 3), null, chk('view.perspLock', () => !!this.store.doc.perspective?.locked), 'tool.perspgrid', null, 'object.perspAttach', 'object.perspRelease', 'object.perspExpand'] }, null,
         chk('view.snapping', () => sn.enabled), chk('view.smartGuides', () => sn.smart), chk('view.pointSnap', () => sn.point), chk('view.grid', () => sn.grid), chk('view.pixelSnap', () => sn.pixel)]],
       ['Extensions', [{ label: 'Offsets', sub: ['ext.dynamicOffset', 'ext.linkedOffset'] }, { label: 'Pixelate', sub: ['effect.colorHalftone'] }, null, 'ext.traceBitmap', null, { label: 'Generate from Path', sub: ['ext.fillBetween'] }, { label: '3D', sub: ['ext.import3d'] }, { label: 'Text', sub: ['ext.lorem'] }, { label: 'Color', sub: ['ext.hueChanger', 'ext.cmyk'] }, { label: 'Stylize', sub: ['ext.stickerOutline', 'ext.longShadow'] }, { label: 'Roblox', sub: ['ext.iconBoxes', 'ext.nineSlice', 'ext.spriteSheet', 'ext.radial'] }, null, { label: 'Custom', get sub() { return customMenu(); } }]],
       ['Window', [

@@ -1247,6 +1247,14 @@ export class CanvasView {
       lineHeight: String(n.lineHeight), letterSpacing: `${n.letterSpacing * sc}px`, transform: `rotate(${n.transform.rotation}deg) translateY(${baselineShift(n) * sc}px)`, transformOrigin: '0 0',
       textAlign: n.align === 'middle' ? 'center' : n.align === 'end' ? 'right' : 'left',
     });
+    // Its OpenType settings, variable axes, case and spacing too, so the caret sits on the shaped letters.
+    Object.assign(ta.style, {
+      fontFeatureSettings: n.ot && Object.keys(n.ot).length ? Object.entries(n.ot).map(([k, v]) => `'${k}' ${v}`).join(',') : '',
+      fontVariationSettings: n.axes && Object.keys(n.axes).length ? Object.entries(n.axes).map(([k, v]) => `'${k}' ${v}`).join(',') : '',
+      fontKerning: n.kerning === false ? 'none' : '', fontVariantCaps: n.caps === 'small' ? 'small-caps' : n.caps === 'allsmall' ? 'all-small-caps' : '',
+      textTransform: n.caps === 'upper' ? 'uppercase' : n.caps === 'lower' ? 'lowercase' : n.caps === 'title' ? 'capitalize' : '',
+      wordSpacing: n.wordSpacing ? `${n.wordSpacing * sc}px` : '',
+    });
     // A text box wraps at its width while you type, as it will on the canvas.
     if (n.boxWidth && n.boxWidth > 0) Object.assign(ta.style, { width: `${n.boxWidth * sc}px`, whiteSpace: 'pre-wrap', overflowWrap: 'normal' });
     this.el.append(ta);

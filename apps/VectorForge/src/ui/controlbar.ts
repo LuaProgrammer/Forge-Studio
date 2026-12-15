@@ -1,3 +1,5 @@
+import { presetGrid, setActivePlane, toggleGrid } from '../core/tools/perspgrid-tool';
+import { planeName, setGrid } from '../core/perspgrid';
 import { shapeFields, shapePicker } from './shapefields';
 import { selectedShapes } from '../core/tools/shapes-tool';
 import { GRADIENT_KINDS, isPointKind, kindOf, type GradKind } from '../core/paint/gradx';
@@ -619,6 +621,18 @@ export class ControlBar extends Panel {
           h('button', { class: 'btn small cb-btn', title: 'Remove the warp (the objects go back to their own shape)', disabled: !pt.warped(), onclick: () => pt.release() }, 'Release'),
           h('button', { class: 'btn small cb-btn', title: 'Bake the warp into paths (text becomes outlines)', disabled: !pt.warped(), onclick: () => pt.expand() }, 'Expand'),
           h('span', { class: 'cb-hint' }, 'Drag corners or sides · Shift: one axis · drag inside to slide · double-click a corner to reset it'),
+        ]);
+      }
+      case 'perspgrid': {
+        const s = this.ed.store, g = s.doc.perspective;
+        if (!g) return wrap([h('span', { class: 'cb-hint' }, 'Showing the grid…')]);
+        const seg = h('div', { class: 'seg' }, ...([1, 2, 3] as const).map((m) => h('button', { class: `btn small${g.mode === m ? ' active' : ''}`, title: `${m}-point perspective (starts the grid over on the page; objects on it follow)`, onclick: () => presetGrid(this.ed, m) }, `${m}-point`)));
+        const planes = h('div', { class: 'seg' }, ...([['L', '1'], ['F', '2'], ['R', '3'], [null, '4']] as const).map(([p, k]) => h('button', { class: `btn small${g.active === p ? ' active' : ''}`, title: `${p ? planeName(g, p) : 'No plane (draw flat)'} (${k})`, onclick: () => setActivePlane(this.ed, p) }, p ? planeName(g, p) : 'None')));
+        return wrap([seg, planes,
+          this.num('', () => g.cell, (v, f) => { setGrid(s, { cell: Math.max(1, v) }); this.ed.requestRender(); if (f) s.commit('Grid cell size'); }, { min: 1, suffix: 'px', title: 'Grid cell size', icon: 'snapGrid', width: 80 }),
+          h('button', { class: `btn small cb-btn${g.locked ? ' active' : ''}`, title: 'Lock the grid (its handles can’t be dragged)', onclick: () => { s.doc.perspective = { ...g, locked: !g.locked }; s.commit(g.locked ? 'Unlock perspective grid' : 'Lock perspective grid'); this.ed.hooks.toolOptionsChanged?.(); } }, g.locked ? 'Locked' : 'Lock'),
+          h('button', { class: 'btn small cb-btn', title: 'Hide the grid (Ctrl+Shift+I); objects on it stay in perspective', onclick: () => toggleGrid(this.ed, false) }, 'Hide grid'),
+          h('span', { class: 'cb-hint' }, 'Point at a handle to see what it does · click an object to put it on the plane · Shift+click: take it off'),
         ]);
       }
       default: return [];

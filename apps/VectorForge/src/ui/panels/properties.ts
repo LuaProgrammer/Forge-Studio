@@ -8,6 +8,8 @@ import { radialDialog } from '../radialdialog';
 import { INKSCAPE_OPS } from './arrange';
 import type { Editor } from '../../core/editor';
 import { findItem } from '../../io/library';
+import { typeRows } from './typepanel';
+import { drawOnPlane, planeName } from '../../core/perspgrid';
 import { refreshCopy, unlink } from '../../core/liblink';
 import { libraryActions } from './library';
 import type { BooleanOp, CornerStyle, ImageNode, RadialNode, RadialParams, RectNode, StarNode, StrokePaint, Style, TextNode, VNode, GroupNode, WidthPoint } from '../../core/model/types';
@@ -46,6 +48,8 @@ import type { CloneNode, CloneProp } from '../../core/model/types';
  */
 export class PropertiesPanel extends Panel {
   onOpenPanel: (id: string) => void = () => {};
+  /** Run an app command (set by the app). */
+  onRunAction: (id: string) => void = () => {};
   constructor(ed: Editor) { super(ed, 'properties'); this.rebuild(); }
 
   private get nodes(): VNode[] { return this.ids.map((id) => this.ed.store.get(id)!).filter(Boolean); }
@@ -75,6 +79,7 @@ export class PropertiesPanel extends Panel {
       else if (n.intertwine) this.intertwineSection(n);
     }
     if (nodes.length === 1 && n.type === 'clone') this.cloneSection(n);
+    if (nodes.length === 1 && n.persp) this.perspSection(n);
     this.appearanceSection(nodes.length === 1 && n.type === 'rect' ? n : null, nodes.length === 1 && n.type === 'clone' ? n : null);
     if (nodes.length >= 2) this.booleanSection(null);
     else if (['path', 'rect', 'ellipse', 'star', 'boolean', 'offset', 'group', 'text'].includes(n.type)) {
@@ -108,6 +113,20 @@ export class PropertiesPanel extends Panel {
   }
 
   /** A blend group: its steps (rebuilt at once), Update, Release, Expand. */
+  /** An object on a Perspective Grid plane: which plane, its size on it, moving it to another, Release, Expand. */
+  private perspSection(n: VNode) {
+    const s = this.ed.store, g = s.doc.perspective, a = n.persp!;
+    const run = (id: string) => this.onRunAction?.(id);
+    const setRect = (p: Partial<typeof a>, f: boolean) => { const cur = s.get(n.id)?.persp; if (!cur) return; s.update(n.id, { persp: { ...cur, ...p } } as Partial<VNode>); drawOnPlane(s, n.id, false); this.ed.requestRender(); if (f) this.commit('Size on plane'); };
+    this.sub('Perspective',
+      this.hint(g ? `On the ${planeName(g, a.plane).toLowerCase()}${g.show ? '' : ' (the grid is hidden: View › Perspective Grid)'}. Move it with the Selection tool and it slides along the plane.` : 'On a perspective plane.'),
+      this.row(this.num('W', () => s.get(n.id)?.persp?.w ?? 0, (v, f) => setRect({ w: Math.max(0.1, v) }, f), { min: 0.1, title: 'Width on the plane (grid units)' }),
+        this.num('H', () => s.get(n.id)?.persp?.h ?? 0, (v, f) => setRect({ h: Math.max(0.1, v) }, f), { min: 0.1, title: 'Height on the plane (grid units)' })),
+      g ? this.row(...(['L', 'F', 'R'] as const).map((p) => this.btn(planeName(g, p), () => { const cur = s.get(n.id)?.persp; if (!cur || cur.plane === p) return; setRect({ plane: p }, true); this.schedule(); }, a.plane === p ? 'small active' : 'small', `Move it onto the ${planeName(g, p).toLowerCase()} (same place on the grid)`))) : null,
+      this.row(this.btn('Release', () => run('object.perspRelease'), '', 'Take it off the plane: back to its own flat shape'),
+        this.btn('Expand', () => run('object.perspExpand'), '', 'Make it plain paths in perspective (text becomes outlines)')));
+  }
+
   /** A linked Library copy: which item, whether it is current, and updating either way or unlinking. */
   private libLinkSection(n: GroupNode) {
     const s = this.ed.store, link = n.libLink!, f = findItem(link.item);
@@ -251,6 +270,7 @@ export class PropertiesPanel extends Panel {
       n.inShape ? null : this.row(this.num('Wrap', () => get().boxWidth ?? 0, (v, f) => set({ boxWidth: v > 0 ? v : undefined }, f), { min: 0, suffix: 'px', reset: 0, title: 'Text box width: lines wrap at it. 0 = point text (lines break only where you press Enter). Drag with the Type tool to draw a box.' }),
         get().boxWidth ? this.btn('Point text', () => { set({ boxWidth: undefined }, true); this.schedule(); }, '', 'Stop wrapping: lines break only where you press Enter') : this.btn('Text box', () => { const t = get(); set({ boxWidth: Math.max(t.fontSize, Math.round(textLayout(t).width)) }, true); this.schedule(); }, '', 'Wrap lines at the current width (then set Wrap to change it)')),
     );
+    this.sub('OpenType', ...typeRows({ ed: this.ed, id: n.id, commit: (l) => this.commit(l), schedule: () => this.schedule(), bindings: this.bindings }));
   }
 
   private booleanSection(current: BooleanOp | null) {

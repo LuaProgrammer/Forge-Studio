@@ -2321,3 +2321,54 @@ body.theme-light .ce-bi { color: #a16207; } body.theme-light .ce-br { color: #37
 .toolbox:not([data-cols="1"]) .fsx-stroke .fsx-hole { inset: 22%; }
 .toolbox:not([data-cols="1"]) .fsx-swap { width: 14px; height: 100%; min-height: 22px; }
 .toolbox:not([data-cols="1"]) .fsx-swap svg { transform: rotate(90deg); }
+
+/* ───── OpenType section and Glyphs window ───── */
+.ot-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.ot-chip { flex: none; padding: 0 8px; font-weight: 500; }
+.ot-chip.off { opacity: .45; cursor: default; }
+.ot-lab { font-size: 11px; color: var(--muted); margin-top: 4px; }
+.ot-note { font-size: 11px; flex: 1; min-width: 0; }
+.gl-win { display: flex; flex-direction: column; gap: 6px; min-height: 0; height: 100%; }
+.gl-search { flex: 1; min-width: 0; }
+.gl-cats { flex-wrap: wrap; }
+.gl-recent { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
+.gl-recent:empty { display: none; }
+.gl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); gap: 3px; overflow: auto; min-height: 160px; max-height: 420px; flex: 1; }
+.gl-cell { aspect-ratio: 1; padding: 4px; display: grid; place-items: center; background: var(--field); border: 1px solid var(--line); border-radius: var(--r); }
+.gl-recent .gl-cell { width: 34px; }
+.gl-cell:hover { border-color: var(--accent); background: var(--hover); }
+.gl-cell svg { width: 100%; height: 100%; fill: var(--text-hi); overflow: visible; }
+
+/* ───── Global Colors panel ───── */
+.globals { display: flex; flex-direction: column; gap: 6px; }
+.gc-top { align-items: center; }
+.gc-title { font-size: 11px; color: var(--muted); }
+.gc-list { display: flex; flex-direction: column; gap: 2px; }
+.gc-row { display: flex; align-items: center; gap: 8px; padding: 3px 4px; border-radius: var(--r); cursor: pointer; }
+.gc-row:hover { background: var(--hover); }
+.gc-row .gc-box { flex: none; width: 28px; }
+.gc-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-hi); }
+.gc-hex { font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: var(--muted); }
+.gc-n { min-width: 18px; height: 16px; padding: 0 4px; display: grid; place-items: center; font-size: 10px; border-radius: 8px; background: var(--accent); color: #fff; }
+.gc-n.none { background: var(--field); color: var(--faint); }
+.gc-sel { padding: 6px; border: 1px solid var(--line); border-radius: var(--r); background: var(--field); display: flex; flex-direction: column; gap: 4px; }
+.gc-empty { font-size: 12px; color: var(--text); }
+.gc-empty ol { margin: 4px 0; padding-left: 18px; display: grid; gap: 3px; }
+/* A global swatch in Swatches: Illustrator's white corner. */
+.sw.global::after { content: ''; position: absolute; right: 0; bottom: 0; width: 0; height: 0; border-style: solid; border-width: 0 0 9px 9px; border-color: transparent transparent #fff transparent; filter: drop-shadow(0 0 1px rgba(0,0,0,.6)); pointer-events: none; }
+
+/* ───── Perspective Grid: plane picker and how-to card (top left of the canvas) ───── */
+.pw { position: absolute; left: 10px; top: 10px; z-index: 6; padding: 6px; background: color-mix(in srgb, var(--panel) 92%, transparent); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 14px var(--shadow); user-select: none; }
+.pw[hidden] { display: none; }
+.pw-row { display: flex; gap: 6px; align-items: flex-start; }
+.pw-cube { width: 62px; height: 58px; display: block; }
+.pw-cube polygon { cursor: pointer; transition: fill-opacity .12s; }
+.pw-cube polygon:hover { fill-opacity: .7; }
+.pw-side { display: flex; flex-direction: column; gap: 3px; }
+.pw-side button { width: 20px; height: 18px; padding: 0; display: grid; place-items: center; font-size: 12px; line-height: 1; color: var(--muted); background: var(--field); border: 1px solid var(--line); border-radius: var(--r); }
+.pw-side button:hover { color: var(--text-hi); border-color: var(--accent); }
+.pw-side .pw-none.on { color: var(--text-hi); background: var(--accent-soft); border-color: var(--accent); }
+.pw-cap { margin-top: 4px; font-size: 11px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.pw-help { position: absolute; left: 10px; top: 104px; z-index: 6; width: 300px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; box-shadow: 0 8px 24px var(--shadow); font-size: 12px; color: var(--text); }
+.pw-help[hidden] { display: none; }
+.pw-help ol { margin: 6px 0; padding-left: 18px; display: grid; gap: 4px; }

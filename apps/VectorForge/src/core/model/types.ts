@@ -20,11 +20,11 @@ export type PathData = SubPath[];
 
 /** One width point of a variable-width stroke: where along the path (0…1) and how wide there (× the stroke width). */
 export interface WidthPoint { t: number; w: number }
-export interface GradientStop { offset: number; color: string; alpha: number }
+export interface GradientStop { offset: number; color: string; alpha: number; /** Linked to a global color (core/globalcolors.ts), at this tint. */ ref?: string; tint?: number }
 export type Paint =
   | { type: 'none' }
   /** `cmyk` keeps exact print values (0–100) when the color was set in CMYK; `color` is its screen preview. */
-  | { type: 'solid'; color: string; alpha: number; cmyk?: [number, number, number, number] }
+  | { type: 'solid'; color: string; alpha: number; cmyk?: [number, number, number, number]; /** Linked to a global color (core/globalcolors.ts): `color` follows it, at `tint` (0–1, 1 = the color itself). */ ref?: string; tint?: number }
   | {
     type: 'linear'; x1: number; y1: number; x2: number; y2: number; stops: GradientStop[]; opacity?: number;
     /** More kinds, drawn by core/paint/gradx.ts (unset or 'linear': a plain linear gradient), and their settings. */
@@ -211,6 +211,34 @@ interface Base {
    * (`weave[0]` = tier 1…), as rings in the group's own space. Dropped when the object leaves the group.
    */
   weave?: Vec[][][];
+  /** On a Perspective Grid plane (core/perspgrid.ts): its rectangle on the plane, and its own box when last placed. */
+  persp?: PerspAttach;
+}
+/** The Perspective Grid's planes: the left wall, the floor, the right wall (1-point: front wall, floor, side wall). */
+export type PersPlane = 'L' | 'F' | 'R';
+export interface PerspAttach { plane: PersPlane; x: number; y: number; w: number; h: number; flat: { x: number; y: number; w: number; h: number } }
+/** View › Perspective Grid (Illustrator's): 1, 2 or 3 vanishing points, a horizon, the ground point the planes meet at. */
+export interface PerspGrid {
+  mode: 1 | 2 | 3;
+  show: boolean;
+  /** The plane new shapes are drawn on (null: none, drawn flat). */
+  active: PersPlane | null;
+  horizon: number;
+  /** Vanishing points on the horizon (x); 1-point uses `vl` only. */
+  vl: number; vr: number;
+  /** 2-point: the center of vision on the horizon (x), between the vanishing points: how the walls turn. */
+  cv?: number;
+  /** 3-point: the vertical vanishing point. */
+  vv?: Vec;
+  /** 1-point: viewing distance (px): how fast the depth shortens. */
+  focal?: number;
+  origin: Vec;
+  /** Grid cell size (plane units, about px near the origin). */
+  cell: number;
+  /** How far the planes reach: along the left and right directions, and up. */
+  ext: { L: number; R: number; H: number };
+  /** Grid locked: its handles can't be dragged. */
+  locked?: boolean;
 }
 
 export interface LayerNode extends Base { type: 'layer'; children: string[]; expanded?: boolean }
@@ -257,6 +285,16 @@ export interface TextNode extends Base {
    * another object (`ref`: a shape, path or group), kept `padding` away from its edge (see core/geometry/textshape.ts).
    */
   inShape?: { ref: string; padding: number };
+  /** OpenType features set on the text (tag → value: 'liga' 0, 'ss01' 1, 'onum' 1…); shaped by HarfBuzz (core/geometry/typeset.ts). */
+  ot?: Record<string, number>;
+  /** Variable-font axes (tag → value: 'wght' 650, 'wdth' 85…). */
+  axes?: Record<string, number>;
+  /** Case: changed letters (upper / lower / title) or small capitals (small: lowercase as small caps, allsmall: all). */
+  caps?: 'upper' | 'lower' | 'title' | 'small' | 'allsmall';
+  /** False: the font's kerning is off. */
+  kerning?: false;
+  /** Extra space after each space (document units). */
+  wordSpacing?: number;
 }
 /** A stretch of letters with its own color, bold, italic or underline (unset = the text's own). */
 export interface TextRun { s: number; e: number; color?: string; bold?: boolean; italic?: boolean; under?: boolean }
@@ -369,11 +407,13 @@ export interface VDocument {
   grid?: DocGrid;
   assets: Record<string, string>; // assetId → data URL (immutable, excluded from history snapshots)
   swatches?: Swatch[];
+  /** View › Perspective Grid. */
+  perspective?: PerspGrid;
   /** Inkscape's symbols: masters kept outside the layer tree (parent null, not in `root`); placed as clones. */
   symbols?: { id: string; name: string; key?: string }[];
 }
 
-export interface Swatch { id: string; name: string; paint: Paint }
+export interface Swatch { id: string; name: string; paint: Paint; /** A global color: paints linked to it (`ref`) change when it does. */ global?: boolean }
 
 export const isContainer = (n: VNode | undefined): n is ContainerNode =>
   !!n && (n.type === 'layer' || n.type === 'group' || n.type === 'boolean' || n.type === 'radial');

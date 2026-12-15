@@ -1,3 +1,4 @@
+import { canvasTextSettings } from '../geometry/typeset';
 import { invert, multiply, transformRect, transformToMatrix, type Mat } from '../math/matrix';
 import { orderParts, strokeUnder } from '../model/paintorder';
 import type { Store } from '../model/store';
@@ -43,6 +44,7 @@ export interface DrawOptions {
 function eachRun(ctx: Ctx, m: Mat, T: TextGlyphs, op: (r: GlyphRun) => void) {
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = T.align;
+  canvasTextSettings(ctx as unknown as Record<string, string>, T.node ?? null);
   if ('letterSpacing' in ctx) (ctx as unknown as { letterSpacing: string }).letterSpacing = `${T.letterSpacing}px`;
   for (const r of T.runs) {
     ctx.setTransform(...(r.m ? multiply(m, r.m) : m));
@@ -51,6 +53,9 @@ function eachRun(ctx: Ctx, m: Mat, T: TextGlyphs, op: (r: GlyphRun) => void) {
   }
   ctx.setTransform(...m);
 }
+
+/** One run's letters filled: its shaped outlines, or the canvas's own text. */
+function fillRun(ctx: Ctx, r: GlyphRun) { if (r.path) ctx.fill(r.path); else ctx.fillText(r.text, r.x, r.y); }
 
 /** How far past its own outline a text, or any object's fill and stroke effects, can paint (local units). */
 function paintExtra(n: VNode, bounds: { w: number; h: number } | null): number {
@@ -445,7 +450,7 @@ export class Renderer {
     if (opts.outlineMode) {
       if (text) {
         ctx.fillStyle = '#c9d1e0';
-        eachRun(ctx, m, text, (r) => { if (r.text) ctx.fillText(r.text, r.x, r.y); if (r.under) ctx.fillRect(r.under.x, r.under.y, r.under.w, r.under.h); });
+        eachRun(ctx, m, text, (r) => { if (r.text) fillRun(ctx, r); if (r.under) ctx.fillRect(r.under.x, r.under.y, r.under.w, r.under.h); });
       } else {
         ctx.strokeStyle = '#c9d1e0';
         ctx.lineWidth = 1 / Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]) || 1);
@@ -573,9 +578,9 @@ export class Renderer {
       const own = (r: GlyphRun) => (o.main && !o.stroke ? r.color : undefined);
       const put = (to: Ctx, r: GlyphRun, ink: string | CanvasGradient | CanvasPattern, a: number) => {
         to.globalAlpha = a;
-        if (o.stroke) { to.strokeStyle = ink; if (r.text) to.strokeText(r.text, r.x, r.y); return; }
+        if (o.stroke) { to.strokeStyle = ink; if (r.text) { if (r.path) to.stroke(r.path); else to.strokeText(r.text, r.x, r.y); } return; }
         to.fillStyle = ink;
-        if (r.text) to.fillText(r.text, r.x, r.y);
+        if (r.text) fillRun(to, r);
         // Underlines belong to the main fill.
         if (o.main && r.under) to.fillRect(r.under.x, r.under.y, r.under.w, r.under.h);
       };
@@ -618,7 +623,7 @@ export class Renderer {
       // Inside: only the half of the doubled stroke within the letters is kept; outside: only the half around them.
       const mask = new OffscreenCanvas(w, h), mc = mask.getContext('2d', settings) as unknown as Ctx;
       mc.fillStyle = '#000';
-      eachRun(mc, mm, T, (r) => { if (r.text) mc.fillText(r.text, r.x, r.y); });
+      eachRun(mc, mm, T, (r) => { if (r.text) fillRun(mc, r); });
       l.setTransform(1, 0, 0, 1, 0, 0);
       l.globalAlpha = 1;
       l.globalCompositeOperation = align === 'inside' ? 'destination-in' : 'destination-out';

@@ -1,3 +1,4 @@
+import { typeFromCss } from '../core/geometry/typeset';
 import { apply, identity, matrixToTransform, multiply, rotate, scale, transformToMatrix, translate, type Mat, type Rect, type Vec } from '../core/math/matrix';
 import { settleScales } from '../core/scale';
 import { registerMarker, type CustomMarker, type MarkerKind } from '../core/geometry/markers';
@@ -427,6 +428,12 @@ function convertEl(el: Element, ctx: Ctx, parentStyle: StyleMap, isRootLevel: bo
         letterSpacing: parseLength(st['letter-spacing']) ?? 0,
         style: styleFrom(st, ctx, null, { x: 0, y: 0 }),
       }) as TextNode;
+      // Type settings: VectorForge's own (exact), else the CSS other apps write.
+      const vt = el.getAttribute('data-vf-type');
+      let typeSet: Partial<TextNode> = {};
+      if (vt) try { typeSet = JSON.parse(vt) as Partial<TextNode>; } catch { /* broken */ }
+      else typeSet = typeFromCss({ ...st, ...Object.fromEntries((el.getAttribute('style') ?? '').split(';').map((d) => d.split(':').map((x) => x.trim())).filter((d) => d[0] && d[1])) });
+      for (const k of ['ot', 'axes', 'caps', 'kerning', 'wordSpacing'] as const) if (typeSet[k] !== undefined) (node as unknown as Record<string, unknown>)[k] = typeSet[k];
       if (raw.some((r) => r.fill || r.weight || r.italic || r.under) && raw.length === node.text.length) {
         const baseBold = node.fontWeight >= 600, w = (v: string) => (v === 'bold' || v === 'bolder' ? 700 : v === 'normal' || v === 'lighter' ? 400 : parseInt(v) || 400);
         node.runs = runsOrNone(raw.map((r): CharStyle => {

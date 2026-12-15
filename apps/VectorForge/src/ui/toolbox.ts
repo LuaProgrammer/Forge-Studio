@@ -54,6 +54,7 @@ export const TOOL_META: Record<ToolId, ToolMeta> = {
   mesh: { id: 'mesh', name: 'Mesh', icon: 'mesh' },
   envelope: { id: 'envelope', name: 'Envelope Warp', icon: 'envelope' },
   perspective: { id: 'perspective', name: 'Perspective Warp', icon: 'perspective' },
+  perspgrid: { id: 'perspgrid', name: 'Perspective Grid', icon: 'perspGrid' },
   liquify: { id: 'liquify', name: 'Liquify', icon: 'warp' },
   width: { id: 'width', name: 'Width', icon: 'width' },
   blend: { id: 'blend', name: 'Blend', icon: 'blend' },
@@ -69,7 +70,7 @@ export const TOOL_GROUPS: ToolId[][] = [
   ['select'], ['direct', 'lasso'],
   ['pen', 'curvature'], ['pencil', 'calligraphy'],
   ['line', 'arc', 'spiral'], ['rect', 'roundrect', 'ellipse', 'polygon', 'star', 'shapes'], ['text'],
-  ['eraser', 'pathEraser', 'scissors', 'knife'], ['width'], ['liquify', 'envelope', 'perspective'],
+  ['eraser', 'pathEraser', 'scissors', 'knife'], ['width'], ['liquify', 'envelope', 'perspective'], ['perspgrid'],
   ['tweak', 'spray'], ['builder'], ['blend', 'symmetry'], ['gradient', 'bucket'], ['eyedropper', 'measure'], ['artboard'], ['hand', 'zoom'],
 ];
 

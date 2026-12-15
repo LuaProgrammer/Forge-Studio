@@ -199,7 +199,7 @@ export class Store {
     const { transform, style, ...rest } = patch;
     Object.assign(n, rest);
     if (transform) n.transform = { ...n.transform, ...transform };
-    if (style) { Store.beforeStyle?.(this, id, style); n.style = { ...n.style, ...style }; Store.afterStyle?.(this, id, style); }
+    if (style) { Store.beforeStyle?.(this, id, style); Store.linkGuard?.(this, style); n.style = { ...n.style, ...style }; Store.afterStyle?.(this, id, style); }
     this.touch(id);
     if (!silent) this.emit('change');
   }
@@ -242,6 +242,8 @@ export class Store {
   static beforeStyle: ((store: Store, id: string, style: Partial<Style>) => void) | null = null;
   /** Set by the app: a style given to an object (Keep last used remembers it for new objects). */
   static afterStyle: ((store: Store, id: string, style: Partial<Style>) => void) | null = null;
+  /** Set by core/globalcolors.ts: a paint given another color than its global color's loses the link. */
+  static linkGuard: ((store: Store, style: Partial<Style>) => void) | null = null;
   /** Set by commands.ts: clones of something being removed become plain copies. */
   static beforeRemove: ((store: Store, id: string) => void) | null = null;
   remove(id: string) {

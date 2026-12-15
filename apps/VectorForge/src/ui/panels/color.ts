@@ -1,3 +1,4 @@
+import { linkedPaint } from '../../core/globalcolors';
 import type { Editor } from '../../core/editor';
 import type { Paint } from '../../core/model/types';
 import { localBounds } from '../../core/geometry/compute';
@@ -45,6 +46,9 @@ export { DEFAULT_SWATCHES } from '../swatch-lib';
 
 /** Gradient swatches are fitted to each object's bounds when applied. */
 export function applySwatch(ed: Editor, paint: Paint) {
+  // A global color's swatch gives a linked paint (it follows the global color from then on).
+  const g = paint.type === 'solid' ? (ed.store.doc.swatches ?? []).find((w) => w.global && w.paint === paint) : undefined;
+  if (g) { setPaint(ed, linkedPaint(g), `Apply ${g.name}`); return; }
   if (paint.type !== 'linear' && paint.type !== 'radial') { setPaint(ed, paint, 'Apply swatch'); return; }
   const targets = styleTargets(ed);
   const fit = (b: { x: number; y: number; w: number; h: number }): Paint => paint.type === 'linear'

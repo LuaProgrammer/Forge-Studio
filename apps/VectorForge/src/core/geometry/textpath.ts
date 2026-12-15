@@ -11,6 +11,7 @@ import type { TextNode, TextOnPath, TextPathEffect } from '../model/types';
 import { flattenPath, pathBounds } from './path';
 import { fontString, measureText, nodeGeometry } from './compute';
 import { charStyles, pieceFont, sameStyle, type CharStyle } from './richtext';
+import { casedText } from './typeset';
 
 export const TEXT_PATH_EFFECTS: [TextPathEffect, string, string][] = [
   ['rainbow', 'Rainbow', 'Letters turn with the path (the usual)'],
@@ -78,7 +79,7 @@ export function textPathLayout(store: Store, t: TextNode): TextPathLayout | null
   const f = pathFrame(store, t, op);
   if (!f) return null;
   // Line breaks (with the spaces around them) become one space; each letter keeps its index for its rich text style.
-  const src = t.text, styles = charStyles(src, t.runs), chars: string[] = [], idx: number[] = [];
+  const src = casedText(t), styles = charStyles(t.text, t.runs), chars: string[] = [], idx: number[] = [];
   for (let i = 0; i < src.length; i++) {
     if (/\s/.test(src[i])) {
       let j = i; while (j < src.length && /\s/.test(src[j])) j++;
@@ -95,7 +96,7 @@ export function textPathLayout(store: Store, t: TextNode): TextPathLayout | null
     const cs = styles[idx[k]] ?? {};
     if (k && !sameStyle(cs, styles[idx[k - 1]] ?? {})) { acc = ''; prev = 0; }
     acc += ch;
-    const w = measureText(acc, cs.bold !== undefined || cs.italic !== undefined ? pieceFont(t, cs) : plain, t.fontSize);
+    const w = measureText(acc, cs.bold !== undefined || cs.italic !== undefined ? pieceFont(t, cs) : plain, t.fontSize, t);
     advs.push(w - prev + t.letterSpacing); prev = w;
   });
   const total = advs.reduce((a, b) => a + b, 0) - (chars.length ? t.letterSpacing : 0);

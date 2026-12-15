@@ -1,5 +1,6 @@
 // Swatches panel, remade: the document's colors and gradients as two grids, pin markers for the swatch bar, and each
 // swatch can be applied to the fill or the stroke (click = the active one, Shift+click = the other).
+import { linkMatching, unlinkGlobal } from '../../core/globalcolors';
 import { swatchDraggable } from '../swatchdrag';
 import type { Editor } from '../../core/editor';
 import type { Swatch } from '../../core/model/types';
@@ -30,7 +31,7 @@ export class SwatchesPanel extends Panel {
 
   private tile(sw: Swatch, pinned: boolean) {
     const none = sw.id === NONE_ID;
-    const b = h('button', { class: `sw${none ? ' none' : ''}${pinned ? ' pinned' : ''}`, title: `${sw.name}${pinned ? ' (pinned)' : ''}\nClick: active property · Shift+click: the other · right-click: more`, style: none ? {} : { background: paintPreview(sw.paint) } });
+    const b = h('button', { class: `sw${none ? ' none' : ''}${pinned ? ' pinned' : ''}${sw.global ? ' global' : ''}`, title: `${sw.name}${sw.global ? ' (global color: objects using it follow its changes)' : ''}${pinned ? ' (pinned)' : ''}\nClick: active property · Shift+click: the other · right-click: more`, style: none ? {} : { background: paintPreview(sw.paint) } });
     if (pinned && !none) b.append(h('i', { class: 'sw-pin' }));
     markSwatch(b, sw, selectionPaints(this.ed));
     swatchDraggable(b, this.ed, () => sw.paint);
@@ -44,6 +45,9 @@ export class SwatchesPanel extends Panel {
         null,
         pinned ? { label: isLockedPin(sw.id) ? 'Unpin (always pinned)' : 'Unpin from swatch bar', icon: 'pin' as const, disabled: isLockedPin(sw.id), run: () => { setPin(sw.id, false); } }
           : { label: 'Pin to swatch bar', icon: 'pin' as const, run: () => { if (!setPin(sw.id, true)) toast(`The bar holds ${MAX_PINS} pinned swatches — unpin one first.`, 'error'); } },
+        ...(sw.paint.type === 'solid' && !none ? [sw.global
+          ? { label: 'Make ordinary (objects keep the color)', icon: 'unlink' as const, run: () => { unlinkGlobal(this.ed.store, sw.id); this.save(this.list().map((x) => (x.id === sw.id ? { ...x, global: undefined } : x)), 'Make ordinary swatch'); } }
+          : { label: 'Make global (objects in this color follow it)', icon: 'globalColors' as const, run: () => { this.ed.store.doc.swatches = this.list().map((x) => (x.id === sw.id ? { ...x, global: true } : x)); const n = linkMatching(this.ed.store, sw.id); this.save(this.ed.store.doc.swatches, 'Make global color'); toast(`${sw.name} is a global color${n ? `: ${n} ${n === 1 ? 'object' : 'objects'} in it now follow it` : ''}. Change it in Window › Global Colors.`); } }] : []),
         { label: 'Rename…', icon: 'edit' as const, disabled: none, run: () => askText('Rename swatch', 'Name', sw.name, (v) => this.save(this.list().map((x) => (x.id === sw.id ? { ...x, name: v } : x)), 'Rename swatch')) },
         { label: canDelete(sw.id) ? 'Delete' : 'Delete (built in)', icon: 'trash' as const, disabled: !canDelete(sw.id), run: () => askYesNo('Delete swatch', `Delete swatch “${sw.name}”?`, 'Delete', () => { deleteSwatch(this.ed, sw.id); this.rebuild(); }) },
       ]);
