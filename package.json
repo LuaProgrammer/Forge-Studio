@@ -1,0 +1,13 @@
+{
+  "name": "forge-studio",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Forge Studio: VectorForge, MotionForge and SurfacePaint in one place.",
+  "scripts": {
+    "setup": "node scripts/suite.mjs setup",
+    "check": "node scripts/suite.mjs check",
+    "build": "node scripts/suite.mjs build",
+    "exe": "node scripts/suite.mjs exe"
+  }
+}
