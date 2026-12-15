@@ -1,6 +1,8 @@
 // Panel widgets in the Substance style: label | slider track | value box, collapsible sections, modals, menus.
 import { menuKey } from './shortcuts';
 import { h, clamp, esc, isHex, normHex } from '../util';
+import { Slider } from '@forge/controls/slider';
+import { currentList } from '@forge/controls/listpop';
 import { icon } from './icons';
 
 export type Upd = HTMLElement & { update?: () => void };
@@ -33,118 +35,45 @@ function resetBtn(label: string, run: () => void) {
   b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); run(); });
   return b;
 }
-/** Sliders whose end was moved by typing a bigger value, for this session: key (section + label) → new end. */
-const RANGES = new Map<string, number>();
+/** What a slider's end is remembered under when typing moves it, for this session: panel, section and label. */
 function rangeKey(el: HTMLElement, label: string) {
   if (!el.isConnected) return '';
   const sec = el.closest('.sec, details, [data-toolgroup]'); const t = sec?.querySelector('.sec-h span, summary')?.textContent?.trim() || (sec as HTMLElement | null)?.dataset?.toolgroup || '';
   const pane = el.closest('[data-panel], .dock-panel, .modal') as HTMLElement | null; const pn = pane?.dataset?.panel || pane?.querySelector('.dp-title, .modal-title, h2')?.textContent?.trim() || '';
   return pn + '|' + t + '|' + label;
 }
+/** The suite's slider (packages/controls), with SurfacePaint's options: any number format, an undo step per change
+ *  (onStart / onEnd), X / Y pairs. */
 export function slider(o: SliderOpts): Upd {
   const step = o.step ?? 0.01;
   const decimals = step >= 1 ? 0 : step >= 0.1 ? 1 : step >= 0.01 ? 2 : 3;
   const fmt = o.fmt || ((v: number) => v.toFixed(decimals));
-  // the slider's end: typing a value past it moves the end there for the rest of the session (like Substance)
-  let mx = o.max, hi = o.softMax ?? o.max; let rkey = '', looked = false;
-  const widen = (v: number, keep: boolean) => {
-    if (!(v > hi)) return; hi = v; mx = Math.max(mx, v); tr.setAttribute('aria-valuemax', String(mx));
-    if (keep) { rkey ||= rangeKey(el, o.label); if (rkey) RANGES.set(rkey, Math.max(RANGES.get(rkey) ?? 0, v)); }
-  };
-  const fill = h('div.sl-fill'); const knob = h('div.sl-knob');
-  const tr = h('div.sl-track', { tabindex: 0, role: 'slider', 'aria-label': o.label, 'aria-valuemin': o.min, 'aria-valuemax': o.max }, fill, knob);
-  const num = h('input.sl-num', { type: 'text', inputmode: 'decimal', 'aria-label': o.label + ' value', spellcheck: 'false' }) as HTMLInputElement;
-  const rs = resetBtn(o.label, () => { const d = defOf(o.def); if (d === undefined) return; o.onStart?.(); o.set(d); o.onEnd?.(); el.update!(); });
-  const el = track(h('div.sl.slr' + (o.compact ? '.compact' : ''), { title: (o.title ? o.title + '\n' : '') + 'Drag the name or the bar · Shift+drag: fine · Ctrl+drag: coarse steps · double-click: type a value · right-click: reset' }, h('span.sl-lab', {}, h('span.sl-t', { text: o.label }), rs), tr, num)) as Upd;
-  const q = (v: number) => clamp(Math.round(v / step) * step, o.min, mx);
   // typed values may go past the slider's end (10x). Only true fractions stay in range: opacity, flow, hardness
   // and the like, where more than 100% means nothing (sliders can also pass hardMax themselves)
   const fraction = o.min >= 0 && o.max <= 1 && /opacity|flow|hardness|grey|gray|alpha|mix|amount|blend|balance|threshold|lazy/i.test(o.label);
   const typedMax = o.hardMax ?? (fraction ? o.max : o.max > 0 ? o.max * 10 : o.max);
-  const round = (v: number) => +(Math.round(v / step) * step).toFixed(decimals + 2);
   // the box shows fmt(v) (e.g. 40 for 0.4, or +0.6 for a height of 0.8): read typed numbers back through the same line
   const d0 = parseFloat(fmt(o.min).replace(',', '.')), d1 = parseFloat(fmt(o.max).replace(',', '.'));
   const A = !isNaN(d0) && !isNaN(d1) && o.max !== o.min && d1 !== d0 ? (d1 - d0) / (o.max - o.min) : 1, B = A === 1 && (isNaN(d0) || isNaN(d1)) ? 0 : (isNaN(d0) ? 0 : d0 - A * o.min);
-  const parse = (t: string) => { const d = parseFloat(t.replace(',', '.')); return isNaN(d) ? NaN : (d - B) / A; };
-  const lg = o.curve === 'log' && o.min > 0; const pw = typeof o.curve === 'number' ? o.curve : 1;
-  const toT = (v: number) => lg ? clamp(Math.log(Math.max(v, o.min) / o.min) / Math.log(hi / o.min), 0, 1) : Math.pow(clamp((v - o.min) / (hi - o.min), 0, 1), 1 / pw);
-  const fromT = (t: number) => { t = clamp(t, 0, 1); return lg ? o.min * Math.pow(hi / o.min, t) : o.min + Math.pow(t, pw) * (hi - o.min); };
-  // values on a curve snap to a step that suits their size, so tiny values stay reachable
-  const qc = (v: number) => { if (!lg && pw === 1) return q(v); const s = Math.min(step, Math.max(1e-4, Math.abs(v) * 0.01)); const p10 = Math.pow(10, Math.floor(Math.log10(s))); return clamp(Math.round(v / p10) * p10, o.min, mx); };
-  el.update = () => {
-    if (!looked && el.isConnected) { looked = true; rkey = rangeKey(el, o.label); const r = rkey ? RANGES.get(rkey) : undefined; if (r !== undefined) widen(r, false); }
-    const v = o.get(); if (v <= typedMax) widen(v, false); const t = toT(v);
-    fill.style.width = t * 100 + '%'; knob.style.left = t * 100 + '%';
-    if (document.activeElement !== num) num.value = fmt(v);
-    tr.setAttribute('aria-valuenow', String(v));
-    el.classList.toggle('dis', !!o.disabled?.());
-    const d = defOf(o.def); rs.hidden = d === undefined || Math.abs(v - d) <= Math.max(1e-6, step * 0.5);
-  };
-  const fromX = (x: number) => { const r = tr.getBoundingClientRect(); o.set(qc(fromT((x - r.left) / r.width))); el.update!(); };
-  // Ctrl while dragging: coarse, the value snaps to twentieths of the slider
-  const coarse = (v: number) => { const s = (hi - o.min) / 20; return clamp(+(o.min + Math.round((v - o.min) / s) * s).toFixed(decimals + 2), o.min, mx); };
-  const reset = () => { const d = defOf(o.def); if (d === undefined) return; o.onStart?.(); o.set(d); o.onEnd?.(); el.update!(); };
-  const typeIn = () => { num.focus(); num.select(); };
-  // the name scrubs the value (Substance-style): drag left or right, relative to where it was; Shift fine, Ctrl coarse
-  const lab = el.querySelector('.sl-t') as HTMLElement;
-  lab.classList.add('sl-scrub');
-  lab.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return; e.preventDefault(); lab.setPointerCapture(e.pointerId);
-    const w = tr.getBoundingClientRect().width || 120; let t0 = toT(o.get()), x0 = e.clientX, moved = false, sh = e.shiftKey;
-    const mv = (ev: PointerEvent) => {
-      if (ev.shiftKey !== sh) { sh = ev.shiftKey; t0 = toT(o.get()); x0 = ev.clientX; }
-      const dx = ev.clientX - x0; if (!moved && Math.abs(dx) < 3) return;
-      if (!moved) { moved = true; o.onStart?.(); el.classList.add('drag'); }
-      const v = fromT(t0 + (dx / w) * (sh ? 0.1 : 1));
-      o.set(ev.ctrlKey || ev.metaKey ? coarse(v) : lg || pw !== 1 ? qc(v) : clamp(+(v.toFixed(decimals + 2)), o.min, mx)); el.update!();
-    };
-    const up = () => { lab.removeEventListener('pointermove', mv); lab.removeEventListener('pointerup', up); lab.removeEventListener('pointercancel', up); if (moved) { el.classList.remove('drag'); o.onEnd?.(); } };
-    lab.addEventListener('pointermove', mv); lab.addEventListener('pointerup', up); lab.addEventListener('pointercancel', up);
+  let open = false;   // a change under way: one undo step from its start to its end
+  const s = new Slider({
+    label: o.label, title: o.title, min: o.min, max: o.max, softMax: o.softMax, step, curve: o.curve, hardMax: typedMax, hardMin: o.hardMin,
+    scale: A, offset: B, format: fmt, decimals: Math.min(6, Math.max(0, Math.ceil(-Math.log10(Math.abs(A) * step) - 1e-6))), integer: false, live: false, fine: true, tab: true,
+    compact: o.compact, disabled: () => !!o.disabled?.(), def: o.def === undefined ? null : () => defOf(o.def),
+    get: () => o.get(),
+    set: (v, final) => {
+      const going = open; if (!open) { open = true; o.onStart?.(); }
+      if (!going || !final || v !== o.get()) o.set(v);
+      if (final) { open = false; o.onEnd?.(); }
+    },
+    rangeKey: (e) => rangeKey(e, o.label),
+    menuReset: (e) => !e.closest('.xp-row'),   // rows that can be exposed as parameters have their own menu, with Reset in it
   });
-  lab.addEventListener('dblclick', (e) => { e.preventDefault(); typeIn(); });
-  tr.addEventListener('dblclick', (e) => { e.preventDefault(); typeIn(); });
-  // right-click resets (rows that can be exposed as parameters have their own menu, with Reset in it)
-  el.addEventListener('contextmenu', (e) => { if ((e.target as HTMLElement).closest('input') || el.closest('.xp-row')) return; if (defOf(o.def) === undefined) return; e.preventDefault(); e.stopPropagation(); reset(); });
-  (el as any).__reset = reset;
-  // Shift while dragging: fine mode, the knob moves a tenth as fast (relative to where Shift went down)
-  tr.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return; e.preventDefault(); tr.focus();
-    tr.setPointerCapture(e.pointerId); o.onStart?.(); if (!e.shiftKey) fromX(e.clientX); el.classList.add('drag');
-    let fine: { x: number; t: number } | null = e.shiftKey ? { x: e.clientX, t: toT(o.get()) } : null;
-    const mv = (ev: PointerEvent) => {
-      if (ev.shiftKey) {
-        if (!fine) fine = { x: ev.clientX, t: toT(o.get()) };
-        const r = tr.getBoundingClientRect(); const v = fromT(fine.t + ((ev.clientX - fine.x) / r.width) * 0.1);
-        o.set(lg || pw !== 1 ? qc(v) : clamp(+(v.toFixed(decimals + 2)), o.min, mx)); el.update!();
-      } else if (ev.ctrlKey || ev.metaKey) { fine = null; const r = tr.getBoundingClientRect(); o.set(coarse(fromT((ev.clientX - r.left) / r.width))); el.update!(); }
-      else { fine = null; fromX(ev.clientX); }
-    };
-    const up = () => { tr.removeEventListener('pointermove', mv); tr.removeEventListener('pointerup', up); tr.removeEventListener('pointercancel', up); el.classList.remove('drag'); o.onEnd?.(); };
-    tr.addEventListener('pointermove', mv); tr.addEventListener('pointerup', up); tr.addEventListener('pointercancel', up);
-  });
-  tr.addEventListener('keydown', (e) => {
-    const k = e.key; const big = e.shiftKey ? 10 : 1;
-    if (k === 'ArrowRight' || k === 'ArrowUp') { o.onStart?.(); o.set(q(o.get() + step * big)); el.update!(); o.onEnd?.(); e.preventDefault(); e.stopPropagation(); }
-    if (k === 'ArrowLeft' || k === 'ArrowDown') { o.onStart?.(); o.set(q(o.get() - step * big)); el.update!(); o.onEnd?.(); e.preventDefault(); e.stopPropagation(); }
-  });
-  // typed values may go past the slider's end (up to typedMax); the knob then just sits at the end
-  const commit = () => { const v = parse(num.value); if (!isNaN(v)) { o.onStart?.(); const nv = clamp(v, o.hardMin ?? o.min, typedMax); widen(nv, true); o.set(nv); o.onEnd?.(); } el.update!(); };
-  // mouse wheel over the focused box: one step per notch (Shift: 10). Above the slider's max, up does nothing; down still works
-  num.addEventListener('wheel', (e) => {
-    if (document.activeElement !== num) return;
-    e.preventDefault(); e.stopPropagation();
-    const cur = parse(num.value); const v0 = isNaN(cur) || Math.abs(cur - o.get()) < step * 1.5 ? o.get() : cur;
-    const dir = e.deltaY < 0 ? 1 : -1; const big = e.shiftKey ? 10 : 1;
-    if (dir > 0 && v0 >= mx) return;
-    let nv = round(v0 + dir * step * big);
-    nv = dir > 0 ? Math.min(nv, mx) : Math.max(nv, o.min);
-    o.onStart?.(); o.set(nv); o.onEnd?.(); num.value = fmt(nv); el.update!();
-  }, { passive: false });
-  num.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { commit(); num.blur(); } if (e.key === 'Escape') { el.update!(); num.blur(); } });
-  num.addEventListener('change', commit);
-  num.addEventListener('focus', () => num.select());
+  const el = track(s.el) as Upd;
+  el.title = (o.title ? o.title + '\n' : '') + 'Drag the name, the number or the bar · Shift+drag: fine · Ctrl+drag: coarse steps · double-click the name: type a value (math works: 120/3) · right-click: reset';
+  el.update = () => s.sync();
+  (el as any).__reset = () => s.reset();
   (el as any).__sl = o;
-  el.update();
   return el;
 }
 
@@ -169,7 +98,7 @@ function pairUp(A: Upd, B: Upd, name: string) {
   if (own) {
     // the pair's own setting: while closed, Y is X
     b.get = () => (own.get() ? a.get() : bGet());
-    b.set = (v) => (own.get() ? aSet(v) : bSet(v));
+    b.set = (v) => { if (own.get()) { aSet(v); A.update?.(); } else bSet(v); };
     a.set = (v) => { aSet(v); if (own.get()) B.update?.(); };
   } else {
     a.set = (v) => { aSet(v); if (isLocked()) { bSet(fit(v, b)); B.update?.(); } };
@@ -407,7 +336,7 @@ window.addEventListener('blur', closeMenus);
 /** Angle dial (Substance's brush angle control): drag around the knob, or type a value. */
 export function dial(label: string, get: () => number, set: (v: number) => void, def = 0): Upd {
   const knob = h('div.dial', { tabindex: 0, role: 'slider', 'aria-label': label, 'aria-valuemin': -180, 'aria-valuemax': 180 }, h('span.dial-mark'));
-  const num = h('input.sl-num', { type: 'text', 'aria-label': label + ' value' }) as HTMLInputElement;
+  const num = h('input.dial-num', { type: 'text', 'aria-label': label + ' value' }) as HTMLInputElement;
   const rs = resetBtn(label, () => { set(def); el.update!(); });
   const el = track(h('div.dialrow', {}, h('span.sl-lab', {}, h('span.sl-t', { text: label }), rs), knob, num)) as Upd;
   el.update = () => { const v = get(); (knob.firstChild as HTMLElement).style.transform = `rotate(${-v}deg)`; if (document.activeElement !== num) num.value = String(Math.round(v)); rs.hidden = Math.abs(v - def) < 0.5; };
@@ -517,17 +446,19 @@ export function iconDropdown(label: string, options: { v: any; l: string; icon?:
 // (every <select> in the app). It waits until the pointer has rested on the dropdown a moment, so scrolling a long panel
 // past one does not change it; a focused dropdown takes the wheel at once.
 {
-  // also any element marked data-wheel with a `__wheelStep(dir)` of its own (the layers' blend mode buttons)
+  const WHEEL = 'select, .dd, [data-wheel]';
+  // the suite's dropdown (.dd) brings its own step; also any element marked data-wheel with a `__wheelStep(dir)` of its own (the layers' blend mode buttons)
   let over: HTMLElement | null = null; let since = 0; let last = 0;
   // a panel that draws itself again after a change puts a new dropdown in the old one's place: it carries on
   const meet = (s: HTMLElement | null, now: number) => { if (s === over) return; const swapped = !!over && !over.isConnected && now - last < 900; over = s; if (!swapped) since = now; };
-  document.addEventListener('pointerover', (e) => meet((e.target as HTMLElement)?.closest?.('select, [data-wheel]') as HTMLElement | null, performance.now()), true);
+  document.addEventListener('pointerover', (e) => meet((e.target as HTMLElement)?.closest?.(WHEEL) as HTMLElement | null, performance.now()), true);
   document.addEventListener('wheel', (e) => {
-    const t = (e.target as HTMLElement)?.closest?.('select, [data-wheel]') as HTMLElement | null;
+    const t = (e.target as HTMLElement)?.closest?.(WHEEL) as HTMLElement | null;
     if (t && t.tagName !== 'SELECT') {
       const step = (t as any).__wheelStep as ((dir: number) => void) | undefined; if (!step || e.ctrlKey) return;
       const now = performance.now(); meet(t, now);
-      if (now - since < 280) return;
+      if (now - since < 280 && !t.contains(document.activeElement)) return;
+      if (currentList() && t.classList.contains('open')) return;         // its list is open: the dropdown moves the highlight itself
       e.preventDefault(); e.stopPropagation();
       if (now - last < 70 || !e.deltaY) return; last = now; step(e.deltaY > 0 ? 1 : -1); return;
     }

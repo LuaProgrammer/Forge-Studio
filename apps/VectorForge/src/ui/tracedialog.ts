@@ -11,7 +11,7 @@
 //  • Clean-up: blur first, speckles, smooth corners, optimize, snap curves to lines; leave out the background (the
 //    lightest color or one you pick, everywhere or only where it reaches the edges); detail (resolution).
 //  • Preview: result, over the original, or the original; live or with Update. Apply can replace the original.
-import { Slider } from './components/slider';
+import { Slider } from '@forge/controls/slider';
 import { trace, traceMaxSide } from '../io/trace-run';
 import { ColorInput } from './components/colorinput';
 import { colorHost } from './components/painthost';

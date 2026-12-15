@@ -4,7 +4,7 @@
 // class with `el` and `sync()`, so it can be swapped for a Dropdown or anything else without touching its users.
 import { h, svgIcon } from '../dom';
 import { ICONS, type IconName } from '../icons';
-import { openList, type ListItem, type ListPop } from './listpop';
+import { openList, type ListItem, type ListPop } from '@forge/controls/listpop';
 
 export interface DropButtonOptions {
   /** The items to offer (asked for each time the list opens, so it is always current). */

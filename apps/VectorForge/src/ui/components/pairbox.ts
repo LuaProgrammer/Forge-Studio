@@ -2,7 +2,7 @@
 // linked (the default), either box sets both; unlinked, each its own. Built from the shared NumberBox.
 import { h, svgIcon } from '../dom';
 import { ICONS } from '../icons';
-import { NumberBox } from './numbox';
+import { NumberBox } from '@forge/controls/numbox';
 
 export interface PairBoxOptions {
   labels: [string, string];

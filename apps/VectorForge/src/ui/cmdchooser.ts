@@ -4,7 +4,7 @@ import { h, svgIcon } from './dom';
 import { ICONS, type IconName } from './icons';
 import type { Keymap } from './keymap';
 import { modal } from './dialogs';
-import { Dropdown } from './components/dropdown';
+import { Dropdown } from '@forge/controls/dropdown';
 import { TOOL_META } from './toolbox';
 import type { ToolId } from '../core/editor';
 

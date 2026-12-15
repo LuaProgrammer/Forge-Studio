@@ -14,7 +14,7 @@
     "resolveJsonModule": true,
     "useDefineForClassFields": true,
     "types": ["vite/client"],
-    "paths": { "@forge/drawing/*": ["../../packages/drawing/src/*"] }
+    "paths": { "@forge/drawing/*": ["../../packages/drawing/src/*"], "@forge/controls/*": ["../../packages/controls/src/*"] }
   },
   "include": ["src", "tests", "vite.config.ts"]
 }

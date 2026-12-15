@@ -11,7 +11,7 @@ import { askText } from '../../dialogs';
 import { deletePattern, docPatternPaint, docPatterns, renamePattern, updatePatternFromSelection } from '../../docpatterns';
 import { ICONS, type IconName } from '../../icons';
 import { ColorInput } from '../colorinput';
-import { NumberBox } from '../numbox';
+import { NumberBox } from '@forge/controls/numbox';
 import type { Box, PaintHost } from '../painthost';
 
 const TILES: [PatternPaint['tile'], IconName, string][] = [['grid', 'tileGrid', 'Grid'], ['brick', 'tileBrick', 'Brick: every other row shifted'], ['column', 'tileColumn', 'Columns: every other column shifted']];

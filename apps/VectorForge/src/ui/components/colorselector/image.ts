@@ -6,9 +6,9 @@ import { FX_SPECS } from '@forge/drawing/paint/imagefx';
 import { uid } from '@forge/drawing/model/factory';
 import { h, svgIcon, toast } from '../../dom';
 import { ICONS } from '../../icons';
-import { Dropdown } from '../dropdown';
-import { NumberBox } from '../numbox';
-import { Slider } from '../slider';
+import { Dropdown } from '@forge/controls/dropdown';
+import { NumberBox } from '@forge/controls/numbox';
+import { Slider } from '@forge/controls/slider';
 import { PREFS } from '../../prefs';
 import type { PaintHost } from '../painthost';
 

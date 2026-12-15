@@ -61,7 +61,10 @@ export default defineConfig({
     __APP_BUILT__: JSON.stringify(new Date().toISOString()),
   },
   // The code every app in the suite shares (packages/ in the repository).
-  resolve: { alias: { '@forge/drawing': fileURLToPath(new URL('../../packages/drawing/src', import.meta.url)) } },
+  resolve: { alias: {
+    '@forge/drawing': fileURLToPath(new URL('../../packages/drawing/src', import.meta.url)),
+    '@forge/controls': fileURLToPath(new URL('../../packages/controls/src', import.meta.url)),
+  } },
   plugins: [serviceWorkerPlugin()],
   build: {
     target: 'es2022',

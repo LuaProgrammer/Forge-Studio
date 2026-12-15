@@ -2,7 +2,7 @@
 // along the top, big preset cards on a checkered board, and Preset Details on the right — name (save as a preset),
 // width and height with their unit beside the number, orientation, bleed, background, and Advanced Options (color
 // mode, raster resolution, preview mode, seamless texture). Document Setup is the same window with Apply.
-import { NumberBox } from './components/numbox';
+import { NumberBox } from '@forge/controls/numbox';
 import { openColorPopup } from './components/colorpopup';
 import { colorHost } from './components/painthost';
 import { fromUnit, toUnit, UNIT_LIST, type Unit } from '@forge/drawing/units';
@@ -10,7 +10,7 @@ import { askText, askYesNo, modal, type DocSpec } from './dialogs';
 import { h, svgIcon } from './dom';
 import { ICONS } from './icons';
 import { PREFS, setPrefs } from './prefs';
-import { Dropdown } from './components/dropdown';
+import { Dropdown } from '@forge/controls/dropdown';
 import { contextMenu } from './ctxmenu';
 import { searchField } from './fields';
 import { editedAgo, type RecentDoc } from '../io/recents';

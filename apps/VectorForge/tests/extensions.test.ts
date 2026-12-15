@@ -6,7 +6,7 @@ import { Store } from '@forge/drawing/model/store';
 import { createNode } from '@forge/drawing/model/factory';
 import { dynamicOffset, fillBetweenPaths, linkedOffset, maskRings, traceImage, TRACE_DEFAULTS } from '../src/core/extensions';
 import { createBoolean, releaseClip, setClip } from '@forge/drawing/commands';
-import { evalMath } from '../src/ui/mathfield';
+import { evalMath } from '@forge/controls/mathfield';
 import type { PathData } from '@forge/drawing/model/types';
 
 const area = (d: PathData) => flattenPath(d, 0.05).reduce((a, r) => a + polygonArea(r.pts), 0);

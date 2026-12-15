@@ -5,7 +5,7 @@ import { h } from '../../core/util';
 import { FontList, SYSTEM_UI } from '../../io/fonts';
 import { icon } from '../icons';
 import { promptBox } from './dialog';
-import { Dropdown, type DropOption } from './dropdown';
+import { Dropdown, type DropOption } from '@forge/controls/dropdown';
 import { toast } from './toast';
 
 const RESCAN = '\u0000rescan', TYPE = '\u0000type', MIXED = '\u0000mixed';

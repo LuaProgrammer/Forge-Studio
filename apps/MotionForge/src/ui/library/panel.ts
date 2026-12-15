@@ -21,7 +21,7 @@ import { View } from '../../view/viewport';
 import { confirmBox, promptBox } from '../components/dialog';
 import { dd } from '../components/dropdown-field';
 import { Menu, type MenuEntry } from '../components/menu';
-import { Slider } from '../components/slider';
+import { Slider } from '@forge/controls/slider';
 import { textField } from '../components/text-field';
 import { toast } from '../components/toast';
 import { EaseUI, easeTargets } from '../easing/ease-panel';

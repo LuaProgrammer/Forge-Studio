@@ -42,7 +42,7 @@ comes back from MotionForge, unless its shape was changed there. A message says 
 1. ✅ All three apps in one repository, working as they did.
 2. ✅ One drawing format (`packages/drawing`): fills, strokes, gradients and effects defined once, so every app reads and writes
    them. What an app doesn't know is kept.
-3. Shared controls: VectorForge's dropdown, number box, slider, color picker, rich text, docking, layers list and panel sections;
+3. Shared controls (`packages/controls`), one at a time. ✅ Number box, slider, dropdown. Next: color picker, gradient editor, then the rest: VectorForge's dropdown, number box, slider, color picker, rich text, docking, layers list and panel sections;
    its gradient editor with SurfacePaint's smoothness and large window; SurfacePaint's start screen; one dark gray look with an
    accent color per app.
 4. A small launcher, and linked files that update wherever they are used.

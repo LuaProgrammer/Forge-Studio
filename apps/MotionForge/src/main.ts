@@ -11,6 +11,7 @@ import { setupKeyLabels } from './app/keymap';
 import { init } from './app/init';
 import './app/keyboard'; // the window's key handlers (installed on load)
 import './styles/theme.css';
+import '@forge/controls/controls.css';
 import './styles/components.css';
 import './styles/layout.css';
 import './styles/shell.css';

@@ -1,6 +1,6 @@
 // The rows every Preferences pane is made of. Search matches them (see ROWS in dialog.ts).
 import { h } from '../../core/util';
-import { Slider } from '../components/slider';
+import { Slider } from '@forge/controls/slider';
 
 export const heading = (text: string) => h('h3', null, text);
 export const hint = (text: string) => h('p', { class: 'hint' }, text);

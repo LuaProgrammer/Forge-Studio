@@ -12,7 +12,7 @@ import { hexToRgb, rgbToHex } from '@forge/drawing/renderer/paint';
 import { hslToRgb, rgbToHsl } from './colormath';
 import { ColorInput } from './components/colorinput';
 import { colorHost } from './components/painthost';
-import { Slider } from './components/slider';
+import { Slider } from '@forge/controls/slider';
 import { modal } from './dialogs';
 import { h, toast } from './dom';
 

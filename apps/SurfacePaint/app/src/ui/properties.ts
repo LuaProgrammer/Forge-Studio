@@ -61,7 +61,8 @@ try { tab = localStorage.getItem('sp.ptab') || 'brush'; } catch { /* */ }
 
 export function mountProperties(head: HTMLElement, prev: HTMLElement, body: HTMLElement, layerHead: HTMLElement, layerBody: HTMLElement) {
   root = body; title = head; preview = prev; lroot = layerBody; ltitle = layerHead;
-  for (const ev of ['layers', 'layer-props', 'tool', 'brush', 'project', 'mesh-maps', 'texset', 'mode', 'sun', 'display-panel', 'tex-loaded', 'selection']) bus.on(ev, schedule);
+  for (const ev of ['layers', 'layer-props', 'tool', 'brush', 'project', 'texset', 'mode', 'sun', 'display-panel', 'selection']) bus.on(ev, schedule);
+  for (const ev of ['tex-loaded', 'library', 'mesh-maps']) bus.on(ev, scheduleIdle);
   bus.on('history', () => { refreshWidgets(); drawPreviews(); });
   bus.on('brush-material', () => { refreshWidgets(); drawPreviews(); });
   let wasArc = false;
@@ -71,7 +72,7 @@ export function mountProperties(head: HTMLElement, prev: HTMLElement, body: HTML
     const isArc = !!arcOf(); if (isArc !== wasArc) { wasArc = isArc; if (S.tool === 'path') schedule(); } else if (isArc) refreshWidgets();
   });
   bus.on('paths', schedule); bus.on('geo', schedule); bus.on('gradient-live', () => { if (S.tool === 'gradient' && !!GL.cur !== gradWasLive) { gradWasLive = !!GL.cur; schedule(); } }); bus.on('gradient-edit', () => { if (S.tool === 'gradient') schedule(); }); bus.on('hidden-parts', () => { if (S.tool === 'hide') schedule(); }); bus.on('texset-switch', schedule); bus.on('decal-sel', schedule); bus.on('decal-moved', () => refreshWidgets());
-  bus.on('library', schedule); bus.on('recorder', schedule);
+  bus.on('recorder', schedule);
   render();
 }
 /** Search fields above the two panels (they filter what each shows). */
@@ -88,7 +89,16 @@ let held = false; let pendingRender = false;
 window.addEventListener('pointerdown', (e) => { const el = e.target as HTMLElement; if (el?.closest && (root?.contains(el) || lroot?.contains(el))) held = true; }, true);
 const release = () => { if (!held) return; held = false; if (pendingRender) { pendingRender = false; schedule(); } };
 window.addEventListener('pointerup', release, true); window.addEventListener('pointercancel', release, true);
-function schedule() { if (held) { pendingRender = true; return; } clearTimeout(t); t = setTimeout(() => { if (held) pendingRender = true; else render(); }, 0); }
+function schedule() { idle = false; if (held) { pendingRender = true; return; } later(); }
+function later() { clearTimeout(t); t = setTimeout(() => { t = 0; if (held) pendingRender = true; else if (idle && typing()) idleWait = true; else render(); }, 0); }
+
+// Something that finished loading by itself (a picture, the Library) must not take a box away while someone types in it:
+// the panels wait until the box is left.
+let idleWait = false; let idle = false;   // idle: the redraw on its way is only for something that loaded
+const typing = () => { const a = document.activeElement as HTMLElement | null; return !!a && a.matches('input:not([type=checkbox]):not([type=range]), textarea, [contenteditable=true]') && !!(root?.contains(a) || lroot?.contains(a)); };
+function scheduleIdle() { if (held || typing()) { idleWait = true; return; } if (!t) idle = true; later(); }
+const idleDone = () => setTimeout(() => { if (idleWait && !held && !typing()) { idleWait = false; schedule(); } }, 0);
+window.addEventListener('focusout', idleDone); window.addEventListener('pointerup', idleDone);
 
 type Ctx = 'paint' | 'fill' | 'folder' | 'mask' | 'effect' | 'none';
 function context(): Ctx {

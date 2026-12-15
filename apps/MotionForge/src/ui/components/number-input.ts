@@ -2,8 +2,8 @@
 // and callbacks. Label or icon, number and unit sit in one box; a reset arrow shows while the value differs from its
 // default; math and references (`Star.rotation + 15`) work; Ctrl+V of copied layers writes a reference.
 // The returned box has `value` (text, '' = mixed), `placeholder`, `disabled`, `focus()` and `active`.
-import { NumberBox, type NumberBoxOptions } from './numbox';
-import { evalMath } from '../mathfield';
+import { NumberBox, type NumberBoxOptions } from '@forge/controls/numbox';
+import { evalMath } from '@forge/controls/mathfield';
 import { fmtNum } from '../../core/util';
 
 export interface NumInputOptions {

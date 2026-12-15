@@ -1,4 +1,4 @@
-import { NumberBox } from './components/numbox';
+import { NumberBox } from '@forge/controls/numbox';
 import { rememberStrokeWidth } from './widgets';
 import type { PropKey } from './components/props';
 import type { Editor } from '../core/editor';

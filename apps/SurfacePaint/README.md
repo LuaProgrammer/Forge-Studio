@@ -544,6 +544,16 @@ width or dot size, **Softness**, **Lay out** in UV or on the **Model** (projecte
   click on the model cuts through that spot instead. **Make rings** adds parallel rings, *Rings each side* on both sides of
   the plane at *Ring spacing* apart (one undo step). With the magnet on, path points snap onto the cut line.
 
+## Sliders, number boxes and dropdowns
+
+The same ones as in VectorForge and MotionForge.
+
+- **Sliders**: drag the bar, the name or the number (**Shift** fine, **Ctrl** coarse). The pointer never stops at the screen's edge.
+  Right-click or the small arrow goes back to the default. Typing a value past the end moves the end there.
+- **Number boxes take math**: `120/3`, `(50+12)*2`. Click the number, type, **Enter**.
+- **Dropdowns**: the arrow opens the list; click the name and type to find an option (*scr* for Screen). The wheel over one steps through it.
+- A box you are typing in stays put while pictures and materials finish loading.
+
 ## Drawing decals (SVG and VectorForge)
 
 **Ctrl+V** with objects copied in VectorForge, MotionForge or any app that copies SVG makes them a decal (click the model to

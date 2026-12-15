@@ -2,6 +2,7 @@
 // Copying objects snapshots their properties, so pasting into a number box (Ctrl+V) writes the matching reference and
 // the value is the one the object had when it was copied, even if it has been moved or deleted since. A name that
 // isn't among the copied objects is looked up live in the open document.
+import { setReferences } from '@forge/controls/host';
 import type { Store } from '@forge/drawing/model/store';
 import type { VNode } from '@forge/drawing/model/types';
 import { localBounds, selectionBounds } from '@forge/drawing/geometry/compute';
@@ -108,3 +109,14 @@ export function resolveRef(name: string | null, prop: string): { value: number; 
 
 /** Names of copied objects and their properties (for the box's hint). */
 export function describeCopied() { return copied.map((c) => `${c.name}: ${Object.keys(c.values).join(', ')}`).join('\n'); }
+
+/** The ends every box showing that property keeps to, unless its caller says otherwise. */
+const ENDS: Partial<Record<PropKey, [number | undefined, number | undefined]>> = {
+  strokeWidth: [0, undefined], radius: [0, undefined], radiusTL: [0, undefined], radiusTR: [0, undefined],
+  radiusBR: [0, undefined], radiusBL: [0, undefined], fontSize: [0.1, undefined], points: [3, undefined], blur: [0, undefined], w: [0, undefined], h: [0, undefined],
+};
+// What the shared number boxes know of this app's objects.
+setReferences({
+  guess: guessProp, ends: (p) => ENDS[p as PropKey], isObjectPaste, paste: (p) => pasteReference(p as PropKey | null),
+  resolve: (name, prop) => { const r = resolveRef(name, prop); return r && { value: r.value, length: r.kind === 'len' }; },
+});

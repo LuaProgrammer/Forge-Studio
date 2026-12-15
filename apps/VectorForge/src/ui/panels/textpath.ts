@@ -6,7 +6,7 @@ import type { Editor } from '../../core/editor';
 import type { TextNode, TextOnPath, VNode } from '@forge/drawing/model/types';
 import { TEXT_PATH_EFFECTS, textPathLayout } from '@forge/drawing/geometry/textpath';
 import { putOnPath, removeFromPath, textAndPath, textsOnPath } from '../../core/textonpath';
-import { Dropdown } from '../components/dropdown';
+import { Dropdown } from '@forge/controls/dropdown';
 import { h } from '../dom';
 import { Panel } from '../widgets';
 

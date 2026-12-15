@@ -1,7 +1,7 @@
 // Arranging in a grid or on a circle (Inkscape's Arrange, in the Align and Distribute panel's Grid and Circular
 // modes, and in Object › Arrange…). One form for both: the panel arranges when you press Arrange; the window shows
 // it live on the canvas and OK keeps it, Cancel puts things back.
-import { NumberBox } from './components/numbox';
+import { NumberBox } from '@forge/controls/numbox';
 import type { Editor } from '../core/editor';
 import { arrangeCircle, arrangeGrid, type CircleArrange, type GridArrange } from '../core/arrange';
 import { selectionBounds } from '@forge/drawing/geometry/compute';

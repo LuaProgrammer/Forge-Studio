@@ -5,7 +5,7 @@ import { deep, h } from '../../core/util';
 import { cornerStyleOf, setCornerRadii, setCornerStyle, type Widget } from '../../view/corner-widgets';
 import { View } from '../../view/viewport';
 import { Dialog, frow } from '../components/dialog';
-import { NumberBox } from '../components/numbox';
+import { NumberBox } from '@forge/controls/numbox';
 import { icon } from '../icons';
 import { UI } from '../ui';
 

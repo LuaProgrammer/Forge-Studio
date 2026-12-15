@@ -25,7 +25,7 @@ import { backdropKey, paintPageBackdrop } from '../page-backdrop';
 import { layersPanelPrefs, onPrefs, PREFS } from '../prefs';
 import { goTo } from '../goto';
 import { isPropertyQuery, matchesQuery, parseQuery, QUERY_KEYS } from '../layerquery';
-import { openList, type ListItem } from '../components/listpop';
+import { openList, type ListItem } from '@forge/controls/listpop';
 import { clearMeasures, lenText, measureMenu, measureState, removeMeasure, setMeasureGuides } from '../../core/measures';
 import type { Measure } from '@forge/drawing/model/types';
 import { askText } from '../dialogs';

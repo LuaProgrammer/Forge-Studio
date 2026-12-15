@@ -2,7 +2,7 @@
 // It is the shared Dropdown component (components/dropdown.ts, VectorForge's): a box you can type into, with the list
 // behind the ▾. `editable: false` makes a plain picker, as VectorForge does for a few lists. The returned box has `value`,
 // `options` and `select()`.
-import { Dropdown, type DropOption } from './dropdown';
+import { Dropdown, type DropOption } from '@forge/controls/dropdown';
 
 /** `[value, label]`, or `['-']` for a separator. A value of `__mixed` only labels the box (several values). */
 export type Option = readonly unknown[];

@@ -1,4 +1,4 @@
-import { evalMath } from '../src/ui/mathfield';
+import { evalMath } from '@forge/controls/mathfield';
 import { test, expect } from 'vitest';
 test('math', () => {
   expect(evalMath('120/3+4')).toBe(44);

@@ -49,7 +49,8 @@ npm run icons          # PNG and ICO icons from the SVGs in brand/
 | `src/anim/`, `src/view/`, `src/tools/`, `src/sheet/` | Keyframes and playback, the viewport, canvas tools, Sheet mode. |
 | `src/library/` | Library items: saving, placing, linked copies, previews and the built-in Starter set. |
 | `src/io/` | Files, saving, import / export, fonts, clipboard, the desktop bridge. |
-| `src/ui/components/` | The shared inputs (number box, dropdown, menu, dialog, color popup, toast…). Every panel uses these. |
+| `../../packages/controls/` | The controls every app of the suite shares: number box, slider, dropdown. |
+| `src/ui/components/` | MotionForge's other inputs (menu, dialog, color popup, toast…). Every panel uses these. |
 | `src/ui/` | Menus, panels and docking, Properties, Easing, Timeline, dialogs, spelling, themes. |
 | `src/app/` | Startup, commands, menus, shortcuts. |
 | `../../packages/drawing/` | The drawing code every app of the suite shares (corners, booleans, effects, fills, text outlines, SVG, the `.vforge` model). |

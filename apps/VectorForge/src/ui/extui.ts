@@ -7,16 +7,16 @@ import type { Editor } from '../core/editor';
 import type { Paint } from '@forge/drawing/model/types';
 import { h, svgIcon } from './dom';
 import { ICONS, type IconName } from './icons';
-import { NumberBox } from './components/numbox';
-import { Slider } from './components/slider';
+import { NumberBox } from '@forge/controls/numbox';
+import { Slider } from '@forge/controls/slider';
 import { PairBox } from './components/pairbox';
-import { Dropdown } from './components/dropdown';
+import { Dropdown } from '@forge/controls/dropdown';
 import { ColorInput } from './components/colorinput';
 import { colorHost, type PaintHost } from './components/painthost';
 import { DropButton } from './components/dropbutton';
 import { CodeEditor, type CodeLang } from './components/codeeditor';
 import { fontField } from './fontpicker';
-import { glideDrag } from './mathfield';
+import { glideDrag } from '@forge/controls/mathfield';
 import { channelRange, channelTrack, hexToHsv, hsvToHex, shiftHsv, type ColorChannel } from './colormath';
 
 export type ExtFieldType =

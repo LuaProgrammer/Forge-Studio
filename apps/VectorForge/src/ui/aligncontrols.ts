@@ -1,8 +1,8 @@
 // The Align & Distribute controls (Inkscape's dialog), shared by the Align section of Properties and the Transform &
 // Align panel. Their settings (relative to, as group, gap) are app-wide, so menu commands and task-bar buttons follow
 // them too.
-import { Dropdown } from './components/dropdown';
-import { NumberBox } from './components/numbox';
+import { Dropdown } from '@forge/controls/dropdown';
+import { NumberBox } from '@forge/controls/numbox';
 import type { Editor } from '../core/editor';
 import { ALIGN_DEFAULTS, ALIGN_TO, alignSelection, distributeSelection, exchangePositions, randomizePositions, removeOverlaps, type AlignMode, type AlignSettings, type AlignTo, type DistMode } from '../core/align';
 import { h, svgIcon } from './dom';

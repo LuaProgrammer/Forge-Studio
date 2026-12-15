@@ -1,4 +1,6 @@
 import * as SvgDoc from './proc/svgdoc';
+import { installDropdowns } from '@forge/controls/dropdown';
+import { installNumberInputs } from '@forge/controls/numbox';
 import * as SvgEdit from './proc/svgedit';
 import * as SvgOps from './proc/svgops';
 import * as Splines from './proc/splines';
@@ -87,6 +89,7 @@ async function boot() {
   const canvas = buildApp(root);
   applyUiBrightness();   // the interface brightness from Preferences
   applyAppearance();     // corner radius, menu borders, UI scale
+  installDropdowns({ fit: true }); installNumberInputs();   // the suite's dropdown and number box for every plain one
   initTooltips();        // themed tooltips for every title
   try { initRenderer(canvas); } catch (e: any) { fatal(`This browser could not start WebGL 2, which ${BRAND.name} needs. Use a recent Chrome or Edge with hardware acceleration turned on. (` + e.message + ')'); return; }
   allocResolution(1024);

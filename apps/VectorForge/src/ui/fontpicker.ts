@@ -5,7 +5,7 @@
 import { onFontsChanged, reloadFonts, systemFonts, type FontFamily } from '../io/fonts';
 import { h, svgIcon, toast } from './dom';
 import { ICONS } from './icons';
-import { Dropdown, type DropOption } from './components/dropdown';
+import { Dropdown, type DropOption } from '@forge/controls/dropdown';
 
 const primary = (css: string) => css.split(',')[0].trim().replace(/^["']|["']$/g, '');
 const RESCAN = '\u0000rescan';

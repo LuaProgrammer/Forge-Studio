@@ -9,7 +9,7 @@ import type { Store } from '@forge/drawing/model/store';
 import { topLevelSelection } from '@forge/drawing/commands';
 import { worldBounds } from '@forge/drawing/geometry/compute';
 import { h, toast } from './dom';
-import { Dropdown } from './components/dropdown';
+import { Dropdown } from '@forge/controls/dropdown';
 import { PREFS, setPrefs } from './prefs';
 import { paintMatches } from './swatch-lib';
 

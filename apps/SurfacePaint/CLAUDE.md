@@ -249,6 +249,7 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
 - Path list rows: `.pl-n` flexes so bake/delete (`.pl-act`) sit at the right end.
 - Decals: `decalDown` no longer stops after deselecting; a click off the selected decal (outside its frame, handles and rotate zone) places a new decal on a new layer (`targetHome`), also while a decal layer is active.
 - richtext.ts `refresh()` redraws the box from the style; decalpanel's whole-text color setter (and its reset) calls it.
+- The slider, number box and every `<select>` are the suite's shared controls since Dec 2026 (`packages/controls`, see the repository's CLAUDE.md); `slider()` wraps them, styles come from `controls.css` (imported at the top of styles.css), `--sl-rail` is the line's color. Notes below about the old ones' insides no longer apply.
 - Sliders (widgets.ts `slider`): typing a value past the end moves the end there (`mx`/`hi`, `widen`) for the session: `RANGES` keyed by `rangeKey` (panel | section | label), looked up on the first update once connected; a value above the end (up to `typedMax`) widens that slider too. Fraction sliders (opacity, flow…) never pass 1.
 
 ## Designer node batch (Nov 2026)
@@ -295,6 +296,8 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
   Drags and handle moves are clamped to the gradient's view (`gradRect`, `clampTo`); the drag line and the gizmo SVGs
   are clipped to it (`clipToRect`, a CSS inset clip-path on the full-window SVG).
 - Autosave: `startAutosave()` reads `PREFS.autosaveMin` each tick (0 = off), Preferences › Files › Autosave every.
+
+- Properties redraws (properties.ts): `schedule` waits while a control is held; `scheduleIdle` (things that loaded by themselves: `tex-loaded`, `library`, `mesh-maps`) also waits while a box in the panels is being typed in.
 
 ## Open items
 

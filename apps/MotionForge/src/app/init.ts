@@ -16,7 +16,7 @@ import { loadEngine } from '../engine';
 import { onClose } from '../desktop';
 import { installAppShell } from '../ui/appshell';
 import { initTooltips } from '../ui/tooltip';
-import { installSliderGlide } from '../ui/mathfield';
+import { installSliderGlide } from '@forge/controls/mathfield';
 import { buildMenus } from './menus';
 import { Docs } from '../core/documents';
 import { groupLayers, isGroup, moveLayersTo, normalizeOrder, ungroupLayer } from '../core/groups';

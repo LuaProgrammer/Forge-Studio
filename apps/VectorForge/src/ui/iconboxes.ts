@@ -17,7 +17,7 @@ import { hexToRgb, rgbToHex } from '@forge/drawing/renderer/paint';
 import { mapPaint } from './recolor';
 import { modal } from './dialogs';
 import { selectField } from './fields';
-import { NumberBox } from './components/numbox';
+import { NumberBox } from '@forge/controls/numbox';
 import { ColorInput } from './components/colorinput';
 import { colorHost } from './components/painthost';
 import { h, toast } from './dom';

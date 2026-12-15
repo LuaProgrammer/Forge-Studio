@@ -12,7 +12,7 @@
     "resolveJsonModule": true,
     "isolatedModules": true,
     "useDefineForClassFields": true,
-    "paths": { "@forge/drawing/*": ["../../../packages/drawing/src/*"] }
+    "paths": { "@forge/drawing/*": ["../../../packages/drawing/src/*"], "@forge/controls/*": ["../../../packages/controls/src/*"] }
   },
   "include": ["src"]
 }

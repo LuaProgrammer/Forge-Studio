@@ -1,0 +1,7 @@
+{
+  "name": "@forge/controls",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "The controls every Forge Studio app shares: number box, slider, dropdown"
+}

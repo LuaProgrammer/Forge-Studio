@@ -1,4 +1,3 @@
-// VectorForge's NumberBox, the same in MotionForge (which adds an empty box for mixed values, `blank`).
 // NumberBox: the one number input of the app — (label or icon) › number › unit, in a single rounded box.
 //  • drag the label, or across the box, to scrub (Shift fine, Ctrl coarse; the pointer glides past the screen edge)
 //  • a click without dragging types; ↑/↓ and the wheel (while focused) step; Enter applies, Esc cancels
@@ -9,22 +8,16 @@
 //  • optional default (`reset`): a reset arrow shows at the far right while the value differs from it, like the
 //    Slider's; the box's right-click menu has "Reset to …" too. Only for values whose default isn't 0.
 // Plain <input type=number> elements made anywhere with `h()` get the same behavior through `enhanceNumberInput`.
-import { h, svgIcon } from '../dom';
-import { ICONS, type IconName } from '../glyphs';
-import { dragRateFor, evalMath, glideDrag, hasReference, isPlainNumber, setNumberEnhancer, type RefResolver } from '../mathfield';
-import { guessProp, isObjectPaste, pasteReference, resolveRef, type PropKey } from './props';
+import { h } from './dom';
+import { icon, refs } from './host';
+import { dragRateFor, evalMath, glideDrag, hasReference, isPlainNumber, setNumberEnhancer, type RefResolver } from './mathfield';
 import { openList, type ListItem } from './listpop';
-
-/** The ends every box showing that property keeps to, unless its caller says otherwise. */
-const PROP_CAPS: Partial<Record<PropKey, [number | undefined, number | undefined]>> = {
-  strokeWidth: [0, undefined], radius: [0, undefined], fontSize: [0.1, undefined], points: [3, undefined], blurAmt: [0, undefined], sizeX: [0, undefined], sizeY: [0, undefined],
-};
 
 export const fmtNum = (v: number, decimals = 2) => { const k = 10 ** decimals; const r = Math.round(v * k) / k; return Object.is(r, -0) ? '0' : String(r); };
 
 export interface NumberBoxOptions {
   label?: string;
-  icon?: IconName;
+  icon?: string;
   /** Turns the icon (corner radius icons reuse one glyph). */
   iconRotate?: number;
   title?: string;
@@ -38,14 +31,18 @@ export interface NumberBoxOptions {
   /** Whole numbers only (counts, seeds, sizes in pixels…): a typed or dragged fraction rounds to the nearest. On by itself when `decimals` is 0. */
   integer?: boolean;
   /** The object property this box shows (for Ctrl+V of copied objects); guessed from the label when left out. */
-  prop?: PropKey | null;
+  prop?: string | null;
+  /** Document px per shown unit, for lengths (references resolve in px). */
+  unitScale?: () => number;
   /** A stored value in the box's own unit (boxes that show 0–1 for pixels), for references. */
   refUnit?: (raw: number) => number;
-  /** True while the box shows no number (the selected layers differ); `placeholder` stands in for it. */
+  /** True while the box shows no number (the selected objects differ); `placeholder` stands in for it. */
   blank?: () => boolean;
   placeholder?: string;
+  /** How the value is written (default: the number and `suffix`). What it ends with may be typed or left out. */
+  format?: (v: number) => string;
   /** Values under ▾ at the right. */
-  presets?: (number | { label: string; value?: number; run?: () => void; icon?: IconName } | null)[];
+  presets?: (number | { label: string; value?: number; run?: () => void; icon?: string } | null)[];
   /** Extra class on the box. */
   cls?: string;
   /** Fixed width in px. */
@@ -69,8 +66,13 @@ export interface NumberBoxOptions {
 }
 
 /** A resolver turning `Name.prop` into a number in the box's own unit. */
-export function refResolver(refUnit?: (raw: number) => number): RefResolver {
-  return (name, prop) => { const r = resolveRef(name, prop); return r ? (refUnit ? refUnit(r.value) : r.value) : null; };
+export function refResolver(unitScale?: () => number, refUnit?: (raw: number) => number): RefResolver {
+  return (name, prop) => {
+    const r = refs.resolve(name, prop);
+    if (!r) return null;
+    if (refUnit) return refUnit(r.value);
+    return r.length && unitScale ? r.value / (unitScale() || 1) : r.value;
+  };
 }
 
 export class NumberBox {
@@ -82,27 +84,27 @@ export class NumberBox {
   private editing = false;
 
   constructor(o: NumberBoxOptions) {
-    const prop = o.prop === undefined ? guessProp(o.label ?? '', o.title ?? '') : o.prop;
+    const prop = o.prop === undefined ? refs.guess(o.label ?? '', o.title ?? '') : o.prop;
     // Every box has sensible ends even when its caller left them out: a percentage can't leave 0–100, lengths such as
     // a corner radius or a stroke width can't go negative.
-    const caps = prop ? PROP_CAPS[prop] : undefined;
+    const caps = prop ? refs.ends(prop) : undefined;
     if (o.suffix?.trim() === '%' && prop === 'opacity') o = { ...o, min: o.min ?? 0, max: o.max ?? 100 };
     else if (caps) o = { ...o, min: o.min ?? caps[0], max: o.max ?? caps[1] };
     const integer = o.integer ?? o.decimals === 0;
     if (integer) o = { ...o, integer, decimals: 0 };
     this.o = o;
-    this.resolve = refResolver(o.refUnit);
+    this.resolve = refResolver(o.unitScale, o.refUnit);
     this.input = h('input', { type: 'text', class: 'nb-in', spellcheck: 'false', inputmode: 'decimal', autocomplete: 'off', 'aria-label': o.title ?? o.label ?? 'Number' });
     this.input.dataset.prop = prop ?? '';
     this.hint = h('span', { class: 'nb-eval', hidden: true });
     let lab: HTMLElement | null = null;
     if (o.icon || o.label) {
-      const ic = o.icon ? svgIcon(ICONS[o.icon], 13) : null;
+      const ic = o.icon ? icon(o.icon, 13) : null;
       if (ic && o.iconRotate) ic.style.transform = `rotate(${o.iconRotate}deg)`;
       lab = h('label', { class: 'nb-lab', title: `${o.title ?? o.label ?? ''} — drag to change` }, ic ?? o.label!);
     }
-    const caret = o.presets?.length ? h('button', { class: 'nb-drop', tabindex: '-1', title: `${o.title ?? o.label ?? ''} presets` }, svgIcon(ICONS.chevronDown, 9)) : null;
-    this.resetBtn = o.reset !== undefined ? h('button', { class: 'nb-reset', tabindex: '-1', hidden: true }, svgIcon(ICONS.undo, 11)) : null;
+    const caret = o.presets?.length ? h('button', { class: 'nb-drop', tabindex: '-1', title: `${o.title ?? o.label ?? ''} presets` }, icon('chevronDown', 9)) : null;
+    this.resetBtn = o.reset !== undefined ? h('button', { class: 'nb-reset', tabindex: '-1', hidden: true }, icon('undo', 11)) : null;
     if (this.resetBtn) {
       this.resetBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); });
       this.resetBtn.addEventListener('click', (e) => { e.stopPropagation(); this.reset(); });
@@ -115,7 +117,7 @@ export class NumberBox {
       step: () => o.step ?? 1, min: () => o.min, max: () => o.max, prop: () => prop, resolve: this.resolve, integer: () => integer,
       scrub: (v, final) => { this.apply(v, final); },
       current: () => o.get(),
-      dragRate: o.dragRate ?? dragRateFor(o.step ?? 1, o.min, o.max), quantize: o.quantize, wheelAlways: o.wheelAlways,
+      dragRate: o.dragRate ?? dragRateFor(o.step ?? 1, o.min, o.max), quantize: o.quantize, wheelAlways: o.wheelAlways, write: o.format,
     });
     // While focused, the wheel over any part of the box (label, unit, arrows) steps it like over the number itself.
     this.el.addEventListener('wheel', (e) => {
@@ -123,13 +125,15 @@ export class NumberBox {
       e.preventDefault(); e.stopPropagation();
       this.input.dispatchEvent(new WheelEvent('wheel', { deltaY: e.deltaY, deltaX: e.deltaX, deltaMode: e.deltaMode, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, altKey: e.altKey, cancelable: true }));
     }, { passive: false });
+    if (o.placeholder) this.input.placeholder = o.placeholder;
     if (o.resetTo !== undefined) this.el.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); this.input.blur(); this.apply(o.resetTo!, true); });
     this.input.addEventListener('focus', () => {
-      this.editing = true; this.input.value = this.text(); this.input.select();
+      this.editing = true; this.applied = null; this.input.value = this.text(); this.input.select();
       const v0 = this.input.value;
       requestAnimationFrame(() => { if (document.activeElement === this.input && this.input.value === v0) this.input.select(); });
     });
     this.input.addEventListener('input', () => {
+      this.applied = null;
       const t = this.strip(this.input.value);
       const isRef = hasReference(t);
       if (isRef) { const v = evalMath(t, this.resolve); this.hint.hidden = false; this.hint.textContent = v === null ? '?' : `= ${fmtNum(v, o.decimals)}${o.suffix ?? ''}`; this.el.classList.toggle('nb-bad', v === null); }
@@ -154,7 +158,6 @@ export class NumberBox {
       lab.addEventListener('dblclick', () => this.focus());
     }
     if (caret) caret.addEventListener('click', () => this.openPresets(caret));
-    if (o.placeholder) this.input.placeholder = o.placeholder;
     this.sync();
   }
 
@@ -171,13 +174,17 @@ export class NumberBox {
   private clamp(v: number) { return this.limit(this.o.integer ? Math.round(v) : v); }
   /** A dragged value lands on the box's own precision (no 37.250000001). */
   private snapStep(v: number) { const d = this.o.decimals ?? 2, k = 10 ** d; return this.clamp(Math.round(v * k) / k); }
-  private strip(t: string) { const sfx = this.o.suffix; return (sfx && t.trim().endsWith(sfx) ? t.trim().slice(0, -sfx.length) : t).trim(); }
+  private strip(t: string) { const sfx = this.o.format ? /[^\d.,)\]]*$/.exec(this.text())![0].trim() : this.o.suffix; return (sfx && t.trim().endsWith(sfx) ? t.trim().slice(0, -sfx.length) : t).trim(); }
   /**
    * The value of a drag, wheel or typing still under way. The box shows it even when its setter only takes values at
    * the end (or stores them rounded), so every box follows the pointer live instead of jumping on release.
    */
   private pending: number | null = null;
-  private text() { if (this.pending === null && this.o.blank?.()) return ''; return `${fmtNum(this.pending ?? this.o.get(), this.o.decimals)}${this.o.suffix ?? ''}`; }
+  private text() {
+    if (this.pending === null && this.o.blank?.()) return '';
+    if (this.o.format) return this.o.format(this.pending ?? this.o.get());
+    return `${fmtNum(this.pending ?? this.o.get(), this.o.decimals)}${this.o.suffix ?? ''}`;
+  }
   private apply(v: number, final: boolean, show = true) {
     if (!Number.isFinite(v)) return;
     const c = this.clamp(v);
@@ -195,12 +202,15 @@ export class NumberBox {
     if (!same) this.resetBtn.title = `Reset to the default (${this.defaultText()})`;
   }
   private commit() {
+    // (Enter applies, then leaving the box reports the same text once more: that is not a second change.)
+    if (this.input.value === this.applied) return;
     const v = evalMath(this.strip(this.input.value), this.resolve);
     if (v !== null) this.apply(v, true, false);
     this.hint.hidden = true;
     this.el.classList.remove('nb-bad');
-    this.input.value = this.text();
+    this.applied = this.input.value = this.text();
   }
+  private applied: string | null = null;
   private openPresets(_anchor: HTMLElement) {
     const ps = this.o.presets ?? [];
     const items: ListItem[] = [];
@@ -226,7 +236,7 @@ export class NumberBox {
     if (this.input.value !== t) this.input.value = t;
   }
   focus() { this.input.focus(); }
-  /** Change the ends (a range that follows something else, like the composition's length). */
+  /** Change the ends (a range that follows something else, like a composition's length). */
   setRange(min?: number, max?: number) { this.o.min = min; this.o.max = max; }
   /** Change what the box reads and writes (reuse one box for another value). */
   rebind(get: () => number, set: (v: number, final: boolean) => void) { this.o.get = get; this.o.set = set; this.sync(); }
@@ -234,7 +244,7 @@ export class NumberBox {
 
 interface EnhanceCfg {
   step: () => number; min: () => number | undefined; max: () => number | undefined;
-  prop: () => PropKey | null; resolve: RefResolver;
+  prop: () => string | null; resolve: RefResolver;
   /** Scrub / wheel / arrows: by default writes the input and fires input/change events. */
   scrub?: (v: number, final: boolean) => void;
   current?: () => number;
@@ -242,6 +252,8 @@ interface EnhanceCfg {
   quantize?: (v: number, alt: boolean) => number;
   wheelAlways?: boolean;
   integer?: () => boolean;
+  /** How the box writes a value. */
+  write?: (v: number) => string;
 }
 
 /**
@@ -256,7 +268,7 @@ export function enhanceNumberInput(input: HTMLInputElement, cfg?: Partial<Enhanc
   const num = (a: string) => { const v = parseFloat(input.getAttribute(a) ?? ''); return Number.isNaN(v) ? undefined : v; };
   const c: EnhanceCfg = {
     step: () => num('step') ?? 1, min: () => num('min'), max: () => num('max'),
-    prop: () => (input.dataset.prop as PropKey) || guessProp(input.closest('.field, .nb')?.querySelector('label')?.textContent ?? '', input.title || input.closest('[title]')?.getAttribute('title') || ''),
+    prop: () => input.dataset.prop || refs.guess(input.closest('.field, .nb')?.querySelector('label')?.textContent ?? '', input.title || input.closest('[title]')?.getAttribute('title') || ''),
     resolve: refResolver(),
     // A bare <input data-integer> takes whole numbers only.
     integer: () => input.dataset.integer !== undefined,
@@ -266,6 +278,7 @@ export function enhanceNumberInput(input: HTMLInputElement, cfg?: Partial<Enhanc
   /** One wheel notch or arrow press (never less than 1 for whole numbers). */
   const notch = (k: number) => (c.integer?.() ? Math.max(1, Math.round(c.step() * k)) : c.step() * k);
   const clamp = (v: number) => { const lo = c.min(), hi = c.max(); if (lo !== undefined) v = Math.max(lo, v); if (hi !== undefined) v = Math.min(hi, v); return v; };
+  const write = (v: number) => c.write?.(v) ?? fmtNum(v) + (input.value.match(/[^\d.\s-]+$/)?.[0] ?? '');
   const cur = () => c.current?.() ?? evalMath(input.value, c.resolve) ?? 0;
   const put = (v: number, final: boolean) => {
     v = whole(v);
@@ -315,22 +328,22 @@ export function enhanceNumberInput(input: HTMLInputElement, cfg?: Partial<Enhanc
     const k = e.shiftKey ? 10 : e.ctrlKey ? 0.1 : 1;
     const v = whole(clamp(cur() + (e.deltaY < 0 ? 1 : -1) * notch(k)));
     put(c.quantize ? c.quantize(v, e.altKey) : v, true);
-    if (c.scrub) input.value = fmtNum(v) + (input.value.match(/[^\d.\s-]+$/)?.[0] ?? '');
+    if (c.scrub) input.value = write(v);
   }, { passive: false });
   input.addEventListener('keydown', (e) => {
     if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.defaultPrevented && !hasReference(input.value)) {
       e.preventDefault();
       const v = whole(clamp(cur() + (e.key === 'ArrowUp' ? 1 : -1) * notch(e.shiftKey ? 10 : 1)));
       put(v, true);
-      if (c.scrub) { input.value = fmtNum(v) + (input.value.match(/[^\d.\s-]+$/)?.[0] ?? ''); input.select(); }
+      if (c.scrub) { input.value = write(v); input.select(); }
     }
   });
   // Ctrl+V of copied objects: the reference to the matching property (`Rect.rotation`), ready to edit.
   input.addEventListener('paste', (e) => {
     const text = e.clipboardData?.getData('text/plain') ?? '';
-    if (!isObjectPaste(text)) return;
+    if (!refs.isObjectPaste(text)) return;
     e.preventDefault();
-    const ref = pasteReference(c.prop());
+    const ref = refs.paste(c.prop());
     if (!ref) { input.closest('.nb, .field')?.classList.add('nb-miss'); setTimeout(() => input.closest('.nb, .field')?.classList.remove('nb-miss'), 500); return; }
     const a = input.selectionStart ?? 0, b = input.selectionEnd ?? input.value.length;
     const all = a === 0 && b === input.value.length;

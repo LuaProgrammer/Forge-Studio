@@ -5,7 +5,7 @@ import type { Paint } from '@forge/drawing/model/types';
 import { paintOpacity, paintPreview } from '@forge/drawing/renderer/paint';
 import { h } from '../dom';
 import { onColorFormat, readColor, rememberColor } from './colorfmt';
-import { NumberBox } from './numbox';
+import { NumberBox } from '@forge/controls/numbox';
 import { openColorPopup } from './colorpopup';
 import type { PaintHost, PaintMode } from './painthost';
 

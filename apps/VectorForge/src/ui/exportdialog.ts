@@ -5,7 +5,7 @@
 //  Batch Export: Selection or Layers as a grid of thumbnails you tick; one or more export rows (suffix, format,
 //    settings, DPI), Add Export, a prefix, the directory, overwrite or not. One file per item and row.
 // Everything updates as you change it; settings are remembered, and your own presets sit in the header.
-import { NumberBox } from './components/numbox';
+import { NumberBox } from '@forge/controls/numbox';
 import { ColorInput } from './components/colorinput';
 import { colorHost } from './components/painthost';
 import type { Editor } from '../core/editor';

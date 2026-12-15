@@ -99,11 +99,11 @@ import { askText, askYesNo, cornerDialog, nineSlicePreview, projectsDialog, shor
 import { preferencesDialog } from './prefs-dialog';
 import type { Paint } from '@forge/drawing/model/types';
 import { h, svgIcon, toast } from './dom';
-import { evalMath, installSliderGlide, syncRangesSoon } from './mathfield';
-import { installDropdowns } from './components/dropdown';
+import { evalMath, installSliderGlide, syncRangesSoon } from '@forge/controls/mathfield';
+import { installDropdowns } from '@forge/controls/dropdown';
 import { DropButton } from './components/dropbutton';
 import { selectSame, selectSamePanel } from './selectsame';
-import { NumberBox, installNumberInputs } from './components/numbox';
+import { NumberBox, installNumberInputs } from '@forge/controls/numbox';
 import { openColorPopup } from './components/colorpopup';
 import { colorHost } from './components/painthost';
 import { noteCopied, setLiveStore } from './components/props';

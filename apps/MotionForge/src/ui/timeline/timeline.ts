@@ -20,7 +20,7 @@ import { EPS, S, fr, frames, isSel, layerById, selLayers, snapT, tf, topSelLayer
 import { Pick } from '../../tools/pick';
 import { dd, type DropdownField } from '../components/dropdown-field';
 import { Menu } from '../components/menu';
-import { NumberBox } from '../components/numbox';
+import { NumberBox } from '@forge/controls/numbox';
 import { scrollBar } from '../components/scrollbar';
 import { toast } from '../components/toast';
 import { EaseUI } from '../easing/ease-panel';

@@ -12,8 +12,8 @@ import { editedAgo, listRecents, removeRecent, type RecentDoc } from '../../io/r
 import { Prefs, setPrefs } from '../../state/prefs';
 import { pickColor } from '../components/color-popup';
 import { confirmBox } from '../components/dialog';
-import { Dropdown } from '../components/dropdown';
-import { NumberBox } from '../components/numbox';
+import { Dropdown } from '@forge/controls/dropdown';
+import { NumberBox } from '@forge/controls/numbox';
 import { contextMenu } from '../ctxmenu';
 import { icon } from '../icons';
 import { demoCards } from './demo-cards';

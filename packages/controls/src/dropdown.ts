@@ -4,11 +4,11 @@
 //
 // A hidden <select> stays the source of truth (value + `change` events), so any <select> in the app becomes a
 // Dropdown on its own (`installDropdowns`) and code that reads or sets `select.value` keeps working.
-import { h, svgIcon } from '../dom';
-import { ICONS, type IconName } from '../icons';
+import { h } from './dom';
+import { icon } from './host';
 import { openList, currentList, type ListItem, type ListPop } from './listpop';
 
-export interface DropOption { value: string; label: string; icon?: IconName; note?: string; disabled?: boolean; group?: string; /** CSS font family the list draws this option in (the box stays in the UI font). */ font?: string; /** A small color preview (any CSS background) before the label. */ swatch?: string }
+export interface DropOption { value: string; label: string; icon?: string; note?: string; disabled?: boolean; group?: string; /** A separator line instead of an option. */ sep?: boolean; /** CSS font family the list draws this option in (the box stays in the UI font). */ font?: string; /** A small color preview (any CSS background) before the label. */ swatch?: string }
 
 export interface DropdownOptions {
   options?: DropOption[];
@@ -17,7 +17,7 @@ export interface DropdownOptions {
   title?: string;
   /** Leading label or icon inside the box. */
   label?: string;
-  icon?: IconName;
+  icon?: string;
   width?: number;
   cls?: string;
   /** false: no typing, a plain picker (still keyboard friendly). Default true. */
@@ -31,6 +31,7 @@ export interface DropdownOptions {
   repick?: boolean;
 }
 
+let measure: CanvasRenderingContext2D | null | undefined;
 const NS = '__dd';
 type Upgraded = HTMLSelectElement & { [NS]?: Dropdown };
 
@@ -53,8 +54,8 @@ export class Dropdown {
     if (o.value !== undefined) sel.value = o.value;
     this.input = h('input', { type: 'text', class: 'dd-in', spellcheck: 'false', autocomplete: 'off', title: sel.title || o.title || '' });
     if (o.editable === false) this.input.readOnly = true;
-    const arrow = h('button', { class: 'dd-arrow', tabindex: '-1', title: 'Show all' }, svgIcon(ICONS.chevronDown, 10));
-    const lead = o.icon ? h('span', { class: 'dd-lead' }, svgIcon(ICONS[o.icon], 13)) : o.label ? h('span', { class: 'dd-lead' }, o.label) : null;
+    const arrow = h('button', { class: 'dd-arrow', tabindex: '-1', title: 'Show all' }, icon('chevronDown', 10));
+    const lead = o.icon ? h('span', { class: 'dd-lead' }, icon(o.icon, 13)) : o.label ? h('span', { class: 'dd-lead' }, o.label) : null;
     const cls = o.adopt ? Array.from(o.adopt.classList).filter((c) => c !== 'dd-native').join(' ') : '';
     this.el = h('div', { class: `dd ${cls} ${o.cls ?? ''}`.replace(/\s+/g, ' ').trim(), title: sel.title || o.title || '' }, lead, this.input, arrow);
     if (o.width) this.el.style.width = `${o.width}px`;
@@ -87,6 +88,10 @@ export class Dropdown {
       if (this.pop) { const it = this.pop.step(dir); if (it && !this.input.readOnly) { this.input.value = it.label; this.input.select(); } }
       else this.stepValue(dir);
     }, { passive: false });
+    // Options that are added, renamed or removed later show up by themselves.
+    new MutationObserver(() => this.sync()).observe(sel, { childList: true, subtree: true, characterData: true });
+    // The app can step it from outside too (the wheel over a dropdown that isn't focused).
+    (this.el as HTMLElement & { __wheelStep?: (dir: number) => void }).__wheelStep = (dir) => { if (!sel.disabled && !this.pop) this.stepValue(dir); };
     this.sync();
   }
 
@@ -99,12 +104,12 @@ export class Dropdown {
     }
     return out;
   }
-  private item(op: HTMLOptionElement): ListItem { return { value: op.value, label: op.textContent ?? '', disabled: op.disabled, icon: (op.dataset.icon as IconName) || undefined, note: op.dataset.note, font: op.dataset.font, swatch: op.dataset.swatch }; }
+  private item(op: HTMLOptionElement): ListItem { if (op.dataset.sep) return { label: '', sep: true }; return { value: op.value, label: op.textContent ?? '', disabled: op.disabled, icon: op.dataset.icon || undefined, note: op.dataset.note, font: op.dataset.font, swatch: op.dataset.swatch, title: op.title || undefined }; }
   private labelOf(v: string) { return Array.from(this.select.options).find((x) => x.value === v)?.textContent ?? ''; }
 
   private open(filtered: boolean) {
     this.close();
-    this.pop = openList(this.el, this.items(), { selected: this.select.value, keys: false, cls: this.listCls, minWidth: this.listWidth, pick: (v) => { this.typed = false; this.choose(v); this.input.select(); }, onClose: () => { this.pop = null; this.el.classList.remove('open'); } });
+    this.pop = openList(this.el, this.items(), { selected: this.select.value, keys: false, onKey: (e) => this.onKey(e), cls: this.listCls, minWidth: this.listWidth, pick: (v) => { this.typed = false; this.choose(v); this.input.select(); }, onClose: () => { this.pop = null; this.el.classList.remove('open'); } });
     this.el.classList.add('open');
     if (filtered) this.pop.filter(this.typedText());
   }
@@ -161,7 +166,7 @@ export class Dropdown {
     const opts = Array.from(this.select.options).filter((x) => !x.disabled);
     const k = opts.findIndex((x) => x.value === this.select.value);
     const n = opts[Math.max(0, Math.min(opts.length - 1, k + dir))];
-    if (n) { this.choose(n.value); this.input.select(); }
+    if (n) { this.choose(n.value); if (document.activeElement === this.input) this.input.select(); }
   }
   /** Pick a value as if the person did (fires the select's input/change). */
   choose(v: string) {
@@ -182,6 +187,7 @@ export class Dropdown {
     for (const op of opts) {
       const o = h('option', { value: op.value }, op.label);
       if (op.disabled) o.disabled = true;
+      if (op.sep) { o.disabled = true; o.dataset.sep = '1'; }
       if (op.icon) o.dataset.icon = op.icon;
       if (op.note) o.dataset.note = op.note;
       if (op.font) o.dataset.font = op.font;
@@ -193,6 +199,15 @@ export class Dropdown {
     this.select.replaceChildren(...els);
     if (v) this.select.value = v;
     if (this.input) this.sync();
+  }
+  /** As wide as its longest option, like the browser's own (`--dd-w`; see installDropdowns). */
+  fit() {
+    if (!this.el.isConnected) return;
+    const cs = getComputedStyle(this.input), c = (measure ??= document.createElement('canvas').getContext('2d'));
+    if (!c) return;
+    c.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    const w = Math.max(0, ...Array.from(this.select.options, (o) => c.measureText(o.textContent ?? '').width));
+    this.el.style.setProperty('--dd-w', `${Math.ceil(w) + 32}px`);
   }
   /** Show the selected option's label (not while the person is typing). */
   sync() {
@@ -228,13 +243,19 @@ export function upgradeSelect(sel: HTMLSelectElement): Dropdown | null {
   return new Dropdown({ adopt: sel, editable: sel.options.length > 6 || sel.dataset.editable === 'true' ? true : sel.dataset.editable !== 'false' });
 }
 
-/** Every <select> that enters the page becomes a Dropdown. */
-export function installDropdowns() {
-  const run = (root: ParentNode) => root.querySelectorAll?.('select').forEach((s) => upgradeSelect(s as HTMLSelectElement));
+/** Every <select> that enters the page becomes a Dropdown. `fit`: each gets its longest option's width (`--dd-w`). */
+export function installDropdowns(o: { fit?: boolean } = {}) {
+  const up = (s: HTMLSelectElement) => {
+    const d = upgradeSelect(s);
+    if (!d || !o.fit) return;
+    d.fit();
+    new MutationObserver(() => d.fit()).observe(s, { childList: true, subtree: true, characterData: true });
+  };
+  const run = (root: ParentNode) => root.querySelectorAll?.('select').forEach((s) => { if (!dropdownOf(s as HTMLSelectElement)) up(s as HTMLSelectElement); });
   run(document);
   new MutationObserver((muts) => {
     for (const m of muts) for (const n of Array.from(m.addedNodes)) {
-      if (n instanceof HTMLSelectElement) upgradeSelect(n);
+      if (n instanceof HTMLSelectElement) { if (!dropdownOf(n)) up(n); }
       else if (n instanceof HTMLElement && n.firstElementChild) run(n);
     }
   }).observe(document.body, { childList: true, subtree: true });

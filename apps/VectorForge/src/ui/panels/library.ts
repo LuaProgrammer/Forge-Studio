@@ -17,7 +17,7 @@ import {
   loadLibraries, moveItem, onLibraries, removeGroup, removeItem, renameGroup, renameItem, renameLibrary, reorderItem, updateItem, type LibItem, type TextPreset,
 } from '../../io/library';
 import { download, pickFile, readAsDataURL, safeName } from '../../io/download';
-import { Dropdown } from '../components/dropdown';
+import { Dropdown } from '@forge/controls/dropdown';
 import { contextMenu, type CtxItem } from '../ctxmenu';
 import { askText, askYesNo } from '../dialogs';
 import { h, svgIcon, toast } from '../dom';

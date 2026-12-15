@@ -2,9 +2,9 @@
 // one change to a field type changes it everywhere. Each builder returns its element plus live bindings
 // (`{ el, get }`) that a host refreshes when the document changes (see Panel.refresh in widgets.ts).
 import { h } from './dom';
-import { NumberBox } from './components/numbox';
-import { Slider } from './components/slider';
-import { Dropdown } from './components/dropdown';
+import { NumberBox } from '@forge/controls/numbox';
+import { Slider } from '@forge/controls/slider';
+import { Dropdown } from '@forge/controls/dropdown';
 
 /** A live value on screen: either an element whose value `get` rewrites, or a component with its own `sync`. */
 export type FieldBinding = { el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement; get: () => string | number | boolean; sync?: () => void };

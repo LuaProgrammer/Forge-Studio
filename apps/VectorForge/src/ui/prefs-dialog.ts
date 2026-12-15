@@ -1,11 +1,11 @@
 import { sectionize } from './sortsections';
 import { displayKey } from './keyname';
-import { NumberBox } from './components/numbox';
-import { Dropdown } from './components/dropdown';
+import { NumberBox } from '@forge/controls/numbox';
+import { Dropdown } from '@forge/controls/dropdown';
 import { DropButton } from './components/dropbutton';
 import { KEEP_DEFAULT, KEEP_PROPS } from '../core/keepstyle';
 import { LOOK_NAMES, type HandleLook, type LookKind, type LookMode } from '../core/tools/draw';
-import { Slider } from './components/slider';
+import { Slider } from '@forge/controls/slider';
 import { ColorInput } from './components/colorinput';
 import { colorHost } from './components/painthost';
 import { h, svgIcon } from './dom';

@@ -1,3 +1,4 @@
+@import '@forge/controls/controls.css';
 /* SurfacePaint: a quiet, dense, Substance-style workbench. Neutral grays so colors are judged fairly;
    one blue for selection and focus; warm amber only for emissive and warnings. */
 @font-face { font-family: 'Source Sans 3'; font-weight: 400; font-display: swap; src: url('fonts/source-sans-3-latin-400-normal.woff2') format('woff2'); }
@@ -232,22 +233,8 @@ kbd { display: inline-block; font: 600 10.5px/1 var(--f-ui); color: var(--text-h
 
 /* sliders */
 .sl { display: grid; grid-template-columns: minmax(84px, 38%) minmax(0, 1fr) 48px; align-items: center; gap: 8px; min-height: 22px; }
-.sl.compact { grid-template-columns: auto minmax(40px, 1fr) 38px; gap: 6px; }
 .sl-lab { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 3px; min-width: 0; }
 .sl-t { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.sl-reset { flex: none; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 2px; background: none; color: var(--accent-hi); display: grid; place-items: center; cursor: pointer; opacity: .85; }
-.sl-reset:hover { opacity: 1; background: var(--hover); }
-.sl-reset[hidden] { display: none; }
-.sl-track { position: relative; height: 18px; cursor: ew-resize; touch-action: none; }
-.sl-track::before { content: ''; position: absolute; left: 0; right: 0; top: 8px; height: 3px; border-radius: 2px; background: #121212; box-shadow: 0 1px 0 #333; }
-.sl-fill { position: absolute; left: 0; top: 8px; height: 3px; border-radius: 2px; background: #7b7b7b; }
-.sl-knob { position: absolute; top: 4px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: #dcdcdc; box-shadow: 0 1px 2px rgba(0, 0, 0, .6); }
-.sl-track:hover .sl-knob, .sl.drag .sl-knob { background: #fff; }
-.sl-track:focus-visible { outline: none; }
-.sl-track:focus-visible .sl-knob { box-shadow: 0 0 0 2px var(--accent-hi); }
-.sl-num { width: 100%; height: 20px; background: var(--field); border: 1px solid #101010; border-radius: 2px; padding: 0 5px; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; }
-.sl-num:focus { border-color: var(--accent); outline: none; }
-.sl.dis { opacity: .4; pointer-events: none; }
 .sl.color .cr { display: flex; gap: 6px; grid-column: 2 / 4; }
 .cr-pick { width: 34px; height: 20px; border: 1px solid #101010; padding: 0; background: none; border-radius: 2px; cursor: pointer; flex: none; }
 .cr-pick::-webkit-color-swatch-wrapper { padding: 0; }
@@ -259,6 +246,14 @@ kbd { display: inline-block; font: 600 10.5px/1 var(--f-ui); color: var(--text-h
 .sl.segrow .seg { grid-column: 2 / 4; }
 .sl.mapped { grid-template-columns: minmax(84px, 38%) minmax(0, 1fr) auto; }
 .mapchip { display: inline-flex; align-items: center; gap: 5px; color: var(--accent-hi); font-size: 12px; }
+.sl.slr { --sl-rail: #4a4a4a; min-height: 0; }
+.sl.slr.compact { width: 150px; flex: none; }
+.dial-num { width: 100%; height: 20px; background: var(--field); border: 1px solid #101010; border-radius: 2px; padding: 0 5px; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; }
+.dial-num:focus { border-color: var(--accent); outline: none; }
+/* the suite's dropdown: as wide as its longest choice, like the browser's, unless the row gives it a width */
+:where(.dd) { width: var(--dd-w, auto); max-width: 100%; }
+.sl.select .dd { width: auto; }
+.dd.sel { padding: 0; } .dd { font-size: 12px; }
 .sel { height: 22px; background: var(--field); border: 1px solid #101010; border-radius: 2px; padding: 0 4px; font-size: 12px; min-width: 0; }
 .txt { height: 24px; background: var(--field); border: 1px solid #101010; border-radius: 2px; padding: 0 7px; min-width: 0; user-select: text; }
 .txt:focus { border-color: var(--accent); outline: none; }
@@ -862,22 +857,6 @@ html, body, #app, .main, .center, .viewport, .darea, .dgroup, .dbody, .dhead, .p
 /* ============================================================= Substance 3D Painter 9 look
    Two-line sliders (name and value on top, a thin line with a ring knob below), uppercase section titles,
    tabs underlined in blue, plain values that turn into a box when you point at them. */
-.sl.slr { grid-template-columns: minmax(0, 1fr) 58px; grid-template-areas: "lab num" "trk trk"; column-gap: 6px; row-gap: 0; min-height: 0; padding: 1px 0 2px; }
-.sl.slr > .sl-lab { grid-area: lab; color: var(--text); font-size: 12px; }
-.sl.slr > .sl-track { grid-area: trk; height: 14px; margin: 0 5px; }
-.sl.slr > .sl-num { grid-area: num; height: 18px; background: transparent; border-color: transparent; color: var(--text); padding: 0 2px; }
-.sl.slr > .sl-num:hover { border-color: #3c3c3c; background: var(--field); }
-.sl.slr > .sl-num:focus { border-color: var(--accent); background: var(--field); }
-.sl.slr .sl-track::before { top: 6px; height: 2px; background: #4a4a4a; box-shadow: none; }
-.sl.slr .sl-fill { top: 6px; height: 2px; background: #bdbdbd; }
-.sl.slr .sl-knob { top: 2px; width: 10px; height: 10px; margin-left: -5px; background: #262626; border: 2px solid #d6d6d6; box-shadow: 0 0 0 1px rgba(0,0,0,.5); }
-.sl.slr .sl-track:hover .sl-knob, .sl.slr.drag .sl-knob { border-color: #fff; background: #303030; }
-.sl.slr.compact { grid-template-columns: minmax(0, 1fr) 36px; width: 150px; flex: none; }
-.sl.slr.compact > .sl-lab { font-size: 11px; color: var(--muted); }
-.sl.slr.compact > .sl-num { height: 15px; font-size: 11px; }
-.sl.slr.compact > .sl-track { height: 12px; }
-.sl.slr.compact .sl-track::before, .sl.slr.compact .sl-fill { top: 5px; }
-.sl.slr.compact .sl-knob { top: 1px; }
 .sec-h { text-transform: uppercase; font-size: 11px; letter-spacing: .06em; font-weight: 700; color: var(--text-hi); }
 .sec-hrow { border-top-color: #474747; }
 .sub-h { color: var(--faint); font-size: 11px; font-weight: 600; margin-top: 8px; padding-bottom: 2px; border-bottom: 1px solid var(--line-2); }
@@ -1177,16 +1156,6 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .row.tight { gap: 4px; align-items: center; }
 
 /* Properties panels: Substance's slider: a straight black-to-white bar and a round knob with a light ring */
-.dock-body.props .sl-track { height: 18px; }
-.dock-body.props .sl-track::before { top: 6px; height: 6px; border-radius: 0; background: linear-gradient(to right, #000, #fff); box-shadow: 0 0 0 1px #0c0c0c; }
-.dock-body.props .sl-fill { display: none; }
-.dock-body.props .sl-knob { top: 3px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: #161616; border: 2px solid #b8b8b8; box-shadow: 0 0 0 1px #000; }
-.dock-body.props .sl-track:hover .sl-knob, .dock-body.props .sl.drag .sl-knob { border-color: #fff; background: #222; }
-.dock-body.props .sl.slr > .sl-track { height: 18px; margin: 0 6px; }
-.dock-body.props .sl.slr .sl-track::before { top: 6px; height: 6px; background: linear-gradient(to right, #000, #fff); box-shadow: 0 0 0 1px #0c0c0c; }
-.dock-body.props .sl.slr .sl-fill { display: none; }
-.dock-body.props .sl.slr .sl-knob { top: 3px; width: 12px; height: 12px; margin-left: -6px; background: #161616; border: 2px solid #b8b8b8; box-shadow: 0 0 0 1px #000; }
-.dock-body.props .sl.slr .sl-track:hover .sl-knob, .dock-body.props .sl.slr.drag .sl-knob { border-color: #fff; background: #222; }
 
 /* the axis selector in the 3D view's corner */
 .axisgizmo { position: absolute; z-index: 6; width: 96px; height: 96px; cursor: pointer; touch-action: none; user-select: none; }
@@ -1367,7 +1336,7 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .erow.arow { grid-template-columns: 20px 14px minmax(0, 1fr) auto auto; }
 .erow:hover { background: #363636; }
 .erow .ename { cursor: default; }
-.erow .ebo select, .erow .ebo input { height: 20px; }
+.erow .ebo .dd, .erow .ebo select, .erow .ebo input { height: 20px; }
 /* the selection is the blue row */
 .lrow.on, .lrow.folder.on { background: #284a73; }
 .lrow.on2 { background: #2b3a4c; }
@@ -1546,7 +1515,7 @@ body.ml-on .toolprops { visibility: hidden; overflow: hidden; min-height: 0; hei
 .ml-top .seg button { min-width: max-content; padding: 0 8px; }
 .ml-brand { display: inline-flex; align-items: center; gap: 6px; color: var(--text-hi); }
 .ml-name { width: 150px; background: var(--field); border: 1px solid var(--line-2); border-radius: var(--r); padding: 3px 6px; color: var(--text-hi); }
-.ml-top .sel { width: auto; max-width: 118px; min-width: 0; }
+.ml-top .sel { width: var(--dd-w, auto); max-width: 118px; min-width: 0; }
 .ml-top .grow { min-width: 0; }
 .ml-top input.ml-name { max-width: 160px; }
 .ml-area { flex: 1; display: flex; min-height: 0; }
@@ -1911,7 +1880,7 @@ body.ml-on .toolprops { visibility: hidden; overflow: hidden; min-height: 0; hei
 .xp-btn:hover { background: rgba(255,255,255,.1); color: var(--text); }
 .xp-form { display: flex; flex-direction: column; gap: 8px; }
 .xp-fr { display: grid; grid-template-columns: 90px 1fr; align-items: center; gap: 8px; }
-.xp-fr > input, .xp-fr > textarea, .xp-fr > select { width: 100%; box-sizing: border-box; }
+.xp-fr > input, .xp-fr > textarea, .xp-fr > .dd { width: 100%; box-sizing: border-box; }
 .xp-fr > input[type=checkbox] { width: auto; justify-self: start; }
 .xp-fr > textarea { resize: vertical; font: inherit; }
 
@@ -2026,7 +1995,6 @@ body.is-busy, body.is-busy * { cursor: progress !important; }
 .sp-tip .tip-plus { color: var(--text-dim, #888); margin: 0 1px; font-size: 10px; } .sp-tip .tip-w { font-style: italic; }
 
 /* sliders: the name scrubs the value */
-.sl-t.sl-scrub { cursor: ew-resize; } .sl.drag .sl-t.sl-scrub { color: var(--text-hi, #fff); }
 
 /* workspace tabs in the menu bar (ui/wstabs.ts), like Photoshop's document tabs */
 .wstabs { display: flex; align-items: stretch; gap: 2px; margin-left: 14px; min-width: 0; align-self: stretch; padding-top: 3px; }

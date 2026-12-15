@@ -6,7 +6,7 @@ import { h } from '../../core/util';
 import { Prefs, setPrefs } from '../../state/prefs';
 import { cmykToRgb, hsbToRgb, rgbToCmyk, rgbToHsb } from './colormath';
 import { bgKey, drawBackground, hslToHsv, hsvToHsl, knobsFor, pointTo, regionAt, type PickerShape } from './color-shapes';
-import { Dropdown } from './dropdown';
+import { Dropdown } from '@forge/controls/dropdown';
 import { numInput, type NumInput } from './number-input';
 
 export type ColorFormat = 'hsv' | 'hsl' | 'hex' | 'rgb' | 'cmyk';

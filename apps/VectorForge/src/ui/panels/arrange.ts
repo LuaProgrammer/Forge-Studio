@@ -1,6 +1,6 @@
 import { alignControls } from '../aligncontrols';
 import { arrangeForm } from '../arrangedialog';
-import { Dropdown } from '../components/dropdown';
+import { Dropdown } from '@forge/controls/dropdown';
 import { refWorld, transformBlock } from '../transformblock';
 import type { Editor } from '../../core/editor';
 import type { BlendMode, BooleanOp, VNode } from '@forge/drawing/model/types';

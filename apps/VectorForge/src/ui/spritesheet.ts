@@ -14,7 +14,7 @@ import { dirName, saveDialog, writePath } from '../io/files';
 import { native } from '../desktop';
 import { modal } from './dialogs';
 import { selectField } from './fields';
-import { NumberBox } from './components/numbox';
+import { NumberBox } from '@forge/controls/numbox';
 import { h, toast } from './dom';
 
 interface Sprite { name: string; canvas: HTMLCanvasElement; w: number; h: number }

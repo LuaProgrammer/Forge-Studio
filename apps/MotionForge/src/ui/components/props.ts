@@ -2,6 +2,7 @@
 // `Star.points + 1`. Any numeric property works (`Wave.amplitude`), two-sided ones by side (`Rect.scaleX`).
 // Copying layers snapshots their values, so pasting into a number box (Ctrl+V) writes the matching reference, with the
 // value the layer had when it was copied. A name that wasn't copied is looked up in the open composition.
+import { setReferences } from '@forge/controls/host';
 import { evalProp } from '../../core/model/motion';
 import { P } from '../../core/model/project';
 import { PD, layerPropNames } from '../../core/model/schema';
@@ -79,3 +80,10 @@ export function resolveRef(name: string | null, prop: string): { value: number; 
   const L = P.layers.find((l) => l.name.toLowerCase() === low), v = L ? read(L, key) : null;
   return v == null ? null : { value: v, key };
 }
+
+/** The ends every box showing that property keeps to, unless its caller says otherwise. */
+const ENDS: Record<string, [number | undefined, number | undefined]> = {
+  strokeWidth: [0, undefined], radius: [0, undefined], fontSize: [0.1, undefined], points: [3, undefined], blurAmt: [0, undefined], sizeX: [0, undefined], sizeY: [0, undefined],
+};
+// What the shared number boxes know of this app's layers.
+setReferences({ guess: guessProp, ends: (p) => ENDS[p], isObjectPaste, paste: pasteReference, resolve: resolveRef });

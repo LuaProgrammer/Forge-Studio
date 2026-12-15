@@ -1,5 +1,6 @@
 // 24-unit glyph icons, filled and dual tone (the SurfacePaint style): fill = currentColor, no outlines; holes use
 // fill-rule="evenodd" and the softer second tone uses opacity. Shapes are built by small helpers so geometry stays exact.
+import { setIcons } from '@forge/controls/host';
 const f = (n: number) => +n.toFixed(2);
 /** Rounded rectangle as path data (clockwise). */
 const rr = (x: number, y: number, w: number, h: number, r: number) => { r = Math.min(r, w / 2, h / 2); return `M${f(x + r)} ${f(y)}h${f(w - 2 * r)}a${r} ${r} 0 0 1 ${r} ${r}v${f(h - 2 * r)}a${r} ${r} 0 0 1-${r} ${r}h${f(-(w - 2 * r))}a${r} ${r} 0 0 1-${r}-${r}v${f(-(h - 2 * r))}a${r} ${r} 0 0 1 ${r}-${r}Z`; };
@@ -456,6 +457,8 @@ export const ICONS = {
 };
 
 export type IconName = keyof typeof ICONS;
+// The shared controls (packages/controls) draw these by name.
+setIcons((name) => (ICONS as Record<string, string>)[name]);
 
 /**
  * A stroke order button's picture, like Inkscape's: the fill (a soft square), the stroke (an outlined band round its

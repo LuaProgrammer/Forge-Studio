@@ -5,7 +5,7 @@
 import { h, svgIcon } from '../dom';
 import { ICONS } from '../icons';
 import { PREFS, setPrefs } from '../prefs';
-import { Slider } from './slider';
+import { Slider } from '@forge/controls/slider';
 
 export interface GalleryItem {
   id: string;

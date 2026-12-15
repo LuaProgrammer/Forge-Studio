@@ -1,5 +1,5 @@
 // Drag a label left/right to change its value (VectorForge's gliding drag: Shift fine, Ctrl coarse).
-import { glideDrag } from '../mathfield';
+import { glideDrag } from '@forge/controls/mathfield';
 
 export function makeScrub(el: HTMLElement, o: { get: () => number; set: (v: number) => void; done?: () => void; step?: number }) {
   el.classList.add('scrub');

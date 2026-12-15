@@ -27,7 +27,7 @@ import { setCornerRadius } from '../view/corner-widgets';
 import { View } from '../view/viewport';
 import { SheetSplit } from '../sheet/sheet-split';
 import { dd } from './components/dropdown-field';
-import { NumberBox, type NumberBoxOptions } from './components/numbox';
+import { NumberBox, type NumberBoxOptions } from '@forge/controls/numbox';
 import { icon } from './icons';
 import { LetterStyle } from './text-style';
 import { UI } from './ui';

@@ -1,19 +1,23 @@
 // The one drop-down list of the app: dropdowns, number-box presets, the zoom box and the color format menu all open
 // this. It places itself below its anchor (above when there's no room), follows the keyboard, can be filtered live,
 // and closes on a click elsewhere, Esc, blur or resize.
-import { h, svgIcon } from '../dom';
-import { ICONS, type IconName } from '../icons';
+import { h } from './dom';
+import { icon } from './host';
 
 export interface ListItem {
   /** Value handed to `pick`; items without one are headings. */
   value?: string;
   label: string;
-  icon?: IconName;
+  icon?: string;
   /** Shown at the right (a shortcut, a unit…). */
   note?: string;
   disabled?: boolean;
   /** A heading above the next items. */
   group?: boolean;
+  /** A separator line. */
+  sep?: boolean;
+  /** Shown when the pointer rests on it. */
+  title?: string;
   /** A small color preview (any CSS background) before the label. */
   swatch?: string;
   /** Draw the label in this CSS font family (font lists preview each face here, never in the box itself). */
@@ -37,17 +41,18 @@ let openPop: ListPop | null = null;
 export const currentList = () => openPop;
 
 /** With `checked`, the list is a set of switches: each row shows its own check and a click toggles it without closing. */
-export function openList(anchor: HTMLElement, items: ListItem[], o: { selected?: string | null; checked?: (v: string) => boolean; pick: (v: string) => void; onClose?: () => void; minWidth?: number; keys?: boolean; cls?: string }): ListPop {
+export function openList(anchor: HTMLElement, items: ListItem[], o: { selected?: string | null; checked?: (v: string) => boolean; pick: (v: string) => void; onClose?: () => void; minWidth?: number; keys?: boolean; /** The anchor's own keys (Esc, Enter, arrows…), taken before anything around it sees them. */ onKey?: (e: KeyboardEvent) => void; cls?: string }): ListPop {
   openPop?.close();
   const r = anchor.getBoundingClientRect();
   const rows: { item: ListItem; el: HTMLElement }[] = [];
   let hotV: string | null = o.selected ?? null;
   const els = items.map((it) => {
+    if (it.sep) return h('div', { class: 'dd-sep' });
     if (it.group || it.value === undefined) return h('div', { class: 'dd-group' }, it.label);
     const isOn = () => (o.checked ? o.checked(it.value!) : it.value === o.selected);
-    const mark0 = () => (isOn() ? svgIcon(ICONS.check, 12) : !o.checked && it.icon ? svgIcon(ICONS[it.icon], 14) : null);
+    const mark0 = () => (isOn() ? icon('check', 12) : !o.checked && it.icon ? icon(it.icon, 14) : null);
     const chk = h('i', { class: 'dd-check' }, mark0());
-    const b = h('button', { class: `dd-item${isOn() ? ' on' : ''}${it.disabled ? ' disabled' : ''}${o.checked ? ' dd-multi' : ''}`, tabindex: '-1' },
+    const b = h('button', { class: `dd-item${isOn() ? ' on' : ''}${it.disabled ? ' disabled' : ''}${o.checked ? ' dd-multi' : ''}`, tabindex: '-1', title: it.title },
       chk,
       it.swatch ? h('b', { class: 'dd-sw', style: { background: it.swatch } }) : null,
       h('span', it.font ? { class: 'dd-font', style: { fontFamily: it.font } } : {}, it.label), it.note ? h('em', { class: 'dd-note' }, it.note) : null);
@@ -80,6 +85,10 @@ export function openList(anchor: HTMLElement, items: ListItem[], o: { selected?:
   const visible = () => rows.filter((x) => !x.el.hidden && !x.item.disabled);
   const mark = () => rows.forEach((x) => x.el.classList.toggle('hot', x.item.value === hotV));
   const scroll = () => rows.find((x) => x.item.value === hotV)?.el.scrollIntoView({ block: 'nearest' });
+  // The list is on its own in the page: a pop-up or window it belongs to must not take a press in it for one outside.
+  const own = (e: Event) => { if (list.contains(e.target as Node)) { e.preventDefault(); e.stopImmediatePropagation(); } };
+  const OWN_KEYS = new Set(['Escape', 'Enter', 'ArrowUp', 'ArrowDown', 'Tab', 'F4']);
+  const ownKey = (e: KeyboardEvent) => { if (!OWN_KEYS.has(e.key) || !anchor.contains(e.target as Node)) return; o.onKey!(e); e.stopImmediatePropagation(); };
   const down = (e: Event) => { if (!list.contains(e.target as Node) && !anchor.contains(e.target as Node)) pop.close(); };
   const key = (e: KeyboardEvent) => {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); pop.close(); return; }
@@ -87,6 +96,8 @@ export function openList(anchor: HTMLElement, items: ListItem[], o: { selected?:
     if (e.key === 'Enter') { const c = pop.current(); if (c) { e.preventDefault(); e.stopPropagation(); pop.close(); o.pick(c.value!); } }
   };
   const closeOn = () => pop.close();
+  window.addEventListener('pointerdown', own, true);
+  if (o.onKey) window.addEventListener('keydown', ownKey, true);
   document.addEventListener('pointerdown', down, true);
   if (o.keys !== false) window.addEventListener('keydown', key, true);
   window.addEventListener('blur', closeOn);
@@ -100,7 +111,7 @@ export function openList(anchor: HTMLElement, items: ListItem[], o: { selected?:
       for (const x of rows) { const ok = !t || x.item.label.toLowerCase().includes(t); x.el.hidden = !ok; if (ok && !first && !x.item.disabled) first = x.item; }
       // Prefer an item that starts with the text (autofill uses it).
       const starts = t ? rows.find((x) => !x.el.hidden && x.item.label.toLowerCase().startsWith(t))?.item : null;
-      list.querySelectorAll<HTMLElement>('.dd-group').forEach((g) => { g.hidden = !!t; });
+      list.querySelectorAll<HTMLElement>('.dd-group, .dd-sep').forEach((g) => { g.hidden = !!t; });
       empty.hidden = rows.some((x) => !x.el.hidden);
       const best = starts ?? first;
       hotV = best?.value ?? null; mark(); scroll(); place();
@@ -117,6 +128,8 @@ export function openList(anchor: HTMLElement, items: ListItem[], o: { selected?:
     current() { return rows.find((x) => x.item.value === hotV && !x.el.hidden)?.item ?? null; },
     close() {
       if (closed) return; closed = true;
+      window.removeEventListener('pointerdown', own, true);
+      window.removeEventListener('keydown', ownKey, true);
       document.removeEventListener('pointerdown', down, true);
       window.removeEventListener('keydown', key, true);
       window.removeEventListener('blur', closeOn);
