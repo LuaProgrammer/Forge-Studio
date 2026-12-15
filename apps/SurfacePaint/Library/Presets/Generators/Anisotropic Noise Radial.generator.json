@@ -1,0 +1,14 @@
+{
+ "kind": "generator",
+ "version": 1,
+ "name": "Anisotropic Noise Radial",
+ "description": "Rings around an axis, like turned or spun metal.",
+ "base": 30,
+ "params": {
+  "dir": 4,
+  "anRad": true,
+  "anRing": 1,
+  "scale": 10,
+  "anSt": 40
+ }
+}

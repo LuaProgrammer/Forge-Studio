@@ -1,0 +1,609 @@
+{
+  "kind": "smart-material",
+  "version": 1,
+  "name": "Cool Hexagons",
+  "description": "",
+  "layers": [
+    {
+      "type": "fill",
+      "name": "Base material",
+      "visible": true,
+      "chb": {
+        "color": 0,
+        "rough": 0,
+        "metal": 0,
+        "normal": 0,
+        "height": 0,
+        "emis": 0,
+        "opacity": 0
+      },
+      "cho": {
+        "color": 1,
+        "rough": 1,
+        "metal": 1,
+        "normal": 1,
+        "height": 1,
+        "emis": 1,
+        "opacity": 1
+      },
+      "fill": {
+        "projection": "uv",
+        "scale": 1,
+        "rotation": 0,
+        "offsetU": 0,
+        "offsetV": 0,
+        "sharpness": 6,
+        "ch": {
+          "color": {
+            "on": true,
+            "v": "#f50000",
+            "useMap": true
+          },
+          "rough": {
+            "on": true,
+            "v": 0.55,
+            "useMap": true
+          },
+          "metal": {
+            "on": true,
+            "v": 0,
+            "useMap": true
+          },
+          "normal": {
+            "on": false,
+            "v": 0,
+            "useMap": true
+          },
+          "height": {
+            "on": false,
+            "v": 0.5,
+            "useMap": true
+          },
+          "emis": {
+            "on": false,
+            "v": 0,
+            "useMap": true
+          },
+          "opacity": {
+            "on": false,
+            "v": 1,
+            "useMap": true
+          }
+        },
+        "adj": {
+          "tint": "#ffffff",
+          "hue": 0,
+          "sat": 1,
+          "bright": 0,
+          "contrast": 1,
+          "ao": 0.5,
+          "roughMul": 1,
+          "roughAdd": 0,
+          "roughInvert": false,
+          "metalMul": 1,
+          "normalStrength": 1,
+          "normalFlipY": false,
+          "heightStrength": 1,
+          "heightInvert": false,
+          "emisMul": 1
+        }
+      }
+    },
+    {
+      "type": "fill",
+      "name": "Rubber 002",
+      "visible": true,
+      "chb": {
+        "color": 20,
+        "rough": 20,
+        "metal": 20,
+        "normal": 20,
+        "height": 20,
+        "emis": 20,
+        "opacity": 20
+      },
+      "cho": {
+        "color": 1,
+        "rough": 1,
+        "metal": 1,
+        "normal": 1,
+        "height": 1,
+        "emis": 1,
+        "opacity": 1
+      },
+      "fill": {
+        "projection": "tri",
+        "scale": 2.2,
+        "rotation": 0,
+        "offsetU": 0,
+        "offsetV": 0,
+        "sharpness": 6,
+        "ch": {
+          "color": {
+            "on": true,
+            "v": "#000000",
+            "useMap": false
+          },
+          "rough": {
+            "on": true,
+            "v": 0.5700000000000001,
+            "useMap": false
+          },
+          "metal": {
+            "on": false,
+            "v": 0,
+            "useMap": true
+          },
+          "normal": {
+            "on": true,
+            "v": 0,
+            "useMap": true
+          },
+          "height": {
+            "on": true,
+            "v": 1,
+            "useMap": true
+          },
+          "emis": {
+            "on": false,
+            "v": 0,
+            "useMap": true
+          },
+          "opacity": {
+            "on": false,
+            "v": 1,
+            "useMap": true
+          }
+        },
+        "adj": {
+          "tint": "#ffffff",
+          "hue": 0,
+          "sat": 1,
+          "bright": 0,
+          "contrast": 1,
+          "ao": 0.5,
+          "roughMul": 1,
+          "roughAdd": 0,
+          "roughInvert": false,
+          "metalMul": 1,
+          "normalStrength": 1,
+          "normalFlipY": false,
+          "heightStrength": 1,
+          "heightInvert": false,
+          "emisMul": 1
+        }
+      },
+      "material": "Rubber 002"
+    },
+    {
+      "type": "fill",
+      "name": "Onyx 005",
+      "visible": true,
+      "chb": {
+        "color": 3,
+        "rough": 3,
+        "metal": 3,
+        "normal": 3,
+        "height": 3,
+        "emis": 3,
+        "opacity": 3
+      },
+      "cho": {
+        "color": 1,
+        "rough": 1,
+        "metal": 1,
+        "normal": 1,
+        "height": 1,
+        "emis": 1,
+        "opacity": 1
+      },
+      "fill": {
+        "projection": "uv",
+        "scale": 1,
+        "rotation": 0,
+        "offsetU": 0,
+        "offsetV": 0,
+        "sharpness": 6,
+        "ch": {
+          "color": {
+            "on": true,
+            "v": "#a3a2a5",
+            "useMap": true
+          },
+          "rough": {
+            "on": true,
+            "v": 0.62,
+            "useMap": true
+          },
+          "metal": {
+            "on": true,
+            "v": 0,
+            "useMap": true
+          },
+          "normal": {
+            "on": true,
+            "v": 0,
+            "useMap": true
+          },
+          "height": {
+            "on": true,
+            "v": 0.5,
+            "useMap": true
+          },
+          "emis": {
+            "on": false,
+            "v": 0,
+            "useMap": true
+          },
+          "opacity": {
+            "on": false,
+            "v": 1,
+            "useMap": true
+          }
+        },
+        "adj": {
+          "tint": "#ffffff",
+          "hue": 0,
+          "sat": 1,
+          "bright": 0,
+          "contrast": 1,
+          "ao": 0.5,
+          "roughMul": 1,
+          "roughAdd": 0,
+          "roughInvert": false,
+          "metalMul": 1,
+          "normalStrength": 1,
+          "normalFlipY": false,
+          "heightStrength": 1,
+          "heightInvert": false,
+          "emisMul": 1
+        }
+      },
+      "material": "Onyx 005"
+    },
+    {
+      "type": "fill",
+      "name": "Painted Plaster 003",
+      "visible": true,
+      "chb": {
+        "color": 14,
+        "rough": 14,
+        "metal": 14,
+        "normal": 14,
+        "height": 14,
+        "emis": 14,
+        "opacity": 14
+      },
+      "cho": {
+        "color": 1,
+        "rough": 1,
+        "metal": 1,
+        "normal": 1,
+        "height": 1,
+        "emis": 1,
+        "opacity": 1
+      },
+      "fill": {
+        "projection": "uv",
+        "scale": 1,
+        "rotation": 0,
+        "offsetU": 0,
+        "offsetV": 0,
+        "sharpness": 6,
+        "ch": {
+          "color": {
+            "on": true,
+            "v": "#761922",
+            "useMap": false
+          },
+          "rough": {
+            "on": true,
+            "v": 0.62,
+            "useMap": true
+          },
+          "metal": {
+            "on": true,
+            "v": 0,
+            "useMap": true
+          },
+          "normal": {
+            "on": true,
+            "v": 0,
+            "useMap": true
+          },
+          "height": {
+            "on": true,
+            "v": 0.5,
+            "useMap": true
+          },
+          "emis": {
+            "on": false,
+            "v": 1,
+            "useMap": true
+          },
+          "opacity": {
+            "on": false,
+            "v": 1,
+            "useMap": true
+          }
+        },
+        "adj": {
+          "tint": "#ffffff",
+          "hue": 0,
+          "sat": 1,
+          "bright": 0,
+          "contrast": 1,
+          "ao": 0.5,
+          "roughMul": 1,
+          "roughAdd": 0,
+          "roughInvert": false,
+          "metalMul": 1,
+          "normalStrength": 1,
+          "normalFlipY": false,
+          "heightStrength": 1,
+          "heightInvert": false,
+          "emisMul": 1
+        }
+      },
+      "material": "Painted Plaster 003"
+    },
+    {
+      "type": "fill",
+      "name": "Rust 002",
+      "visible": true,
+      "chb": {
+        "color": 11,
+        "rough": 11,
+        "metal": 11,
+        "normal": 11,
+        "height": 11,
+        "emis": 11,
+        "opacity": 11
+      },
+      "cho": {
+        "color": 1,
+        "rough": 1,
+        "metal": 1,
+        "normal": 1,
+        "height": 1,
+        "emis": 1,
+        "opacity": 1
+      },
+      "fill": {
+        "projection": "tri",
+        "scale": 2.5,
+        "rotation": 82,
+        "offsetU": 0,
+        "offsetV": 0,
+        "sharpness": 6,
+        "ch": {
+          "color": {
+            "on": true,
+            "v": "#4d2400",
+            "useMap": true
+          },
+          "rough": {
+            "on": true,
+            "v": 1,
+            "useMap": true
+          },
+          "metal": {
+            "on": true,
+            "v": 0.7000000000000001,
+            "useMap": true
+          },
+          "normal": {
+            "on": true,
+            "v": 0,
+            "useMap": true
+          },
+          "height": {
+            "on": true,
+            "v": 1,
+            "useMap": true
+          },
+          "emis": {
+            "on": false,
+            "v": 0,
+            "useMap": true
+          },
+          "opacity": {
+            "on": false,
+            "v": 1,
+            "useMap": true
+          }
+        },
+        "adj": {
+          "tint": "#ffffff",
+          "hue": 0,
+          "sat": 1,
+          "bright": 0,
+          "contrast": 1,
+          "ao": 0.5,
+          "roughMul": 1,
+          "roughAdd": 0,
+          "roughInvert": false,
+          "metalMul": 1,
+          "normalStrength": 1,
+          "normalFlipY": false,
+          "heightStrength": 1,
+          "heightInvert": false,
+          "emisMul": 1
+        }
+      },
+      "material": "Rust 002",
+      "mask": {
+        "base": 0,
+        "enabled": true,
+        "effects": [
+          {
+            "type": "generator",
+            "name": "Generator",
+            "p": {
+              "type": 4,
+              "scale": 36.36,
+              "seed": 1,
+              "bias": 0.127,
+              "contrast": 64,
+              "invert": true,
+              "axis": 1,
+              "dir": 0,
+              "breakup": 0.494,
+              "widen": 1,
+              "anchor": null,
+              "micro": 0.6
+            },
+            "blend": 0,
+            "opacity": 1,
+            "visible": true
+          }
+        ]
+      }
+    },
+    {
+      "type": "fill",
+      "name": "Fill layer 17",
+      "visible": true,
+      "chb": {
+        "color": 21,
+        "rough": 21,
+        "metal": 21,
+        "normal": 21,
+        "height": 21,
+        "emis": 21,
+        "opacity": 21
+      },
+      "cho": {
+        "color": 1,
+        "rough": 1,
+        "metal": 1,
+        "normal": 1,
+        "height": 1,
+        "emis": 1,
+        "opacity": 1
+      },
+      "fill": {
+        "projection": "uv",
+        "scale": 1,
+        "rotation": 0,
+        "offsetU": 0,
+        "offsetV": 0,
+        "sharpness": 6,
+        "ch": {
+          "color": {
+            "on": true,
+            "v": "#5500ff",
+            "useMap": true
+          },
+          "rough": {
+            "on": true,
+            "v": 1,
+            "useMap": true
+          },
+          "metal": {
+            "on": true,
+            "v": 0,
+            "useMap": true
+          },
+          "normal": {
+            "on": false,
+            "v": 0,
+            "useMap": true
+          },
+          "height": {
+            "on": true,
+            "v": 1,
+            "useMap": true
+          },
+          "emis": {
+            "on": false,
+            "v": 0,
+            "useMap": true
+          },
+          "opacity": {
+            "on": false,
+            "v": 1,
+            "useMap": true
+          }
+        },
+        "adj": {
+          "tint": "#ffffff",
+          "hue": 0,
+          "sat": 1,
+          "bright": 0,
+          "contrast": 1,
+          "ao": 0.5,
+          "roughMul": 1,
+          "roughAdd": 0,
+          "roughInvert": false,
+          "metalMul": 1,
+          "normalStrength": 1,
+          "normalFlipY": false,
+          "heightStrength": 1,
+          "heightInvert": false,
+          "emisMul": 1
+        }
+      },
+      "mask": {
+        "base": 0,
+        "enabled": true,
+        "effects": [
+          {
+            "type": "generator",
+            "name": "",
+            "p": {
+              "type": 17,
+              "scale": 5,
+              "seed": 1,
+              "bias": 0.3,
+              "contrast": 3,
+              "invert": false,
+              "axis": 1,
+              "dir": 0,
+              "breakup": 0.3,
+              "widen": 0.967,
+              "anchor": null,
+              "micro": 0.6,
+              "tShape": 2,
+              "tLayout": 3,
+              "tProj": 0,
+              "tTri": 64,
+              "tX": 9.73,
+              "tY": 8,
+              "tLock": true,
+              "tSpace": 0.925,
+              "tSpaceY": 1,
+              "tOff": 0.5,
+              "tSX": 0.85,
+              "tSY": 0.85,
+              "tRound": 0.15,
+              "tSoft": 0.03,
+              "tRot": 0,
+              "tLum": 1,
+              "tStroke": false,
+              "tStrokeCol": "#1a1a1a",
+              "tStrokeW": 0.12,
+              "tStrokePos": 0,
+              "tPosR": 0,
+              "tSizeR": 0,
+              "tRotR": 0,
+              "tRot90": false,
+              "tLumR": 0,
+              "tMaskR": 0,
+              "tBlend": 0,
+              "tGRot": 0,
+              "tOX": 0,
+              "tOY": 0
+            },
+            "blend": 0,
+            "opacity": 1,
+            "visible": true
+          }
+        ]
+      }
+    }
+  ],
+  "needs": [
+    "curvature"
+  ]
+}

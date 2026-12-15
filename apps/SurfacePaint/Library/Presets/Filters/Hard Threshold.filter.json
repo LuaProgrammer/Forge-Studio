@@ -1,0 +1,15 @@
+{
+ "kind": "filter",
+ "version": 1,
+ "name": "Hard Threshold",
+ "description": "A crisp cut at 50%.",
+ "base": "threshold",
+ "mask": {
+  "type": "filter",
+  "p": {
+   "kind": "threshold",
+   "level": 0.5,
+   "soft": 0.01
+  }
+ }
+}

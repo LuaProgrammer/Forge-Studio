@@ -1,0 +1,8 @@
+{
+  "productName": "SurfacePaint",
+  "version": "0.11.0",
+  "identifier": "app.surfacepaint.desktop",
+  "build": { "frontendDist": "dist" },
+  "app": { "windows": [], "security": { "csp": null } },
+  "bundle": { "active": false, "icon": ["icons/icon.ico", "icons/icon.png"] }
+}

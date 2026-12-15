@@ -1,0 +1,10 @@
+{
+ "kind": "filter",
+ "version": 1,
+ "name": "Desaturate",
+ "description": "Removes the colour, keeps the brightness.",
+ "base": "hsl",
+ "content": {
+  "sat": 0
+ }
+}

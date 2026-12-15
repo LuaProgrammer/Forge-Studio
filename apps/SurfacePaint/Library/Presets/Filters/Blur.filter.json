@@ -1,0 +1,17 @@
+{
+ "kind": "filter",
+ "version": 1,
+ "name": "Blur",
+ "description": "Softens the image or mask.",
+ "base": "blur",
+ "content": {
+  "radius": 4
+ },
+ "mask": {
+  "type": "filter",
+  "p": {
+   "kind": "blur",
+   "radius": 4
+  }
+ }
+}

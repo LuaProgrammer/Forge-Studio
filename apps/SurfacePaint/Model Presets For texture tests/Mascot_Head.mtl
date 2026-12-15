@@ -1,0 +1,9 @@
+newmtl Head
+Kd 0.8 0.8 0.8
+
+newmtl Eyes
+Kd 0.95 0.95 0.95
+
+newmtl Trim
+Kd 0.4 0.4 0.45
+

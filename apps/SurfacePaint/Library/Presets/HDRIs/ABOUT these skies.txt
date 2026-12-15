@@ -1,0 +1,4 @@
+These 18 environments are Poly Haven HDRIs (CC0, free for any use), resized to 512 px by the pmndrs/assets project.
+https://polyhaven.com/hdris
+
+Want sharper reflections? Download 1K or 2K .hdr / .exr files from polyhaven.com and drop them in this folder.

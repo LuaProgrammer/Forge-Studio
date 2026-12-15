@@ -1,0 +1,92 @@
+{
+ "kind": "smart-material",
+ "version": 1,
+ "name": "Worn Diamond Plate",
+ "description": "Diamond plate with polished edges and dirt in the dips.",
+ "layers": [
+  {
+   "type": "fill",
+   "name": "Diamond plate",
+   "proc": {
+    "id": "diamond-plate",
+    "params": {}
+   }
+  },
+  {
+   "type": "fill",
+   "name": "Polished edges",
+   "fill": {
+    "adj": {
+     "bright": 0.1,
+     "roughMul": 0.6
+    }
+   },
+   "mask": {
+    "base": 0,
+    "effects": [
+     {
+      "type": "generator",
+      "blend": 0,
+      "opacity": 1,
+      "name": "Edge wear",
+      "p": {
+       "type": 8,
+       "scale": 9,
+       "seed": 1,
+       "bias": 0.55,
+       "contrast": 6,
+       "invert": false,
+       "axis": 1,
+       "dir": 0,
+       "breakup": 0.4,
+       "widen": 0.25
+      }
+     }
+    ]
+   },
+   "proc": {
+    "id": "brushed-metal",
+    "params": {
+     "tint": "#a3a6ab",
+     "rough": 0.3
+    }
+   }
+  },
+  {
+   "type": "fill",
+   "name": "Dirt",
+   "mask": {
+    "base": 0,
+    "effects": [
+     {
+      "type": "generator",
+      "blend": 0,
+      "opacity": 1,
+      "name": "Dirt",
+      "p": {
+       "type": 9,
+       "scale": 5,
+       "seed": 1,
+       "bias": 0.6,
+       "contrast": 3,
+       "invert": false,
+       "axis": 1,
+       "dir": 0,
+       "breakup": 0.5,
+       "widen": 0.3
+      }
+     }
+    ]
+   },
+   "opacity": 0.7,
+   "proc": {
+    "id": "ground",
+    "params": {
+     "tint": "#8a7a66",
+     "pebbles": 0.3,
+     "damp": 0.2
+    }
+   }
+  }
+ ]
+}

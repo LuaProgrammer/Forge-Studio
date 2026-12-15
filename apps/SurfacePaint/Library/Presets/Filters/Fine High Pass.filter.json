@@ -1,0 +1,21 @@
+{
+ "kind": "filter",
+ "version": 1,
+ "name": "Fine High Pass",
+ "description": "Only the finest detail (pores, scratches, grain).",
+ "base": "highpass",
+ "content": {
+  "radius": 2,
+  "amount": 2,
+  "mono": true
+ },
+ "mask": {
+  "type": "filter",
+  "p": {
+   "kind": "highpass",
+   "radius": 2,
+   "amount": 2,
+   "mono": true
+  }
+ }
+}

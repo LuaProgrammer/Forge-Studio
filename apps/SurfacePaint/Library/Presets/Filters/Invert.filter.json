@@ -1,0 +1,11 @@
+{
+ "kind": "filter",
+ "version": 1,
+ "name": "Invert",
+ "description": "Flips the content: dark becomes bright.",
+ "base": "invert",
+ "content": {
+  "amount": 1,
+  "ch": "color"
+ }
+}

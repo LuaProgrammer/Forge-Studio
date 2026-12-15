@@ -1,0 +1,29 @@
+{
+ "samples": [
+  {
+   "name": "Mascot Head",
+   "file": "Mascot Head.sfp",
+   "preview": "Mascot Head.png",
+   "description": "A round mascot head: eye sockets with crisp rims, a carved smile, panel seams, beveled ear pods and a top knob, as three texture sets (Head, Eyes, Trim). Smart materials, camera presets and a paint layer on top.",
+   "cameras": [
+    "Front",
+    "Three-quarter",
+    "Thumbnail",
+    "Side",
+    "Back"
+   ]
+  },
+  {
+   "name": "Suzanne",
+   "file": "Suzanne.sfp",
+   "preview": "Suzanne.png",
+   "description": "Blender’s monkey head: one texture set, sharp brows and ears, deep eye sockets. A smart material, camera presets and a paint layer on top.",
+   "cameras": [
+    "Front",
+    "Three-quarter",
+    "Thumbnail",
+    "Side"
+   ]
+  }
+ ]
+}

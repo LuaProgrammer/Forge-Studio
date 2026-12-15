@@ -1,0 +1,21 @@
+{
+ "kind": "filter",
+ "version": 1,
+ "name": "Warp",
+ "description": "Bends the content or mask with noise, like Substance's Warp.",
+ "base": "warp",
+ "content": {
+  "amount": 0.02,
+  "scale": 8,
+  "seed": 1
+ },
+ "mask": {
+  "type": "filter",
+  "p": {
+   "kind": "warp",
+   "amount": 0.02,
+   "scale": 8,
+   "seed": 1
+  }
+ }
+}

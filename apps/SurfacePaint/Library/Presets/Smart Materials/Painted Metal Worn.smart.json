@@ -1,0 +1,115 @@
+{
+ "kind": "smart-material",
+ "version": 1,
+ "name": "Painted Metal Worn",
+ "description": "Blue paint over steel, chipped on the edges, with grime in the corners.",
+ "layers": [
+  {
+   "type": "fill",
+   "name": "Bare steel",
+   "proc": {
+    "id": "brushed-metal",
+    "params": {
+     "tint": "#a3a6ab",
+     "rough": 0.3
+    }
+   }
+  },
+  {
+   "type": "fill",
+   "name": "Paint",
+   "fill": {
+    "ch": {
+     "color": {
+      "on": true,
+      "useMap": false,
+      "v": "#2f5f99"
+     },
+     "rough": {
+      "on": true,
+      "useMap": false,
+      "v": 0.42
+     },
+     "metal": {
+      "on": true,
+      "useMap": false,
+      "v": 0
+     }
+    }
+   },
+   "mask": {
+    "base": 1,
+    "effects": [
+     {
+      "type": "generator",
+      "blend": 3,
+      "opacity": 1,
+      "name": "Edge wear",
+      "p": {
+       "type": 8,
+       "scale": 8,
+       "seed": 1,
+       "bias": 0.5,
+       "contrast": 5,
+       "invert": false,
+       "axis": 1,
+       "dir": 0,
+       "breakup": 0.55,
+       "widen": 0.35
+      }
+     }
+    ]
+   },
+   "proc": {
+    "id": "concrete",
+    "params": {
+     "tint": "#d6d0c4",
+     "pores": 0.25,
+     "stains": 0.2,
+     "rough": 0.9
+    }
+   }
+  },
+  {
+   "type": "fill",
+   "name": "Grime",
+   "fill": {
+    "adj": {
+     "bright": -0.12
+    }
+   },
+   "mask": {
+    "base": 0,
+    "effects": [
+     {
+      "type": "generator",
+      "blend": 0,
+      "opacity": 1,
+      "name": "Dirt",
+      "p": {
+       "type": 9,
+       "scale": 6,
+       "seed": 1,
+       "bias": 0.55,
+       "contrast": 3,
+       "invert": false,
+       "axis": 1,
+       "dir": 0,
+       "breakup": 0.5,
+       "widen": 0.3
+      }
+     }
+    ]
+   },
+   "opacity": 0.75,
+   "proc": {
+    "id": "ground",
+    "params": {
+     "tint": "#8a7a66",
+     "pebbles": 0.3,
+     "damp": 0.2
+    }
+   }
+  }
+ ]
+}

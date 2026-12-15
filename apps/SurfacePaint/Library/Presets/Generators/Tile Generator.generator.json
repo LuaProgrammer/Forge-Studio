@@ -1,0 +1,8 @@
+{
+ "kind": "generator",
+ "version": 1,
+ "name": "Tile Generator",
+ "description": "Tiles of any shape in a grid, bricks or honeycomb.",
+ "base": 17,
+ "params": {}
+}

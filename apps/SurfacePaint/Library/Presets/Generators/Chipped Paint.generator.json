@@ -1,0 +1,8 @@
+{
+ "kind": "generator",
+ "version": 1,
+ "name": "Chipped Paint",
+ "description": "Hard-edged chips knocked out of the edges.",
+ "base": 12,
+ "params": {}
+}

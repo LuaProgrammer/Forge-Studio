@@ -1,0 +1,12 @@
+{
+ "kind": "generator",
+ "version": 1,
+ "name": "Fibres",
+ "description": "Long fibres, like brushed metal or wood grain.",
+ "base": 1,
+ "params": {
+  "nKind": 5,
+  "nStretch": -0.85,
+  "axis": 1
+ }
+}

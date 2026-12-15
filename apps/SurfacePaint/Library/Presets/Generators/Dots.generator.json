@@ -1,0 +1,14 @@
+{
+ "kind": "generator",
+ "version": 1,
+ "name": "Dots",
+ "description": "Round dots in a grid.",
+ "base": 17,
+ "params": {
+  "tShape": 1,
+  "tLayout": 0,
+  "tX": 16,
+  "tSX": 0.5,
+  "tSY": 0.5
+ }
+}

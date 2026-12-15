@@ -1,0 +1,25 @@
+{
+ "kind": "filter",
+ "version": 1,
+ "name": "Transform",
+ "description": "Moves, turns and scales the content or mask, tiled or not.",
+ "base": "transform",
+ "content": {
+  "ox": 0,
+  "oy": 0,
+  "rot": 0,
+  "scale": 1,
+  "tile": true
+ },
+ "mask": {
+  "type": "filter",
+  "p": {
+   "kind": "transform",
+   "ox": 0,
+   "oy": 0,
+   "rot": 0,
+   "scale": 1,
+   "tile": true
+  }
+ }
+}

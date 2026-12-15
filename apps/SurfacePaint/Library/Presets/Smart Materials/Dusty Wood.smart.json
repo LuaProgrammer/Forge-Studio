@@ -1,0 +1,106 @@
+{
+ "kind": "smart-material",
+ "version": 1,
+ "name": "Dusty Wood",
+ "description": "Wood with pale dust on top and darker worn corners.",
+ "layers": [
+  {
+   "type": "fill",
+   "name": "Wood",
+   "proc": {
+    "id": "wood-planks",
+    "params": {}
+   }
+  },
+  {
+   "type": "fill",
+   "name": "Dark corners",
+   "fill": {
+    "adj": {
+     "bright": -0.2
+    }
+   },
+   "mask": {
+    "base": 0,
+    "effects": [
+     {
+      "type": "generator",
+      "blend": 0,
+      "opacity": 1,
+      "name": "Ambient occlusion",
+      "p": {
+       "type": 6,
+       "scale": 5,
+       "seed": 1,
+       "bias": 0.5,
+       "contrast": 3,
+       "invert": false,
+       "axis": 1,
+       "dir": 0,
+       "breakup": 0.3,
+       "widen": 0.3
+      }
+     }
+    ]
+   },
+   "opacity": 0.5,
+   "proc": {
+    "id": "ground",
+    "params": {
+     "tint": "#8a7a66",
+     "pebbles": 0.3,
+     "damp": 0.2
+    }
+   }
+  },
+  {
+   "type": "fill",
+   "name": "Dust",
+   "fill": {
+    "adj": {
+     "tint": "#cfc8bb"
+    },
+    "ch": {
+     "rough": {
+      "on": true,
+      "useMap": false,
+      "v": 0.9
+     }
+    }
+   },
+   "mask": {
+    "base": 0,
+    "effects": [
+     {
+      "type": "generator",
+      "blend": 0,
+      "opacity": 1,
+      "name": "Facing up",
+      "p": {
+       "type": 3,
+       "scale": 8,
+       "seed": 1,
+       "bias": 0.6,
+       "contrast": 5,
+       "invert": false,
+       "axis": 1,
+       "dir": 0,
+       "breakup": 0.6,
+       "widen": 0.3
+      }
+     }
+    ]
+   },
+   "opacity": 0.7,
+   "proc": {
+    "id": "concrete",
+    "params": {
+     "tint": "#d6d0c4",
+     "pores": 0.25,
+     "stains": 0.2,
+     "rough": 0.9
+    }
+   }
+  }
+ ]
+}

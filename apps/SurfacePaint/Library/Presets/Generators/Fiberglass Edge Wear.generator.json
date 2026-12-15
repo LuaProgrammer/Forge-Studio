@@ -1,0 +1,8 @@
+{
+ "kind": "generator",
+ "version": 1,
+ "name": "Fiberglass Edge Wear",
+ "description": "Worn edges fraying into glass fibres.",
+ "base": 33,
+ "params": {}
+}

@@ -1,0 +1,14 @@
+{
+ "kind": "generator",
+ "version": 1,
+ "name": "Snow Cover",
+ "description": "Snow on everything facing the sky.",
+ "base": 3,
+ "params": {
+  "dir": 0,
+  "fAngle": 40,
+  "fSoft": 8,
+  "breakup": 0.2,
+  "scale": 6
+ }
+}

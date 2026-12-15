@@ -1,0 +1,85 @@
+{
+ "kind": "smart-material",
+ "version": 1,
+ "name": "Rusty Walkway",
+ "description": "Metal walkway grating with rust in the cavities.",
+ "layers": [
+  {
+   "type": "fill",
+   "name": "Walkway",
+   "proc": {
+    "id": "diamond-plate",
+    "params": {
+     "count": 6,
+     "wear": 0.3
+    }
+   }
+  },
+  {
+   "type": "fill",
+   "name": "Rust",
+   "fill": {
+    "adj": {
+     "tint": "#b8622e",
+     "sat": 1.4
+    },
+    "ch": {
+     "metal": {
+      "on": true,
+      "useMap": false,
+      "v": 0
+     }
+    }
+   },
+   "mask": {
+    "base": 0,
+    "effects": [
+     {
+      "type": "generator",
+      "blend": 0,
+      "opacity": 1,
+      "name": "Dirt",
+      "p": {
+       "type": 9,
+       "scale": 5,
+       "seed": 1,
+       "bias": 0.5,
+       "contrast": 3,
+       "invert": false,
+       "axis": 1,
+       "dir": 0,
+       "breakup": 0.6,
+       "widen": 0.3
+      }
+     },
+     {
+      "type": "generator",
+      "blend": 4,
+      "opacity": 0.7,
+      "name": "Patches",
+      "p": {
+       "type": 1,
+       "scale": 5,
+       "seed": 3,
+       "bias": 0.65,
+       "contrast": 6,
+       "invert": false,
+       "axis": 1,
+       "dir": 0,
+       "breakup": 0.35,
+       "widen": 0.3
+      }
+     }
+    ]
+   },
+   "proc": {
+    "id": "ground",
+    "params": {
+     "tint": "#8a7a66",
+     "pebbles": 0.3,
+     "damp": 0.2
+    }
+   }
+  }
+ ]
+}

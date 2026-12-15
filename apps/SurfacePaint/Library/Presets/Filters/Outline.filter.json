@@ -1,0 +1,25 @@
+{
+ "kind": "filter",
+ "version": 1,
+ "name": "Outline",
+ "description": "A line along the edges of light shapes.",
+ "base": "grow",
+ "content": {
+  "level": 0.5,
+  "amount": 0,
+  "outline": true,
+  "width": 2,
+  "soft": 0.75
+ },
+ "mask": {
+  "type": "filter",
+  "p": {
+   "kind": "grow",
+   "level": 0.5,
+   "amount": 0,
+   "outline": true,
+   "width": 2,
+   "soft": 0.75
+  }
+ }
+}

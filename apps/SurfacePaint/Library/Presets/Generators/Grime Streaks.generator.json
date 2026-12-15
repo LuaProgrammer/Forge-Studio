@@ -1,0 +1,8 @@
+{
+ "kind": "generator",
+ "version": 1,
+ "name": "Grime Streaks",
+ "description": "Long rain and grime streaks running down the sides.",
+ "base": 15,
+ "params": {}
+}

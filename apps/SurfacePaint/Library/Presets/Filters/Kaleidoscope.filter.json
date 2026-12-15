@@ -1,0 +1,23 @@
+{
+ "kind": "filter",
+ "version": 1,
+ "name": "Kaleidoscope",
+ "description": "Folds the picture into mirrored segments around the middle.",
+ "base": "mirror",
+ "content": {
+  "mode": 3,
+  "seg": 6,
+  "rot": 0,
+  "flip": false
+ },
+ "mask": {
+  "type": "filter",
+  "p": {
+   "kind": "mirror",
+   "mode": 3,
+   "seg": 6,
+   "rot": 0,
+   "flip": false
+  }
+ }
+}

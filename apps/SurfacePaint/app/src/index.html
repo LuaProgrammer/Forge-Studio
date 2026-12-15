@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SurfacePaint</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="/app/icons/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/app/styles.css">
+<script>
+// Before the app loads: bring back the layout and preferences saved next to the app (the browser profile may be new),
+// keep that copy up to date, and tell the server whether the window is maximized or full screen for the next start.
+(function () {
+  var ls; try { ls = window.localStorage; ls.length; } catch (e) { return; }
+  function keys() { var o = {}; for (var i = 0; i < ls.length; i++) { var k = ls.key(i); if (k && k.indexOf('sp.') === 0) o[k] = ls.getItem(k); } return o; }
+  try {
+    if (!Object.keys(keys()).length) {
+      var x = new XMLHttpRequest(); x.open('GET', '/api/ui-state', false); x.send();
+      if (x.status === 200) { var d = JSON.parse(x.responseText || '{}'); for (var k in d) if (k.indexOf('sp.') === 0) ls.setItem(k, d[k]); }
+    }
+  } catch (e) { /* offline or blocked: start fresh */ }
+  var last = '';
+  function push(beacon) {
+    try {
+      var s = JSON.stringify(keys()); if (s === last) return; last = s;
+      if (beacon && navigator.sendBeacon) navigator.sendBeacon('/api/ui-state', new Blob([s], { type: 'text/plain' }));
+      else fetch('/api/ui-state', { method: 'POST', body: s, keepalive: true }).catch(function () {});
+    } catch (e) { /* */ }
+  }
+  setTimeout(function () { push(false); }, 3000); setInterval(function () { push(false); }, 15000);
+  addEventListener('pagehide', function () { push(true); });
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') push(true); });
+  var t = 0, lastW = '';
+  function win() {
+    var fs = !!document.fullscreenElement || (innerWidth >= screen.width && innerHeight >= screen.height);
+    var mx = !fs && outerWidth >= screen.availWidth - 2 && outerHeight >= screen.availHeight - 2;
+    var st = fs ? 'fullscreen' : mx ? 'maximized' : 'normal'; if (st === lastW) return; lastW = st;
+    fetch('/api/window-state', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ state: st }) }).catch(function () {});
+  }
+  addEventListener('resize', function () { clearTimeout(t); t = setTimeout(win, 700); }); setTimeout(win, 1500);
+  // desktop app: F11 toggles full screen through the native window (browsers handle F11 themselves)
+  addEventListener('keydown', function (e) { if (e.key === 'F11' && !e.ctrlKey && !e.altKey) { fetch('/api/native/fullscreen', { method: 'POST' }).then(function (r) { if (r.ok) e.preventDefault(); }).catch(function () {}); } }, true);
+})();
+</script>
+</head>
+<body>
+<div id="app"></div>
+<script type="module" src="/app/app.js"></script>
+</body>
+</html>

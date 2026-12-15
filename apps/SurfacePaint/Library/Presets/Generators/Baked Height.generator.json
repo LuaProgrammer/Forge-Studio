@@ -1,0 +1,8 @@
+{
+ "kind": "generator",
+ "version": 1,
+ "name": "Baked Height",
+ "description": "The baked height of the high-poly detail.",
+ "base": 10,
+ "params": {}
+}

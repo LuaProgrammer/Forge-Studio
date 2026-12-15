@@ -1,0 +1,13 @@
+{
+ "kind": "generator",
+ "version": 1,
+ "name": "Rain Streaks",
+ "description": "Thin, long streaks of rain-washed dirt.",
+ "base": 15,
+ "params": {
+  "bias": 0.4,
+  "stLen": 40,
+  "scale": 14,
+  "contrast": 5
+ }
+}

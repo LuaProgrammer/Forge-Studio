@@ -1,0 +1,60 @@
+{
+ "kind": "smart-material",
+ "version": 1,
+ "name": "Grimy Tiles",
+ "description": "Tiles with dirt in the grout and around corners.",
+ "layers": [
+  {
+   "type": "fill",
+   "name": "Tiles",
+   "proc": {
+    "id": "floor-tiles",
+    "params": {
+     "count": 5,
+     "tile": "#bfb8aa"
+    }
+   }
+  },
+  {
+   "type": "fill",
+   "name": "Grime",
+   "fill": {
+    "adj": {
+     "bright": -0.1
+    }
+   },
+   "mask": {
+    "base": 0,
+    "effects": [
+     {
+      "type": "generator",
+      "blend": 0,
+      "opacity": 1,
+      "name": "Dirt",
+      "p": {
+       "type": 9,
+       "scale": 5,
+       "seed": 1,
+       "bias": 0.55,
+       "contrast": 3,
+       "invert": false,
+       "axis": 1,
+       "dir": 0,
+       "breakup": 0.5,
+       "widen": 0.3
+      }
+     }
+    ]
+   },
+   "opacity": 0.85,
+   "proc": {
+    "id": "ground",
+    "params": {
+     "tint": "#8a7a66",
+     "pebbles": 0.3,
+     "damp": 0.2
+    }
+   }
+  }
+ ]
+}

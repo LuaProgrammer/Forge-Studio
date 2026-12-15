@@ -1,0 +1,27 @@
+{
+ "kind": "filter",
+ "version": 1,
+ "name": "Per-tile Variation",
+ "description": "Finds every separate light shape (tile, plank, stone) and gives each its own brightness and tilt.",
+ "base": "pertile",
+ "content": {
+  "level": 0.5,
+  "mode": 0,
+  "bright": 0.2,
+  "grad": 0.3,
+  "hue": 0,
+  "seed": 1
+ },
+ "mask": {
+  "type": "filter",
+  "p": {
+   "kind": "pertile",
+   "level": 0.5,
+   "mode": 0,
+   "bright": 0.2,
+   "grad": 0.3,
+   "hue": 0,
+   "seed": 1
+  }
+ }
+}

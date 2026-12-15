@@ -1,0 +1,8 @@
+{
+ "kind": "generator",
+ "version": 1,
+ "name": "Position Gradient",
+ "description": "Black to white along one axis of the model.",
+ "base": 2,
+ "params": {}
+}

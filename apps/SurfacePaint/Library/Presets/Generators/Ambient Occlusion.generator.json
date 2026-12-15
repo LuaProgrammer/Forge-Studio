@@ -1,0 +1,8 @@
+{
+ "kind": "generator",
+ "version": 1,
+ "name": "Ambient Occlusion",
+ "description": "Occluded corners and gaps.",
+ "base": 6,
+ "params": {}
+}

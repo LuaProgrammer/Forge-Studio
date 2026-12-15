@@ -1,0 +1,18 @@
+{
+ "kind": "filter",
+ "version": 1,
+ "name": "Brightness Contrast",
+ "description": "Brighter or darker, more or less contrast.",
+ "base": "bc",
+ "content": {
+  "contrast": 1.4
+ },
+ "mask": {
+  "type": "filter",
+  "p": {
+   "kind": "contrast",
+   "contrast": 2,
+   "offset": 0
+  }
+ }
+}

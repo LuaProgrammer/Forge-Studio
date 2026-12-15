@@ -1,0 +1,8 @@
+{
+ "kind": "generator",
+ "version": 1,
+ "name": "Ink Lines",
+ "description": "Toon outlines found on the mesh itself. No bake needed.",
+ "base": 16,
+ "params": {}
+}

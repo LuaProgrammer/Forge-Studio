@@ -1,0 +1,62 @@
+{
+ "kind": "brush",
+ "version": 1,
+ "name": "Stitch Line (normal)",
+ "description": "Raised stitches along the stroke, turned to follow it: seams on fabric and leather. Paints normals only.",
+ "tool": "brush",
+ "brush": {
+  "flow": 1,
+  "opacity": 1,
+  "stretch": 1,
+  "skew": 0,
+  "angle": 0,
+  "angleJitter": 0,
+  "sizeJitter": 0,
+  "flowJitter": 0,
+  "posJitter": 0,
+  "followPath": true,
+  "stamp": false,
+  "pressureSize": true,
+  "pressureFlow": false,
+  "lazy": false,
+  "alpha": {
+   "id": "alpha:Presets/Alphas/Stitch Dash.png",
+   "name": "Stitch Dash",
+   "url": "/lib/Presets/Alphas/Stitch%20Dash.png",
+   "useAlphaChannel": false
+  },
+  "size": 18,
+  "hardness": 0.6,
+  "spacing": 1.1,
+  "nrm": {
+   "on": true,
+   "mode": "shape",
+   "strength": 1.1,
+   "sunk": false,
+   "url": null,
+   "rel": null,
+   "name": "",
+   "flipG": false
+  }
+ },
+ "ch": {
+  "color": {
+   "on": false
+  },
+  "rough": {
+   "on": false
+  },
+  "metal": {
+   "on": false
+  },
+  "height": {
+   "on": false
+  },
+  "emis": {
+   "on": false
+  },
+  "opacity": {
+   "on": false
+  }
+ }
+}

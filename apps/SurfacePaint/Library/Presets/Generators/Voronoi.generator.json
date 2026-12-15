@@ -1,0 +1,11 @@
+{
+ "kind": "generator",
+ "version": 1,
+ "name": "Voronoi",
+ "description": "Cells around random points.",
+ "base": 29,
+ "params": {
+  "voMode": 0,
+  "scale": 8
+ }
+}

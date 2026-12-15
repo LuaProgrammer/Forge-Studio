@@ -1,0 +1,83 @@
+{
+ "kind": "smart-mask",
+ "version": 1,
+ "name": "Grime and Rain Streaks",
+ "description": "Dirt in the occluded corners, rain streaks running down the sides and a little dust on top. Needs the ambient occlusion bake.",
+ "mask": {
+  "base": 0,
+  "enabled": true,
+  "invert": false,
+  "effects": [
+   {
+    "type": "generator",
+    "name": "Dirt",
+    "p": {
+     "type": 9,
+     "bias": 0.55,
+     "gamma": 0.8,
+     "breakup": 0.6,
+     "scale": 7,
+     "contrast": 2.5,
+     "seed": 2,
+     "invert": false
+    },
+    "blend": 0,
+    "opacity": 1.0,
+    "visible": true
+   },
+   {
+    "type": "generator",
+    "name": "Rain streaks",
+    "p": {
+     "type": 15,
+     "dir": 1,
+     "bias": 0.55,
+     "stLen": 25,
+     "scale": 9,
+     "contrast": 4,
+     "aoInf": 0.4,
+     "seed": 5,
+     "invert": false
+    },
+    "blend": 4,
+    "opacity": 0.8,
+    "visible": true
+   },
+   {
+    "type": "generator",
+    "name": "Dust on top",
+    "p": {
+     "type": 3,
+     "dir": 0,
+     "fAngle": 40,
+     "fSoft": 30,
+     "breakup": 0.5,
+     "scale": 6,
+     "seed": 9,
+     "invert": false
+    },
+    "blend": 4,
+    "opacity": 0.35,
+    "visible": true
+   },
+   {
+    "type": "generator",
+    "name": "Cloud variation",
+    "p": {
+     "type": 1,
+     "nKind": 0,
+     "scale": 6,
+     "nOct": 4,
+     "nRough": 0.5,
+     "bias": 0.45,
+     "contrast": 1.6,
+     "seed": 13,
+     "invert": false
+    },
+    "blend": 1,
+    "opacity": 0.4,
+    "visible": true
+   }
+  ]
+ }
+}

@@ -1,0 +1,14 @@
+{
+ "kind": "generator",
+ "version": 1,
+ "name": "Grime Underneath",
+ "description": "Grime on the faces that point down.",
+ "base": 3,
+ "params": {
+  "dir": 1,
+  "fAngle": 70,
+  "fSoft": 35,
+  "breakup": 0.45,
+  "scale": 9
+ }
+}

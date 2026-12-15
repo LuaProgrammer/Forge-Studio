@@ -1,0 +1,11 @@
+{
+ "kind": "generator",
+ "version": 1,
+ "name": "Ridged Noise",
+ "description": "Sharp ridges, like veins or cracks in rock.",
+ "base": 1,
+ "params": {
+  "nKind": 2,
+  "contrast": 1.6
+ }
+}

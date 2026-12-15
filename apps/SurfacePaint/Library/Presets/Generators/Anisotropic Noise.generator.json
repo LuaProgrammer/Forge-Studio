@@ -1,0 +1,12 @@
+{
+ "kind": "generator",
+ "version": 1,
+ "name": "Anisotropic Noise",
+ "description": "Thin streaks along one direction, like brushed metal.",
+ "base": 30,
+ "params": {
+  "dir": 2,
+  "scale": 12,
+  "anSt": 60
+ }
+}

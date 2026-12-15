@@ -1,0 +1,27 @@
+{
+ "kind": "filter",
+ "version": 1,
+ "name": "Slope Blur",
+ "description": "Smears the picture downhill along its own light and dark: eroded edges, melted paint, worn stone.",
+ "base": "slopeblur",
+ "content": {
+  "dist": 24,
+  "samples": 16,
+  "mode": 0,
+  "from": 0,
+  "scale": 4,
+  "seed": 1
+ },
+ "mask": {
+  "type": "filter",
+  "p": {
+   "kind": "slopeblur",
+   "dist": 24,
+   "samples": 16,
+   "mode": 0,
+   "from": 0,
+   "scale": 4,
+   "seed": 1
+  }
+ }
+}

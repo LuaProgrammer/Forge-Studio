@@ -1,0 +1,21 @@
+{
+ "kind": "filter",
+ "version": 1,
+ "name": "High Pass",
+ "description": "Keeps the fine detail and flattens the rest to grey: sharpening, detail masks, removing large shading.",
+ "base": "highpass",
+ "content": {
+  "radius": 8,
+  "amount": 1,
+  "mono": true
+ },
+ "mask": {
+  "type": "filter",
+  "p": {
+   "kind": "highpass",
+   "radius": 8,
+   "amount": 1,
+   "mono": true
+  }
+ }
+}

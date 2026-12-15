@@ -1,0 +1,75 @@
+{
+ "kind": "smart-material",
+ "version": 1,
+ "name": "Dirty Road",
+ "description": "Asphalt with ground dirt in noisy patches.",
+ "layers": [
+  {
+   "type": "fill",
+   "name": "Asphalt",
+   "proc": {
+    "id": "concrete",
+    "params": {
+     "tint": "#3f3f42",
+     "pores": 0.8,
+     "stains": 0.5,
+     "rough": 0.92
+    }
+   }
+  },
+  {
+   "type": "fill",
+   "name": "Dirt",
+   "mask": {
+    "base": 0,
+    "effects": [
+     {
+      "type": "generator",
+      "blend": 0,
+      "opacity": 1,
+      "name": "Patches",
+      "p": {
+       "type": 1,
+       "scale": 3,
+       "seed": 4,
+       "bias": 0.55,
+       "contrast": 5,
+       "invert": false,
+       "axis": 1,
+       "dir": 0,
+       "breakup": 0.35,
+       "widen": 0.3
+      }
+     },
+     {
+      "type": "generator",
+      "blend": 4,
+      "opacity": 0.7,
+      "name": "Cavities",
+      "p": {
+       "type": 5,
+       "scale": 5,
+       "seed": 1,
+       "bias": 0.4,
+       "contrast": 2,
+       "invert": false,
+       "axis": 1,
+       "dir": 0,
+       "breakup": 0.35,
+       "widen": 0.3
+      }
+     }
+    ]
+   },
+   "opacity": 0.85,
+   "proc": {
+    "id": "ground",
+    "params": {
+     "tint": "#8a7a66",
+     "pebbles": 0.3,
+     "damp": 0.2
+    }
+   }
+  }
+ ]
+}

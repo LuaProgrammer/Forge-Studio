@@ -1,0 +1,101 @@
+{
+ "kind": "smart-material",
+ "version": 1,
+ "name": "Red Brick Weathered",
+ "description": "Red brick with lighter, dusty edges and dark cavities.",
+ "layers": [
+  {
+   "type": "fill",
+   "name": "Bricks",
+   "proc": {
+    "id": "brick-wall",
+    "params": {
+     "brick": "#7a3324"
+    }
+   }
+  },
+  {
+   "type": "fill",
+   "name": "Dusty edges",
+   "fill": {
+    "adj": {
+     "tint": "#d9cdbf"
+    }
+   },
+   "mask": {
+    "base": 0,
+    "effects": [
+     {
+      "type": "generator",
+      "blend": 0,
+      "opacity": 1,
+      "name": "Edges",
+      "p": {
+       "type": 4,
+       "scale": 5,
+       "seed": 1,
+       "bias": 0.45,
+       "contrast": 4,
+       "invert": false,
+       "axis": 1,
+       "dir": 0,
+       "breakup": 0.5,
+       "widen": 0.4
+      }
+     }
+    ]
+   },
+   "opacity": 0.55,
+   "proc": {
+    "id": "concrete",
+    "params": {
+     "tint": "#d6d0c4",
+     "pores": 0.25,
+     "stains": 0.2,
+     "rough": 0.9
+    }
+   }
+  },
+  {
+   "type": "fill",
+   "name": "Dark cavities",
+   "fill": {
+    "adj": {
+     "bright": -0.25
+    }
+   },
+   "mask": {
+    "base": 0,
+    "effects": [
+     {
+      "type": "generator",
+      "blend": 0,
+      "opacity": 1,
+      "name": "Cavities",
+      "p": {
+       "type": 5,
+       "scale": 5,
+       "seed": 1,
+       "bias": 0.45,
+       "contrast": 3,
+       "invert": false,
+       "axis": 1,
+       "dir": 0,
+       "breakup": 0.3,
+       "widen": 0.3
+      }
+     }
+    ]
+   },
+   "opacity": 0.6,
+   "proc": {
+    "id": "ground",
+    "params": {
+     "tint": "#8a7a66",
+     "pebbles": 0.3,
+     "damp": 0.2
+    }
+   }
+  }
+ ]
+}
