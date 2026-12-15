@@ -265,8 +265,6 @@ body.panel-dragging .drop-hot { transition: background .14s, box-shadow .14s; }
 /* ───── panel contents ───── */
 .panel-body:not(.controlbar) { padding: 6px 8px 10px; display: flex; flex-direction: column; gap: 5px; }
 .panel-body.properties { padding: 0; gap: 0; }
-.psec { padding: 7px 10px 9px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 5px; }
-.psec > header { color: var(--text-hi); font-weight: 600; font-size: 11.5px; margin-bottom: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plabel { color: var(--muted); font-size: 11px; margin-top: 3px; }
 .row { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .row.end { justify-content: flex-end; margin-top: 8px; }
@@ -662,12 +660,6 @@ h4.key-head { margin: 10px 0 4px; }
 .snap-gtype { height: 20px; }
 /* ───── combined panels (Fill and Stroke, Transform and Align) ───── */
 .combined { display: flex; flex-direction: column; }
-.cmb-head { display: flex; width: 100%; box-sizing: border-box; align-items: center; gap: 6px; height: 26px; padding: 0 8px; background: var(--head); border-bottom: 1px solid var(--line); color: var(--muted); font-weight: 600; text-align: left; position: sticky; top: 0; z-index: 1; }
-.cmb-head:hover { color: var(--text-hi); }
-.cmb-head.open { color: var(--text-hi); }
-.cmb-head > svg:first-child { transition: transform .1s; }
-.cmb-head.open > svg:first-child { transform: rotate(90deg); }
-.cmb-body { border-bottom: 1px solid var(--line); }
 .cmb-body[hidden] { display: none; }
 
 .cm-sw { display: block; width: 12px; height: 12px; border-radius: var(--r); box-shadow: inset 0 0 0 1px rgba(0,0,0,.35); }
@@ -1076,8 +1068,6 @@ input.num:not(:focus) { cursor: ew-resize; }
 .corner-sts { gap: 2px; }
 .corner-sts .icon-btn { width: 26px; height: 24px; }
 /* Section grips (Blender): drag a section header's dots to reorder the sections */
-.psec > header { display: flex; align-items: center; gap: 4px; }
-.psec > header > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .sec-grip { flex: none; display: grid; place-items: center; width: 16px; height: 16px; margin-left: auto; color: var(--faint); opacity: .45; cursor: grab; border-radius: 3px; }
 .sec-grip:hover { opacity: 1; color: var(--text-hi); background: var(--hover); }
 .cmb-head .sec-grip { margin-left: auto; }
@@ -1190,7 +1180,7 @@ body.sec-dragging, body.sec-dragging * { cursor: grabbing !important; }
 .sb-sw.pinned.none { border-color: rgba(0, 0, 0, .5); }
 
 /* swatches panel (remade) */
-.sw-section { display: flex; flex-direction: column; gap: 3px; margin-top: 6px; }
+.sw-section.vsec { margin: 6px 0 0; }
 .sw-head { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 .sw.pinned { box-shadow: inset 0 0 0 1px rgba(255,255,255,.35); }
 .sw { position: relative; }
@@ -2004,11 +1994,6 @@ body.theme-light .ce-bi { color: #a16207; } body.theme-light .ce-br { color: #37
 .xf-preview { width: 100%; display: block; border-radius: var(--r); background: repeating-conic-gradient(color-mix(in srgb, var(--field) 80%, #fff 6%) 0 25%, var(--field) 0 50%) 0 0 / 16px 16px; border: 1px solid var(--line); }
 .xf-progress { height: 8px; border-radius: 4px; background: var(--field); border: 1px solid var(--line); overflow: hidden; }
 .xf-progress > i { display: block; height: 100%; background: var(--accent); transition: width .15s; }
-.xf-group { border: 1px solid var(--line); border-radius: var(--r); }
-.xf-group-head { display: flex; align-items: center; gap: 6px; width: 100%; padding: 5px 8px; color: var(--text-hi); font-weight: 600; text-align: left; }
-.xf-group-head svg:first-child { transition: transform .12s; }
-.xf-group.folded .xf-group-head svg:first-child { transform: rotate(-90deg); }
-.xf-group-body { display: flex; flex-direction: column; gap: 6px; padding: 2px 8px 8px; }
 .xf-group.folded .xf-group-body { display: none; }
 .xf-tabs { display: flex; flex-direction: column; gap: 6px; }
 .xf-tab-row { display: flex; gap: 2px; border-bottom: 1px solid var(--line); }
@@ -2372,3 +2357,58 @@ body.theme-light .ce-bi { color: #a16207; } body.theme-light .ce-br { color: #37
 .pw-help { position: absolute; left: 10px; top: 104px; z-index: 6; width: 300px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; box-shadow: 0 8px 24px var(--shadow); font-size: 12px; color: var(--text); }
 .pw-help[hidden] { display: none; }
 .pw-help ol { margin: 6px 0; padding-left: 18px; display: grid; gap: 4px; }
+
+/* ═════ Sections (one look for every list of settings: panels, Properties, Fill & Stroke, Preferences, extension
+   windows). Blender's panels with SurfacePaint's bands: each section is a card a step lighter than the panel, its
+   header band a step lighter again (dark UIs show depth by lighter surfaces, not shadows), an arrow on the left,
+   the title, then the grip that moves it. Spacing on a 4 px grid: 4 between cards, 8 inside, 24 px headers. ═════ */
+:root {
+  --sec-card: color-mix(in srgb, var(--panel) 96%, var(--text-hi));
+  --sec-head: color-mix(in srgb, var(--panel) 89%, var(--text-hi));
+  --sec-head-hover: color-mix(in srgb, var(--panel) 83%, var(--text-hi));
+  --sec-edge: color-mix(in srgb, var(--panel) 78%, #000);
+}
+.vsec, .cmb-sec:not(.solo), .xf-group { margin: 4px 4px 0; background: var(--sec-card); border: 1px solid var(--sec-edge); border-radius: 4px; overflow: clip; display: flex; flex-direction: column; flex: none; }
+.vsec:last-child, .cmb-sec:not(.solo):last-child { margin-bottom: 4px; }
+.vsec-h, .cmb-head, .xf-group-head {
+  display: flex; align-items: center; gap: 6px; width: 100%; box-sizing: border-box; height: 24px; min-height: 24px; padding: 0 4px 0 6px;
+  background: var(--sec-head); color: var(--text-hi); font-size: 12px; font-weight: 600; text-align: left; letter-spacing: .01em;
+  border: 0; border-radius: 0; cursor: pointer; user-select: none; outline: none;
+}
+.vsec-h:hover, .cmb-head:hover, .xf-group-head:hover { background: var(--sec-head-hover); }
+.vsec-h:focus-visible, .cmb-head:focus-visible, .xf-group-head:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
+.vsec-arrow, .cmb-head > svg:first-child, .xf-group-head > svg:first-child { flex: none; width: 9px; height: 9px; color: var(--muted); transition: transform .12s ease; transform: rotate(90deg); }
+.vsec.closed .vsec-arrow, .cmb-head:not(.open) > svg:first-child, .xf-group.folded .xf-group-head > svg:first-child { transform: rotate(0deg); }
+.vsec-h:hover .vsec-arrow, .cmb-head:hover > svg:first-child, .xf-group-head:hover > svg:first-child { color: var(--text-hi); }
+.vsec-t, .cmb-head > span, .xf-group-head > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vsec-h > svg:not(.vsec-arrow), .cmb-head > svg:nth-child(2) { flex: none; color: var(--muted); }
+/* The grip shows on hover (it is there to be found, not to be read). */
+.vsec-h .sec-grip, .cmb-head .sec-grip { margin-left: 2px; opacity: 0; }
+.vsec-h:hover .sec-grip, .cmb-head:hover .sec-grip, .sec-grip:focus-visible { opacity: .55; }
+.vsec-h .sec-grip:hover, .cmb-head .sec-grip:hover { opacity: 1; }
+.vsec:not(.closed) > .vsec-h, .cmb-head.open, .xf-group:not(.folded) > .xf-group-head { border-bottom: 1px solid var(--sec-edge); }
+.vsec-b, .xf-group-body { display: flex; flex-direction: column; gap: 6px; padding: 8px; }
+.vsec.closed > .vsec-b { display: none; }
+.xf-group.folded .xf-group-body { display: none; }
+.cmb-body[hidden] { display: none; }
+.cmb-sec.solo { background: none; border: 0; }
+.cmb-head { position: sticky; top: 0; z-index: 1; }
+.combined { display: flex; flex-direction: column; }
+/* In Preferences and dialogs the cards take the pane's width. */
+.prefs-pane .vsec { margin: 0; }
+.prefs-pane { gap: 6px; }
+.prefs-pane .vsec-b { gap: 8px; padding: 10px 12px; }
+.modal-panel .xf-group { margin: 0; }
+/* Small group headings inside panels (Swatches, Symbols, Libraries) share the band's colors at a lighter weight. */
+.sw-head, .sym-head { display: flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; margin: 0 -2px; border-radius: 3px; background: var(--sec-head); color: var(--text-hi); font-size: 11px; font-weight: 600; text-transform: none; letter-spacing: .01em; }
+.sym-head { justify-content: space-between; margin-top: 4px; }
+.lib-sec, .lib-gh { height: 24px; padding: 0 6px; background: var(--sec-head); color: var(--text-hi); font-size: 12px; font-weight: 600; border-radius: 4px; margin: 4px 0; }
+.lib-sec:hover, .lib-gh:hover { background: var(--sec-head-hover); color: var(--text-hi); }
+.lib-gh { background: var(--sec-card); font-weight: 500; }
+/* Path effect cards and the Export window's groups: the same card and band. */
+.fx-card { background: var(--sec-card); border: 1px solid var(--sec-edge); border-radius: 4px; overflow: clip; display: flex; flex-direction: column; gap: 6px; padding: 0 8px 8px; }
+.fx-card > .fx-head { margin: 0 -8px; padding: 0 4px 0 6px; height: 26px; background: var(--sec-head); border-bottom: 1px solid var(--sec-edge); color: var(--text-hi); }
+.xp-h { display: flex; align-items: center; height: 22px; padding: 0 8px; margin: 0 -2px; border-radius: 3px; background: var(--sec-head); font-size: 12px; }
+/* Docked panels are narrow: the body keeps 8 px above and below, 6 px at the sides, so rows fit as they did. */
+.dock-body .vsec-b { padding: 8px 6px; }
+.dock-body .vsec, .dock-body .cmb-sec:not(.solo) { margin-left: 3px; margin-right: 3px; }

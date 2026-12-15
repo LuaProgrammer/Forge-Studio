@@ -10,7 +10,7 @@ import { h, svgIcon } from './dom';
 import { ICONS, type IconName } from './icons';
 import { UNITS, UNIT_LIST, type Unit } from '../core/units';
 import { setPrefs } from './prefs';
-import { applyOrder, sectionGrip } from './sortsections';
+import { applyOrder, foldSection } from './sortsections';
 import { selectField, syncBinding, type FieldBinding } from './fields';
 import { NumberBox, type NumberBoxOptions } from './components/numbox';
 import { Slider } from './components/slider';
@@ -107,9 +107,8 @@ export abstract class Panel {
   btn(text: string, onclick: () => void, cls = '', title?: string) { return h('button', { class: `btn ${cls}`, onclick, title }, text); }
   row(...els: (HTMLElement | null | false)[]) { return h('div', { class: 'row' }, ...els); }
   sub(title: string, ...body: (HTMLElement | null | false)[]) {
-    // Sections can be dragged into another order by the grip on their header (Blender).
-    const sec = h('section', { class: 'psec', 'data-sk': title.split(' · ')[0] }, h('header', {}, h('span', {}, title)), ...body);
-    sec.firstElementChild!.append(sectionGrip(sec, this.sortKey));
+    // A foldable section (Blender's panels): its header folds it, its grip moves it; both are remembered per panel.
+    const sec = foldSection({ key: this.sortKey, title, body, cls: 'psec' });
     this.el.append(sec);
     return sec;
   }

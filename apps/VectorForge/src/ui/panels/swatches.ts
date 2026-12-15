@@ -1,5 +1,6 @@
 // Swatches panel, remade: the document's colors and gradients as two grids, pin markers for the swatch bar, and each
 // swatch can be applied to the fill or the stroke (click = the active one, Shift+click = the other).
+import { foldSection } from '../sortsections';
 import { linkMatching, unlinkGlobal } from '../../core/globalcolors';
 import { swatchDraggable } from '../swatchdrag';
 import type { Editor } from '../../core/editor';
@@ -61,7 +62,7 @@ export class SwatchesPanel extends Panel {
     const q = this.query.trim().toLowerCase();
     const shown = this.list().filter((s) => !q || s.name.toLowerCase().includes(q));
     const colors = shown.filter((s) => !isGradient(s.paint)), grads = shown.filter((s) => isGradient(s.paint));
-    const section = (title: string, items: Swatch[], lead: Swatch[] = []) => h('div', { class: 'sw-section' }, h('div', { class: 'sw-head' }, `${title} (${items.length})`), h('div', { class: 'swatch-grid' }, ...lead.map((s) => this.tile(s, true)), ...items.map((s) => this.tile(s, pins.has(s.id)))));
+    const section = (title: string, items: Swatch[], lead: Swatch[] = []) => foldSection({ key: 'swatches', sk: title, title: `${title} (${items.length})`, sortable: false, cls: 'sw-section', body: [h('div', { class: 'swatch-grid' }, ...lead.map((s) => this.tile(s, true)), ...items.map((s) => this.tile(s, pins.has(s.id))))] });
 
     const search = searchField('Find a swatch', (v) => { this.query = v; this.rebuild(); const i = this.el.querySelector<HTMLInputElement>('.search-field'); i?.focus(); i?.setSelectionRange(v.length, v.length); });
     search.value = this.query;

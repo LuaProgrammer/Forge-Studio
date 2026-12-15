@@ -1,3 +1,4 @@
+import { sectionize } from './sortsections';
 import { displayKey } from './keyname';
 import { NumberBox } from './components/numbox';
 import { Dropdown } from './components/dropdown';
@@ -46,6 +47,8 @@ export function preferencesDialog(keys: Keymap, onChange: () => void, tab: Tab =
     find.value = '';
     nav.querySelectorAll<HTMLElement>('button').forEach((b) => { b.classList.toggle('active', b.dataset.id === id); b.querySelector('.prefs-n')?.remove(); });
     pane.replaceChildren(...cats.find((c) => c[0] === id)![2]());
+    // Each heading and its settings become a foldable, movable section (remembered per page).
+    sectionize(pane, `prefs:${id}`);
   };
   // Search: every pane at once, only the matching rows, under each pane's name (counts on the tabs).
   find.oninput = () => {
@@ -61,7 +64,7 @@ export function preferencesDialog(keys: Keymap, onChange: () => void, tab: Tab =
       for (const c of [...box.children] as HTMLElement[]) if (!c.matches(ROWS) && !c.querySelector(ROWS)) c.hidden = !(c.textContent ?? '').toLowerCase().includes(q) || c.tagName === 'H3';
       const b = nav.querySelector<HTMLElement>(`button[data-id="${id}"]`)!;
       b.querySelector('.prefs-n')?.remove();
-      if (n) { b.append(h('span', { class: 'prefs-n' }, String(n))); out.push(h('h2', { class: 'prefs-cat' }, name), box); }
+      if (n) { sectionize(box, `prefs:${id}`, true); b.append(h('span', { class: 'prefs-n' }, String(n))); out.push(h('h2', { class: 'prefs-cat' }, name), box); }
     }
     pane.replaceChildren(...(out.length ? out : [h('p', { class: 'hint' }, 'No setting matches.')]));
   };

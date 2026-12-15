@@ -1,6 +1,6 @@
 // Libraries panel (Illustrator's / VectorCraft's presets): save objects, colors, text styles and styles once and use
-// them in any document. Graphics are placed as linked copies (core/liblink.ts): updating an item refreshes every
-// copy. Add with the buttons below, right-click › Save to Library, by dragging objects from the canvas onto the panel,
+// them in any document. Graphics are placed as plain copies, or as linked copies (core/liblink.ts; Alt while
+// dropping, or right-click › Place linked copy): updating an item refreshes every linked copy. Add with the buttons below, right-click › Save to Library, by dragging objects from the canvas onto the panel,
 // or by dropping files (SVG, pictures, .vflib libraries) on it. Drag an item onto the canvas to place it there,
 // or onto another item or a group heading to move it.
 import type { Editor } from '../../core/editor';
@@ -171,7 +171,7 @@ export class LibraryPanel {
     let t: HTMLElement;
     if (k === 'graphic') {
       const n = used.get(it.id) ?? 0;
-      t = h('button', { class: 'lib-item lib-tile', 'data-id': it.id, title: `${it.name}${n ? `\nPlaced ${n}× in this document (linked)` : ''}\nDrag onto the canvas · double-click: place in the middle · right-click: more` },
+      t = h('button', { class: 'lib-item lib-tile', 'data-id': it.id, title: `${it.name}${n ? `\nPlaced ${n}× in this document (linked)` : ''}\nDrag onto the canvas (Alt: a linked copy) · double-click: place in the middle · right-click: more` },
         h('span', { class: 'lib-thumb' }, it.thumb ? h('img', { src: it.thumb, alt: '', draggable: 'false' }) : null, n ? h('span', { class: 'lib-used', title: `Placed ${n}× in this document` }, String(n)) : null),
         asList ? h('span', { class: 'lib-name' }, it.name) : null, asList ? h('span', { class: 'lib-size' }, `${Math.round(it.w)} × ${Math.round(it.h)}`) : null);
       t.ondblclick = () => this.place(it);
@@ -208,8 +208,8 @@ export class LibraryPanel {
     const groups = groupsOf(this.current);
     const items: CtxItem[] = [{ head: it.name }];
     if (k === 'graphic') items.push(
-      { label: 'Place linked copy', icon: 'link', run: () => this.place(it) },
-      { label: 'Place unlinked copy', icon: 'download', run: () => this.place(it, undefined, false) },
+      { label: 'Place', icon: 'download', run: () => this.place(it) },
+      { label: 'Place linked copy', icon: 'link', run: () => this.place(it, undefined, true) },
       { label: 'Update from selection', icon: 'reload', disabled: !topLevelSelection(s).length, run: () => void this.updateFromSelection(undefined, it) },
       { label: `Select placed copies${copies.length ? ` (${copies.length})` : ''}`, icon: 'select', disabled: !copies.length, run: () => { s.setSelection(copies); this.ed.requestRender(); } });
     else if (k === 'color') items.push({ label: 'Fill the selection', icon: 'paintSolid', run: () => this.applyColor(it, false) }, { label: 'Stroke the selection', icon: 'paintSolid', run: () => this.applyColor(it, true) });
@@ -363,8 +363,8 @@ export class LibraryPanel {
     s.emit('change'); s.commit(`Text style ${it.name}`); this.ed.requestRender();
   }
 
-  /** Place an item: centered on a world point, or in the middle of the view; linked unless asked otherwise. */
-  place(it: LibItem, at?: { x: number; y: number }, linked = true) {
+  /** Place an item: centered on a world point, or in the middle of the view; a plain copy unless a linked one is asked for. */
+  place(it: LibItem, at?: { x: number; y: number }, linked = false) {
     const ed = this.ed, vp = ed.viewport, s = ed.store;
     const where = at ?? vp.toWorld({ x: vp.width / 2, y: vp.height / 2 });
     const created = linked ? [placeLinked(s, asSource(it), where)] : placeNodes(s, it.data, where);
@@ -430,7 +430,7 @@ export class LibraryPanel {
         const c = document.querySelector<HTMLCanvasElement>('canvas.vf-canvas');
         const r = c?.getBoundingClientRect();
         if (!c || !r || ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom || !document.elementFromPoint(ev.clientX, ev.clientY)?.closest('canvas.vf-canvas')) return;
-        this.place(it, this.ed.viewport.toWorld({ x: ev.clientX - r.left, y: ev.clientY - r.top }), !ev.altKey);
+        this.place(it, this.ed.viewport.toWorld({ x: ev.clientX - r.left, y: ev.clientY - r.top }), ev.altKey);
       };
       window.addEventListener('pointermove', mv, true); window.addEventListener('pointerup', up, true);
     });

@@ -94,7 +94,7 @@ for (let i = 1; i <= 10; i++) await page.mouse.move(li.x + 20 + (box.x + 200 - l
 await page.mouse.up(); await wait();
 const placed = await W(() => { const a = window.vectorforge, sel = a.store.get(a.store.selection[0]), id = sel.libLink ? sel.children[0] : sel.id; const p = a.editor.viewport.toWorld({ x: 200, y: 500 }); const n = a.store.get(id), m = a.store.worldMatrix(id); const cx = m[0] * n.w / 2 + m[2] * n.h / 2 + m[4], cy = m[1] * n.w / 2 + m[3] * n.h / 2 + m[5]; return { n: Object.values(a.store.doc.nodes).filter((x) => x.type === 'rect').length, dx: Math.abs(cx - p.x) < 2, dy: Math.abs(cy - p.y) < 2, cx, cy, p }; });
 check('Dragging an item onto the canvas places it under the pointer', placed.n === 3 && placed.dx && placed.dy, JSON.stringify(placed));
-check('…as a linked copy', await W(() => { const a = window.vectorforge; return !!a.store.get(a.store.selection[0])?.libLink; }));
+check('…as a plain copy (not linked)', await W(() => { const a = window.vectorforge; return !a.store.get(a.store.selection[0])?.libLink; }));
 // Drag an object from the canvas onto the panel: saved there, and it stays where it was.
 await W(() => { const a = window.vectorforge; a.store.setSelection([Object.values(a.store.doc.nodes).find((x) => x.type === 'rect').id]); });
 const before = await W(() => { const a = window.vectorforge, n = a.store.get(a.store.selection[0]); return [n.transform.x, n.transform.y].join(); });

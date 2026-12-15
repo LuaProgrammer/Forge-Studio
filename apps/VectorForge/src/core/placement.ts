@@ -16,6 +16,13 @@ export interface NodeBundle {
   /** The custom corner profiles and markers of the document they came from, so they look the same in another one. */
   customCorners?: Record<string, CustomCorner>;
   customMarkers?: Record<string, CustomMarker>;
+  /**
+   * Originals that clones in the bundle point at but that weren't picked (a clone's source elsewhere, a symbol's
+   * master): carried along so the clones stay clones. Placed hidden (outside the layers) where they aren't already.
+   */
+  masters?: string[];
+  /** Those of them that were symbols (Symbols panel entries). */
+  symbols?: { id: string; name: string; key?: string }[];
 }
 
 /** A copy of objects (with everything inside them and the pictures they use). */
@@ -23,13 +30,28 @@ export function captureNodes(s: Store, ids = topLevelSelection(s)): NodeBundle {
   const roots = byPaintOrder(s, ids);
   const nodes: VNode[] = [];
   const assets: Record<string, string> = {};
-  for (const id of roots) for (const nid of [id, ...s.descendants(id)]) {
-    const n = JSON.parse(JSON.stringify(s.get(nid))) as VNode;
-    nodes.push(n);
-    if (n.type === 'image' && s.doc.assets[n.asset]) assets[n.asset] = s.doc.assets[n.asset];
-    for (const p of [n.style.fill, n.style.stroke]) if (p.type === 'image' && s.doc.assets[p.asset]) assets[p.asset] = s.doc.assets[p.asset];
+  const taken = new Set<string>();
+  const take = (id: string) => {
+    for (const nid of [id, ...s.descendants(id)]) {
+      if (taken.has(nid) || !s.get(nid)) continue;
+      taken.add(nid);
+      const n = JSON.parse(JSON.stringify(s.get(nid))) as VNode;
+      nodes.push(n);
+      if (n.type === 'image' && s.doc.assets[n.asset]) assets[n.asset] = s.doc.assets[n.asset];
+      for (const p of [n.style.fill, n.style.stroke]) if (p.type === 'image' && s.doc.assets[p.asset]) assets[p.asset] = s.doc.assets[p.asset];
+    }
+  };
+  for (const id of roots) take(id);
+  // Clones whose original wasn't picked: the original comes along (as a hidden master), and so on for clones in it.
+  const masters: string[] = [];
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    if (n.type !== 'clone' || taken.has(n.ref) || !s.get(n.ref)) continue;
+    masters.push(n.ref);
+    take(n.ref);
   }
-  return { nodes, roots: roots.map((id) => ({ id, world: [...s.worldMatrix(id)] })), assets, ...docExtras(s) };
+  const symbols = (s.doc.symbols ?? []).filter((x) => masters.includes(x.id));
+  return { nodes, roots: roots.map((id) => ({ id, world: [...s.worldMatrix(id)] })), assets, ...docExtras(s), ...(masters.length ? { masters } : {}), ...(symbols.length ? { symbols: JSON.parse(JSON.stringify(symbols)) } : {}) };
 }
 
 /**
@@ -41,14 +63,30 @@ export function placeNodes(s: Store, b: NodeBundle, center?: { x: number; y: num
   // Custom corners and markers the objects may use: added to this document (its own of the same id win).
   for (const [id, c] of Object.entries(b.customCorners ?? {})) if (!s.doc.customCorners?.[id]) { s.doc.customCorners = { ...(s.doc.customCorners ?? {}), [id]: c }; registerCorner(id, c); }
   for (const [id, m] of Object.entries(b.customMarkers ?? {})) if (!s.doc.customMarkers?.[id]) { s.doc.customMarkers = { ...(s.doc.customMarkers ?? {}), [id]: m }; registerMarker(id, m); }
-  const map = new Map(b.nodes.map((n) => [n.id, uid()]));
+  // Masters this document already has (the same document): the clones keep pointing at them, nothing new is added.
+  const masterSet = new Set(b.masters ?? []);
+  const inBundleOf = (id: string): string | null => { for (let n = b.nodes.find((x) => x.id === id); n; n = n.parent ? b.nodes.find((x) => x.id === n!.parent) : undefined) if (masterSet.has(n.id)) return n.id; return null; };
+  const reuse = new Set([...masterSet].filter((id) => !!s.get(id)));
+  const skip = new Set(b.nodes.filter((n) => { const m = inBundleOf(n.id); return m !== null && reuse.has(m); }).map((n) => n.id));
+  const map = new Map(b.nodes.filter((n) => !skip.has(n.id)).map((n) => [n.id, uid()]));
   const parent = into?.parent ?? s.insertionParent();
   const pinv = into ? into.offset : invert(s.worldMatrix(parent));
   const created: string[] = [];
   for (const src of b.nodes) {
+    if (skip.has(src.id)) continue;
     const n = JSON.parse(JSON.stringify(src)) as VNode;
     n.id = map.get(src.id)!;
     if (isContainer(n)) n.children = n.children.map((ch) => map.get(ch)!);
+    // Clones point at the copy of their original (or at the original this document already has).
+    if (n.type === 'clone') n.ref = map.get(n.ref) ?? n.ref;
+    // A carried master: kept outside the layers, as symbol masters are.
+    if (masterSet.has(src.id)) {
+      n.parent = null;
+      s.doc.nodes[n.id] = n;
+      const sym = b.symbols?.find((x) => x.id === src.id);
+      if (sym) s.doc.symbols = [...(s.doc.symbols ?? []), { ...sym, id: n.id }];
+      continue;
+    }
     const root = b.roots.find((r) => r.id === src.id);
     if (root) {
       n.parent = parent;

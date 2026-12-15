@@ -3,8 +3,8 @@
 import { describe, expect, it } from 'vitest';
 import { Store } from '../src/core/model/store';
 import { createNode } from '../src/core/model/factory';
-import type { GroupNode, RectNode } from '../src/core/model/types';
-import { captureNodes } from '../src/core/placement';
+import type { GroupNode, RectNode, VNode } from '../src/core/model/types';
+import { captureNodes, placeNodes } from '../src/core/placement';
 import { selectionBounds } from '../src/core/geometry/compute';
 import { captureForItem, linkedCopies, placeLinked, refreshItem, staleCopies, unlink } from '../src/core/liblink';
 import { addGroup, addItem, groupsOf, importLibraryText, libraries, libraryFileText, removeGroup, reorderItem, updateItem } from '../src/io/library';
@@ -98,5 +98,39 @@ describe('library groups, order and files', () => {
     removeGroup(lib, 'Icons');
     expect(b.group).toBeUndefined();
     expect(() => importLibraryText('{"format":"nope"}')).toThrow();
+  });
+});
+
+describe('clones in captured objects', () => {
+  it('keep pointing at their copied original, carry an outside original along, reuse it in the same document', () => {
+    const s = new Store();
+    const L = s.insertionParent();
+    const orig = createNode({ type: 'rect', w: 10, h: 10 });
+    const g = createNode({ type: 'group' }) as GroupNode;
+    s.insert(g, L);
+    s.insert(orig, g.id);
+    const c1 = createNode({ type: 'clone', ref: orig.id } as never) as VNode;
+    s.insert(c1, g.id);
+    const outside = createNode({ type: 'ellipse', w: 5, h: 5 });
+    s.insert(outside, L);
+    const c2 = createNode({ type: 'clone', ref: outside.id } as never) as VNode;
+    s.insert(c2, L);
+    const b = captureNodes(s, [g.id, c2.id]);
+    expect(b.masters).toEqual([outside.id]);
+    // Into another document: the group's clone points at the group's own copy; the outside original comes hidden.
+    const t = new Store();
+    placeNodes(t, b);
+    const clones = Object.values(t.doc.nodes).filter((n) => n.type === 'clone') as { ref: string }[];
+    expect(clones.length).toBe(2);
+    for (const c of clones) expect(t.get(c.ref)).toBeTruthy();
+    const master = Object.values(t.doc.nodes).find((n) => n.type === 'ellipse')!;
+    expect(master.parent).toBeNull();
+    expect(t.doc.root.includes(master.id)).toBe(false);
+    // Back into the same document: no second hidden original, the clone points at the one there.
+    const before = Object.keys(s.doc.nodes).length;
+    placeNodes(s, b);
+    const added = Object.values(s.doc.nodes).filter((n) => n.type === 'ellipse');
+    expect(added.length).toBe(1);
+    expect(Object.keys(s.doc.nodes).length - before).toBe(4);
   });
 });

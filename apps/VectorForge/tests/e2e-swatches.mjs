@@ -72,7 +72,7 @@ check('A gradient swatch can go on the stroke', (await W((id) => window.vectorfo
 // The panel.
 await W(() => window.vectorforge.keys.run('panel.swatches'));
 await wait(300);
-const panel = await W(() => ({ sw: document.querySelectorAll('.swatch-grid .sw').length, heads: [...document.querySelectorAll('.sw-head')].map((x) => x.textContent) }));
+const panel = await W(() => ({ sw: document.querySelectorAll('.swatch-grid .sw').length, heads: [...document.querySelectorAll('.sw-section .vsec-t')].map((x) => x.textContent) }));
 check('Panel shows None + colors and gradients in two sections', panel.heads.length === 2 && /Colors \(50\)/.test(panel.heads[0]) && /Gradients \(11\)/.test(panel.heads[1]), JSON.stringify(panel));
 await page.screenshot({ path: new URL('./__screens__/sw-panel.png', import.meta.url).pathname });
 check('No page errors', errors.length === 0, errors.join('|'));
