@@ -1,4 +1,5 @@
 import { allKeyTimes, animatedProps, clearAnim, deleteSelKeys, forSelKeys, keyRef, toggleKey } from '../../anim/keyframes';
+import { ControlBar } from '../control-bar';
 import { barLayers, keyMoveRange, lifeIn, lifeOut, lifeSnapshot, moveLives, trimLives } from '../../anim/timing';
 import { stepFrame } from '../../anim/navigation';
 import { Play, setTime } from '../../anim/playback';
@@ -7,7 +8,6 @@ import { MASK_MENU } from '../../core/mask';
 import { FOLLOW_MENU } from '../../anim/follow-path';
 import { KeyMap } from '../../app/keymap';
 import { rgba2hex } from '../../core/color';
-import { EASES, EASE_NAMES, cloneEase, easeName } from '../../core/easing';
 import { ancestorsOf, descendantsOf, effVisible, isGroup, kidsOf, moveLayersTo } from '../../core/groups';
 import { commit } from '../../core/history';
 import { selectLayer, selectMany, soloLayer, toggleSelect } from '../../core/layer-ops';
@@ -18,7 +18,7 @@ import { PD, TRANSFORM, layerPropNames } from '../../core/model/schema';
 import { $, $$, clamp, cx, h } from '../../core/util';
 import { EPS, S, fr, frames, isSel, layerById, selLayers, snapT, tf, topSelLayers } from '../../state/app-state';
 import { Pick } from '../../tools/pick';
-import { dd } from '../components/dropdown-field';
+import { dd, type DropdownField } from '../components/dropdown-field';
 import { Menu } from '../components/menu';
 import { NumberBox } from '../components/numbox';
 import { scrollBar } from '../components/scrollbar';
@@ -32,7 +32,7 @@ import { SAVE_MENU } from '../library/panel';
 import { Graph } from './graph';
 import { drawMarkers, markerAt, markerMenu, renameMarker } from './markers';
 import { Props } from '../properties/panel';
-import { drawKey, keyLook, type KeyShape } from './key-look';
+import { drawKey, keyLook, keyShape, type KeyShape } from './key-look';
 import { timelineSettingsMenu } from './settings-menu';
 import { toggleRec } from '../comp-actions';
 import { UI } from '../ui';
@@ -61,7 +61,7 @@ export const Timeline = {
     this.c.addEventListener('contextmenu', e => this.ctx(e));
     const wheel = e => {
       e.preventDefault();
-      if (e.altKey && Graph.on) { Graph.wheel(e, this.pos(e)[1]); return; }
+      if (Graph.on && e.currentTarget === this.c && !e.ctrlKey && !e.metaKey && !e.shiftKey && Math.abs(e.deltaX) <= Math.abs(e.deltaY)) { Graph.wheel(e, this.pos(e)[1]); return; }
       if (e.ctrlKey || e.metaKey) { const r = this.c.getBoundingClientRect(), mx = e.clientX - r.left, f0 = this.xToF(mx); this.setPPF(this.ppf() * Math.exp(-e.deltaY * 0.004)); S.tlScroll = Math.max(0, PAD + f0 * this.ppf() - mx); }
       else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) S.tlScroll = clamp(S.tlScroll + (e.deltaX || e.deltaY), 0, this.maxScroll());
       else { this.scrollY = clamp(this.scrollY + e.deltaY, 0, this.maxScrollY()); this.applyScrollY(); }
@@ -76,8 +76,8 @@ export const Timeline = {
   initScrollbars() {
     const across = scrollBar('h', () => ({ pos: S.tlScroll, len: this.W || 0, total: (this.W || 0) + this.maxScroll() }),
       d => { S.tlScroll = clamp(S.tlScroll + d, 0, this.maxScroll()); this.draw(); }, () => 40);
-    const down = scrollBar('v', () => ({ pos: this.scrollY, len: this.rowsH(), total: this.rowsH() + this.maxScrollY() }),
-      d => { this.scrollY = clamp(this.scrollY + d, 0, this.maxScrollY()); this.applyScrollY(); this.draw(); }, () => ROW);
+    const down = scrollBar('v', () => Graph.on ? Graph.scrollState() : ({ pos: this.scrollY, len: this.rowsH(), total: this.rowsH() + this.maxScrollY() }),
+      d => { if (Graph.on) { Graph.scrollBy(d); return; } this.scrollY = clamp(this.scrollY + d, 0, this.maxScrollY()); this.applyScrollY(); this.draw(); }, () => { if (!Graph.on) return ROW; return Graph.scrollState().len / 12; });
     const corner = h('button', { class: 'cv-corner', tabindex: '-1', title: 'Fit the whole timeline', html: icon('fit', 10), onclick: () => { S.tlZoom = null; S.tlScroll = 0; this.draw(); } });
     $('#tlright').append(across.el, down.el, corner);
     this.sbars = [across, down];
@@ -172,9 +172,10 @@ export const Timeline = {
     const val = h('span', { class: 'unit', style: 'font-variant-numeric:tabular-nums;margin-left:auto;padding-right:4px' });
     const rm = h('div', { class: 'kd', title: 'Remove all keyframes (keeps the current value)', html: icon('x', 10) });
     const row = h('div', { class: 'trow prop' + (isSel(L.id) ? ' on' : '') }, h('span', { style: `width:${38 + depth * 14}px;flex:none` }), kd, h('span', { class: 'nm', style: 'flex:none' }, PD[n].label), L.links?.[n] ? h('span', { class: 'tag', title: 'Follows another property' }, 'link') : null, val, rm);
+    row.dataset.id = L.id; row.dataset.prop = n; row.classList.toggle('cur', this.isCur(L, n));
     KdPaint.bind(kd, () => keyState(L, n), on => setKeyState(L, n, on));
     rm.onclick = () => { clearAnim(L, n); commit('Remove animation'); UI.refreshAll(); };
-    row.onclick = e => { if (!e.target.closest('.kd')) { selectLayer(L.id); const p = L.props[n]; if (!e.shiftKey) S.selKeys.clear(); if (p.k) p.k.forEach(k => S.selKeys.add(keyRef(L, n, k))); EaseUI.refresh(); this.draw(); } };
+    row.onclick = e => { if (!e.target.closest('.kd')) { if (S.sel !== L.id || selLayers().length > 1) selectLayer(L.id); this.pickProp(L, n); const p = L.props[n]; if (!e.shiftKey) S.selKeys.clear(); if (p.k) p.k.forEach(k => S.selKeys.add(keyRef(L, n, k))); EaseUI.refresh(); this.draw(); } };
     this.updaters.push(() => {
       const on = !!keyAt(L, n, snapT(S.t), EPS()); kd.className = 'kd' + (on ? ' on' : ' anim'); kd.innerHTML = icon(on ? 'diamond' : 'diamondO', 11);
       const v = evalProp(L, n, S.t), d = PD[n];
@@ -183,6 +184,15 @@ export const Timeline = {
     return row;
   },
   update() { for (const f of this.updaters) f(); },
+  /** The property picked in the list: its row stays lit here, and Properties shows and lights up its setting. */
+  cur: null as null | { id: string; n: string },
+  isCur(L, n) { return !!this.cur && this.cur.id === L.id && this.cur.n === n && isSel(L.id); },
+  pickProp(L, n, show = true) {
+    this.cur = L ? { id: L.id, n } : null;
+    $$('#tlrows .trow.prop').forEach((r: any) => r.classList.toggle('cur', !!this.cur && r.dataset.id === this.cur.id && r.dataset.prop === n));
+    if (L && show) Props.reveal(n); else Props.markCur();
+    this.draw();
+  },
   /* ---------- top bar ---------- */
   /** Time on the left, the player (with auto-key and settings) in the middle, zoom and easing on the right. */
   bar() {
@@ -193,7 +203,8 @@ export const Timeline = {
     frameBox.el.id = 'tc';
     const tc = frameBox.el;
     const tcs = h('div', { class: 'tcs', id: 'tcs' });
-    const ease = dd([['', 'Apply easing…'], ...Object.keys(EASES).map(k => [k, EASE_NAMES[k]])], '', k => { if (!k) return; if (!S.selKeys.size) { toast('Select keyframes first'); } else { EaseUI.set(cloneEase(EASES[k]), true); EaseUI.refresh(); } ease.value = ''; }, { title: 'Easing for selected keyframes (double-click a keyframe for the curve editor)', style: 'width:132px;flex:none' });
+    // The first selected keyframe's easing; picking another gives it to every selected keyframe.
+    const ease = this.easeBox = dd([['', 'No keyframes'], ...EaseUI.choices()], EaseUI.name(), k => { if (k) EaseUI.apply(k); this.syncEase(); }, { title: 'Easing of the selected keyframes (double-click a keyframe for the curve editor)', style: 'width:140px;flex:none' });
     const rec = ib('autokey', tip('Auto-key', 'anim.rec') + ': when on, every change creates a keyframe at the playhead', () => { toggleRec(); }, S.rec);
     rec.id = 'tl-autokey';
     const gear = ib('settings', 'Composition and timeline settings', () => timelineSettingsMenu(gear));
@@ -204,7 +215,7 @@ export const Timeline = {
     b.append(
       h('div', { class: 'tl-side' }, tc, tcs),
       h('div', { class: 'tl-mid' },
-        rec, h('div', { class: 'ob-sep' }),
+        ib('graph', tip('Graph editor', 'anim.graph') + ': the selected layers’ animation as curves', () => Graph.toggle(), Graph.on), rec, h('div', { class: 'ob-sep' }),
         ib('first', tip('First frame', 'time.start'), () => setTime(0)), ib('prev', tip('Previous frame', 'frame.prev'), () => stepFrame(-1)),
         ib(S.playing ? 'pause' : 'play', tip('Play / pause', 'play.toggle'), () => Play.toggle()),
         ib('next', tip('Next frame', 'frame.next'), () => stepFrame(1)), ib('last', tip('Last frame', 'time.end'), () => setTime(P.duration)),
@@ -214,13 +225,22 @@ export const Timeline = {
       h('div', { class: 'tl-side end' },
         h('span', { class: 'unit', id: 'selinfo' }),
         ...(Graph.on ? [dd([['value', 'Value graph'], ['speed', 'Speed graph']], Graph.speed ? 'speed' : 'value', v => Graph.setSpeed(v === 'speed'), { title: 'What the curves show: the values themselves, or how fast they change', style: 'width:108px;flex:none', editable: false })] : []),
-        ib('graph', tip('Graph editor', 'anim.graph') + ': the selected layers’ animation as curves', () => Graph.toggle(), Graph.on),
         ease, h('div', { class: 'ob-sep' }),
+        ...(Graph.on ? [ib('mfFitY', 'Fit the curves top to bottom (Alt + wheel zooms them, the wheel moves them)', () => Graph.refit())] : []),
         ib('zout', 'Zoom timeline out', () => this.setPPF(this.ppf() / 1.5)), ib('fit', 'Fit timeline', () => { S.tlZoom = null; S.tlScroll = 0; this.draw(); }), ib('zin', 'Zoom timeline in', () => this.setPPF(this.ppf() * 1.5)))
     );
     UI.time();
   },
   /* ---------- canvas ---------- */
+  easeBox: null as null | DropdownField,
+  /** Keep the easing dropdown on what is selected: grayed out with no keyframe, else the first one's easing. */
+  syncEase() {
+    if (S.tool === 'motion') ControlBar.refresh();
+    const b = this.easeBox; if (!b || b.contains(document.activeElement) && document.activeElement?.closest('.open')) return;
+    const off = !S.selKeys.size, v = off ? '' : EaseUI.name();
+    if (b.disabled !== off) b.disabled = off;
+    if (b.value !== v) { b.value = v; }
+  },
   draw() {
     if (this.sbars) for (const b of this.sbars) b.update();
     const x = this.x; if (!x || !this.W) return; const d = devicePixelRatio || 1, W = this.W, H = this.H;
@@ -232,7 +252,7 @@ export const Timeline = {
     // rows
     else this.rows.forEach((r, i) => {
       const y = RULER + i * ROW - this.scrollY; if (y + ROW < RULER || y > H) return;
-      x.fillStyle = r.kind === 'layer' ? (isSel(r.L.id) ? col.row : col.panel) : col.bg; x.fillRect(0, y, W, ROW);
+      x.fillStyle = r.kind === 'layer' ? (isSel(r.L.id) ? col.row : col.panel) : this.isCur(r.L, r.n) ? cssVar('row-cur') || col.row : col.bg; x.fillRect(0, y, W, ROW);
       x.fillStyle = col.border; x.fillRect(0, y + ROW - 1, W, 1);
       if (r.kind === 'layer') {
         this.lifeBar(x, r.L, y, col);
@@ -241,7 +261,7 @@ export const Timeline = {
       } else {
         const p = r.L.props[r.n]; if (!p || !p.k) return; const ks = p.k, cy = y + ROW / 2 - 1;
         for (let k = 0; k < ks.length - 1; k++) { const a = this.tx(ks[k].t), b = this.tx(ks[k + 1].t); x.strokeStyle = col.line; x.lineWidth = 2; if (ks[k].e === 'hold') x.setLineDash([3, 3]); x.beginPath(); x.moveTo(a, cy); x.lineTo(b, cy); x.stroke(); x.setLineDash([]); }
-        for (const k of ks) { const sel = S.selKeys.has(keyRef(r.L, r.n, k)); this.key(x, this.tx(k.t), cy, PROP_KEY, k.e === 'hold' ? 'hold' : easeName(k.e) === 'linear' ? 'linear' : 'ease', sel, `prop|${r.L.id}|${r.n}|${k.t}`); }
+        for (const k of ks) { const sel = S.selKeys.has(keyRef(r.L, r.n, k)); this.key(x, this.tx(k.t), cy, PROP_KEY, keyShape(k), sel, `prop|${r.L.id}|${r.n}|${k.t}`); }
       }
     });
     // out-of-range shade
@@ -266,7 +286,8 @@ export const Timeline = {
     x.fillStyle = col.acc; x.fillRect(px - 0.5, 0, 1, H);
     x.beginPath(); x.moveTo(px - 6, 0); x.lineTo(px + 6, 0); x.lineTo(px + 6, 10); x.lineTo(px, 16); x.lineTo(px - 6, 10); x.closePath(); x.fill();
     this.update();
-    const n = S.selKeys.size, si = $('#selinfo'); if (si) si.textContent = n ? `${n} keyframe${n > 1 ? 's' : ''} selected` : '';
+    const n = S.selKeys.size, si = $('#selinfo'); if (si) si.textContent = n ? `${n} keyframe${n > 1 ? 's' : ''}` : '';
+    this.syncEase();
   },
   /** One keyframe; the one under the pointer is drawn bigger, on a halo. */
   key(x, X, Y, r, shape: KeyShape, selected: boolean, id: string) {
@@ -332,6 +353,7 @@ export const Timeline = {
   pos(e) { const r = this.c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; },
   down(e) {
     const [mx, my] = this.pos(e); this.c.setPointerCapture(e.pointerId);
+    if (e.button === 1 && Graph.on) { Graph.drag = { type: 'pan', x0: mx, y0: my }; this.drag = { type: 'graph' }; return; }
     if (e.button === 1) { this.drag = { type: 'pan', x0: mx, s0: S.tlScroll }; return; }
     if (e.button !== 0) return;
     EaseUI.closePopover();
@@ -347,6 +369,7 @@ export const Timeline = {
       if (e.shiftKey || e.ctrlKey || e.metaKey) { if (allSel) refs.forEach(r => S.selKeys.delete(r)); else refs.forEach(r => S.selKeys.add(r)); }
       else if (!allSel) { S.selKeys.clear(); refs.forEach(r => S.selKeys.add(r)); }
       if (hit.row.L.id !== S.sel) selectLayer(hit.row.L.id);
+      if (hit.row.kind === 'prop') this.pickProp(hit.row.L, hit.row.n);
       const orig = new Map(); forSelKeys((L, n, k) => orig.set(k, k.t));
       this.drag = { type: 'keys', x0: mx, orig, moved: false, clickRefs: refs, additive: e.shiftKey || e.ctrlKey || e.metaKey };
       EaseUI.refresh(); this.draw(); return;
@@ -440,7 +463,7 @@ export const Timeline = {
     const hit = this.keysAt(mx, my);
     if (hit) {
       const refs = hit.list.map(o => keyRef(o.L, o.n, o.k)); if (!refs.every(r => S.selKeys.has(r))) { S.selKeys = new Set(refs); this.draw(); }
-      Menu.context([{ header: 'Easing' }, ...Object.keys(EASES).map(k => ({ label: EASE_NAMES[k], run: () => { EaseUI.set(cloneEase(EASES[k]), true); EaseUI.refresh(); } })), { label: 'Curve editor…', run: () => EaseUI.openPopover(e.clientX, e.clientY) }, '-', 'anim.even', 'anim.spread', 'anim.stretch', '-', 'edit.copy', 'edit.paste', { label: 'Delete keyframes', key: 'Del', run: () => { deleteSelKeys(); commit('Delete keyframes'); UI.refreshAll(); } }], e);
+      Menu.context([{ header: 'Easing' }, ...EaseUI.choices().filter(([k]) => k !== '-' && k !== 'custom').map(([k, label]) => ({ label, checked: () => EaseUI.name() === k, run: () => EaseUI.apply(k) })), { label: 'Curve editor…', run: () => EaseUI.openPopover(e.clientX, e.clientY) }, '-', 'anim.even', 'anim.spread', 'anim.stretch', '-', 'edit.copy', 'edit.paste', { label: 'Delete keyframes', key: 'Del', run: () => { deleteSelKeys(); commit('Delete keyframes'); UI.refreshAll(); } }], e);
     } else {
       e.preventDefault();
       if (my < RULER) setTime(tf(Math.round(this.xToF(mx))));

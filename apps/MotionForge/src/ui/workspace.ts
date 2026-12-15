@@ -123,7 +123,7 @@ export class PanelHost {
    * Bring a panel forward wherever it lives; a closed panel opens floating. A panel is only ever open once: asking
    * for one that is already showing makes it blink instead.
    */
-  open(id: string) {
+  open(id: string, quiet = false) {
     if (!this.panels.has(id)) return;
     const L = this.layout;
     const wasShown = this.isShown(id);
@@ -151,7 +151,7 @@ export class PanelHost {
       }
     }
     this.commit();
-    if (wasShown) this.blink(id);
+    if (wasShown && !quiet) this.blink(id);
   }
   /** Is the panel's content on screen right now? */
   isShown(id: string) { const el = this.panels.get(id)?.el; return !!el?.isConnected && el.getClientRects().length > 0; }

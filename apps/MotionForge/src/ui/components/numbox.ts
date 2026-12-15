@@ -1,15 +1,24 @@
+// VectorForge's NumberBox, the same in MotionForge (which adds an empty box for mixed values, `blank`).
 // NumberBox: the one number input of the app — (label or icon) › number › unit, in a single rounded box.
 //  • drag the label, or across the box, to scrub (Shift fine, Ctrl coarse; the pointer glides past the screen edge)
 //  • a click without dragging types; ↑/↓ and the wheel (while focused) step; Enter applies, Esc cancels
-//  • math works (`120/3+4`)
+//  • math works (`120/3+4`), and so do references to object properties: `Rect.rotation + 15`, `[Rect 2].w / 2`
+//  • Ctrl+V after copying objects writes the reference to the matching property (Rotation gets `Rect.rotation`,
+//    X gets `Rect.x`…); edit it like any expression, Enter applies its value
 //  • optional presets behind a ▾ at the right (stroke weights, zoom levels…)
 //  • optional default (`reset`): a reset arrow shows at the far right while the value differs from it, like the
 //    Slider's; the box's right-click menu has "Reset to …" too. Only for values whose default isn't 0.
 // Plain <input type=number> elements made anywhere with `h()` get the same behavior through `enhanceNumberInput`.
 import { h, svgIcon } from '../dom';
 import { ICONS, type IconName } from '../glyphs';
-import { dragRateFor, evalMath, glideDrag, hasReference, isPlainNumber, setNumberEnhancer } from '../mathfield';
+import { dragRateFor, evalMath, glideDrag, hasReference, isPlainNumber, setNumberEnhancer, type RefResolver } from '../mathfield';
+import { guessProp, isObjectPaste, pasteReference, resolveRef, type PropKey } from './props';
 import { openList, type ListItem } from './listpop';
+
+/** The ends every box showing that property keeps to, unless its caller says otherwise. */
+const PROP_CAPS: Partial<Record<PropKey, [number | undefined, number | undefined]>> = {
+  strokeWidth: [0, undefined], radius: [0, undefined], fontSize: [0.1, undefined], points: [3, undefined], blurAmt: [0, undefined], sizeX: [0, undefined], sizeY: [0, undefined],
+};
 
 export const fmtNum = (v: number, decimals = 2) => { const k = 10 ** decimals; const r = Math.round(v * k) / k; return Object.is(r, -0) ? '0' : String(r); };
 
@@ -28,6 +37,13 @@ export interface NumberBoxOptions {
   decimals?: number;
   /** Whole numbers only (counts, seeds, sizes in pixels…): a typed or dragged fraction rounds to the nearest. On by itself when `decimals` is 0. */
   integer?: boolean;
+  /** The object property this box shows (for Ctrl+V of copied objects); guessed from the label when left out. */
+  prop?: PropKey | null;
+  /** A stored value in the box's own unit (boxes that show 0–1 for pixels), for references. */
+  refUnit?: (raw: number) => number;
+  /** True while the box shows no number (the selected layers differ); `placeholder` stands in for it. */
+  blank?: () => boolean;
+  placeholder?: string;
   /** Values under ▾ at the right. */
   presets?: (number | { label: string; value?: number; run?: () => void; icon?: IconName } | null)[];
   /** Extra class on the box. */
@@ -52,18 +68,32 @@ export interface NumberBoxOptions {
   wheelAlways?: boolean;
 }
 
+/** A resolver turning `Name.prop` into a number in the box's own unit. */
+export function refResolver(refUnit?: (raw: number) => number): RefResolver {
+  return (name, prop) => { const r = resolveRef(name, prop); return r ? (refUnit ? refUnit(r.value) : r.value) : null; };
+}
+
 export class NumberBox {
   readonly el: HTMLDivElement;
   readonly input: HTMLInputElement;
   private hint: HTMLElement;
   private o: NumberBoxOptions;
+  private resolve: RefResolver;
   private editing = false;
 
   constructor(o: NumberBoxOptions) {
+    const prop = o.prop === undefined ? guessProp(o.label ?? '', o.title ?? '') : o.prop;
+    // Every box has sensible ends even when its caller left them out: a percentage can't leave 0–100, lengths such as
+    // a corner radius or a stroke width can't go negative.
+    const caps = prop ? PROP_CAPS[prop] : undefined;
+    if (o.suffix?.trim() === '%' && prop === 'opacity') o = { ...o, min: o.min ?? 0, max: o.max ?? 100 };
+    else if (caps) o = { ...o, min: o.min ?? caps[0], max: o.max ?? caps[1] };
     const integer = o.integer ?? o.decimals === 0;
     if (integer) o = { ...o, integer, decimals: 0 };
     this.o = o;
+    this.resolve = refResolver(o.refUnit);
     this.input = h('input', { type: 'text', class: 'nb-in', spellcheck: 'false', inputmode: 'decimal', autocomplete: 'off', 'aria-label': o.title ?? o.label ?? 'Number' });
+    this.input.dataset.prop = prop ?? '';
     this.hint = h('span', { class: 'nb-eval', hidden: true });
     let lab: HTMLElement | null = null;
     if (o.icon || o.label) {
@@ -82,7 +112,7 @@ export class NumberBox {
     (this.el as HTMLElement & { __nb?: NumberBox }).__nb = this;
 
     enhanceNumberInput(this.input, {
-      step: () => o.step ?? 1, min: () => o.min, max: () => o.max, integer: () => integer,
+      step: () => o.step ?? 1, min: () => o.min, max: () => o.max, prop: () => prop, resolve: this.resolve, integer: () => integer,
       scrub: (v, final) => { this.apply(v, final); },
       current: () => o.get(),
       dragRate: o.dragRate ?? dragRateFor(o.step ?? 1, o.min, o.max), quantize: o.quantize, wheelAlways: o.wheelAlways,
@@ -101,7 +131,8 @@ export class NumberBox {
     });
     this.input.addEventListener('input', () => {
       const t = this.strip(this.input.value);
-      if (!isPlainNumber(t)) { const v = evalMath(t); this.hint.hidden = false; this.hint.textContent = v === null ? '?' : `= ${fmtNum(v, o.decimals)}${o.suffix ?? ''}`; this.el.classList.toggle('nb-bad', v === null); }
+      const isRef = hasReference(t);
+      if (isRef) { const v = evalMath(t, this.resolve); this.hint.hidden = false; this.hint.textContent = v === null ? '?' : `= ${fmtNum(v, o.decimals)}${o.suffix ?? ''}`; this.el.classList.toggle('nb-bad', v === null); }
       else { this.hint.hidden = true; this.el.classList.remove('nb-bad'); }
       if (o.live !== false && isPlainNumber(t)) this.apply(parseFloat(t), false, false);
     });
@@ -123,6 +154,7 @@ export class NumberBox {
       lab.addEventListener('dblclick', () => this.focus());
     }
     if (caret) caret.addEventListener('click', () => this.openPresets(caret));
+    if (o.placeholder) this.input.placeholder = o.placeholder;
     this.sync();
   }
 
@@ -145,7 +177,7 @@ export class NumberBox {
    * the end (or stores them rounded), so every box follows the pointer live instead of jumping on release.
    */
   private pending: number | null = null;
-  private text() { return `${fmtNum(this.pending ?? this.o.get(), this.o.decimals)}${this.o.suffix ?? ''}`; }
+  private text() { if (this.pending === null && this.o.blank?.()) return ''; return `${fmtNum(this.pending ?? this.o.get(), this.o.decimals)}${this.o.suffix ?? ''}`; }
   private apply(v: number, final: boolean, show = true) {
     if (!Number.isFinite(v)) return;
     const c = this.clamp(v);
@@ -157,13 +189,13 @@ export class NumberBox {
   private syncReset() {
     if (!this.resetBtn) return;
     const d = this.defaultValue(), k = 10 ** (this.o.decimals ?? 2);
-    const same = d === null || Math.round(this.o.get() * k) === Math.round(d * k);
+    const same = d === null || !!this.o.blank?.() || Math.round(this.o.get() * k) === Math.round(d * k);
     this.resetBtn.hidden = same || !!this.o.disabled?.();
     this.el.classList.toggle('nb-changed', !same);
     if (!same) this.resetBtn.title = `Reset to the default (${this.defaultText()})`;
   }
   private commit() {
-    const v = evalMath(this.strip(this.input.value));
+    const v = evalMath(this.strip(this.input.value), this.resolve);
     if (v !== null) this.apply(v, true, false);
     this.hint.hidden = true;
     this.el.classList.remove('nb-bad');
@@ -202,6 +234,7 @@ export class NumberBox {
 
 interface EnhanceCfg {
   step: () => number; min: () => number | undefined; max: () => number | undefined;
+  prop: () => PropKey | null; resolve: RefResolver;
   /** Scrub / wheel / arrows: by default writes the input and fires input/change events. */
   scrub?: (v: number, final: boolean) => void;
   current?: () => number;
@@ -223,6 +256,8 @@ export function enhanceNumberInput(input: HTMLInputElement, cfg?: Partial<Enhanc
   const num = (a: string) => { const v = parseFloat(input.getAttribute(a) ?? ''); return Number.isNaN(v) ? undefined : v; };
   const c: EnhanceCfg = {
     step: () => num('step') ?? 1, min: () => num('min'), max: () => num('max'),
+    prop: () => (input.dataset.prop as PropKey) || guessProp(input.closest('.field, .nb')?.querySelector('label')?.textContent ?? '', input.title || input.closest('[title]')?.getAttribute('title') || ''),
+    resolve: refResolver(),
     // A bare <input data-integer> takes whole numbers only.
     integer: () => input.dataset.integer !== undefined,
     ...cfg,
@@ -231,7 +266,7 @@ export function enhanceNumberInput(input: HTMLInputElement, cfg?: Partial<Enhanc
   /** One wheel notch or arrow press (never less than 1 for whole numbers). */
   const notch = (k: number) => (c.integer?.() ? Math.max(1, Math.round(c.step() * k)) : c.step() * k);
   const clamp = (v: number) => { const lo = c.min(), hi = c.max(); if (lo !== undefined) v = Math.max(lo, v); if (hi !== undefined) v = Math.min(hi, v); return v; };
-  const cur = () => c.current?.() ?? evalMath(input.value) ?? 0;
+  const cur = () => c.current?.() ?? evalMath(input.value, c.resolve) ?? 0;
   const put = (v: number, final: boolean) => {
     v = whole(v);
     if (c.scrub) { c.scrub(v, final); return; }
@@ -244,10 +279,10 @@ export function enhanceNumberInput(input: HTMLInputElement, cfg?: Partial<Enhanc
     input.addEventListener('change', () => {
       const int = input.dataset.integer !== undefined;
       if (isPlainNumber(input.value) && !int) return;
-      const v = evalMath(input.value);
+      const v = evalMath(input.value, c.resolve);
       if (v !== null) input.value = fmtNum(v, int ? 0 : 4);
     });
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !isPlainNumber(input.value)) { const v = evalMath(input.value); if (v !== null) input.value = fmtNum(v, 4); } });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !isPlainNumber(input.value)) { const v = evalMath(input.value, c.resolve); if (v !== null) input.value = fmtNum(v, 4); } });
   }
   input.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || document.activeElement === input || input.disabled || input.readOnly) return;
@@ -289,6 +324,18 @@ export function enhanceNumberInput(input: HTMLInputElement, cfg?: Partial<Enhanc
       put(v, true);
       if (c.scrub) { input.value = fmtNum(v) + (input.value.match(/[^\d.\s-]+$/)?.[0] ?? ''); input.select(); }
     }
+  });
+  // Ctrl+V of copied objects: the reference to the matching property (`Rect.rotation`), ready to edit.
+  input.addEventListener('paste', (e) => {
+    const text = e.clipboardData?.getData('text/plain') ?? '';
+    if (!isObjectPaste(text)) return;
+    e.preventDefault();
+    const ref = pasteReference(c.prop());
+    if (!ref) { input.closest('.nb, .field')?.classList.add('nb-miss'); setTimeout(() => input.closest('.nb, .field')?.classList.remove('nb-miss'), 500); return; }
+    const a = input.selectionStart ?? 0, b = input.selectionEnd ?? input.value.length;
+    const all = a === 0 && b === input.value.length;
+    input.setRangeText(ref, all ? 0 : a, all ? input.value.length : b, 'end');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
   });
 }
 

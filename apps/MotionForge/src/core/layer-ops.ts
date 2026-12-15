@@ -4,7 +4,7 @@ import { ancestorsOf, descendantsOf, effLocked, effVisible, isGroup, normalizeOr
 import { evalLayer, getProp } from './model/interp';
 import { P } from './model/project';
 import { clamp, deep, uid } from './util';
-import { isAncestor, layerBounds, layerMatrix, layerWorld, parentWorld } from '../render/geometry';
+import { decompose, isAncestor, layerBounds, layerMatrix, layerWorld, parentWorld } from '../render/geometry';
 import { S, layerById, selLayer, selLayers } from '../state/app-state';
 import { Tools } from '../tools/canvas-tools';
 import { enterNodeEdit } from '../tools/node-editor';
@@ -86,11 +86,14 @@ export function setParent(L, pid) {
   const oldPW = parentWorld(L, S.t), newPW = par ? layerWorld(par, S.t) : new DOMMatrix();
   const conv = newPW.inverse().multiply(oldPW);
   const rot = Math.atan2(conv.b, conv.a) * 180 / Math.PI, sx = Math.hypot(conv.a, conv.b), sy = Math.hypot(conv.c, conv.d);
-  const pp = getProp(L, 'position'), pr = getProp(L, 'rotation'), ps = getProp(L, 'scale');
+  const pp = getProp(L, 'position'), pr = getProp(L, 'rotation'), ps = getProp(L, 'scale'), pk = getProp(L, 'skew');
+  // Not turned, scaled or skewed over time: exactly the same place and shape, also out of a skewed or mirrored group.
+  const still = !pr.k && !ps.k && !pk.k ? decompose(conv.multiply(layerMatrix(evalLayer(L, S.t))), evalLayer(L, S.t).anchor, { rotation: pr.v + rot, scale: ps.v }) : null;
   const mapPos = v => { const q = conv.transformPoint(new DOMPoint(v[0], v[1])); return [Math.round(q.x * 100) / 100, Math.round(q.y * 100) / 100]; };
   pp.v = mapPos(pp.v); if (pp.k) pp.k.forEach(k => k.v = mapPos(k.v));
   pr.v = Math.round((pr.v + rot) * 100) / 100; if (pr.k) pr.k.forEach(k => k.v = Math.round((k.v + rot) * 100) / 100);
   const ms = v => [Math.round(v[0] * sx * 100) / 100, Math.round(v[1] * sy * 100) / 100]; ps.v = ms(ps.v); if (ps.k) ps.k.forEach(k => k.v = ms(k.v));
+  if (still) { const r2 = v => Math.round(v * 100) / 100; pr.v = r2(still.rotation); ps.v = still.scale.map(r2); pk.v = r2(still.skew); }
   L.parent = pid || null; return true;
 }
 /** Tab / Shift+Tab: the next or previous layer in the list that can be selected. */

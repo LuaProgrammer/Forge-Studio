@@ -4,6 +4,9 @@ import type { Shell } from './shell';
 import { PanelHost, type Layout } from '../ui/workspace';
 import { EaseUI } from '../ui/easing/ease-panel';
 import { Prefs, setPrefs } from '../state/prefs';
+import { Graph } from '../ui/timeline/graph';
+import { Timeline } from '../ui/timeline/timeline';
+import { propsPanel } from '../ui/properties/panel';
 import { S } from '../state/app-state';
 
 const column = (width: number, ...groups: string[][]) => ({ width, groups: groups.map((tabs) => ({ tabs, active: tabs[0] })) });
@@ -32,9 +35,17 @@ export function buildPanels(shell: Shell) {
   // Showing a panel again: let it draw itself at its new size.
   panels.onRender(() => requestAnimationFrame(() => EaseUI.refresh()));
   panels.render();
+  propsPanel.open = () => { if (!panels.isShown('properties')) panels.open('properties', true); };
   panels.switchWorkspace('animate'); // the app always starts in Animate; a saved "sheet" layout isn't it
   // The Library panel is newer than some saved arrangements: it joins them once, beside Easing or Properties.
   if (!Prefs.libraryPanel) { setPrefs({ libraryPanel: true }); panels.join('library', ['easing', 'properties']); }
+}
+
+/** A composition was started (new, opened, or the app itself): the timeline shows, as layers and not as graphs. */
+export function startView() {
+  Graph.on = false; Graph.view = null; Graph.held = false;
+  if (panels.current === 'animate') panels.open('timeline', true);
+  Timeline.bar(); Timeline.draw();
 }
 
 function stripWrap(strip: HTMLElement) {

@@ -10,6 +10,8 @@ import { Prefs } from '../state/prefs';
 
 /* ================= keyframe ops ================= */
 export function defaultEase() { const e = EASES[Prefs.defaultEase] || EASES.smooth; return cloneEase(e); }
+/** A new keyframe, with the easing new keyframes get (Preferences › Editing). */
+const newKey = (t: number, v: any) => ({ id: uid('k'), t, v: deep(v), e: defaultEase(), ...(Prefs.defaultEase === 'flow' ? { flow: true } : {}) });
 export function setValue(L, name, v, opts: any = {}) {
   const p = getProp(L, name);
   if ((p.k && p.k.length) || (S.rec && !opts.static)) {
@@ -17,7 +19,7 @@ export function setValue(L, name, v, opts: any = {}) {
     if (!p.k) p.k = [];
     let k = p.k.find(k => Math.abs(k.t - t) < EPS());
     if (k) k.v = deep(v);
-    else { if (!p.k.length && p.v !== undefined && Math.abs(t) > EPS() && opts.seedStart) p.k.push({ id: uid('k'), t: 0, v: deep(p.v), e: defaultEase() }); p.k.push({ id: uid('k'), t, v: deep(v), e: defaultEase() }); sortKeys(p); }
+    else { if (!p.k.length && p.v !== undefined && Math.abs(t) > EPS() && opts.seedStart) p.k.push(newKey(0, p.v)); p.k.push(newKey(t, v)); sortKeys(p); }
     p.v = deep(v);
   } else p.v = deep(v);
 }
@@ -29,7 +31,7 @@ export function toggleKeyAt(L, name, t, at = t) {
   if (!p.k) p.k = [];
   const i = p.k.findIndex(k => Math.abs(k.t - t) < EPS());
   if (i >= 0) { p.k.splice(i, 1); if (!p.k.length) { p.v = deep(cur); delete p.k; } }
-  else { p.k.push({ id: uid('k'), t, v: deep(cur), e: defaultEase() }); sortKeys(p); }
+  else { p.k.push(newKey(t, cur)); sortKeys(p); }
 }
 export function clearAnim(L, name) { const p = getProp(L, name); p.v = deep(evalProp(L, name, S.t)); delete p.k; }
 export function keyRef(L, name, k) { return L.id + '|' + name + '|' + k.id; }
@@ -46,11 +48,13 @@ export function deleteSelKeys() {
 }
 export function allKeyTimes(L) { const s = new Set<number>(); for (const n in L.props) { const p = L.props[n]; if (p.k) for (const k of p.k) s.add(Math.round(k.t * 1e6) / 1e6); } return [...s].sort((a, b) => a - b); }
 export function animatedProps(L) { return layerPropNames(L).filter(n => isAnimated(L, n)); }
+/** What else a keyframe carries: its motion path handles and whether the motion flows through it. */
+export const tangents = (k: any) => ({ ...(k.to ? { to: [...k.to] } : {}), ...(k.ti ? { ti: [...k.ti] } : {}), ...(k.flow ? { flow: true } : {}) });
 export let keyClip: any = null; export function setKeyClip(v) { keyClip = v; }
 export function copyKeys() {
   const list = selKeysList(); if (!list.length) return false;
   const t0 = Math.min(...list.map(o => o.k.t));
-  keyClip = list.map(o => ({ n: o.n, dt: o.k.t - t0, v: deep(o.k.v), e: deep(o.k.e), lid: o.L.id }));
+  keyClip = list.map(o => ({ n: o.n, dt: o.k.t - t0, v: deep(o.k.v), e: deep(o.k.e), ...tangents(o.k), lid: o.L.id }));
   return true;
 }
 export function pasteKeys() {
@@ -61,7 +65,7 @@ export function pasteKeys() {
     const p = getProp(L, c.n); if (!p.k) p.k = [];
     const t = clamp(t0 + c.dt, 0, P.duration);
     p.k = p.k.filter(k => Math.abs(k.t - t) >= EPS());
-    const k = { id: uid('k'), t, v: deep(c.v), e: deep(c.e) }; p.k.push(k); sortKeys(p); S.selKeys.add(keyRef(L, c.n, k));
+    const k = { id: uid('k'), t, v: deep(c.v), e: deep(c.e), ...tangents(c) }; p.k.push(k); sortKeys(p); S.selKeys.add(keyRef(L, c.n, k));
   }
   return true;
 }

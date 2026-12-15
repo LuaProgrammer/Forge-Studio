@@ -484,14 +484,14 @@ await fresh();
 await W(() => { window.MF.loadDemo('star'); }); await wait(500);
 mark = errors.length;
 await W(() => { const M = window.MF; M.P.layers.length = 0; M.runCmd('new.rect'); M.activateTool('select'); M.UI.refreshAll(); M.View.fit(); }); await wait(250);
-const layerBox = () => W(() => { const M = window.MF, L = M.P.layers[0], ev = M.evalLayer(L, M.S.t), q = M.View.layerScreenQuad(L, ev), r = M.View.c.getBoundingClientRect(); return { quad: q.map((p) => [r.left + p[0], r.top + p[1]]), rot: ev.rotation, anchor: ev.anchor, rotating: M.View.rotating(), widgets: M.View.widgets().length }; });
+const layerBox = () => W(() => { const M = window.MF, L = M.P.layers[0], ev = M.evalLayer(L, M.S.t), q = M.View.layerScreenQuad(L, ev), r = M.View.c.getBoundingClientRect(); return { quad: q.map((p) => [r.left + p[0], r.top + p[1]]), rot: ev.rotation, anchor: ev.anchor, rotating: M.Box.rotating, widgets: M.View.widgets().length }; });
 let rb = await layerBox();
 const mid = [(rb.quad[0][0] + rb.quad[2][0]) / 2 + 20, (rb.quad[0][1] + rb.quad[2][1]) / 2 + 20];
 await page.mouse.click(...mid); await wait(500);
 rb = await layerBox();
 check('clicking a selected layer shows the rotate handles (no corner widgets there)', rb.rotating && rb.widgets === 0, JSON.stringify(rb));
 await shot('29-rotate');
-await page.mouse.move(...rb.quad[1]); await page.mouse.down(); await page.mouse.move(rb.quad[2][0], rb.quad[2][1], { steps: 8 }); await page.mouse.up(); await wait(200);
+await page.mouse.move(rb.quad[1][0] + 6, rb.quad[1][1] - 6); await page.mouse.down(); await page.mouse.move(rb.quad[2][0] + 6, rb.quad[2][1] + 6, { steps: 8 }); await page.mouse.up(); await wait(200);
 rb = await layerBox();
 check('dragging a corner arrow rotates', Math.abs(rb.rot - 90) < 3, String(rb.rot));
 const ctr = [(rb.quad[0][0] + rb.quad[2][0]) / 2, (rb.quad[0][1] + rb.quad[2][1]) / 2];
@@ -646,7 +646,7 @@ check('the colored letters are drawn in their color', await W(() => { const c = 
 await W(() => { const M = window.MF; M.activateTool('select'); M.S.sel = M.P.layers[0].id; M.UI.refreshAll(); }); await wait(300);
 const ty_box = (await ty_layer());
 const ty_spacing = await W(() => { const row = [...document.querySelectorAll('#pane-props .prow')].find((r) => r.querySelector('.pl')?.textContent === 'Line spacing'); return !!row && row.querySelector('input').value; });
-check('Properties has the text box and line spacing', ty_spacing === '120' && (await W(() => document.querySelector('#textedit')?.textContent === 'XAVATAR wave')), JSON.stringify([ty_spacing, ty_box.text]));
+check('Properties has the text box and line spacing', parseFloat(ty_spacing) === 120 && (await W(() => document.querySelector('#textedit')?.textContent === 'XAVATAR wave')), JSON.stringify([ty_spacing, ty_box.text]));
 // A font that comes inside a project file and isn't installed here.
 const ty_font = readFileSync('/usr/share/fonts/truetype/adf/GilliusADF-Bold.otf').toString('base64');
 await W(async (data) => {
@@ -759,6 +759,43 @@ for (const fmt of ['mp4', 'webm', 'gif']) {
   await closeAll();
 }
 noNewErrors('0.10 features without errors', mark);
+
+// ───── 0.11: sections, number boxes, canvas transforms, motion path, flow, melting groups ─────
+await fresh();
+await W(() => { window.MF.loadDemo('star'); }); await wait(500);
+mark = errors.length;
+check('a composition starts with the timeline open and no graphs', await W(() => { const M = window.MF; M.Graph.toggle(); M.panels.close('timeline'); M.loadDemo('dial'); return M.panels.isShown('timeline') && !M.Graph.on; }));
+await W(() => { const M = window.MF; M.P.layers.length = 0; M.P.w = 800; M.P.h = 600; M.P.duration = 2; M.S.sel = null; M.S.selSet = new Set(); M.runCmd('new.rect'); const L = M.P.layers[0]; L.name = 'Mover'; L.props.size = { v: [120, 80] };
+  L.props.position = { v: [100, 450], k: [[0, 100, 450], [0.5, 250, 150], [1, 400, 450], [1.5, 550, 150], [2, 700, 450]].map(([t, x, y], i) => ({ id: 'p' + i, t, v: [x, y], e: [0.33, 0, 0.67, 1] })) };
+  L.open = true; M.Hist.commit('setup'); M.View.fit(); M.UI.refreshAll(); }); await wait(300);
+const az_ease = () => W(() => { const b = window.MF.Timeline.easeBox; return [b.value, b.disabled]; });
+check('the easing box is gray with no keyframe selected', JSON.stringify(await az_ease()) === '["",true]', JSON.stringify(await az_ease()));
+await W(() => document.querySelectorAll('.vsec[data-sk=transform] .vsec-h')[0].click()); await wait(100);
+await page.click('.trow.prop .nm'); await wait(900);
+check('the easing box shows the first selected keyframe’s easing', (await az_ease())[0] === 'smooth' && !(await az_ease())[1], JSON.stringify(await az_ease()));
+check('clicking a property lights it up and opens its section', await W(() => !!document.querySelector('.trow.prop.cur') && !!document.querySelector('.vsec[data-sk=transform]:not(.closed) .prop-cur')));
+const az_at = async (x, y) => { const r = await W((a, c) => { const M = window.MF, b = M.View.c.getBoundingClientRect(), s = M.View.c2s(a, c); return [b.left + s[0], b.top + s[1]]; }, x, y); return r; };
+await W(() => { window.MF.activateTool('motion'); window.MF.S.t = 0.25; window.MF.UI.live(); window.MF.runCmd('layer.selectAll'); }); await wait(200);
+await page.keyboard.down('Control'); await page.mouse.click(...await az_at(400, 450)); await page.keyboard.up('Control'); await wait(200);
+check('Ctrl+click on one of the selected keyframes makes them all smooth', await W(() => window.MF.P.layers[0].props.position.k.slice(1, 4).every((k) => k.to && k.ti)));
+await W(() => window.MF.runCmd('anim.flow')); await wait(100);
+check('flowing keyframes are passed without stopping', await W(() => { const M = window.MF, L = M.P.layers[0], v = (a, b) => { const p = M.evalProp(L, 'position', a), q = M.evalProp(L, 'position', b); return Math.hypot(q[0] - p[0], q[1] - p[1]) / (b - a); }; const a = v(0.99, 1), b = v(1, 1.01); return a > 100 && Math.abs(a - b) / a < 0.1; }));
+await shot('44-motion-path');
+await W(() => { const M = window.MF; delete M.P.layers[0].props.position.k; M.P.layers[0].props.position.v = [400, 300]; M.S.selKeys.clear(); M.activateTool('select'); M.UI.refreshAll(); }); await wait(200);
+let mp_p = await az_at(460, 300); await page.keyboard.down('Alt'); await page.mouse.move(mp_p[0] + 9, mp_p[1]); await page.mouse.down(); await page.mouse.move(mp_p[0] + 60, mp_p[1], { steps: 5 }); await page.mouse.up(); await page.keyboard.up('Alt'); await wait(150);
+check('a side arrow changes the size and the other side stays', await W(() => { const M = window.MF, b = M.View.groupBox(), L = M.P.layers[0]; return L.props.size.v[0] > 150 && L.props.scale.v[0] === 100 && Math.abs(b.x - 340) < 0.1; }), JSON.stringify(await W(() => window.MF.View.groupBox())));
+await page.mouse.click(...await az_at(380, 300)); await wait(200);
+const az_b = await W(() => window.MF.View.groupBox()); mp_p = await az_at(az_b.x + az_b.w / 2, az_b.y); await page.mouse.move(mp_p[0], mp_p[1] - 9); await page.mouse.down(); await page.mouse.move(mp_p[0] + 30, mp_p[1] - 9, { steps: 5 }); await page.mouse.up(); await wait(150);
+check('the top arrow of the rotate set skews', await W(() => window.MF.P.layers[0].props.skew.v < -5), String(await W(() => window.MF.P.layers[0].props.skew.v)));
+await shot('45-skew');
+const az_melt = await W(() => { const M = window.MF; M.P.layers.length = 0; for (const x of [300, 420]) { M.runCmd('new.ellipse'); const L = M.P.layers[0]; L.props.size = { v: [110, 110] }; L.props.position = { v: [x, 300] }; L.props.fill.v.color = [255, 255, 255, 1]; } M.S.selSet = new Set(M.P.layers.map((l) => l.id)); M.S.sel = M.P.layers[0].id; M.runCmd('layer.group');
+  const px = () => M.renderFrameCanvas(0).getContext('2d').getImageData(360, 300, 1, 1).data[3], a = px(); M.P.layers[0].pathFx = [{ id: 'm', kind: 'metaball', on: true, blend: 60 }]; return [a, px()]; });
+check('shapes in a group with Metaball melt together', az_melt[0] === 0 && az_melt[1] === 255, JSON.stringify(az_melt));
+for (const fmt of ['mov', 'mkv', 'movpng', 'webp', 'apng', 'png']) {
+  const r = await W(async (f) => { const v = await window.MF.exportVideo({ format: f, scale: 0.25, quality: 1, repeat: 1, background: ['mov', 'mkv'].includes(f) ? [0, 0, 0, 1] : null, from: 0, to: 6 }, () => {}, () => false); return [v.frames, [...new Uint8Array(await v.blob.slice(0, 12).arrayBuffer())].map((c) => String.fromCharCode(c)).join(''), v.blob.size]; }, fmt);
+  check(`exports ${fmt}`, r[0] === 6 && r[2] > 300 && { mov: 'ftyp', movpng: 'ftypqt', mkv: '\x1aE\xdf\xa3', webp: 'WEBP', apng: 'PNG', png: 'PK' }[fmt] && r[1].includes({ mov: 'ftyp', movpng: 'ftypqt', mkv: '\x1aE\xdf\xa3', webp: 'WEBP', apng: 'PNG', png: 'PK' }[fmt]), JSON.stringify(r));
+}
+noNewErrors('0.11 features without errors', mark);
 
 await browser.close();
 console.log(failed ? `${failed} check(s) failed` : 'all checks passed');

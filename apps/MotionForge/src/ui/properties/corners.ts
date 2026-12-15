@@ -23,6 +23,7 @@ const round1 = (v: number) => Math.round(v * 10) / 10;
 const shown = (px: number) => (normOn('radius') ? Math.round((px / P.w) * 1000) / 1000 : round1(px));
 const toPx = (u: number) => (normOn('radius') ? u * P.w : u);
 const field = (px: number, live: (px: number) => void, o: { width?: number } = {}) => numInput({
+  icon: 'roundrect', title: 'Corner radius', prop: 'radius', refUnit: shown, reset: undefined,
   value: shown(px), min: 0, dec: normOn('radius') ? 3 : 1, step: normOn('radius') ? 0.001 : 1, ...o,
   live: (u) => live(toPx(u)), onChange: (u) => { live(toPx(u)); commit('Corner radius'); },
 });
@@ -69,8 +70,9 @@ function grid(items: { name: string; tip: string; get: () => number; set: (v: nu
   const el = h('div', { class: 'cgrid' });
   for (const it of items) {
     const inp = field(it.get(), it.set);
+    inp.querySelector('.nb-lab')?.remove(); inp.classList.add('no-lab');
     el.append(h('label', { title: it.tip }, it.name, inp));
-    Props.updaters.push(() => { if (document.activeElement !== inp) inp.value = String(shown(it.get())); });
+    Props.updaters.push(() => { if (!inp.active) inp.value = String(shown(it.get())); });
   }
   return el;
 }
@@ -115,7 +117,7 @@ function pathCorners(L) {
     const t = targets(L, subs()), some = S.nodeEdit === L.id && S.selVerts.size > 0;
     info.textContent = some ? `Selected (${t.length})` : 'All corners';
     const values = new Set(t.map(({ si, i }) => round1(subs()[si].p[i][6] || 0)));
-    if (document.activeElement !== bulk) { bulk.value = values.size === 1 ? String(shown([...values][0] as number)) : ''; bulk.placeholder = values.size > 1 ? '—' : ''; }
+    if (!bulk.active) { bulk.value = values.size === 1 ? String(shown([...values][0] as number)) : ''; bulk.placeholder = values.size > 1 ? '—' : ''; }
   });
   const rows: any[] = [h('div', { class: 'prow' }, Props.kd(L, 'path'), info, h('div', { class: 'pv' }, bulk)), Props.prow('Style', [style])];
   const keys = cornerKeys(subs());

@@ -1,12 +1,13 @@
 // The graph editor (After Effects'): the selected layers' animated numbers as curves over time, in the timeline's place.
 //  • Value: the property itself (X red, Y green). Speed: how fast it changes, per second.
 //  • drag a keyframe to change its time and value (Shift: one direction only), drag its handles to shape the motion,
-//    drag a box to select, double-click a curve to add a keyframe, double-click a keyframe for the easing window.
+//    drag a box to select, the wheel moves the curves up and down and Alt + wheel zooms them, double-click a curve to add a keyframe, double-click a keyframe for the easing window.
 // A handle is the same thing as the easing curve's: the easing of the part after the keyframe on its left.
+import { bakeFlow } from '../../anim/flow';
 import { animatedProps, forSelKeys, keyRef, toggleKeyAt } from '../../anim/keyframes';
 import { cloneEase, isGraph } from '../../core/easing';
 import { commit } from '../../core/history';
-import { evalPropBase, sortKeys } from '../../core/model/interp';
+import { evalPropBase, flowHandles, sortKeys } from '../../core/model/interp';
 import { P } from '../../core/model/project';
 import { PD } from '../../core/model/schema';
 import { clamp, fmtNum } from '../../core/util';
@@ -18,20 +19,21 @@ import { EaseUI } from '../easing/ease-panel';
 import { accentA, cssVar } from '../theme';
 import { UI } from '../ui';
 import { dragTip } from './drag-tip';
-import { drawKey } from './key-look';
+import { drawKey, keyShape } from './key-look';
 import { Timeline } from './timeline';
 
 interface Line { L: any; n: string; i: number; color: string; label: string; keys: any[] }
 const XY = ['#ff7a70', '#7fdc7f'], SOLO = ['#6db8ff', '#ffc45e', '#c59bff', '#5fe0d0', '#ff9ad5', '#d8d86a'];
-const PAD_Y = 22;
+/** Room kept clear above and below the curves, and how near an edge a drag makes the graph follow. */
+const PAD_Y = 14, EDGE = 26;
 
 export const Graph = {
   on: false,
   get speed() { return Prefs.graphSpeed === true; },
   view: null as null | [number, number], hover: '', legend: [] as [number, number, number, string][],
   hidden: new Set<string>(), drag: null as any,
-  toggle() { this.on = !this.on; this.view = null; Timeline.bar(); Timeline.draw(); },
-  setSpeed(v: boolean) { Prefs.graphSpeed = v; savePrefs(); this.view = null; Timeline.bar(); Timeline.draw(); },
+  toggle() { this.on = !this.on; this.view = null; this.held = false; Timeline.bar(); Timeline.draw(); },
+  setSpeed(v: boolean) { Prefs.graphSpeed = v; savePrefs(); this.view = null; this.held = false; Timeline.bar(); Timeline.draw(); },
   /** The curves: the properties with selected keyframes, else every animated number of the selected layers. */
   lines(): Line[] {
     const Ls = selLayers(), out: Line[] = [], picked = new Set<string>(); let c = 0;
@@ -56,29 +58,64 @@ export const Graph = {
     const e = Math.min(0.002, 0.1 / P.fps), a = evalPropBase(l.L, l.n, t - e), b = evalPropBase(l.L, l.n, t + e);
     return PD[l.n].type === 'num' ? (b - a) / (2 * e) : Math.hypot(b[0] - a[0], b[1] - a[1]) / (2 * e);
   },
+  refit() { this.held = false; Timeline.draw(); },
   top() { return Timeline.RULER; },
   Y(v: number) { const [lo, hi] = this.view!, h = Timeline.H - this.top() - PAD_Y * 2; return this.top() + PAD_Y + h - ((v - lo) / (hi - lo)) * h; },
   iY(y: number) { const [lo, hi] = this.view!, h = Timeline.H - this.top() - PAD_Y * 2; return lo + ((this.top() + PAD_Y + h - y) / h) * (hi - lo); },
-  /** Fit the shown curves top to bottom. */
-  fit(ls = this.lines()) {
+  /** The lowest and highest value of the shown curves, with their keyframes and the selected ones' handles. */
+  extent(ls = this.lines()): [number, number] {
     let lo = Infinity, hi = -Infinity; const N = 160;
     for (const l of ls) if (!this.hidden.has(this.key(l))) {
       for (let k = 0; k <= N; k++) { const v = this.at(l, (P.duration * k) / N); lo = Math.min(lo, v); hi = Math.max(hi, v); }
       for (const k of l.keys) { const v = this.speed ? this.at(l, k.t + EPS() * 0.2) : this.val(l, k.v); lo = Math.min(lo, v); hi = Math.max(hi, v); }
+      l.keys.forEach((k, i) => { if (S.selKeys.has(keyRef(l.L, l.n, k))) for (const h of [this.handles(l, i)[0], i ? this.handles(l, i - 1)[1] : null]) if (h) { lo = Math.min(lo, h.v); hi = Math.max(hi, h.v); } });
     }
     if (!isFinite(lo)) { lo = 0; hi = 1; }
     if (hi - lo < 1e-6) { const m = Math.max(1, Math.abs(hi) * 0.1); lo -= m; hi += m; }
-    const pad = (hi - lo) * 0.06; this.view = [lo - pad, hi + pad];
+    return [lo, hi];
+  },
+  /** Fit the shown curves top to bottom, with room around them so no curve, key or handle touches an edge. */
+  fit(ls = this.lines()) { const [lo, hi] = this.extent(ls), pad = (hi - lo) * 0.16; this.view = [lo - pad, hi + pad]; },
+  /** Move the view up or down by a distance in pixels. */
+  pan(px: number) { if (!this.view) return; const [lo, hi] = this.view, d = (px / Math.max(20, Timeline.H - this.top() - PAD_Y * 2)) * (hi - lo); this.held = true; this.view = [lo + d, hi + d]; Timeline.draw(); },
+  zoomY(k: number, my = (Timeline.H + this.top()) / 2) { if (!this.view) return; const v = this.iY(my), [lo, hi] = this.view; this.held = true; this.view = [v - (v - lo) * k, v + (hi - v) * k]; Timeline.draw(); },
+  /** The scroll bar's view of the graph: everything there is, and the part that shows (top to bottom). */
+  scrollState() {
+    if (!this.view) return { pos: 0, len: 1, total: 1 };
+    const [lo, hi] = this.view, [a, b] = this.extent(), pad = (b - a) * 0.16, top = Math.max(hi, b + pad), bot = Math.min(lo, a - pad);
+    return { pos: top - hi, len: hi - lo, total: top - bot };
+  },
+  scrollBy(d: number) { if (!this.view) return; this.held = true; this.view = [this.view[0] - d, this.view[1] - d]; Timeline.draw(); },
+  /**
+   * While something is dragged near the top or bottom edge, the graph follows: it slides that way, and the farther
+   * past the edge the pointer is, the faster. The drag's own reference point slides along.
+   */
+  follow: 0, lastMove: null as any,
+  edge(e: PointerEvent, mx: number, my: number) {
+    this.lastMove = { e, mx, my };
+    const top = this.top() + EDGE, bot = Timeline.H - EDGE, over = my < top ? my - top : my > bot ? my - bot : 0;
+    if (!over || !this.drag || this.drag.type === 'box') { cancelAnimationFrame(this.follow); this.follow = 0; return; }
+    if (this.follow) return;
+    const step = () => {
+      this.follow = 0; const m = this.lastMove; if (!this.drag || !m) return;
+      const o = m.my < this.top() + EDGE ? m.my - this.top() - EDGE : m.my > Timeline.H - EDGE ? m.my - Timeline.H + EDGE : 0; if (!o) return;
+      const px = -Math.sign(o) * Math.min(9, 1 + Math.abs(o) * 0.1), [lo, hi] = this.view!, d = (px / Math.max(20, Timeline.H - this.top() - PAD_Y * 2)) * (hi - lo);
+      this.view = [lo + d, hi + d]; if (this.drag.y0 != null) this.drag.y0 += px;
+      this.held = true; this.move(m.e, m.mx, m.my, true);
+      this.follow = requestAnimationFrame(step);
+    };
+    this.follow = requestAnimationFrame(step);
   },
   /** The two handles of the part between keys k and k + 1, on the value graph. */
   handles(l: Line, k: number): { i: 0 | 1; t: number; v: number }[] {
     const a = l.keys[k], b = l.keys[k + 1]; if (!b || a.e === 'hold' || isGraph(a.e)) return [];
     const dt = b.t - a.t, va = this.val(l, a.v), dv = this.val(l, b.v) - va;
+    const ease = flowHandles(PD[l.n].type, l.n, l.keys, k, Math.max(0, l.i)) ?? a.e;
     if (this.speed) {
-      const size = PD[l.n].type === 'num' ? dv : Math.hypot(b.v[0] - a.v[0], b.v[1] - a.v[1]), [x1, y1, x2, y2] = a.e, sp = size / dt;
+      const size = PD[l.n].type === 'num' ? dv : Math.hypot(b.v[0] - a.v[0], b.v[1] - a.v[1]), [x1, y1, x2, y2] = ease, sp = size / dt;
       return [{ i: 0, t: a.t + x1 * dt, v: x1 > 0.001 ? (y1 / x1) * sp : 0 }, { i: 1, t: a.t + x2 * dt, v: x2 < 0.999 ? ((1 - y2) / (1 - x2)) * sp : 0 }];
     }
-    return [{ i: 0, t: a.t + a.e[0] * dt, v: va + a.e[1] * dv }, { i: 1, t: a.t + a.e[2] * dt, v: va + a.e[3] * dv }];
+    return [{ i: 0, t: a.t + ease[0] * dt, v: va + ease[1] * dv }, { i: 1, t: a.t + ease[2] * dt, v: va + ease[3] * dv }];
   },
   keyY(l: Line, k: number) { const key = l.keys[k]; if (!this.speed) return this.val(l, key.v); const h = this.handles(l, k)[0] ?? this.handles(l, k - 1)[1]; return k < l.keys.length - 1 && h ? h.v : k > 0 ? this.handles(l, k - 1)[1]?.v ?? 0 : 0; },
   draw(x: CanvasRenderingContext2D, W: number, H: number) {
@@ -104,7 +141,7 @@ export const Graph = {
         const from = (kk: number, hh) => { const X0 = Timeline.tx(l.keys[kk].t), Y0 = this.Y(this.speed ? hh.v : this.val(l, l.keys[kk].v)), X1 = Timeline.tx(hh.t), Y1 = this.Y(hh.v); x.strokeStyle = l.color; x.globalAlpha = 0.7; x.lineWidth = 1; x.beginPath(); x.moveTo(X0, Y0); x.lineTo(X1, Y1); x.stroke(); x.globalAlpha = 1; x.fillStyle = l.color; x.beginPath(); x.arc(X1, Y1, 3.5, 0, 7); x.fill(); };
         const out = this.handles(l, i)[0], inn = i ? this.handles(l, i - 1)[1] : null; if (out) from(i, out); if (inn) from(i, inn);
       });
-      l.keys.forEach((k, i) => drawKey(x, Timeline.tx(k.t), this.Y(this.keyY(l, i)), this.hover === keyRef(l.L, l.n, k) ? 6.5 : 5, k.e === 'hold' ? 'hold' : 'ease', S.selKeys.has(keyRef(l.L, l.n, k))));
+      l.keys.forEach((k, i) => drawKey(x, Timeline.tx(k.t), this.Y(this.keyY(l, i)), this.hover === keyRef(l.L, l.n, k) ? 6.5 : 5, keyShape(k), S.selKeys.has(keyRef(l.L, l.n, k))));
     }
     if (this.drag?.type === 'box' && this.drag.r) { const r = this.drag.r; x.fillStyle = accentA(0.15); x.strokeStyle = cssVar('accent'); x.lineWidth = 1; x.fillRect(r.x, r.y, r.w, r.h); x.strokeRect(r.x + 0.5, r.y + 0.5, r.w, r.h); }
     // The names, on the right; click one to hide or show its curve.
@@ -136,13 +173,17 @@ export const Graph = {
       const key = h.l.keys[h.k], ref = keyRef(h.l.L, h.l.n, key), add = e.shiftKey || e.ctrlKey || e.metaKey;
       if (add && S.selKeys.has(ref)) S.selKeys.delete(ref); else { if (!add && !S.selKeys.has(ref)) S.selKeys.clear(); S.selKeys.add(ref); }
       const orig: any[] = []; forSelKeys((L, n, k) => orig.push({ L, n, k, t: k.t, v: JSON.parse(JSON.stringify(k.v)) }));
-      this.drag = { type: 'key', l: h.l, x0: mx, y0: my, orig, moved: false }; EaseUI.refresh(); Timeline.draw(); return;
+      this.drag = { type: 'key', l: h.l, key, x0: mx, y0: my, orig, moved: false }; EaseUI.refresh(); Timeline.draw(); return;
     }
     if (!e.shiftKey) S.selKeys.clear();
     this.drag = { type: 'box', x0: mx, y0: my, r: null, base: new Set(S.selKeys) }; EaseUI.refresh(); Timeline.draw();
   },
-  move(e: PointerEvent, mx: number, my: number) {
+  move(e: PointerEvent, mx: number, my: number, again = false) {
     const D = this.drag;
+    if (D && !again) this.edge(e, mx, my);
+    // What is dragged stays in view: past an edge it waits there while the graph slides.
+    if (D && D.type !== 'box' && D.type !== 'pan') my = clamp(my, this.top() + 8, Timeline.H - 8);
+    if (D?.type === 'pan') { this.pan(my - D.y0); S.tlScroll = clamp(S.tlScroll - (mx - D.x0), 0, Timeline.maxScroll()); D.x0 = mx; D.y0 = my; Timeline.draw(); return; }
     if (!D) {
       const h = this.hit(mx, my), id = h?.kind === 'key' ? keyRef(h.l.L, h.l.n, h.l.keys[h.k]) : '';
       Timeline.c.style.cursor = h ? 'grab' : this.legend.some(([x, y]) => mx >= x && my >= y && my < y + 16) ? 'pointer' : 'default';
@@ -155,6 +196,8 @@ export const Graph = {
       Timeline.draw(); return;
     }
     if (D.type === 'handle') {
+      // Shaping a key the motion flows through: its handles become ordinary ones first.
+      if (!D.moved) { const ks = D.l.keys, i = ks.indexOf(D.i ? D.next : D.k); if (ks[i]?.flow) bakeFlow(D.l.n, D.l.L.props[D.l.n], i); }
       const a = D.k, b = D.next, dt = b.t - a.t, t = clamp(Timeline.xToF(mx) / P.fps, a.t, b.t), n = cloneEase(a.e); D.moved = true;
       let u = clamp((t - a.t) / dt, 0, 1);
       if (this.speed) {
@@ -170,7 +213,7 @@ export const Graph = {
     let dx = mx - D.x0, dy = my - D.y0; if (!D.moved && Math.hypot(dx, dy) < 3) return; D.moved = true;
     if (e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
     const [lo, hi] = keyMoveRange(D.orig.map((o) => o.t)), dt = clamp(tf(Math.round(dx / Timeline.ppf())), lo, hi), dv = this.speed ? 0 : this.iY(D.y0 + dy) - this.iY(D.y0);
-    const base = D.orig.find((o) => o.k === D.l.keys.find((k) => k === o.k)) ?? D.orig[0];
+    const base = D.orig.find((o) => o.k === D.key) ?? D.orig[0];
     for (const o of D.orig) {
       o.k.t = dt ? snapT(o.t + dt) : o.t;
       const d = PD[o.n]; if (d.type !== 'num' && d.type !== 'vec2') continue;
@@ -180,11 +223,11 @@ export const Graph = {
       o.L.props[o.n].v = o.L.props[o.n].k[0].v;
     }
     for (const o of D.orig) sortKeys(o.L.props[o.n]);
-    dragTip(e, `Frame ${fr(base.k.t)}${this.speed ? '' : ` · ${fmtNum(this.val(D.l, (D.orig.find((o) => o.n === D.l.n) ?? base).k.v), 2)}`}`);
+    dragTip(e, `Frame ${fr(base.k.t)}${this.speed ? '' : ` · ${fmtNum(this.val(D.l, base.k.v), 2)}`}`);
     UI.live();
   },
   up() {
-    const D = this.drag; this.drag = null; dragTip(null); if (!D) return;
+    const D = this.drag; this.drag = null; cancelAnimationFrame(this.follow); this.follow = 0; dragTip(null); if (!D) return;
     if (D.type === 'handle' && D.moved) commit('Easing');
     if (D.type === 'key' && D.moved) { mergeCollisions(new Set(D.orig.map((o) => o.k))); commit('Move keyframes'); }
     UI.live();
@@ -195,11 +238,12 @@ export const Graph = {
     toggleKeyAt(l.L, l.n, snapT(Timeline.xToF(mx) / P.fps)); commit('Keyframe'); UI.refreshAll();
   },
   wheel(e: WheelEvent, my: number) {
-    // Alt + wheel: closer up and down, around the pointer.
-    const v = this.iY(my), k = Math.exp(e.deltaY * 0.0025), [lo, hi] = this.view!; this.held = true; this.view = [v - (v - lo) * k, v + (hi - v) * k]; Timeline.draw();
+    // The wheel moves the curves up and down; with Alt it zooms them, around the pointer.
+    const px = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
+    if (e.altKey) this.zoomY(Math.exp(px * 0.0025), my); else this.pan(-px * 0.6);
   },
   menu(e: MouseEvent) {
     Menu.context([{ header: 'Graph' }, { label: 'Value graph', checked: () => !this.speed, run: () => this.setSpeed(false) }, { label: 'Speed graph', checked: () => this.speed, run: () => this.setSpeed(true) }, '-',
-      { label: 'Fit the curves', run: () => { this.held = false; Timeline.draw(); } }, { label: 'Show every curve', enabled: () => this.hidden.size > 0, run: () => { this.hidden.clear(); Timeline.draw(); } }, '-', 'anim.smooth', 'anim.linear', 'anim.hold', '-', 'edit.copy', 'edit.paste', 'edit.delete', '-', 'anim.graph'] as any, e);
+      { label: 'Fit the curves', run: () => this.refit() }, { label: 'Zoom in on values', run: () => this.zoomY(0.7) }, { label: 'Zoom out of values', run: () => this.zoomY(1 / 0.7) }, { label: 'Show every curve', enabled: () => this.hidden.size > 0, run: () => { this.hidden.clear(); Timeline.draw(); } }, '-', 'anim.smooth', 'anim.flow', 'anim.linear', 'anim.hold', '-', 'edit.copy', 'edit.paste', 'edit.delete', '-', 'anim.graph'] as any, e);
   },
 };

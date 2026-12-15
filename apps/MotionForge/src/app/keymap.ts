@@ -46,12 +46,12 @@ for (const t of TOOLS) EXTRA_ACTIONS['tool.' + t.id] = { label: t.id === 'shape'
 // Effects' keys ([ ], Home / End, F9). Any of them can be changed in Preferences › Keyboard.
 export const DEFAULT_KEYS: Record<string, string[]> = {
   'play.toggle': ['Space'], 'play.loop': ['Ctrl+L'], 'frame.prev': [','], 'frame.next': ['.'], 'frame.prev10': ['<'], 'frame.next10': ['>'], 'key.prev': ['Ctrl+,'], 'key.next': ['Ctrl+.'], 'time.start': ['Home'], 'time.end': ['End'],
-  'shape.cycle': ['Shift+U'], 'theme.darker': ['Shift+F1'], 'theme.lighter': ['Shift+F2'], 'view.mode': ['Ctrl+Alt+M'], 'anim.smooth': ['F9'], 'anim.rec': ['K'], 'anim.graph': ['Shift+F3'], 'marker.add': ['M'], 'marker.prev': ['Alt+,'], 'marker.next': ['Alt+.'], 'layer.solo': ['Alt+S'], 'help.keys': ['Shift+?'],
+  'shape.cycle': ['Shift+U'], 'theme.darker': ['Shift+F1'], 'theme.lighter': ['Shift+F2'], 'view.mode': ['Ctrl+Alt+M'], 'anim.smooth': ['F9'], 'anim.flow': ['Shift+F9'], 'anim.rec': ['K'], 'anim.graph': ['Shift+F3'], 'marker.add': ['M'], 'marker.prev': ['Alt+,'], 'marker.next': ['Alt+.'], 'layer.solo': ['Alt+S'], 'help.keys': ['Shift+?'],
   'file.new': ['Ctrl+N'], 'file.open': ['Ctrl+O'], 'file.save': ['Ctrl+S'], 'file.saveAs': ['Ctrl+Shift+S'], 'file.saveCopy': ['Ctrl+Alt+Shift+S'], 'file.close': ['Ctrl+W'], 'window.nextDoc': ['Ctrl+Tab'], 'window.prevDoc': ['Ctrl+Shift+Tab'], 'file.import': ['Ctrl+I'], 'file.seq': ['Ctrl+Shift+E', 'Ctrl+E'], 'file.sheet': ['Ctrl+Alt+S'],
   'edit.undo': ['Ctrl+Z'], 'edit.redo': ['Ctrl+Shift+Z', 'Ctrl+Y'], 'edit.cut': ['Ctrl+X'], 'edit.copy': ['Ctrl+C'], 'edit.paste': ['Ctrl+V'], 'edit.delete': ['Delete', 'Backspace'], 'edit.allkeys': ['Ctrl+Alt+A'], 'edit.prefs': ['Ctrl+Shift+P'],
   'layer.selectAll': ['Ctrl+A'], 'layer.lock': ['Ctrl+2'], 'layer.unlockAll': ['Ctrl+Alt+2'], 'layer.selectNext': ['Tab'], 'layer.selectPrev': ['Shift+Tab'],
   'layer.dup': ['Ctrl+D'], 'layer.group': ['Ctrl+G'], 'layer.ungroup': ['Ctrl+Shift+G', 'Ctrl+U'], 'layer.up': ['PageUp', 'Ctrl+]'], 'layer.down': ['PageDown', 'Ctrl+['], 'layer.toPath': ['Ctrl+Shift+C'], 'text.outline': ['Ctrl+Shift+C'],
-  'layer.startHere': ['['], 'layer.endHere': [']'], 'layer.trimIn': ['Alt+['], 'layer.trimOut': ['Alt+]'], 'comp.settings': ['Ctrl+Shift+D', 'Ctrl+K'],
+  'path.combine': ['Ctrl+Alt+J'], 'path.break': ['Ctrl+Alt+Shift+J'], 'layer.startHere': ['['], 'layer.endHere': [']'], 'layer.trimIn': ['Alt+['], 'layer.trimOut': ['Alt+]'], 'comp.settings': ['Ctrl+Shift+D', 'Ctrl+K'],
   'view.fit': ['5', 'Ctrl+0'], 'view.100': ['1', 'Ctrl+1'], 'view.zin': ['+', '=', 'Ctrl+=', 'Ctrl++'], 'view.zout': ['-', 'Ctrl+-'], 'view.grid': ['#', "Ctrl+'"], 'view.snap': ['%', 'Ctrl+;'], 'view.rulers': ['Ctrl+R'], 'view.onion': ['Alt+O'],
   'window.properties': ['Ctrl+Shift+F'], 'window.timeline': ['Ctrl+Shift+L'],
 };

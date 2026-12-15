@@ -1,5 +1,7 @@
 import { forSelKeys } from '../../anim/keyframes';
-import { cloneEase } from '../../core/easing';
+import { FLOW_NAME, EASES, EASE_NAMES, cloneEase, easeName } from '../../core/easing';
+import { flowSelected } from '../../anim/flow';
+import { toast } from '../components/toast';
 import { commit } from '../../core/history';
 import { $, clamp, h } from '../../core/util';
 import { S } from '../../state/app-state';
@@ -17,7 +19,19 @@ export function easeTargets() {
 export const EaseUI = {
   dock: null, pop: null,
   get() { const t = easeTargets(); return t.length ? t[0].e : null; },
-  set(e, final) { for (const k of easeTargets()) k.e = cloneEase(e); UI.live(); if (final) commit('Easing'); },
+  set(e, final) { forSelKeys((_L, _n, k) => { delete k.flow; }); for (const k of easeTargets()) k.e = cloneEase(e); UI.live(); if (final) commit('Easing'); },
+  /** The easing of the first selected keyframe, as a name the dropdown lists ('' when no keyframe is selected). */
+  name() { let first: any = null; forSelKeys((_L, _n, k) => { first ??= k; }); if (!first) return ''; return first.flow ? 'flow' : easeName(this.get() ?? first.e); },
+  /** The dropdown's choices: every easing, and flowing through. */
+  choices() { return [...Object.keys(EASES).map((k) => [k, EASE_NAMES[k]]), ['-'], ['flow', FLOW_NAME], ['custom', 'Custom curve']]; },
+  /** Give the selected keyframes an easing by its name. */
+  apply(id: string) {
+    if (!S.selKeys.size) { toast('Select keyframes first'); return; }
+    if (id === 'custom') { this.refresh(); return; }
+    if (id !== 'flow') { this.set(cloneEase(EASES[id]), true); this.refresh(); return; }
+    if (!flowSelected(true)) toast('Flowing through needs a keyframe before and after the selected one'); else { UI.live(); commit('Flow through keyframes'); }
+    this.refresh();
+  },
   info() { const n = S.selKeys.size, t = easeTargets().length; if (!n) return 'Select keyframes in the timeline to shape their motion.'; if (!t) return 'Add a second keyframe — easing shapes the motion between two keyframes.'; return `${n} keyframe${n > 1 ? 's' : ''} selected. The curve shapes the motion from each keyframe to the next. Drag past the box for overshoot; Shift-drag keeps a handle flat.`; },
   buildDock() { const p = $('#pane-ease'); p.innerHTML = ''; this.dock = CurveEditor({ get: () => this.get(), set: (e, f) => this.set(e, f), h: 210, preview: true, info: () => this.info() }); p.append(this.dock.el); },
   refresh() { this.dock && this.dock.refresh(); this.pop && this.pop.ed.refresh(); },

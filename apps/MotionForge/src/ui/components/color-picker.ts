@@ -7,7 +7,7 @@ import { Prefs, setPrefs } from '../../state/prefs';
 import { cmykToRgb, hsbToRgb, rgbToCmyk, rgbToHsb } from './colormath';
 import { bgKey, drawBackground, hslToHsv, hsvToHsl, knobsFor, pointTo, regionAt, type PickerShape } from './color-shapes';
 import { Dropdown } from './dropdown';
-import { numInput } from './number-input';
+import { numInput, type NumInput } from './number-input';
 
 export type ColorFormat = 'hsv' | 'hsl' | 'hex' | 'rgb' | 'cmyk';
 /** The picker menu: groups are shapes, entries the format the boxes show (value `shape:format`), as in VectorForge. */
@@ -49,7 +49,7 @@ export class ColorPicker {
   private alphaBar: HTMLElement; private alphaKnob: HTMLElement;
   private shapeEl: HTMLElement; private canvas: HTMLCanvasElement; private bgCache = ''; private bg: ImageData | null = null;
   private slidersEl: HTMLElement; private sliderBars: { bar: HTMLElement; knob: HTMLElement; i: number }[] = [];
-  private fields: HTMLElement; private boxes: HTMLInputElement[] = []; private alphaBox: HTMLInputElement;
+  private fields: HTMLElement; private boxes: (HTMLInputElement | NumInput)[] = []; private alphaBox: NumInput;
   private dd: Dropdown;
   private ro: ResizeObserver | null = null;
 
@@ -315,9 +315,9 @@ export class ColorPicker {
     this.drawShape();
     const f = this.format();
     this.boxes.forEach((b, i) => {
-      if (document.activeElement === b) return;
+      if (b.contains(document.activeElement)) return;
       b.value = f === 'hex' ? hex.slice(1).toUpperCase() + (a < 0.999 ? Math.round(a * 255).toString(16).padStart(2, '0').toUpperCase() : '') : String(Math.round(this.chanGet(f, i)));
     });
-    if (document.activeElement !== this.alphaBox) this.alphaBox.value = String(Math.round(a * 100));
+    if (!this.alphaBox.active) this.alphaBox.value = String(Math.round(a * 100));
   }
 }

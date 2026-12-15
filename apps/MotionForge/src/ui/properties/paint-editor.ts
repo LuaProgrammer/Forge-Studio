@@ -197,7 +197,7 @@ export function paintEditor(props: any, Ls: any[], name: string) {
   const specialGradient = (v: any) => {
     const putVf = (patch: any, finished: boolean) => { const n = cur(); n.vf = { ...n.vf, ...patch }; const w = wrapVf(n.vf, n); w.angle = n.angle; set(w, finished); };
     const vf = v.vf, kind = gradKind(v);
-    const num = (label: string, val: number, o: any, apply: (x: number) => any) => [lab(label), numInput({ value: val, width: 52, dec: o.dec ?? 0, min: o.min, max: o.max, step: o.step, title: o.title ?? label, live: (x) => putVf(apply(x), false), onChange: (x) => putVf(apply(x), true) }), o.unit ? lab(o.unit) : null];
+    const num = (label: string, val: number, o: any, apply: (x: number) => any) => [numInput({ label, unit: o.unit, value: val, width: o.width ?? 104, dec: o.dec ?? 0, min: o.min, max: o.max, step: o.step, title: o.title ?? label, live: (x) => putVf(apply(x), false), onChange: (x) => putVf(apply(x), true) })];
     const pct = (x: number) => Math.max(0, Math.min(100, x)) / 100;
     switch (kind) {
       case 'repeating': { const c = h('input', { type: 'checkbox', checked: !!vf.mirror }) as HTMLInputElement; c.onchange = () => putVf({ mirror: c.checked }, true); body.append(line(h('label', { class: 'check', title: 'Every other period runs backward, so the repeats join smoothly' }, c, ' Mirror (back and forth)'))); break; }
@@ -239,9 +239,9 @@ export function paintEditor(props: any, Ls: any[], name: string) {
         const g = lay >= 0 ? vf.layers[lay] : vf, mx = (g.x1 + g.x2) / 2, my = (g.y1 + g.y2) / 2, len = Math.hypot(g.x2 - g.x1, g.y2 - g.y1) / 2 || 50;
         const a0 = Math.round(Math.atan2(g.y2 - g.y1, g.x2 - g.x1) * 180 / Math.PI);
         const turn = (deg: number) => { const r = deg * Math.PI / 180, dx = Math.cos(r) * len, dy = Math.sin(r) * len, ln = { x1: mx - dx, y1: my - dy, x2: mx + dx, y2: my + dy }; if (lay >= 0) { const layers = deep(cur().vf.layers); Object.assign(layers[lay], ln); return { layers }; } return ln; };
-        body.append(line(lab('Rotation'), numInput({ value: a0, width: 50, title: 'Turn the gradient around its middle', live: (x) => putVf(turn(x), false), onChange: (x) => putVf(turn(x), true) }), lab('°')));
+        body.append(line(lab('Rotation'), numInput({ unit: '°', value: a0, width: 50, title: 'Turn the gradient around its middle', live: (x) => putVf(turn(x), false), onChange: (x) => putVf(turn(x), true) })));
       }
-      body.append(line(lab('Opacity'), numInput({ value: Math.round((vf.opacity ?? 1) * 100), min: 0, max: 100, width: 46, dec: 0, live: (x) => putVf({ opacity: x / 100 }, false), onChange: (x) => putVf({ opacity: x / 100 }, true) }), lab('%')));
+      body.append(line(lab('Opacity'), numInput({ unit: '%', value: Math.round((vf.opacity ?? 1) * 100), min: 0, max: 100, width: 46, dec: 0, live: (x) => putVf({ opacity: x / 100 }, false), onChange: (x) => putVf({ opacity: x / 100 }, true) })));
     } else body.append(...vfPaintBody(v, (nv, finished) => { const n = cur(); const w = wrapVf(nv, n); w.angle = n.angle; set(w, finished); }));
     body.append(h('div', { class: 'unit', style: 'margin-top:4px;line-height:1.4' }, 'Drawn by VectorForge’s code: it changes at keyframes rather than blending between them.'));
   };

@@ -78,7 +78,7 @@ export const GLYPH = {
   magnet: 'magnet',
   gridI: 'grid',
   onion: 'mfOnion',
-  graph: 'mfGraph',
+  graph: 'mfGraph', mfFitY: 'mfFitY',
   marker: 'mfMarker',
   mblur: 'mfBlur',
   video: 'mfVideo',

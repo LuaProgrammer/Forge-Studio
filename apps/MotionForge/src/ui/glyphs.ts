@@ -473,6 +473,8 @@ export const ICONS = {
   mfRepeat: P_(rr(2, 7.5, 6, 9, 1.5)) + P_(rr(9.5, 7.5, 5.5, 9, 1.5), SOFT) + P_(rr(16.5, 7.5, 5, 9, 1.5), FAINT),
   mfWiggle: P_('M2.500 12c1.2-3.800 2.4-5.700 3.9-5.700 2.8 0 3.4 8.800 5.6 8.800 1.100 0 1.900-1.900 3.1-5.700', SK(2.6)) + P_('M15.100 9.400c1.200-2.100 1.7-3.100 2.5-3.100 1.500 0 2.700 1.900 3.900 5.700', SK(2.6, SOFT)),
   // Graph editor: a curve with its two handles over soft axes.
+  // Fit up and down: a curve between two bars, with arrows to both.
+  mfFitY: P_('M3 2.500h18v2.500H3zM3 19h18v2.500H3z') + P_('M12 6.300l3.800 4H13.300v3.400h2.500L12 17.700l-3.800-4h2.500v-3.400H8.200Z', SOFT),
   mfGraph: P_('M3 2.5h2v16.5h16.500v2H3Z', SOFT) + P_(band(cubicPts(7, 16, 13, 16, 12, 5.5, 19, 5.5), 2.2)) + P_(ci(7, 16, 2.2) + ci(19, 5.5, 2.2)),
   // An easing curve in its box.
   mfEaseCurve: P_(rr(2.5, 2.5, 19, 19, 2.5), FAINT) + P_(band(cubicPts(5.5, 18, 13, 18, 11, 6, 18.5, 6), 2.6)),

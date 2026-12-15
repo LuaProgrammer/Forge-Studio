@@ -20,9 +20,26 @@ export function layerMatrix(ev) {
   const m = new DOMMatrix();
   m.translateSelf(ev.position[0], ev.position[1]);
   m.rotateSelf(ev.rotation);
+  if (ev.skew) m.skewXSelf(ev.skew);
   m.scaleSelf(ev.scale[0] / 100, ev.scale[1] / 100);
   m.translateSelf(-ev.anchor[0], -ev.anchor[1]);
   return m;
+}
+/**
+ * A layer's position, rotation, skew and scale from its matrix (the reverse of `layerMatrix`). A matrix has several
+ * answers (half a turn more with both scales negative, any number of full turns): the one nearest `near` is given.
+ */
+export function decompose(m: DOMMatrix, anchor: number[], near: { rotation: number; scale: number[] }) {
+  const p = m.transformPoint(new DOMPoint(anchor[0], anchor[1])), D = 180 / Math.PI;
+  let rot: number, sx = Math.hypot(m.a, m.b), sy: number, skew = 0;
+  if (sx > 1e-9) {
+    const c = m.a / sx, s = m.b / sx, along = m.c * c + m.d * s;
+    sy = m.d * c - m.c * s; rot = Math.atan2(m.b, m.a) * D;
+    if (Math.abs(sy) > 1e-9) skew = Math.atan(along / sy) * D;
+  } else { sy = Math.hypot(m.c, m.d); rot = Math.atan2(-m.c, m.d) * D; }
+  const turns = (r: number) => r + Math.round((near.rotation - r) / 360) * 360, a = turns(rot), b = turns(rot + 180);
+  const flip = Math.abs(b - near.rotation) < Math.abs(a - near.rotation) - 1e-6;
+  return { position: [p.x, p.y], rotation: flip ? b : a, skew, scale: flip ? [-sx * 100, -sy * 100] : [sx * 100, sy * 100] };
 }
 /* local -> composition matrix, following the parent chain */
 export function layerWorld(L, t, ev?: any, depth = 0) {
@@ -94,7 +111,17 @@ export function boxCorners(L, ev) {
 export function layerShapeRaw(L, ev) {
   if (L.type !== 'path' && L.type !== 'shape') return null;
   const subs = expandCorners(L.type === 'path' ? ev.path : shapeNodes(L, ev));
-  return subs && pathFxOn(L) ? pathEffects(subs, L.pathFx) : subs;
+  return subs && pathFxOn(L) ? pathEffects(subs, L.pathFx, (id) => sourceOutline(L, id, ev._t ?? S.t)) : subs;
+}
+/** Another layer's outline for a path effect: turned and scaled as that layer is, around its own origin. */
+const asking = new Set<string>();
+function sourceOutline(L, id: string, t: number): any[] | null {
+  const T = P.layers.find((l) => l.id === id); if (!T || id === L.id || asking.has(id) || (T.type !== 'path' && T.type !== 'shape')) return null;
+  asking.add(id);
+  try {
+    const ev = evalLayer(T, t), m = layerMatrix(ev), o = layerShapeRaw(T, ev);
+    return o && o.map((s) => ({ c: s.c, p: s.p.map((v) => [m.a * v[0] + m.c * v[1], m.b * v[0] + m.d * v[1], m.a * (v[2] || 0) + m.c * (v[3] || 0), m.b * (v[2] || 0) + m.d * (v[3] || 0), m.a * (v[4] || 0) + m.c * (v[5] || 0), m.b * (v[4] || 0) + m.d * (v[5] || 0)]) }));
+  } finally { asking.delete(id); }
 }
 export function layerShape(L, ev) { const s = layerShapeRaw(L, ev); return s && warpOn(L, ev) ? warpSubs(s, subsBounds(s), ev.warp) : s; }
 /* turn a parametric shape into an editable path layer, baking keyframes */

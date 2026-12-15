@@ -1,9 +1,10 @@
-// The one number field of MotionForge: VectorForge's number box behavior (components/numbox.ts) on a plain input.
-//  • drag across it to scrub (Shift fine, Ctrl coarse; the pointer glides past the screen edge)
-//  • a click types; math works (`120/3+4`); ↑/↓ and the wheel (while focused) step
-import { enhanceNumberInput } from './numbox';
+// The one number field of MotionForge's panels: VectorForge's NumberBox (components/numbox.ts), asked for with a value
+// and callbacks. Label or icon, number and unit sit in one box; a reset arrow shows while the value differs from its
+// default; math and references (`Star.rotation + 15`) work; Ctrl+V of copied layers writes a reference.
+// The returned box has `value` (text, '' = mixed), `placeholder`, `disabled`, `focus()` and `active`.
+import { NumberBox, type NumberBoxOptions } from './numbox';
 import { evalMath } from '../mathfield';
-import { clamp, fmtNum, h } from '../../core/util';
+import { fmtNum } from '../../core/util';
 
 export interface NumInputOptions {
   value?: number | string;
@@ -15,63 +16,73 @@ export interface NumInputOptions {
   dec?: number;
   width?: number;
   title?: string;
+  /** Inside the box, before the number; dragging it changes the value. */
+  label?: string;
+  icon?: NumberBoxOptions['icon'];
+  /** Inside the box, after the number (`%`, `°`, ` px`). */
+  unit?: string;
+  /** The value the reset arrow goes back to. */
+  reset?: number;
+  presets?: NumberBoxOptions['presets'];
+  /** The layer property it shows (`rotation`, `scaleX`), for Ctrl+V of copied layers. */
+  prop?: string | null;
+  refUnit?: (raw: number) => number;
   /** While dragging, wheeling or typing. */
   live?: (v: number) => void;
   onInput?: (v: number) => void;
   /** When a change is done (one undo step). */
   onChange?: (v: number) => void;
 }
-export type NumInput = HTMLInputElement;
+export type NumInput = HTMLDivElement & { value: string; placeholder: string; disabled: boolean; readonly active: boolean; readonly input: HTMLInputElement };
 
 /** True while a value is being dragged or wheeled (panels hold off rebuilding), and when that last happened. */
 export let numScrubbing = false, numScrubT = 0;
-
 const WHEEL_SETTLE = 350;
 
 export function numInput(o: NumInputOptions): NumInput {
-  const i = h('input', { class: 'inp num', type: 'text', value: o.value ?? '', style: o.width ? `width:${o.width}px` : '' }) as HTMLInputElement;
-  const dec = o.dec ?? 2, step = o.step || 1;
-  if (o.min != null) i.min = String(o.min);
-  if (o.max != null) i.max = String(o.max);
-  const fix = (v: number) => { if (!Number.isFinite(v)) v = 0; if (o.min != null) v = Math.max(o.min, v); if (o.max != null) v = Math.min(o.max, v); if (o.int) v = Math.round(v); return v; };
-  const read = () => { const v = evalMath(i.value); return v ?? (parseFloat(i.dataset.v ?? '') || 0); };
-  const live = (v: number) => { i.value = fmtNum(v, dec); i.dataset.v = String(v); (o.live ?? o.onInput)?.(v); };
-  const final = (v: number) => { i.value = fmtNum(v, dec); i.dataset.v = String(v); o.onChange?.(v); };
-
-  let wheeling = false, wheelTimer = 0, scrubbed = false;
+  const parse = (x: unknown) => (x === '' || x == null ? null : typeof x === 'number' ? x : evalMath(String(x)) ?? (parseFloat(String(x)) || 0));
+  const dec = o.dec ?? (o.int ? 0 : 2), step = o.step || 1, live = o.live ?? o.onInput;
+  let v: number | null = parse(o.value), dirty = false, wheeling = false, timer = 0, typing = false, before: number | null = null;
   const settle = () => { numScrubbing = false; numScrubT = performance.now(); };
-  enhanceNumberInput(i, {
-    step: () => step,
-    min: () => o.min ?? undefined,
-    max: () => o.max ?? undefined,
-    integer: () => !!o.int,
-    current: () => parseFloat(i.dataset.v ?? '') || evalMath(i.value) || 0,
-    dragRate: step * (o.int ? 0.25 : 0.5),
-    scrub: (raw, done) => {
-      const v = fix(o.int ? raw : Math.round(raw * 1000) / 1000);
-      if (wheeling) {
+  const done = () => { settle(); dirty = false; o.onChange?.(v!); };
+  const box = new NumberBox({
+    label: o.label, icon: o.icon, title: o.title, width: o.width, step, decimals: dec, integer: !!o.int, suffix: o.unit, presets: o.presets,
+    min: o.min ?? undefined, max: o.max ?? undefined, dragRate: step * (o.int ? 0.25 : 0.5), prop: o.prop, refUnit: o.refUnit, reset: o.reset,
+    live: !!live, blank: () => v === null,
+    get: () => v ?? 0,
+    set: (x, final) => {
+      const n = o.int ? Math.round(x) : Math.round(x * 1e4) / 1e4;
+      if (wheeling && final) {
         // A run of wheel notches is one change (one undo step).
-        numScrubbing = true; live(v); clearTimeout(wheelTimer);
-        wheelTimer = window.setTimeout(() => { settle(); final(v); }, WHEEL_SETTLE);
+        v = n; dirty = true; numScrubbing = true; live?.(n); clearTimeout(timer);
+        timer = window.setTimeout(done, WHEEL_SETTLE);
         return;
       }
-      if (done) { settle(); scrubbed = false; final(v); } else { numScrubbing = true; scrubbed = true; live(v); }
+      if (!final) { if (n === v && !dirty) return; v = n; dirty = true; if (!typing) numScrubbing = true; live?.(n); return; }
+      if (n === v && !dirty) { settle(); return; }
+      v = n; done();
     },
   });
-  // Whether the next step comes from the wheel (seen before the shared box handles it).
-  i.addEventListener('wheel', () => { wheeling = document.activeElement === i; }, { capture: true, passive: true });
-  i.addEventListener('keydown', () => { wheeling = false; }, { capture: true });
-  i.addEventListener('pointerdown', () => { wheeling = false; i.dataset.v = String(read()); }, { capture: true });
-  i.addEventListener('focus', () => { i.dataset.v = String(read()); });
-  i.addEventListener('change', () => { if (!scrubbed) { wheeling = false; final(fix(read())); } });
-  if (o.onInput && !o.live) i.addEventListener('input', () => { const v = parseFloat(i.value); if (Number.isFinite(v)) o.onInput?.(v); });
+  const el = box.el as unknown as NumInput, i = box.input;
+  el.classList.add('numf');
+  // Whether the next step comes from the wheel or the keyboard (seen before the shared box handles it).
+  el.addEventListener('wheel', () => { wheeling = document.activeElement === i; }, { capture: true, passive: true });
+  el.addEventListener('pointerdown', () => { wheeling = false; typing = false; }, { capture: true });
+  i.addEventListener('input', () => { typing = true; wheeling = false; }, { capture: true });
+  i.addEventListener('focus', () => { before = v; });
   i.addEventListener('keydown', (e) => {
-    e.stopPropagation();
-    if (e.key === 'Enter') i.blur();
-    if (e.key === 'Escape') { i.value = fmtNum(parseFloat(i.dataset.v ?? '') || 0, dec); i.blur(); }
+    wheeling = false;
+    // Esc takes back what was typed.
+    if (e.key === 'Escape' && dirty && typing) { dirty = false; v = before; if (before !== null) live?.(before); }
+  }, { capture: true });
+  i.addEventListener('blur', () => { typing = false; });
+  Object.defineProperties(el, {
+    value: { configurable: true, get: () => (v === null ? '' : fmtNum(v, Math.max(dec, 4))), set: (x) => { if (dirty && numScrubbing) return; v = parse(x); box.sync(); } },
+    placeholder: { configurable: true, get: () => i.placeholder, set: (x) => { i.placeholder = x; } },
+    disabled: { configurable: true, get: () => i.disabled, set: (x) => { i.disabled = !!x; el.classList.toggle('disabled', !!x); } },
+    active: { configurable: true, get: () => document.activeElement === i },
+    input: { configurable: true, value: i },
+    focus: { configurable: true, value: () => i.focus() },
   });
-  i.value = o.value === '' || o.value == null ? '' : fmtNum(clamp(+o.value, -Infinity, Infinity), dec);
-  i.dataset.v = String(+(o.value ?? 0) || 0);
-  i.title = o.title || 'Type, drag left/right, or scroll while focused';
-  return i;
+  return el;
 }

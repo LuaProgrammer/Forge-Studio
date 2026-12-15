@@ -1,4 +1,6 @@
 import { copyKeys, deleteSelKeys, keyClip, pasteKeys, setKeyClip, setValue } from '../anim/keyframes';
+import { Tools } from '../tools/canvas-tools';
+import { noteCopied } from '../ui/components/props';
 import { runCmd } from './commands';
 import { KeyMap } from './keymap';
 import { normalizeOrder, withSubtree } from '../core/groups';
@@ -37,7 +39,7 @@ export function dupRepeat() {
   if (delta) toast(`Duplicated with the same change (${fmtNum(delta.dp[0], 1)}, ${fmtNum(delta.dp[1], 1)}${Math.abs(delta.dr) > 1e-6 ? ', ' + fmtNum(delta.dr, 1) + '°' : ''})`);
   else if (!same) toast('Duplicated — move / rotate the copy, then press ' + KeyMap.label('layer.dup') + ' again to repeat that step');
 }
-export function doCopy() { if (S.selKeys.size) { copyKeys(); toast(`Copied ${S.selKeys.size} keyframe${S.selKeys.size > 1 ? 's' : ''}`); return; } const ls = selLayers(); if (ls.length) { Clip.layers = deep(withSubtree(topSelLayers())); setKeyClip(null); toast(ls.length > 1 ? `Copied ${ls.length} layers` : 'Copied layer'); } }
+export function doCopy() { if (S.selKeys.size) { copyKeys(); toast(`Copied ${S.selKeys.size} keyframe${S.selKeys.size > 1 ? 's' : ''}`); return; } const ls = selLayers(); if (ls.length) { Clip.layers = deep(withSubtree(topSelLayers())); setKeyClip(null); noteCopied(ls); toast(ls.length > 1 ? `Copied ${ls.length} layers` : 'Copied layer'); } }
 export const Clip = { layers: null };
 export function doPaste() {
   if (keyClip && selLayer()) { if (pasteKeys()) { commit('Paste keyframes'); UI.refreshAll(); } return; }
@@ -63,9 +65,10 @@ export function doCut() {
 /** Arrow keys: move the selected layers on the canvas by the nudge distance (×10) or by one screen pixel. */
 export function nudge(dx: number, dy: number, by: 1 | 10 | 'pixel' = 1) {
   if (S.mode !== 'animate') return;
+  const dist = by === 'pixel' ? 1 / S.zoom : (Prefs.nudge || 2) * by;
+  if (S.tool === 'motion' && Tools.motion.nudge(dx * dist, dy * dist)) return;
   const ls = topSelLayers().filter((l) => !l.locked);
   if (!ls.length) return;
-  const dist = by === 'pixel' ? 1 / S.zoom : (Prefs.nudge || 2) * by;
   for (const L of ls) {
     const pos = evalProp(L, 'position', S.t), d = View.toParentDelta(L, [dx * dist, dy * dist]);
     setValue(L, 'position', [Math.round((pos[0] + d[0]) * 100) / 100, Math.round((pos[1] + d[1]) * 100) / 100]);

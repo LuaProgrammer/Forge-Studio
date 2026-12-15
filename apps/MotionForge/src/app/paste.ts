@@ -9,6 +9,7 @@ import { Importer } from '../io/importer';
 import { readFileAs } from '../io/persistence';
 import { S, selLayers } from '../state/app-state';
 import { doCopy, doCut, doPaste } from './edit-actions';
+import { noteClipText } from '../ui/components/props';
 import { typing } from './keymap';
 
 const MARK = 'motionforge-clipboard:';
@@ -50,6 +51,7 @@ export function initClipboard() {
     if (cut) doCut(); else doCopy();
     marker = MARK + uid('c');
     e.clipboardData?.setData('text/plain', marker);
+    noteClipText(marker);
   };
   document.addEventListener('copy', (e) => copy(e, false));
   document.addEventListener('cut', (e) => copy(e, true));

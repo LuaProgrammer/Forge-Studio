@@ -13,6 +13,8 @@ export const EASES = {
   hold: 'hold'
 } as Record<string, any>;
 export const EASE_NAMES = { linear: 'Linear', smooth: 'Smooth', easeIn: 'Ease in', easeOut: 'Ease out', easeInOut: 'In-out', backOut: 'Overshoot', backIn: 'Anticipate', bounce: 'Bounce', spring: 'Spring', elastic: 'Elastic', hold: 'Hold' };
+/** Keyframes the motion passes without stopping (see core/model/interp.ts). */
+export const FLOW_NAME = 'Flow through (no stop)';
 export function easeName(e) {
   if (e === 'hold') return 'hold';
   if (isGraph(e)) return e.g ? e.g[0] : 'custom';
@@ -24,7 +26,7 @@ export const cloneEase = (e) => (e === 'hold' ? 'hold' : JSON.parse(JSON.stringi
 export function bez(t, p1, p2) { const u = 1 - t; return 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t; }
 export function bezD(t, p1, p2) { const u = 1 - t; return 3 * u * u * p1 + 6 * u * t * (p2 - p1) + 3 * t * t * (1 - p2); }
 /** The Bézier parameter at which the curve with control points x1, x2 reaches x (0…1). */
-function solveX(x1, x2, x) {
+export function solveX(x1, x2, x) {
   let t = x;
   for (let i = 0; i < 8; i++) { const fx = bez(t, x1, x2) - x, d = bezD(t, x1, x2); if (Math.abs(fx) < 1e-6) return t; if (Math.abs(d) < 1e-6) break; t -= fx / d; }
   let lo = 0, hi = 1; t = x;

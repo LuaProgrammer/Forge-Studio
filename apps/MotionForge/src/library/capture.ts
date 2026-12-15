@@ -1,5 +1,6 @@
 // Saving things to a library: the selected layers (with their animation, groups and pictures), one layer's animation, its
 // effects, its style, its color or its text style.
+import { tangents } from '../anim/keyframes';
 import { descendantsOf, isGroup, withSubtree } from '../core/groups';
 import { evalPropBase } from '../core/model/interp';
 import { extras } from '../core/model/paints';
@@ -11,7 +12,7 @@ import { deep } from '../core/util';
 import type { AnimPreset, FxPreset, LayerBundle, LibItem } from '../io/library';
 import { layerAssets, packAssets } from '../io/persistence';
 import { packFonts } from '../io/project-fonts';
-import { parentWorld } from '../render/geometry';
+import { decompose, parentWorld } from '../render/geometry';
 import { S, layerById } from '../state/app-state';
 import { worldBox } from '../view/snap';
 
@@ -21,8 +22,8 @@ export const isMoving = (layers: any[]) => layers.some((L) => L.type === 'partic
 /** A group standing in for the parents a layer is taken out of, so it stays where it is. */
 function standIn(L) {
   const m = parentWorld(L, S.t); if (m.isIdentity) return null;
-  const sx = Math.hypot(m.a, m.b), G = newLayer('null', { name: L.name });
-  G.props.position = { v: [m.e, m.f] }; G.props.rotation = { v: Math.atan2(m.b, m.a) * 180 / Math.PI }; G.props.scale = { v: [sx * 100, (m.a * m.d - m.b * m.c) / (sx || 1) * 100] };
+  const G = newLayer('null', { name: L.name }), d = decompose(m, [0, 0], { rotation: 0, scale: [100, 100] });
+  for (const n of ['position', 'rotation', 'skew', 'scale'] as const) G.props[n] = { v: d[n] };
   return G;
 }
 /** These layers (and what they need: what is inside them, their masks, paths and link sources) as a bundle. */
@@ -55,9 +56,9 @@ export function animOf(L): AnimPreset | null {
   if (!names.length && !Object.keys(mods).length) return null;
   const t0 = names.length ? Math.min(...names.flatMap((n) => L.props[n].k.map((k) => k.t))) : 0, t1 = names.length ? Math.max(...names.flatMap((n) => L.props[n].k.map((k) => k.t))) : t0;
   const props: AnimPreset['props'] = {};
-  for (const n of names) { const k = L.props[n].k; props[n] = { how: ADD.has(n) ? 'add' : MUL.has(n) ? 'mul' : 'set', ref: deep(k[k.length - 1].v), k: k.map((x) => ({ t: x.t - t0, v: deep(x.v), e: deep(x.e) })) }; }
+  for (const n of names) { const k = L.props[n].k; props[n] = { how: ADD.has(n) ? 'add' : MUL.has(n) ? 'mul' : 'set', ref: deep(k[k.length - 1].v), k: k.map((x) => ({ t: x.t - t0, v: deep(x.v), e: deep(x.e), ...tangents(x) })) }; }
   const text = L.textAnim ? Object.fromEntries(TEXT_ANIM.filter((n) => L.props[n] && !L.props[n].k).map((n) => [n, deep(L.props[n].v)])) : undefined;
-  return { props, ...(Object.keys(mods).length ? { mods } : {}), ...(L.textAnim ? { textAnim: deep(L.textAnim), text } : {}), duration: t1 - t0, ...(L.mblur ? { mblur: true } : {}) };
+  return { props, ...(Object.keys(mods).length ? { mods } : {}), ...(L.textAnim ? { textAnim: deep(L.textAnim), text } : {}), duration: t1 - t0, ...(L.mblur ? { mblur: true, mb: deep({ ...(L.mb || {}), props: Object.fromEntries(['mbAngle', 'mbPhase', 'mbMix'].filter((n) => L.props[n] && !L.props[n].k).map((n) => [n, L.props[n].v])) }) } : {}) };
 }
 const FX_EXTRA = ['displace', 'noise', 'echo', 'halftone', 'rep', 'pathFx'];
 export function fxOf(L): FxPreset | null {
@@ -68,7 +69,7 @@ export function fxOf(L): FxPreset | null {
   if (!Object.keys(fx).length && !Object.keys(extra).length) return null;
   const ts = Object.values<any>(props).flatMap((p) => (p.k || []).map((k) => k.t)), t0 = ts.length ? Math.min(...ts) : 0;
   for (const p of Object.values<any>(props)) p.k?.forEach((k) => { k.t -= t0; });
-  return { fx, props, ...(Object.keys(extra).length ? { extra } : {}), ...(L.blend !== 'normal' ? { blend: L.blend } : {}), ...(L.mblur ? { mblur: true } : {}) };
+  return { fx, props, ...(Object.keys(extra).length ? { extra } : {}), ...(L.blend !== 'normal' ? { blend: L.blend } : {}), ...(L.mblur ? { mblur: true, mb: deep({ ...(L.mb || {}), props: Object.fromEntries(['mbAngle', 'mbPhase', 'mbMix'].filter((n) => L.props[n] && !L.props[n].k).map((n) => [n, L.props[n].v])) }) } : {}) };
 }
 export const STYLE_EXTRA = ['fills', 'strokes', 'fillFx', 'strokeFx', 'join', 'cap', 'miter', 'strokeAlign', 'strokeOver', 'dash', 'fillRule'];
 const still = (L, n: string) => ({ v: deep(evalPropBase(L, n, S.t)) });

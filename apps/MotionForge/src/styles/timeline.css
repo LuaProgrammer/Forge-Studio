@@ -4,6 +4,7 @@
 #tlbar{height:38px;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px;padding:0 10px;border-bottom:1px solid var(--border);flex:none;white-space:nowrap;overflow:hidden}
 #tlbar .tl-side,#tlbar .tl-mid{display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden}
 #tlbar .tl-side.end{justify-content:flex-end}
+#selinfo{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #tlbar .tl-mid{overflow:visible}
 #tlbar .tl-speed{flex:none;margin:0 2px}
 #tlbar .tc{flex:none;margin-right:8px}
@@ -23,6 +24,7 @@
 .trow.prop{color:var(--dim);background:var(--bg);font-size:11px}
 .trow.prop:hover{color:var(--text)}
 .trow.prop.on{color:var(--text)}
+.trow.prop.cur{background:var(--row-cur);color:var(--text-hi);box-shadow:inset 2px 0 0 var(--accent)}
 .trow .tw{width:16px;height:16px;display:grid;place-items:center;color:var(--dim);flex:none;cursor:pointer}
 .trow .tw svg{transition:transform .12s}
 .trow.open .tw svg{transform:rotate(90deg)}

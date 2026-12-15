@@ -44,12 +44,15 @@ export function applyPaintPixels(ctx: CanvasRenderingContext2D, fx?: PaintFx[]) 
 const memo = new Map<string, any[]>();
 export const pathFxOn = (L: any) => !!L.pathFx?.some((e: PathEffect) => e.on);
 /** The layer's outline run through its path effects, top of the list first. */
-export function pathEffects(subs: any[], list: (PathEffect & { srcPath?: PathData })[]): any[] {
-  const d = toPathData(subs), key = pathHash(d) + JSON.stringify(list);
+export function pathEffects(subs: any[], list: (PathEffect & { srcPath?: PathData })[], outlineOf?: (id: string) => any[] | null): any[] {
+  // The other layers some effects repeat or run along (Pattern Along Path, Stitch, Von Koch), as they are right now.
+  const sources = new Map<string, PathData>();
+  if (outlineOf) for (const e of list) if (e.on && e.source && !sources.has(e.source)) { const o = outlineOf(e.source); if (o?.length) sources.set(e.source, toPathData(o)); }
+  const d = toPathData(subs), key = pathHash(d) + JSON.stringify(list) + [...sources.values()].map((s) => pathHash(s)).join();
   let out = memo.get(key);
   if (!out) {
-    // Pattern Along Path carries the outline it repeats with it (the object it came from stays in VectorForge).
-    out = fromPathData(runEffects(d, list, (src) => list.find((e) => e.source === src)?.srcPath ?? null));
+    // An imported drawing's Pattern Along Path carries the outline it repeats with it (the object stays in VectorForge).
+    out = fromPathData(runEffects(d, list, (src) => sources.get(src) ?? list.find((e) => e.source === src)?.srcPath ?? null));
     if (memo.size > 96) memo.delete(memo.keys().next().value!);
     memo.set(key, out);
   }

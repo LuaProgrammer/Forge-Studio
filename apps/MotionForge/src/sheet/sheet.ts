@@ -1,4 +1,5 @@
 import { setTime } from '../anim/playback';
+import { applyOrder } from '../ui/sortsections';
 import { Keys } from '../app/keymap';
 import { commit } from '../core/history';
 import { P } from '../core/model/project';
@@ -325,7 +326,7 @@ export const Sheet = {
     const up = (k, v, rebuildPanel) => { s[k] = v; commit('Sheet settings'); if (rebuildPanel) this.panel(); else this.rebuild(); };
     const seg = (k, opts) => dd(opts, s[k], v => up(k, typeof s[k] === 'number' ? +v : v, true));
     const row = (label, ...kids) => h('div', { class: 'prow', style: 'grid-template-columns:0 92px 1fr' }, h('span'), h('div', { class: 'pl' }, label), h('div', { class: 'pv', style: 'flex-wrap:wrap' }, ...kids));
-    const sec = (t, id, kids) => Props.section(t, 'sheet-' + id, kids);
+    const sec = (t, id, kids) => Props.section(t, 'sheet-' + id, kids, null, 'sheet');
     const F = frames();
     const mid = h('div', { class: 'sp-scroll' }), pinBot = h('div', { class: 'sp-pin sp-export' });
     host.append(mid, pinBot);
@@ -359,7 +360,7 @@ export const Sheet = {
     } else {
       lay.push(row('Grid', seg('flipGrid', [[2, '2×2'], [4, '4×4'], [8, '8×8']])));
       lay.push(row('Texture', dd([128, 256, 512, 1024].map(v => [v, `${v} × ${v}`]), s.flipSize, v => up('flipSize', +v, true))));
-      lay.push(row('Padding', numInput({ value: s.pad, min: 0, max: 32, int: true, width: 44, dec: 0, onChange: v => up('pad', v, true) }), h('span', { class: 'unit' }, 'px')));
+      lay.push(row('Padding', numInput({ unit: ' px', value: s.pad, min: 0, max: 32, int: true, width: 44, dec: 0, onChange: v => up('pad', v, true) })));
       lay.push(row('', checkField({ label: `Resample to exactly ${s.flipGrid * s.flipGrid} frames`, value: s.resample, onChange: v => up('resample', v, true) })));
     }
     mid.append(sec('Layout', 'layout', lay));
@@ -384,6 +385,7 @@ export const Sheet = {
       row('Repeat', mode),
       row('Speed', fpsIn, h('span', { class: 'unit' }, 'fps'), h('span', { class: 'unit', id: 'sheetpvfps' }, '')),
       row('', hl)].filter(Boolean)));
+    applyOrder(mid, 'sheet');
     this.player();
     // export: one section, pinned under the settings
     this.exportUI(pinBot);

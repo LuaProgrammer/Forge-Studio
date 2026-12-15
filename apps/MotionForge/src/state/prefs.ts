@@ -1,6 +1,7 @@
 /* ================= preferences ================= */
 // Everything in Edit › Preferences (stored in localStorage, not in projects). Add a setting here with its default,
 // then give it a row in ui/prefs/; setPrefs() saves it and tells whoever listens with onPrefs().
+import type { VideoFormat } from '../io/video';
 import { store } from '../core/util';
 import type { Theme } from '../ui/theme';
 
@@ -29,7 +30,7 @@ const DEFAULTS = {
   /** The graph editor shows speeds instead of values. */
   graphSpeed: false,
   /** The last choices in Export video or GIF. */
-  video: { format: 'mp4' as 'mp4' | 'webm' | 'gif', scale: 2, quality: 2, repeat: 1, gifFps: 0, clear: true, color: [43, 43, 51, 1] as number[] },
+  video: { format: 'mp4' as VideoFormat, scale: 2, quality: 2, repeat: 1, gifFps: 0, clear: true, color: [43, 43, 51, 1] as number[] },
   dockW: 300, tlH: 250, defaultEase: 'smooth', checker: [58, 58, 58, 1], snap: true, snapNodes: true, snapGrid: true, grid: false, gridSize: 16, lockComp: true,
 };
 export type Prefs = typeof DEFAULTS & Record<string, any>;

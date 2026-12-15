@@ -75,7 +75,7 @@ export function openExportPanel() {
         h('div', { class: 'okline' + (s.expSel && !n ? ' warn' : '') }, h('span', { class: 'b' }), h('span', null, s.expSel && !n ? 'No cells are picked.' : `${count} frame${count === 1 ? '' : 's'}${s.expRev ? ', last to first' : ''}.`))),
       sec('Picture',
         row('Format', dd(IMG_FORMATS.map((x) => [x.id, x.label]), s.expFmt, (v) => set('expFmt', v, 'sheets'), { style: 'width:170px' })),
-        f.lossy ? row('Quality', numInput({ value: s.expQ, min: 1, max: 100, int: true, width: 56, dec: 0, onChange: (v) => set('expQ', v) }), h('span', { class: 'unit' }, '%')) : null,
+        f.lossy ? row('Quality', numInput({ unit: '%', value: s.expQ, min: 1, max: 100, int: true, width: 56, dec: 0, onChange: (v) => set('expQ', v) })) : null,
         row('Background', dd(IMG_BGS.map((b) => [b[0], b[1]]), !f.alpha && s.expBg === 'none' ? 'white' : s.expBg, (v) => set('expBg', v, 'sheets'), { style: 'width:170px', title: 'What the pictures are drawn on. Transparent keeps the transparency (not possible in JPEG and BMP).' })),
         h('div', { class: 'unit xp-note' }, f.note),
         !P.bg && s.expBg === 'none' && f.alpha && P.layers.some((l) => l.blend && l.blend !== 'normal') ? h('div', { class: 'unit xp-note' }, 'Blend modes blend with what is behind them. On a transparent background only the layers underneath count; pick a background to blend with it.') : null),

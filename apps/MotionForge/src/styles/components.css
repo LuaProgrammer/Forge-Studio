@@ -129,7 +129,6 @@ body.scrubbing, body.scrubbing * { cursor: ew-resize !important; }
 .vf-note.hold, .vf-note.pinned { padding-bottom: 16px; }
 .vf-note.hold::after { content: 'Paused'; position: absolute; right: 10px; bottom: 3px; font-size: 9px; letter-spacing: .04em; text-transform: uppercase; color: var(--nc); opacity: .85; }
 .vf-note.pinned::after { content: 'Pinned'; position: absolute; right: 10px; bottom: 3px; font-size: 9px; letter-spacing: .04em; text-transform: uppercase; color: var(--nc); opacity: .85; }
-.prow input.num { width: 100%; min-width: 0; }
 .dock-body:not(:has(> #timeline))::after { content: ''; display: block; height: 30px; flex: none; }
 .dd-list { position: fixed; z-index: 2650; display: flex; flex-direction: column; padding: 3px 0; overflow-y: auto; background: var(--panel); border: 1px solid var(--vf-line-2); box-shadow: 0 8px 22px var(--shadow); }
 .dd-item { display: flex; align-items: center; gap: 6px; padding: 3px 12px 3px 6px; text-align: left; white-space: nowrap; color: var(--text); }
@@ -314,10 +313,11 @@ body.panel-dragging .dock.empty.near .dock-col { width: 26px; }
 .menu-item kbd { margin-left: auto; border: 0; background: none; font: 11px var(--font); color: var(--muted); white-space: nowrap; }
 .menubar .menu-btn { white-space: nowrap; }
 .cm-key kbd { border-bottom-width: 1px; }
-/* MotionForge's plain number inputs behave like the shared number box and look like it */
-input.inp.num { padding: 0 5px; }
-input.inp.num:hover { border-color: var(--vf-line-2); }
-input.inp.num:focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent-soft); }
+/* Number fields in panels: a width given to one is a starting point; they share the room that is left. */
+.nb.numf { flex: 1 1 56px; min-width: 40px; max-width: 100%; }
+.prow .pv .nb.numf { min-width: 0; width: auto !important; flex: 1 1 0; }
+.prow .nb-lab { min-width: 17px; padding: 0 1px 0 5px; }
+.nb.numf.mixedinp, .prow.mixed .nb.numf { border-style: dashed; }
 .dd { flex: none; max-width: 100%; min-width: 70px; }
 .prow .pv .dd { flex: 1; }
 

@@ -128,11 +128,18 @@ colors follow colors or fills.
 
 ## Motion blur and time effects
 
-* **Motion blur** is a switch on each layer or group (Properties › Layer). Composition settings has the shutter angle and the
-  most samples per frame; slow movement uses fewer by itself. Composition › *Motion blur in this composition* turns all of it
-  off. While playing, the preview uses at most 12 samples; exports and still frames use all of them.
+* **Motion blur** is a switch on each layer or group; its **Motion blur** section in Properties sets the shutter angle, phase (before, centered or after the frame), mix, samples, copies and look (smooth, trail, flash), with presets. Slow movement uses fewer samples by itself. Composition › *Motion blur in this composition* turns all of it off. While playing, the preview uses at most 12 samples; exports and still frames use all of them. Old projects' shutter and sample settings move onto their layers when opened.
 * **Echo trail** (an effect) draws where the layer just was: a gap under one frame makes a smooth sword trail.
 * A layer's other effects work once, on the finished smear.
+
+## Motion path, flow and transforms (0.11)
+
+* **Motion path tool** (Alt+M): a thick white line shows where a layer goes. Click a key or the line to select, drag to move, double-click to add a key, drag a handle to bend. **Ctrl+click** on one of several selected keys makes them all smooth (again: corners). The top bar has node-type buttons, *Even speed*, *Flow*, *Reverse*, *Turn along path*, *To path layer*, X/Y, and the line's width, whole-path, dots and always-show options.
+* **Flow keyframes** (Animation › Flow, Shift+F9): the layer passes the key at full speed and keeps moving, with no stop. The easing box next to the graph button shows the first selected key's easing and is gray with nothing selected.
+* **Graph editor**: the Y axis fits keys and handles with room around them (*Fit* button), the wheel pans it (Alt+wheel zooms), and dragging near an edge scrolls.
+* **Selection box**: the same handles as VectorForge: corner and side scaling, rotate and skew (click the box again), pivot, size label. *Skew* is now a layer property.
+* **Properties** use foldable section cards you can drag into any order; clicking a property in the timeline lights its row and jumps to its section. Number boxes are VectorForge's (label and unit inside, reset arrow, drag to scrub, layer references like `Star.rotation + 15`).
+* A project always opens with the timeline up and the graph closed.
 
 ## Effects that use the graphics card
 
@@ -165,7 +172,7 @@ Window › Library (beside Easing), after VectorForge's Libraries: things kept o
 
 ## Video and GIF
 
-File › **Export video or GIF…** writes MP4 (H.264), WebM (VP9, transparent if you like) or GIF. Frames go straight from the
+File › **Export video or GIF…** writes MP4 (H.264, HEVC, AV1), MOV (also with transparent PNG frames), MKV, WebM (VP9, AV1, VP8; transparent if you like), GIF, animated WebP, APNG or a ZIP of PNG pictures. Formats this computer can't encode are marked in the list. Frames go straight from the
 canvas to the computer's video encoder (the graphics card's when there is one), with no pictures or files in between. GIFs
 share one palette and are packed by several workers; only what changes between frames is stored.
 
@@ -177,6 +184,8 @@ number of turns, so 0 → 360 is a full spin), size, perspective, lighting and a
 shading). Everything can be keyframed and exports with the composition. Models are saved inside the project.
 
 ## Vector editing
+
+All of VectorForge's path effects are here (31 in total, with a *source* picker), **Metaball** works on groups, and Path › Combine (Ctrl+Alt+J) / Break apart merge and split shapes.
 
 Drawing and node editing work as in VectorForge.
 

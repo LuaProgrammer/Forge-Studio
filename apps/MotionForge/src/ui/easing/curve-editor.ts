@@ -170,8 +170,8 @@ export function CurveEditor(o: { get: () => any; set: (e: any, final: boolean) =
     const e = cur(), k = e ? easeName(e) : null, graph = isGraph(e);
     $$('.pset', presets).forEach(b => b.classList.toggle('on', b.dataset.k === k));
     vals.hidden = graph; gens.hidden = !(graph && e.g);
-    if (graph && e.g) { const t = GEN[e.g[0]] || GEN.spring; l1.textContent = t[0]; l2.textContent = t[1]; if (document.activeElement !== many) many.value = String(e.g[1]); if (document.activeElement !== much) much.value = String(Math.round(e.g[2] * 100)); }
-    inps.forEach((inp, i) => { inp.disabled = !e || e === 'hold'; if (document.activeElement !== inp) inp.value = e && e !== 'hold' && !graph ? fmtNum(e[i], 2) : ''; });
+    if (graph && e.g) { const t = GEN[e.g[0]] || GEN.spring; l1.textContent = t[0]; l2.textContent = t[1]; if (!many.active) many.value = String(e.g[1]); if (document.activeElement !== much) much.value = String(Math.round(e.g[2] * 100)); }
+    inps.forEach((inp, i) => { inp.disabled = !e || e === 'hold'; if (!inp.active) inp.value = e && e !== 'hold' && !graph ? fmtNum(e[i], 2) : ''; });
     info.textContent = o.info ? o.info() : '';
     draw();
   }

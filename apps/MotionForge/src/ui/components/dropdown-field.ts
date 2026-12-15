@@ -6,7 +6,7 @@ import { Dropdown, type DropOption } from './dropdown';
 
 /** `[value, label]`, or `['-']` for a separator. A value of `__mixed` only labels the box (several values). */
 export type Option = readonly unknown[];
-export type DropdownField = HTMLDivElement & { value: string; readonly options: { value: string; text: string }[]; select: (v: unknown) => void };
+export type DropdownField = HTMLDivElement & { value: string; disabled: boolean; readonly options: { value: string; text: string }[]; select: (v: unknown) => void };
 
 export function dd(opts: Option[], cur: unknown, onChange: (v: string) => void, o: { title?: string; style?: string; editable?: boolean } = {}): DropdownField {
   // A first option with no value whose label ends in … ("Apply easing…") is a prompt, not a choice: the wheel and
@@ -19,6 +19,7 @@ export function dd(opts: Option[], cur: unknown, onChange: (v: string) => void, 
   if (o.style) el.style.cssText = o.style;
   Object.defineProperty(el, 'value', { configurable: true, get: () => box.value, set: (v) => { box.value = String(v); } });
   Object.defineProperty(el, 'options', { configurable: true, get: () => list.filter((x) => !x.sep).map((x) => ({ value: x.value, text: x.label })) });
+  Object.defineProperty(el, 'disabled', { configurable: true, get: () => box.select.disabled, set: (v) => { box.select.disabled = !!v; box.sync(); } });
   el.select = (v) => { box.value = String(v); onChange(String(v)); };
   return el;
 }

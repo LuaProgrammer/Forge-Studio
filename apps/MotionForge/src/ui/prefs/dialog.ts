@@ -3,6 +3,7 @@
 import { h } from '../../core/util';
 import { Prefs, setPrefs } from '../../state/prefs';
 import { Dialog } from '../components/dialog';
+import { sectionize } from '../sortsections';
 import { shortcutsPane } from '../dialogs/shortcuts';
 import { cachePane } from './cache';
 import { editingPane } from './editing';
@@ -35,6 +36,8 @@ export function prefsDialog(tab?: string) {
     find.value = '';
     for (const [k, b] of buttons) { b.classList.toggle('active', k === id); b.querySelector('.prefs-n')?.remove(); }
     pane.replaceChildren(...CATEGORIES.find((c) => c.id === id)!.build());
+    // Each heading and its settings become a foldable, movable section (remembered per page).
+    sectionize(pane, `prefs:${id}`);
   };
   // Search: every pane at once, only the matching rows, under each pane's name (with counts on the categories).
   find.oninput = () => {
@@ -54,7 +57,7 @@ export function prefsDialog(tab?: string) {
       const b = buttons.get(c.id)!;
       b.classList.remove('active');
       b.querySelector('.prefs-n')?.remove();
-      if (n) { b.append(h('span', { class: 'prefs-n' }, String(n))); out.push(h('h2', { class: 'prefs-cat' }, c.name), box); }
+      if (n) { sectionize(box, `prefs:${c.id}`, true); b.append(h('span', { class: 'prefs-n' }, String(n))); out.push(h('h2', { class: 'prefs-cat' }, c.name), box); }
     }
     pane.replaceChildren(...(out.length ? out : [h('p', { class: 'hint' }, 'No setting matches.')]));
   };

@@ -11,7 +11,17 @@ import { S } from '../state/app-state';
 import { compositeFx, fxActive } from './effects';
 import { layerBounds, layerWorld } from './geometry';
 
-export const SHUTTER = 180, BLUR_SAMPLES = 32;
+/** A layer's own motion blur settings beside its keyframed ones (`L.mb`, Properties › Motion blur). */
+export interface BlurLook {
+  /** How the moments are weighted: all the same, soft at both ends, fading behind or ahead of the layer, or a camera flash at the end. */
+  look?: 'even' | 'soft' | 'behind' | 'ahead' | 'flash';
+  /** The most moments averaged into a frame (slow movement uses fewer by itself). */
+  samples?: number;
+  /** Exactly this many separate copies instead of a smooth smear. */
+  copies?: number;
+}
+export const BLUR_SAMPLES = 32;
+const WEIGHT: Record<string, (u: number) => number> = { even: () => 1, soft: (u) => Math.sin(Math.PI * u) + 0.04, behind: (u) => 0.06 + u * u, ahead: (u) => 0.06 + (1 - u) * (1 - u), flash: () => 1 };
 const echoOn = (L) => !!(L.fx?.echo && !L.fxOff?.echo);
 const blurOn = (L) => !!L.mblur && !P.noBlur;
 /** Layers being drawn moment by moment right now (what is inside them isn't blurred a second time). */
@@ -64,16 +74,22 @@ export function drawOverTime(ctx: CanvasRenderingContext2D, L, t: number, id: nu
   if (blurs) blurring++;
   /** The layer at one moment (blurred), drawn with `op`. */
   const moment = (to: CanvasRenderingContext2D, at: number, op: string, cap = 256) => {
-    const span = (P.shutter ?? SHUTTER) / 360 / P.fps, a = at - span / 2, b = at + span / 2;
-    const dist = blurs && span > 0 ? Math.max(travel(L, a, at, scale), travel(L, at, b, scale)) * 2 || travel(L, a, b, scale) : 0;
+    const ev = blurs ? evalLayer(L, at) : null, o: BlurLook = L.mb || {}, unit = 1 / 360 / P.fps;
+    const span = ev ? ev.mbAngle * unit : 0, mid = at + (ev ? ev.mbPhase * unit : 0), a = mid - span / 2, b = mid + span / 2, mix = ev ? ev.mbMix / 100 : 0;
+    const dist = span > 0 && mix > 0 ? Math.max(travel(L, a, mid, scale), travel(L, mid, b, scale)) * 2 || travel(L, a, b, scale) : 0;
     if (!dist) { draw(to, at, op); return; }
     // One sample every pixel and a half of travel is smooth; more would only cost time.
-    const most = Math.min(P.blurSamples ?? BLUR_SAMPLES, S.playing ? 12 : 256, cap), n = dist < 0 ? Math.min(8, most) : Math.max(3, Math.min(most, Math.ceil(dist / 1.5)));
-    const sum = sumCanvas('mb' + id, W, H), sx = cx(sum); sx.globalCompositeOperation = 'lighter'; sx.globalAlpha = 1 / n;
-    for (let i = 0; i < n; i++) {
+    const most = Math.min(o.samples ?? BLUR_SAMPLES, S.playing ? 12 : 256, cap), n = o.copies ? Math.min(o.copies, 64) : dist < 0 ? Math.min(8, most) : Math.max(3, Math.min(most, Math.ceil(dist / 1.5)));
+    // Each moment and how much it counts, then the sharp layer for whatever the amount leaves over.
+    const weigh = WEIGHT[o.look ?? 'even'] ?? WEIGHT.even, when = Array.from({ length: n }, (_, i) => [a + (span * (i + 0.5)) / n, weigh((i + 0.5) / n)]), all = when.reduce((t0, w) => t0 + w[1], 0);
+    for (const w of when) w[1] *= mix / all;
+    if (o.look === 'flash') { for (const w of when) w[1] *= 0.55; when.push([b, mix * 0.45]); }
+    if (mix < 1) when.push([at, 1 - mix]);
+    const sum = sumCanvas('mb' + id, W, H), sx = cx(sum); sx.globalCompositeOperation = 'lighter';
+    for (const [moment0, part] of when) {
       const one = scratch('mbS' + id, W, H), ox = cx(one); ox.setTransform(base);
-      draw(ox, a + (span * (i + 0.5)) / n, 'source-over');
-      sx.drawImage(one, 0, 0);
+      draw(ox, moment0, 'source-over');
+      sx.globalAlpha = part; sx.drawImage(one, 0, 0);
     }
     to.save(); to.setTransform(1, 0, 0, 1, 0, 0); to.globalCompositeOperation = op as GlobalCompositeOperation; to.drawImage(sum, 0, 0); to.restore();
   };

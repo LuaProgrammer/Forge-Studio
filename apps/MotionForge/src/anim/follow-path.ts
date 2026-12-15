@@ -5,6 +5,7 @@
 //   `pathProgress` property (0 → 100 % is one trip; a closed outline wraps, so 150 % is halfway round again).
 import { EASES } from '../core/easing';
 import { setEvalHook } from '../core/model/interp';
+import { evalProp } from '../core/model/motion';
 import { P } from '../core/model/project';
 import { deep, uid } from '../core/util';
 import { flatten } from '../core/geometry/path';
@@ -82,7 +83,17 @@ function applyFollow(L: any, t: number, ev: any) {
 }
 let evalLayerFn: (L: any, t: number) => any = () => ({});
 /** Hook into evalLayer (called once at startup). */
-export function initFollowPath(evalLayer: (L: any, t: number) => any) { evalLayerFn = evalLayer; setEvalHook((L, t, ev) => { if (L.follow?.path) applyFollow(L, t, ev); }); }
+export function initFollowPath(evalLayer: (L: any, t: number) => any) { evalLayerFn = evalLayer; setEvalHook((L, t, ev) => { if (L.follow?.path) applyFollow(L, t, ev); else if (L.autoOrient) orient(L, t, ev); }); }
+
+/** “Turn along path”: face the way the Position keyframes move the layer (standing still, the way it last went). */
+function orient(L: any, t: number, ev: any) {
+  const k = L.props.position?.k; if (!k || k.length < 2) return;
+  const at = (x: number) => evalProp(L, 'position', x), f = 1 / (P.fps || 30), T = Math.min(Math.max(t, k[0].t), k[k.length - 1].t);
+  const way = (a: number, b: number) => { const p = at(a), q = at(b), dx = q[0] - p[0], dy = q[1] - p[1]; return Math.hypot(dx, dy) > 0.02 ? Math.atan2(dy, dx) * 180 / Math.PI : null; };
+  let a = way(T - f * 0.1, T + f * 0.1);
+  for (let s = f * 0.5; a === null && s < P.duration + f; s *= 1.7) a = way(T - s, T) ?? (T - s < k[0].t ? way(T, T + s) : null);
+  if (a !== null) ev.rotation = (ev.rotation || 0) + a;
+}
 
 /** Make `L` follow `T`'s outline; a new follower travels the whole path over the composition (0 → 100 %). */
 export function followPath(L: any, T: any, o: { orient?: boolean } = {}) {

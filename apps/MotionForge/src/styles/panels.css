@@ -1,13 +1,40 @@
 /* What goes inside the panels: properties, easing editor, sprite sheet. */
 /* dock */
 /* properties */
-.sec{border-bottom:1px solid var(--border)}
-.sech{display:flex;align-items:center;gap:6px;padding:7px 10px;font-weight:600;cursor:pointer}
-.sech .tw{width:10px;color:var(--dim);transition:transform .12s}
-.sec.closed .tw{transform:rotate(-90deg)}
-.sec.closed .secb{display:none}
-.sech .act{margin-left:auto;font-weight:400;display:flex;gap:4px}
-.secb{padding:2px 10px 9px}
+/* Sections: VectorForge's cards (ui/sortsections.ts): a band with an arrow, the title, small controls and a grip. */
+:root {
+  --sec-card: color-mix(in srgb, var(--panel) 96%, var(--text-hi));
+  --sec-head: color-mix(in srgb, var(--panel) 89%, var(--text-hi));
+  --sec-head-hover: color-mix(in srgb, var(--panel) 83%, var(--text-hi));
+  --sec-edge: color-mix(in srgb, var(--panel) 78%, #000);
+}
+.vsec { margin: 4px 4px 0; background: var(--sec-card); border: 1px solid var(--sec-edge); border-radius: 4px; overflow: clip; display: flex; flex-direction: column; flex: none; }
+.vsec:last-child { margin-bottom: 4px; }
+.vsec-h { display: flex; align-items: center; gap: 6px; width: 100%; box-sizing: border-box; height: 24px; min-height: 24px; padding: 0 4px 0 6px; background: var(--sec-head); color: var(--text-hi); font-size: 12px; font-weight: 600; text-align: left; letter-spacing: .01em; border: 0; cursor: pointer; user-select: none; outline: none; }
+.vsec-h:hover { background: var(--sec-head-hover); }
+.vsec-h:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
+.vsec-arrow { flex: none; width: 9px; height: 9px; color: var(--muted); transition: transform .12s ease; transform: rotate(90deg); }
+.vsec.closed .vsec-arrow { transform: rotate(0deg); }
+.vsec-h:hover .vsec-arrow { color: var(--text-hi); }
+.vsec-t { flex: 1 0 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vsec-h .act { font-weight: 400; display: flex !important; gap: 4px; align-items: center; justify-content: flex-end; flex: 0 1 auto; min-width: 0; }
+.vsec-h .act .dd { height: 19px; width: 92px; flex: 0 1 auto; min-width: 0; font-size: 11px; }
+.vsec-h .act .btn { height: 19px; line-height: 17px; padding-top: 0; padding-bottom: 0; }
+.sec-grip { flex: none; display: grid; place-items: center; width: 16px; height: 16px; margin-left: 2px; color: var(--faint); opacity: 0; cursor: grab; border-radius: 3px; }
+.vsec-h:hover .sec-grip, .sec-grip:focus-visible { opacity: .55; }
+.vsec-h .sec-grip:hover { opacity: 1; color: var(--text-hi); background: var(--hover); }
+body.sec-dragging, body.sec-dragging * { cursor: grabbing !important; }
+.sec-moving { opacity: .5; }
+.sec-drop { position: fixed; height: 2px; background: var(--accent); z-index: 9999; pointer-events: none; border-radius: 1px; }
+.vsec:not(.closed) > .vsec-h { border-bottom: 1px solid var(--sec-edge); }
+.vsec-b { padding: 6px 8px 8px; }
+.vsec.closed > .vsec-b { display: none; }
+.prefs-pane .vsec, .prefs-sec .vsec { margin: 0; }
+.prefs-pane .vsec-b, .prefs-sec .vsec-b { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px; }
+/* The property picked in the timeline stays lit; its section flashes once. */
+.prow.prop-cur, .prop-cur { background: color-mix(in srgb, var(--accent) 20%, transparent); box-shadow: inset 2px 0 0 var(--accent); border-radius: 3px; }
+@keyframes sec-flash { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 25%, 60% { box-shadow: 0 0 0 2px var(--accent); } }
+.vsec.sec-flash { animation: sec-flash 1.1s ease 1; }
 .prow{display:grid;grid-template-columns:34px 82px 1fr;align-items:center;gap:6px;min-height:26px}
 .prow .pl{color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .prow .pl.scrub{cursor:ew-resize}
@@ -41,7 +68,7 @@
 .paintx.off b{color:var(--dim)}
 .cgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:4px 0 2px 40px}
 .cgrid label{display:flex;flex-direction:column;gap:1px;color:var(--dim);font-size:10px;min-width:0}
-.cgrid input.num{width:100%;min-width:0}
+.cgrid .nb{width:100%;min-width:0}
 .stoprow{display:flex;align-items:center;gap:5px;margin:3px 0}
 .stoprow .inp[type=number]{width:46px}
 /* curve editor */
@@ -54,7 +81,7 @@
 .curvebox{position:relative;background:var(--input);border:1px solid var(--border);border-radius:3px;touch-action:none;cursor:default}
 .curvebox canvas{display:block;width:100%;height:100%}
 .cbvals{display:flex;gap:4px;align-items:center;font-variant-numeric:tabular-nums}
-.cbvals{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}.cbvals .inp{width:100%!important;text-align:center}
+.cbvals{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}.cbvals .nb{width:100%!important;min-width:0}
 .popover{position:fixed;z-index:950;background:var(--menu);border:1px solid var(--border);box-shadow:0 10px 30px var(--shadow);border-radius:4px;width:250px}
 .popover .ph{display:flex;align-items:center;padding:7px 10px;border-bottom:1px solid var(--line);font-weight:600}
 .popover .ph .ibtn{margin-left:auto;width:20px;height:20px}
@@ -70,7 +97,7 @@ pre.code{background:var(--input);border:1px solid var(--border);border-radius:3p
 .seqlist{max-height:110px;overflow:auto;font-size:11px;color:var(--dim);border:1px solid var(--border);border-radius:3px;padding:4px 6px;background:var(--input)}
 .fxhead.off span{color:var(--dim)}
 .vfx-add{min-height:24px}
-.modrow .inp.num{flex:none}
+.modrow .nb.numf{flex:1 1 88px;width:auto!important;max-width:150px}
 
 /* Sprite sheet panel: Export stays at the bottom, the settings scroll above it. */
 .dock-body:has(> #sheetpanel) { overflow: hidden; display: flex; flex-direction: column; }

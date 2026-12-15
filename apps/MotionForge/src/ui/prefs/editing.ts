@@ -1,5 +1,5 @@
 // Preferences › Editing: how drawing and animating behave.
-import { EASES, EASE_NAMES } from '../../core/easing';
+import { EASES, EASE_NAMES, FLOW_NAME } from '../../core/easing';
 import { Prefs, setPrefs } from '../../state/prefs';
 import { View } from '../../view/viewport';
 import { dd } from '../components/dropdown-field';
@@ -10,8 +10,9 @@ import { check, heading, row, sliderRow } from './rows';
 export function editingPane(): HTMLElement[] {
   return [
     heading('Animation'),
-    row('New keyframes', dd(Object.keys(EASES).map((k) => [k, EASE_NAMES[k]]), Prefs.defaultEase, (v) => setPrefs({ defaultEase: v }))),
+    row('New keyframes', dd([...Object.keys(EASES).map((k) => [k, EASE_NAMES[k]]), ['flow', FLOW_NAME]], Prefs.defaultEase, (v) => setPrefs({ defaultEase: v }))),
     heading('Drawing'),
+    row('Selection box', dd([['up', 'Always upright'], ['turn', 'Turned with the layer']], Prefs.boxTurns ? 'turn' : 'up', (v) => { setPrefs({ boxTurns: v === 'turn' }); View.request(); }, { title: 'The box with the scale and rotate arrows around one selected layer. Upright is how VectorForge and Inkscape do it' })),
     row('Linked handles', dd([['both', 'Rotation + distance'], ['rotation', 'Rotation only'], ['distance', 'Distance only'], ['none', 'Off']], Prefs.linkHandles || 'both', (v) => setPrefs({ linkHandles: v }), { title: 'When several nodes are selected' })),
     sliderRow('Pencil smoothness', 0, 100, 1, () => Prefs.pencilSmoothness ?? 50, (v) => setPrefs({ pencilSmoothness: v }), { suffix: ' %', def: 50 }),
     sliderRow('Nudge distance (arrow keys)', 0.1, 50, 0.1, () => Prefs.nudge, (v) => setPrefs({ nudge: Math.max(0.1, v) }), { suffix: ' px', decimals: 1, def: 2, hardMax: 500 }),

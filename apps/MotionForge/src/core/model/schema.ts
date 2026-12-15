@@ -9,6 +9,7 @@ export const PD = {
   position: { label: 'Position', type: 'vec2', def: [0, 0] },
   scale: { label: 'Scale', type: 'vec2', def: [100, 100], unit: '%', link: true },
   rotation: { label: 'Rotation', type: 'num', def: 0, unit: '°' },
+  skew: { label: 'Skew', type: 'num', def: 0, min: -89, max: 89, unit: '°', tip: 'Slants the layer sideways. The side arrows do it on the canvas: click a selected layer again to see them' },
   opacity: { label: 'Opacity', type: 'num', def: 100, min: 0, max: 100, unit: '%' },
   size: { label: 'Size', type: 'vec2', def: [100, 100], min: 0 },
   radius: { label: 'Corner radius', type: 'num', def: 0, min: 0 },
@@ -100,7 +101,7 @@ for (const [kind, shape] of Object.entries(BOX_SHAPES)) {
   }
   KIND_PROPS[kind] = roundable(kind) ? [...names, 'radius', 'cornerR'] : names;
 }
-export const TRANSFORM = ['anchor', 'position', 'scale', 'rotation', 'opacity'];
+export const TRANSFORM = ['anchor', 'position', 'scale', 'rotation', 'skew', 'opacity'];
 export const TEXT_ANIM = ['taStart', 'taEnd', 'taOffset', 'taOpacity', 'taPos', 'taScale', 'taRot'];
 export const STYLE = ['fill', 'stroke', 'strokeWidth', 'dashOffset', 'trimStart', 'trimEnd', 'trimOffset'];
 /** Extra fills and strokes (see paints.ts) have numbered properties: give each its definition when it first appears. */
@@ -128,6 +129,10 @@ export const BLENDS = {
 };
 /* ================= effects, repeater, motion helpers, particles ================= */
 Object.assign(PD, {
+  // motion blur
+  mbAngle: { label: 'Shutter angle', type: 'num', def: 180, min: 0, max: 1440, unit: '°', tip: 'How long the shutter stays open: 180° is half a frame, as film cameras do, 360° a whole one. Higher smears more' },
+  mbPhase: { label: 'Shutter phase', type: 'num', def: 0, min: -720, max: 720, unit: '°', tip: 'Moves the blur in time: 0 is even around the frame, plus shows where the layer is going, minus where it was' },
+  mbMix: { label: 'Amount', type: 'num', def: 100, min: 0, max: 100, unit: '%', tip: 'Below 100 % the sharp layer shows through its own blur' },
   // effects
   glowColor: { label: 'Glow color', type: 'color', def: [255, 255, 255, 1] },
   glowSize: { label: 'Glow size', type: 'num', def: 12, min: 0 },

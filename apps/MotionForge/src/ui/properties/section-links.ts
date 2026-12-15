@@ -68,7 +68,7 @@ export function secLinks(Ls) {
       if (axes.length) kids.push(h('div', { class: 'modrow' }, axes));
       kids.push(h('div', { class: 'modrow' }, h('span', { class: 'unit' }, '×'), num('mul', { step: 0.1, title: 'Multiply the value (−1 turns it around)' }), h('span', { class: 'unit' }, '+'), num('add', { title: 'Then add this' }), dd([['set', 'Replace its value'], ['add', 'Add to its value']], lk.mode || 'set', (v) => put({ mode: v as any }), { style: 'width:136px', editable: false, title: 'Replace the property’s own value, or add to it' })));
     }
-    kids.push(h('div', { class: 'modrow' }, h('span', { class: 'unit' }, 'Delay'), num('delay', { title: 'Follow this many frames later (follow-through)' }), h('span', { class: 'unit' }, 'frames')));
+    kids.push(h('div', { class: 'modrow' }, h('span', { class: 'unit' }, 'Delay'), num('delay', { unit: ' frames', title: 'Follow this many frames later (follow-through)' })));
   } else if (Ls.some((l) => l.links)) kids.push(h('div', { class: 'unit', style: 'padding:2px 0 4px 40px' }, 'Select one layer to change its links.'));
   if (!kids.length) kids.push(h('div', { class: 'unit', style: 'padding:2px 0 4px 40px;line-height:1.45' }, 'Make properties follow each other: right-click a property’s name › Copy as link source, then right-click others › Link to it. Change the one and all of them change.'));
   return Props.section('Links', 'links', kids, h('span', { class: 'act' }, add));

@@ -1,4 +1,5 @@
 import { bar, ControlBar, pencilOptions, type BarGroups } from '../ui/control-bar';
+import { MotionTool } from './motion-path';
 import { setValue } from '../anim/keyframes';
 import { Keys } from '../app/keymap';
 import { css, lerpColor } from '../core/color';
@@ -164,52 +165,8 @@ export const Tools = {
     },
     overlay(x) { const h0 = this.hover; if (!h0) return; x.strokeStyle = '#ff4fa3'; x.lineWidth = 2; x.beginPath(); x.moveTo(h0.s[0] - 6, h0.s[1] - 6); x.lineTo(h0.s[0] + 6, h0.s[1] + 6); x.moveTo(h0.s[0] + 6, h0.s[1] - 6); x.lineTo(h0.s[0] - 6, h0.s[1] + 6); x.stroke(); x.lineWidth = 1; },
   },
-  /* ---- motion path (Shift+G) ---- */
-  motion: {
-    layer() { const L = selLayer(); return L && isAnimated(L, 'position') ? L : null; },
-    cursor(p) { const L = this.layer(); return L && this.hit(L, p) ? 'pointer' : 'default'; },
-    items(L) {
-      const out: any[] = [];
-      for (const k of L.props.position.k) { const PM = parentWorld(L, k.t), T = (v) => { const q = PM.transformPoint(new DOMPoint(v[0], v[1])); return View.c2s(q.x, q.y); }; out.push({ k, s: T(k.v), to: k.to ? T([k.v[0] + k.to[0], k.v[1] + k.to[1]]) : null, ti: k.ti ? T([k.v[0] + k.ti[0], k.v[1] + k.ti[1]]) : null, PM }); }
-      return out;
-    },
-    hit(L, p) {
-      for (const it of this.items(L)) { for (const part of ['to', 'ti']) if (it[part] && Math.hypot(it[part][0] - p.sx, it[part][1] - p.sy) < 6) return { it, part }; if (Math.hypot(it.s[0] - p.sx, it.s[1] - p.sy) < Math.max(7, 4.5 * keyLook().size + 2)) return { it, part: 'key' }; }
-      return null;
-    },
-    down(e, p) {
-      const L = this.layer();
-      if (!L) { const hit = hitLayer(p.c, S.t, View.hitCtx); if (hit) { selectLayer(hit.id); if (!isAnimated(hit, 'position')) toast('This layer’s Position has no keyframes yet'); } return; }
-      const h0 = this.hit(L, p); if (!h0) { const hit = hitLayer(p.c, S.t, View.hitCtx); if (hit && hit.id !== L.id) selectLayer(hit.id); return; }
-      if (h0.part === 'key' && e.altKey) { this.toggle(L, h0.it.k); return; }
-      View.drag = { tool: 'motion', L, h: h0, inv: h0.it.PM.inverse(), k0: deep(h0.it.k) };
-    },
-    move(e, p, D) {
-      const k = D.h.it.k, q = D.inv.transformPoint(new DOMPoint(p.c[0], p.c[1])), loc = [q.x, q.y];
-      if (D.h.part === 'key') { k.v = [Math.round(loc[0] * 100) / 100, Math.round(loc[1] * 100) / 100]; }
-      else {
-        const tan = [loc[0] - k.v[0], loc[1] - k.v[1]], other = D.h.part === 'to' ? 'ti' : 'to';
-        k[D.h.part] = tan; if (!e.altKey) { const ol = D.k0[other] ? Math.hypot(...D.k0[other]) : Math.hypot(...tan), l = Math.hypot(...tan) || 1; k[other] = [-tan[0] / l * ol, -tan[1] / l * ol]; }
-      }
-      UI.live();
-    },
-    up() { commit('Edit motion path'); },
-    dbl(e, p) { const L = this.layer(); if (!L) return; const h0 = this.hit(L, p); if (h0 && h0.part === 'key') this.toggle(L, h0.it.k); },
-    toggle(L, k) {
-      const ks = L.props.position.k, i = ks.indexOf(k);
-      if (k.to || k.ti) { delete k.to; delete k.ti; }
-      else { const a = ks[i - 1], b = ks[i + 1]; const pa = a ? a.v : k.v, pb = b ? b.v : k.v; const d = [(pb[0] - pa[0]) / 6, (pb[1] - pa[1]) / 6]; if (b) k.to = d; if (a) k.ti = [-d[0], -d[1]]; if (!a && !b) return; }
-      commit('Motion path node'); UI.live();
-    },
-    overlay(x, acc) {
-      const L = this.layer(); if (!L) return;
-      for (const it of this.items(L)) {
-        for (const part of ['to', 'ti']) if (it[part]) { x.strokeStyle = acc; x.beginPath(); x.moveTo(it.s[0], it.s[1]); x.lineTo(it[part][0], it[part][1]); x.stroke(); x.fillStyle = '#fff'; x.beginPath(); x.arc(it[part][0], it[part][1], 3.5, 0, 7); x.fill(); x.stroke(); }
-        // The keyframe at the playhead shows in the selected color.
-        drawKey(x, it.s[0], it.s[1], 4.5, 'square', Math.abs(it.k.t - S.t) < EPS());
-      }
-    },
-  },
+  /* ---- motion path (Shift+G): tools/motion-path.ts ---- */
+  motion: MotionTool,
   /* ---- perspective warp / envelope (W) ---- */
   warp: {
     ok: L => L && WARP_TYPES.includes(L.type),

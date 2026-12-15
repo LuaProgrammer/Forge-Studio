@@ -36,6 +36,7 @@ import { addPaint, extras, movePaint, paintProp, parseDash, removePaint, widthPr
 import { dd } from '../components/dropdown-field';
 import { FACES, faceAngles } from '../../model3d/orient';
 import { ModelGizmo, faceNow, glideTo } from '../../model3d/gizmo';
+import { secMotionBlur } from './section-motion-blur';
 import { linkMenu, secLinks } from './section-links';
 import { Menu } from '../components/menu';
 import { numInput, numScrubbing } from '../components/number-input';
@@ -49,13 +50,19 @@ import { addHelper } from './section-helpers';
 import { KdPaint, MIXED, keyState, normFor, normOn, setKeyState, sig } from './state';
 import { applyTextPreset, importPathDialog } from './text-presets';
 import { Timeline } from '../timeline/timeline';
+import { applyOrder, foldSection, openSection } from '../sortsections';
 import { UI } from '../ui';
 import { View } from '../../view/viewport';
 import { KINDS } from '../../io/files';
 import { importFiles } from '../../app/import-files';
 
 
+/** Properties with a natural default to go back to (a shape's own measurements and 0 have none, as in VectorForge). */
+const NO_RESET = new Set(Object.values(KIND_PROPS).flat().concat('size', 'fontSize', 'modelSize', 'strokeWidth'));
+const resettable = (n: string) => PD[n].def !== 0 && !NO_RESET.has(n) && !/^strokeWidth/.test(n);
 const CORNER_HINT = 'Drag a ○ corner widget to round every corner. Click one to pick it (Shift adds), Ctrl+click changes its style, double-click opens the Corners window.';
+/** Opens the Properties panel where it lives (set by app/panels.ts). */
+export const propsPanel = { open: () => {} };
 export const Props = {
   updaters: [], pane: null,
   // filled in by the section modules (setup functions called from main.ts)
@@ -75,12 +82,12 @@ export const Props = {
     if (multi) pane.append(h('div', { class: 'multihead' }, h('b', null, `${Ls.length} layers selected`), h('span', { class: 'unit' }, ' — edits apply to all · ', h('span', { class: 'mixdot' }, '≠'), ' marks values that differ')));
     pane.append(this.alignBar(Ls));
     pane.append(this.secLayer(Ls));
-    const units = dd([['norm', '0 – 1'], ['px', 'Pixels']], Prefs.units === 'px' ? 'px' : 'norm', v => { Prefs.units = v; savePrefs(); Props.build(); Timeline.build(); }, { title: 'Show position, anchor, scale and opacity as 0–1 values (like DaVinci Resolve) or as pixels / percent', style: 'height:20px;font-size:11px' });
+    const units = dd([['norm', '0 – 1'], ['px', 'Pixels']], Prefs.units === 'px' ? 'px' : 'norm', v => { Prefs.units = v; savePrefs(); Props.build(); Timeline.build(); }, { title: 'Show position, anchor, scale and opacity as 0–1 values (like DaVinci Resolve) or as pixels / percent', style: 'height:19px;font-size:11px;width:68px;flex:none;min-width:0' });
     units.onclick = e => e.stopPropagation();
     const models = all(l => l.type === 'model');
     // A 3D model turns on all three axes: its Rotation is Z.
     const transform = TRANSFORM.flatMap(n => models && n === 'rotation' ? [this.row(Ls, 'rotX'), this.row(Ls, 'rotY'), this.row(Ls, 'rotation', 'Rotation Z')] : [this.row(Ls, n)]);
-    pane.append(this.section('Transform', 'transform', transform, h('span', { class: 'act' }, units, h('button', { class: 'btn sm', title: 'Move the anchor to the center of the layer', onclick: e => { e.stopPropagation(); Ls.forEach(centerAnchor); commit('Center anchor'); UI.live(); } }, 'Center anchor'))));
+    pane.append(this.section('Transform', 'transform', transform, h('span', { class: 'act' }, units, h('button', { class: 'btn sm', title: 'Move the anchor to the center of the layer', onclick: e => { e.stopPropagation(); Ls.forEach(centerAnchor); commit('Center anchor'); UI.live(); } }, 'Center'))));
     if (!multi && WARP_TYPES.includes(L0.type)) {
       const len = L0.warpOn && L0.props.warp ? (L0.props.warp.v || []).length : 0, bez = len === BEZ_LEN, tool = bez ? 'envelope' : 'warp';
       const rows = len >= 8 ? [h('div', { class: 'prow' }, this.kd(L0, 'warp'), h('div', { class: 'pl' }, len === 8 ? 'Corners' : 'Grid'), h('div', { class: 'pv', style: 'gap:4px;flex-wrap:wrap' }, h('button', { class: 'btn sm primary', onclick: () => setTool(tool) }, bez ? 'Edit' : 'Edit (W)'), h('button', { class: 'btn sm', onclick: () => { L0.warpOn = false; delete L0.props.warp; delete L0.warpMode; commit('Remove warp'); UI.refreshAll(); View.request(); } }, 'Remove'), (L0.type === 'shape' || L0.type === 'path') ? h('button', { class: 'btn sm', onclick: () => bakeWarp(L0) }, 'Bake') : null)), h('div', { class: 'unit', style: 'padding:2px 0 4px 40px;line-height:1.4' }, 'Click ◆ to keyframe the warp — it animates between keys.')]
@@ -92,20 +99,44 @@ export const Props = {
     if (!multi && L0.type === 'path') pane.append(this.secPath(L0));
     const corners = secCorners(Ls);
     if (corners) pane.append(corners);
-    if (all(l => l.type === 'text')) pane.append(this.secText(Ls));
+    if (all(l => l.type === 'text')) pane.append(...this.secText(Ls));
     if (!multi && L0.type === 'image') pane.append(this.secImage(L0));
     if (models) pane.append(this.secModel(Ls));
     if (!multi && L0.type === 'particles') pane.append(this.secParticles(L0));
     if (all(l => l.type !== 'image' && l.type !== 'model' && l.type !== 'null' && l.type !== 'particles')) { pane.append(this.secPaint(Ls, 'fill', 'Fill')); pane.append(this.secStroke(Ls)); }
-    if (!multi && (L0.type === 'shape' || L0.type === 'path')) pane.append(pathFxSection(L0));
+    if (!multi && (L0.type === 'shape' || L0.type === 'path' || L0.type === 'null')) pane.append(pathFxSection(L0));
+    pane.append(secMotionBlur(Ls));
     pane.append(this.secEffects(Ls));
     pane.append(this.secHelpers(Ls));
     pane.append(secLinks(Ls));
     if (!multi) pane.append(this.secMotionPath(L0));
     if (!multi && L0.type === 'null') pane.append(h('div', { class: 'empty' }, 'A group (folder). Moving, rotating, scaling or fading it changes everything inside. Drag layers onto it in the Layers panel to put them inside, or drag one layer onto another to make a new group (Alt+G groups the selection).'));
-    this.update();
+    applyOrder(pane, 'props');
+    this.update(); this.markCur();
   },
   update() { ControlBar.refresh(); for (const f of this.updaters) try { f(); } catch (e) { console.error(e); } },
+  /** The row of a property in the panel. */
+  rowOf(name: string): HTMLElement | null { const kd = this.pane?.querySelector(`.kdw[data-prop="${CSS.escape(name)}"]`); return kd ? (kd.closest('.prow') ?? kd.parentElement) : null; },
+  /** Light up the property picked in the timeline. */
+  markCur() {
+    const c = Timeline.cur, L = selLayer(), row = c && L && c.id === L.id ? this.rowOf(c.n) : null;
+    this.pane?.querySelectorAll('.prop-cur').forEach((r) => { if (r !== row) r.classList.remove('prop-cur'); });
+    row?.classList.add('prop-cur');
+    return row;
+  },
+  /** Bring a property into view: open the panel and its section, scroll there and flash the section. */
+  reveal(name: string) {
+    propsPanel.open();
+    const row = this.markCur(); if (!row) return;
+    openSection(row);
+    requestAnimationFrame(() => {
+      const r = this.rowOf(name); if (!r) return;
+      r.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      const sec = r.closest('.vsec') as HTMLElement | null; if (!sec) return;
+      sec.classList.remove('sec-flash'); void sec.offsetWidth; sec.classList.add('sec-flash');
+      sec.addEventListener('animationend', () => sec.classList.remove('sec-flash'), { once: true });
+    });
+  },
   emptyState() {
     return h('div', null,
       this.section('Composition', 'comp', [
@@ -117,18 +148,16 @@ export const Props = {
         h('b', null, 'Double-click'), ' a path or shape (or press ', h('b', null, 'N'), ') to edit its nodes. Double-click text to type on the canvas.', h('br'), h('br'),
         h('b', null, 'Auto-key'), ' (K) records every change as a keyframe at the playhead. Click a ◆ to add a keyframe — keep the mouse down and sweep over other ◆ to set them the same way.'));
   },
-  section(title, id, kids, act?: any) {
-    const closed = (store.get('secClosed', {}))[id];
-    const s = h('div', { class: 'sec' + (closed ? ' closed' : '') });
-    const hd = h('div', { class: 'sech' }, h('span', { class: 'tw', html: icon('chevronDown', 10) }), title, act || null);
-    hd.onclick = e => { if (e.target.closest('.act')) return; s.classList.toggle('closed'); const o = store.get('secClosed', {}); o[id] = s.classList.contains('closed'); store.set('secClosed', o); };
-    s.append(hd, h('div', { class: 'secb' }, kids)); return s;
+  /** A section of the panel: VectorForge's card, folded by its header and moved by its grip (ui/sortsections.ts). */
+  section(title, id, kids, act?: any, key = 'props') {
+    const wasClosed = !!(store.get('secClosed', {}))[id]; // folds saved by older versions
+    return foldSection({ key, sk: id, title, body: [].concat(kids).flat(), open: !wasClosed, actions: act ? [act] : [] });
   },
   mixedOf(Ls, name) { if (Ls.length < 2) return false; const a = sig(evalProp(Ls[0], name, S.t)); return Ls.some(l => sig(evalProp(l, name, S.t)) !== a); },
   /* keyframe diamond with prev/next arrows (acts on every selected layer) */
   kd(Ls, name) {
     Ls = [].concat(Ls); const L = Ls[0];
-    const wrap = h('div', { style: 'display:flex;align-items:center;margin-left:-6px' });
+    const wrap = h('div', { class: 'kdw', 'data-prop': name, style: 'display:flex;align-items:center;margin-left:-6px' });
     const prev = h('div', { class: 'kd', style: 'width:10px', title: 'Previous keyframe', html: icon('kprev', 9) });
     const dia = h('div', { class: 'kd', title: 'Add / remove keyframe at the playhead — drag across others to set them too' });
     const next = h('div', { class: 'kd', style: 'width:10px', title: 'Next keyframe', html: icon('knext', 9) });
@@ -144,7 +173,7 @@ export const Props = {
     });
     return wrap;
   },
-  row(Ls, name, labelOverride) {
+  row(Ls, name, labelOverride?: string) {
     Ls = [].concat(Ls); const L = Ls[0];
     const d = PD[name], label = labelOverride || d.label;
     const pl = h('div', { class: 'pl', title: label }, label), pv = h('div', { class: 'pv' });
@@ -162,26 +191,26 @@ export const Props = {
     } else if (d.type === 'num') {
       const toRaw = u => nm ? N.f(0, u, L) : u, toDisp = v => nm ? N.c(0, v, L) : v;
       const setAll = u => { const v = toRaw(u); for (const l of Ls) setValue(l, name, v); UI.live(); };
-      const inp = numInput({ value: toDisp(cur()), min: d.min != null ? toDisp(d.min) : null, max: d.max != null ? toDisp(d.max) : null, int: d.int && !nm, step: nm ? 0.01 : 1, dec: nm ? 3 : 2, live: setAll, onChange: v => { setAll(v); commitL(); } });
-      pv.append(inp); if (d.unit && !nm) pv.append(h('span', { class: 'unit' }, d.unit));
+      const inp = numInput({ prop: name, refUnit: toDisp, unit: d.unit && !nm ? (/^[%°]/.test(d.unit) ? d.unit : ' ' + d.unit) : undefined, title: d.tip || label, reset: resettable(name) ? toDisp(d.def) : undefined, value: toDisp(cur()), min: d.min != null ? toDisp(d.min) : null, max: d.max != null ? toDisp(d.max) : null, int: d.int && !nm, step: nm ? 0.01 : 1, dec: nm ? 3 : 2, live: setAll, onChange: v => { setAll(v); commitL(); } });
+      pv.append(inp);
       makeScrub(pl, { get: () => cur(), set: v => { if (d.min != null) v = Math.max(d.min, v); if (d.max != null) v = Math.min(d.max, v); if (d.int) v = Math.round(v); for (const l of Ls) setValue(l, name, v); UI.live(); }, done: commitL, step: d.int ? 0.1 : 1 });
-      this.updaters.push(() => { const mx = this.mixedOf(Ls, name); r.classList.toggle('mixed', mx); if (document.activeElement !== inp) { inp.value = mx ? '' : fmtNum(toDisp(cur()), nm ? 3 : 2); inp.placeholder = mx ? '—' : ''; } });
+      this.updaters.push(() => { const mx = this.mixedOf(Ls, name); r.classList.toggle('mixed', mx); if (!inp.active) { inp.value = mx ? '' : fmtNum(toDisp(cur()), nm ? 3 : 2); inp.placeholder = mx ? '—' : ''; } });
     } else if (d.type === 'vec2') {
       const lockKey = 'link_' + name, locked = () => name === 'scale' ? L.linkScale !== false : !!L[lockKey];
       const apply = (l, i, v) => { const c = cur(l).slice(); if (locked() && c[i]) { const f = v / c[i]; c[1 - i] = Math.round(c[1 - i] * f * 100) / 100; } c[i] = v; if (d.min != null) { c[0] = Math.max(d.min, c[0]); c[1] = Math.max(d.min, c[1]); } return c; };
       const setAll = (i, u) => { for (const l of Ls) setValue(l, name, apply(l, i, nm ? N.f(i, u, l) : u)); UI.live(); };
       const mk = (i) => {
         const disp = l => nm ? N.c(i, cur(l)[i], l) : cur(l)[i];
-        const inp = numInput({ value: disp(L), min: nm ? null : d.min, width: 58, step: nm ? 0.01 : 1, dec: nm ? 3 : 2, live: u => setAll(i, u), onChange: u => { setAll(i, u); commitL(); } });
-        this.updaters.push(() => { const mx = Ls.length > 1 && Ls.some(l => Math.abs(cur(l)[i] - cur()[i]) > 1e-6); inp.classList.toggle('mixedinp', mx); if (document.activeElement !== inp) { inp.value = mx ? '' : fmtNum(disp(L), nm ? 3 : 2); inp.placeholder = mx ? '—' : ''; } });
+        const wh = name === 'size' || name === 'scale';
+        const inp = numInput({ label: wh ? 'WH'[i] : 'XY'[i], title: `${label}: ${wh ? ['width', 'height'][i] : 'XY'[i]}`, prop: name + 'XY'[i], refUnit: v => (nm ? N.c(i, v, L) : v), unit: d.unit && !nm ? d.unit : undefined, reset: name === 'scale' ? (nm ? 1 : 100) : undefined, value: disp(L), min: nm ? null : d.min, step: nm ? 0.01 : 1, dec: nm ? 3 : 2, live: u => setAll(i, u), onChange: u => { setAll(i, u); commitL(); } });
+        this.updaters.push(() => { const mx = Ls.length > 1 && Ls.some(l => Math.abs(cur(l)[i] - cur()[i]) > 1e-6); inp.classList.toggle('mixedinp', mx); if (!inp.active) { inp.value = mx ? '' : fmtNum(disp(L), nm ? 3 : 2); inp.placeholder = mx ? '—' : ''; } });
         return inp;
       };
       if (name === 'size' || name === 'scale') {
         const lk = h('div', { class: 'linkbtn' + (locked() ? ' on' : ''), title: 'Lock aspect ratio', html: icon('link', 13) });
         lk.onclick = () => { const v = !locked(); for (const l of Ls) { if (name === 'scale') l.linkScale = v; else l[lockKey] = v; } lk.classList.toggle('on', v); commit('Aspect lock'); };
         pv.append(mk(0), lk, mk(1));
-      } else pv.append(h('span', { class: 'unit' }, 'X'), mk(0), h('span', { class: 'unit' }, 'Y'), mk(1));
-      if (d.unit && !nm) pv.append(h('span', { class: 'unit' }, d.unit));
+      } else pv.append(mk(0), mk(1));
       this.updaters.push(() => r.classList.toggle('mixed', this.mixedOf(Ls, name)));
     }
     return r;
@@ -199,7 +228,7 @@ export const Props = {
     if (!multi) { const name = h('input', { class: 'inp', value: L.name, style: 'flex:1', spellcheck: 'true' }); name.onchange = () => { L.name = name.value.trim() || L.name; commit('Rename layer'); UI.refreshTimeline(); }; kids.push(h('div', { class: 'prow' }, h('span', { class: 'lt', html: icon(LAYER_ICON(L), 13) }), h('div', { class: 'pl' }, 'Name'), h('div', { class: 'pv' }, name))); }
     // group membership (groups replace parenting)
     const par = !multi && L.parent ? layerById(L.parent) : null;
-    if (par) kids.push(this.prow('In group', [h('span', { class: 'unit', style: 'flex:1;color:var(--text)', html: icon('folder', 12) + ' ' + par.name.replace(/</g, '&lt;') }), h('button', { class: 'btn sm', onclick: () => runCmd('layer.unparent') }, 'Move out')], '', 'folder'));
+    if (par) kids.push(this.prow('In group', [h('span', { class: 'unit', style: 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)', title: par.name, html: '' + par.name.replace(/</g, '&lt;') }), h('button', { class: 'btn sm', onclick: () => runCmd('layer.unparent') }, 'Move out')], '', 'folder'));
     {
       kids.push(this.prow('Blend', [this.fieldDD(Ls, 'blend', Object.keys(BLENDS).map(b => [b, b[0].toUpperCase() + b.slice(1)]), 'Blend mode')], new Set(Ls.map(l => l.blend)).size > 1 ? ' mixed' : ''));
       const mOpts = [['', 'None'], ['__below', '↓ Layer below'], ['-'], ...P.layers.filter(l => !ids.has(l.id) && !Ls.some(s => l.matte === s.id || ancestorsOf(s).includes(l) || ancestorsOf(l).includes(s))).map(l => [l.id, (l.type === 'null' ? 'Group: ' : '') + l.name])];
@@ -215,11 +244,6 @@ export const Props = {
       const mdrop = h('div', { class: 'ibtn pickbtn', title: 'Pick the mask layer on the canvas or timeline', html: icon('drop', 13) }); mdrop.onclick = () => Pick.start('mask', Ls);
       kids.push(this.prow('Mask', [mask, mdrop], mmixed ? ' mixed' : '', 'matte'));
       if (Ls.some(l => l.matte)) kids.push(this.prow('Mask mode', [this.fieldDD(Ls.filter(l => l.matte), 'matteMode', [['alpha', 'Show inside the mask'], ['inverted', 'Show outside the mask'], ['luma', 'Show where the mask is bright'], ['lumaInv', 'Show where the mask is dark']], 'Mask mode')]));
-    }
-    {
-      const on = h('input', { type: 'checkbox', checked: Ls.every(l => l.mblur) }); on.indeterminate = !on.checked && Ls.some(l => l.mblur);
-      on.onchange = () => { for (const l of Ls) if (on.checked) l.mblur = true; else delete l.mblur; commit('Motion blur'); UI.refreshAll(); };
-      kids.push(this.prow('Motion blur', [h('label', { class: 'chkl', title: 'Fast movement smears as it would in a camera. The shutter is in Composition settings.' }, on, P.noBlur ? 'On (off for this composition)' : `${P.shutter ?? 180}° shutter`)]));
     }
     if (!multi) {
       const users = P.layers.filter(l => l.matte === L.id), kids0 = P.layers.filter(l => l.parent === L.id);
@@ -272,10 +296,10 @@ export const Props = {
     this.updaters.push(letters.sync);
     const al = this.fieldDD(Ls, 'align', [['left', 'Left'], ['center', 'Center'], ['right', 'Right']], 'Align');
     kids.push(this.prow('Font', [fam.el]), this.prow('Weight', [wsel]), this.prow('Style', letters.els), this.prow('Align', [al]), this.row(Ls, 'fontSize'), this.row(Ls, 'tracking'),
-      this.prow('Line spacing', [numInput({ value: Math.round((L.lineHeight || 1.2) * 100), min: 50, max: 500, step: 1, dec: 0, width: 56, live: (v) => { for (const l of Ls) l.lineHeight = v / 100; TextEdit.position(); View.request(); }, onChange: (v) => { for (const l of Ls) l.lineHeight = v / 100; commit('Line spacing'); TextEdit.position(); View.request(); ControlBar.refresh(); } }), h('span', { class: 'unit' }, '%')]));
+      this.prow('Line spacing', [numInput({ unit: '%', value: Math.round((L.lineHeight || 1.2) * 100), min: 50, max: 500, step: 1, dec: 0, width: 56, live: (v) => { for (const l of Ls) l.lineHeight = v / 100; TextEdit.position(); View.request(); }, onChange: (v) => { for (const l of Ls) l.lineHeight = v / 100; commit('Line spacing'); TextEdit.position(); View.request(); ControlBar.refresh(); } })]));
     const out = [this.section('Text', 'text', kids)];
     if (!multi) out.push(this.secTextAnim(L));
-    return h('div', null, out);
+    return out;
   },
   secTextAnim(L) {
     const ta = L.textAnim, kids: any[] = [];
@@ -287,7 +311,7 @@ export const Props = {
       this.prow('Shape', [dd([['square', 'Square (on / off)'], ['smooth', 'Smooth'], ['soft', 'Soft leading edge'], ['ramp', 'Ramp'], ['bump', 'Bump (wave)']], ta.shape || 'square', v => { ta.shape = v; commit('Range shape'); View.request(); })]),
       this.prow('Order', [dd([['forward', 'Left to right'], ['reverse', 'Right to left'], ['random', 'Random']], ta.order || 'forward', v => { ta.order = v; commit('Range order'); View.request(); })]),
       this.prow('Letter easing', [dd([['linear', 'Linear'], ['easeIn', 'Ease in'], ['easeOut', 'Ease out'], ['easeInOut', 'Ease in-out'], ['overshoot', 'Overshoot (bounce past)'], ['anticipate', 'Anticipate (dip first)'], ['custom', 'Custom (ease high / low)']], ta.ease || 'linear', v => { ta.ease = v; commit('Letter easing'); Props.build(); View.request(); }, { title: 'How each letter moves as the range passes over it (like After Effects ease high / low)' })]),
-      ta.ease === 'custom' ? this.prow('Ease low / high', [numInput({ value: ta.easeLow ?? 50, min: 0, max: 100, int: true, width: 46, dec: 0, live: v => { ta.easeLow = v; View.request(); }, onChange: v => { ta.easeLow = v; commit('Ease low'); } }), numInput({ value: ta.easeHigh ?? 50, min: 0, max: 100, int: true, width: 46, dec: 0, live: v => { ta.easeHigh = v; View.request(); }, onChange: v => { ta.easeHigh = v; commit('Ease high'); } }), h('span', { class: 'unit' }, '%')]) : null,
+      ta.ease === 'custom' ? this.prow('Ease low / high', [numInput({ value: ta.easeLow ?? 50, min: 0, max: 100, int: true, width: 46, dec: 0, live: v => { ta.easeLow = v; View.request(); }, onChange: v => { ta.easeLow = v; commit('Ease low'); } }), numInput({ unit: '%', value: ta.easeHigh ?? 50, min: 0, max: 100, int: true, width: 46, dec: 0, live: v => { ta.easeHigh = v; View.request(); }, onChange: v => { ta.easeHigh = v; commit('Ease high'); } })]) : null,
       h('div', { class: 'unit', style: 'padding:6px 0 2px 40px' }, 'Range (which letters)'), this.row(L, 'taStart'), this.row(L, 'taEnd'), this.row(L, 'taOffset'),
       h('div', { class: 'unit', style: 'padding:6px 0 2px 40px' }, 'Applied to the selected letters'), this.row(L, 'taOpacity'), this.row(L, 'taPos'), this.row(L, 'taScale'), this.row(L, 'taRot'));
     return this.section('Text animator', 'textanim', kids);
@@ -403,7 +427,7 @@ export const Props = {
           kids.push(h('div', { class: 'modrow' }, h('span', { class: 'unit', title: 'Length and width of the head, in % (100 = automatic size from the stroke width)' }, 'Length'), ni('l', { min: 5, max: 2000 }), h('span', { class: 'unit' }, 'Width'), ni('w', { min: 5, max: 2000 }), h('span', { class: 'unit' }, '%')), h('div', { class: 'modrow' }, h('span', { class: 'unit', title: 'Move the head along the line: + pushes it past the end, − pulls it back onto the line' }, 'Offset'), ni('o', { min: -500, max: 500, dec: 1 }), h('span', { class: 'unit' }, 'px from the line end')));
         }
       }
-      if (Ls.some(l => arrowType(l.arrowStart) || arrowType(l.arrowEnd))) kids.push(this.prow('Overall size', [numInput({ value: (Ls[0].arrowSize || 1) * 100, min: 10, max: 1000, width: 56, dec: 0, live: v => { for (const l of Ls) l.arrowSize = v / 100; View.request(); }, onChange: v => { for (const l of Ls) l.arrowSize = v / 100; commit('Arrow size'); View.request(); } }), h('span', { class: 'unit' }, '%')]));
+      if (Ls.some(l => arrowType(l.arrowStart) || arrowType(l.arrowEnd))) kids.push(this.prow('Overall size', [numInput({ unit: '%', value: (Ls[0].arrowSize || 1) * 100, min: 10, max: 1000, width: 56, dec: 0, live: v => { for (const l of Ls) l.arrowSize = v / 100; View.request(); }, onChange: v => { for (const l of Ls) l.arrowSize = v / 100; commit('Arrow size'); View.request(); } })]));
     }
     kids.push(h('div', { class: 'prow' }, h('span'), h('div', { class: 'pl' }, ''), h('div', { class: 'pv' }, h('label', { class: 'chkl' }, over, 'Stroke above fill'))));
     if (isShape) kids.push(h('div', { class: 'unit', style: 'padding:8px 0 2px 40px' }, 'Trim paths — animate these for spinners & progress rings'), this.row(Ls, 'trimStart', 'Start'), this.row(Ls, 'trimEnd', 'End'), this.row(Ls, 'trimOffset', 'Offset'));

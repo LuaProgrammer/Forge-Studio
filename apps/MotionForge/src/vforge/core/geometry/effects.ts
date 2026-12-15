@@ -1,20 +1,27 @@
 // Copied from VectorForge (src/core/geometry/effects.ts). Kept as there, so imported drawings look the same; see src/vforge/README.md.
 // Inkscape's Path Effects (LPE), live and stackable on paths and shapes: Power Stroke, Taper Stroke, Pattern Along
-// Path, Bend, Roughen, Dashed Stroke, Hatches and Sketch, plus VectorForge's own Drape, Ink Pool and Braid. The node keeps its own outline (the Node tool edits that); what you see is the outline run
+// Path, Bend, Roughen, Dashed Stroke, Hatches and Sketch, the ones in effects-inkscape.ts (Stitch Sub-Paths, Rotate
+// Copies, Mirror Symmetry, Knot, Von Koch, Gears and more), plus VectorForge's own Drape, Ink Pool and Braid. The node keeps its own outline (the Node tool edits that); what you see is the outline run
 // through the effects in order. Object to Path bakes them.
 import type { PathData, Anchor, WidthPoint } from '../model/types';
 import type { Vec } from '../math/matrix';
 import { flattenPath, pathBounds } from './path';
-import { densify } from './fit';
+import { densify, fitRing } from './fit';
+import { engine } from './boolean';
+import { metaballRings } from './metaball';
 import { flatGrid, warpPath } from './envelope';
 import { flatQuad, perspectivePath } from './perspective';
 import type { Mat } from '../math/matrix';
 import { at, poly, rng, smoothstep, tracks, variableStroke, type Cap } from './effects-core';
+import { bspline, boundingBox, circle3, circleRadius, constructGrid, ellipse5, ellipseFromPoints, extrude, gears, interpolatePoints, interpolateSubpaths, knot, mirrorSymmetry, rotateCopies, ruler, showHandles, simplifyPath, stitchSubpaths, vonKoch, type EllipseMethod, type KochPreset, type MirrorAxis, type RulerBorder, type RulerSide } from './effects-inkscape';
 import { braid, dashedStroke, drape, hatches, inkPool, powerStroke, sketch, type Interp } from './effects-strokes';
 export type { Cap } from './effects-core';
 export type { Interp } from './effects-strokes';
 
-export type EffectKind = 'powerstroke' | 'taper' | 'pattern' | 'bend' | 'roughen' | 'envelope' | 'perspective' | 'dashed' | 'hatches' | 'sketch' | 'drape' | 'inkpool' | 'braid';
+export type EffectKind = 'powerstroke' | 'taper' | 'pattern' | 'bend' | 'roughen' | 'envelope' | 'perspective' | 'dashed' | 'hatches' | 'sketch' | 'drape' | 'inkpool' | 'braid' | 'metaball'
+  | 'stitch' | 'interpolate' | 'rotatecopies' | 'mirror' | 'knot' | 'vonkoch' | 'grid' | 'ruler' | 'handles' | 'bbox' | 'bspline' | 'simplify'
+  | 'interppoints' | 'extrude' | 'gears' | 'circle3' | 'circleradius' | 'ellipse5' | 'pts2ellipse';
+export type { EllipseMethod, KochPreset, MirrorAxis, RulerBorder, RulerSide } from './effects-inkscape';
 export interface PathEffect {
   id: string;
   kind: EffectKind;
@@ -39,6 +46,9 @@ export interface PathEffect {
   thin?: number; pool?: number; reach?: number; spread?: number; nib?: number; nibAngle?: number; ends?: number;
   /** braid: strands, plait (else twist), braid width (px), strand width (px), twist length (px), gap (px). */
   strands?: number; plait?: boolean; braidWidth?: number; strand?: number; twist?: number; gap?: number;
+  /** metaball: the widest gap (px) across which shapes still melt together, how finely the bridges are traced, and
+   *  how they melt (liquid or round fillets). */
+  blend?: number; quality?: import('./metaball').MetaballQuality; melt?: import('./metaball').MetaballStyle;
   /** taper: how much of the length tapers at each end (0…0.5); smooth 0…1. */
   start?: number; end?: number; smooth?: number;
   /** pattern along path: the object drawn along this path, its height scale, spacing, repeated or stretched. */
@@ -53,6 +63,39 @@ export interface PathEffect {
   /** perspective (live Perspective Warp): `D` as for the envelope; `quad` is the four corners (top left, top right,
    *  bottom right, bottom left) in the node's own coordinates. Made and edited by the Perspective Warp tool. */
   persp?: { D: number[]; quad: Vec[] };
+  /** stitch: stitches per pair of subpaths (uses `count`), random shifts of the start and end points across (edge)
+   *  and along (spacing) the guide paths (0…1), width scale (uses `scale`), width relative to length. Uses `seed`,
+   *  `source` (the stitch path; a straight line without one). */
+  startEdge?: number; startSpacing?: number; endEdge?: number; endSpacing?: number; relative?: boolean;
+  /** interpolate: steps from the first subpath to the second (ends included). */
+  steps?: number;
+  /** rotatecopies: copies, start angle (°, where the first mirror line points), angle between copies (°), origin
+   *  moved from the box centre (px), every other copy mirrored, copies melted into one shape. */
+  copies?: number; startAngle?: number; rotAngle?: number; ox?: number; oy?: number; mirrorCopies?: boolean; fuse?: boolean;
+  /** mirror: the mirror line (vertical, horizontal or at `angle`), moved across itself by `axisOffset` px; fuse the
+   *  halves into one shape (keep the other side: `opposite`), or keep only the mirror image (`discard`). */
+  axis?: MirrorAxis; axisOffset?: number; discard?: boolean; opposite?: boolean;
+  /** knot: gap (px) where a strand passes under, gaps in both strands, swap over and under. */
+  both?: boolean; swap?: boolean;
+  /** vonkoch: generations, the built-in generator (unless `source` is picked), draw all generations. */
+  generations?: number; preset?: KochPreset; drawAll?: boolean;
+  /** grid: cells across and down. */
+  nx?: number; ny?: number;
+  /** ruler: mark distance, major / minor mark length (px), a major mark every n, which side, first mark's offset,
+   *  marks shifted by n steps, mark angle (°), marks at the ends. */
+  markDistance?: number; major?: number; minor?: number; majorSteps?: number; side?: RulerSide; markOffset?: number; shift?: number; markAngle?: number; border?: RulerBorder;
+  /** handles: show nodes, handles, the path; node size (px). */
+  showNodes?: boolean; showHandles?: boolean; showPath?: boolean; nodeSize?: number;
+  /** bspline: handle weight (0…0.5 of each segment). */
+  weight?: number;
+  /** simplify: threshold (‰ of the path's size), repeats. */
+  threshold?: number; repeats?: number;
+  /** extrude: direction and distance (px). */
+  dx?: number; dy?: number;
+  /** gears: teeth, pressure angle (°), smallest radius (px). */
+  teeth?: number; phi?: number; minRadius?: number;
+  /** pts2ellipse: how the ellipse is found, keep the source path. */
+  method?: EllipseMethod; keepSource?: boolean;
   /** Set when adding a stroke effect moved the stroke color to the fill; undone on removal. */
   swapped?: boolean;
   /** Set when adding a line effect (dashes, sketch) moved the fill color to the stroke; undone on removal. */
@@ -73,13 +116,35 @@ export const EFFECTS: [EffectKind, string, string][] = [
   ['drape', 'Drape', 'Segments hang between their nodes like chains or cables under gravity'],
   ['inkpool', 'Ink Pool', 'A stroke that thickens on tight bends and thins on straight runs, like ink from a nib'],
   ['braid', 'Braid', 'Strands woven over and under each other along the path'],
+  ['metaball', 'Metaball', 'Shapes melt into each other where they come close (on a group, or the parts of a path)'],
+  ['stitch', 'Stitch Sub-Paths', 'Stitches between the subpaths of a path (combine two paths first)'],
+  ['interpolate', 'Interpolate Sub-Paths', 'Steps that blend the first subpath into the second'],
+  ['rotatecopies', 'Rotate Copies', 'Copies turned around a center, for rosettes and wheels'],
+  ['mirror', 'Mirror Symmetry', 'The path and its mirror image, optionally fused into one shape'],
+  ['knot', 'Knot', 'Gaps where the path crosses itself, so it weaves over and under'],
+  ['vonkoch', 'Von Koch', 'A fractal: the path copied again and again through a generator'],
+  ['extrude', 'Extrude', 'A moved copy joined to the path, like a 3D extrusion'],
+  ['bspline', 'BSpline', 'The nodes become control points of a smooth B-spline'],
+  ['interppoints', 'Interpolate Points', 'A smooth curve through the nodes'],
+  ['simplify', 'Simplify', 'The path redrawn with fewer nodes, live'],
+  ['ruler', 'Ruler', 'Measure marks along the path'],
+  ['grid', 'Construct Grid', 'A grid from the first three nodes (a corner and its two sides)'],
+  ['handles', 'Show Handles', 'Draws the nodes and handles as part of the art'],
+  ['bbox', 'Bounding Box', 'The path\'s bounding box'],
+  ['gears', 'Gears', 'Meshing gears from the nodes: center, radius, then the next gears\' centers'],
+  ['circle3', 'Circle by 3 Points', 'The circle through the first three nodes'],
+  ['circleradius', 'Circle by Center and Radius', 'The first node is the center, the last is on the circle'],
+  ['ellipse5', 'Ellipse by 5 Points', 'The ellipse through the first five nodes'],
+  ['pts2ellipse', 'Ellipse from Points', 'A circle or ellipse fitted to the nodes, or a triangle\'s Steiner ellipse'],
   ['envelope', 'Envelope Warp', 'Bends the object through a 4 × 4 mesh (edit it with the Envelope Warp tool)'],
   ['perspective', 'Perspective Warp', 'Tilts the object in perspective by its four corners (edit it with the Perspective Warp tool)'],
 ];
+/** Effects that can use another object's outline (the pattern, the stitch, the Von Koch generator). */
+export const SOURCED = new Set<EffectKind>(['pattern', 'stitch', 'vonkoch']);
 /** Effects whose result is a filled outline made from the stroke (the stroke color moves to the fill). */
 export const STROKE_TO_FILL = new Set<EffectKind>(['powerstroke', 'taper', 'inkpool', 'braid']);
 /** Effects whose result is open lines (a fill-only shape gets its fill color as the stroke). */
-export const FILL_TO_STROKE = new Set<EffectKind>(['dashed', 'sketch']);
+export const FILL_TO_STROKE = new Set<EffectKind>(['dashed', 'sketch', 'stitch', 'knot', 'ruler', 'grid', 'handles']);
 
 /** A power stroke's width points (an older one stored only start, middle and end widths). */
 export function psPoints(e: PathEffect): WidthPoint[] {
@@ -109,6 +174,24 @@ export function defaultEffect(kind: EffectKind, id: string, strokeWidth: number)
     case 'drape': return { id, kind, on: true, slack: 20, gravity: 90, stiffness: 0, endsOnly: false };
     case 'inkpool': return { id, kind, on: true, width: w, thin: 0.35, pool: 1.6, reach: 30, spread: 6, nib: 0, nibAngle: 45, ends: 4, smooth: 0.5 };
     case 'braid': return { id, kind, on: true, strands: 3, plait: true, braidWidth: Math.max(18, strokeWidth * 8), strand: Math.max(4, strokeWidth * 2.5), twist: 60, gap: 1.5, smooth: 0.4 };
+    case 'metaball': return { id, kind, on: true, blend: 30, quality: 'normal', melt: 'liquid' };
+    case 'stitch': return { id, kind, on: true, count: 5, startEdge: 0, startSpacing: 0, endEdge: 0, endSpacing: 0, scale: 1, relative: false, seed: 1 };
+    case 'interpolate': return { id, kind, on: true, steps: 5 };
+    case 'rotatecopies': return { id, kind, on: true, copies: 6, startAngle: 0, rotAngle: 60, ox: 0, oy: 0, mirrorCopies: false, fuse: false };
+    case 'mirror': return { id, kind, on: true, axis: 'vertical', angle: 90, axisOffset: 0, fuse: false, discard: false, opposite: false };
+    case 'knot': return { id, kind, on: true, gap: Math.max(6, strokeWidth * 5), both: false, swap: false };
+    case 'vonkoch': return { id, kind, on: true, generations: 2, preset: 'koch', drawAll: false };
+    case 'extrude': return { id, kind, on: true, dx: -10, dy: 10 };
+    case 'bspline': return { id, kind, on: true, weight: 1 / 3 };
+    case 'interppoints': return { id, kind, on: true };
+    case 'simplify': return { id, kind, on: true, threshold: 5, repeats: 1 };
+    case 'ruler': return { id, kind, on: true, markDistance: 20, major: 14, minor: 7, majorSteps: 5, side: 'right', markOffset: 0, shift: 0, markAngle: 0, border: 'both' };
+    case 'grid': return { id, kind, on: true, nx: 5, ny: 5 };
+    case 'handles': return { id, kind, on: true, showNodes: true, showHandles: true, showPath: true, nodeSize: 10 };
+    case 'bbox': return { id, kind, on: true };
+    case 'gears': return { id, kind, on: true, teeth: 10, phi: 5, minRadius: 5 };
+    case 'circle3': case 'circleradius': case 'ellipse5': return { id, kind, on: true };
+    case 'pts2ellipse': return { id, kind, on: true, method: 'auto', keepSource: false };
     case 'envelope': return { id, kind, on: true, env: { D: [1, 0, 0, 1, 0, 0], grid: flatGrid({ x: 0, y: 0, w: 1, h: 1 }) } };
     case 'perspective': return { id, kind, on: true, persp: { D: [1, 0, 0, 1, 0, 0], quad: flatQuad({ x: 0, y: 0, w: 1, h: 1 }) } };
   }
@@ -118,6 +201,32 @@ export function defaultEffect(kind: EffectKind, id: string, strokeWidth: number)
 export function runEffect(d: PathData, e: PathEffect, pattern?: PathData | null): PathData {
   if (!e.on || !d.length) return d;
   switch (e.kind) {
+    case 'metaball': {
+      // On a path: each closed part is a body (a group's metaball is made in compute.ts from its shapes).
+      const e0 = engine();
+      const bodies = pathBodies(flattenPath(d, 0.15).filter((r) => r.closed && r.pts.length >= 3).map((r) => r.pts)).map((b) => e0.normalize(b, 1));
+      if (bodies.length < 2) return d;
+      return metaballRings(bodies, e.blend ?? 20, e.quality ?? 'normal', e.melt ?? 'liquid').filter((r) => r.length >= 3).map((r) => fitRing(e0.simplify(r, 0.05), true, 0.25));
+    }
+    case 'stitch': return stitchSubpaths(d, { count: e.count ?? 5, startEdge: e.startEdge ?? 0, startSpacing: e.startSpacing ?? 0, endEdge: e.endEdge ?? 0, endSpacing: e.endSpacing ?? 0, scale: e.scale ?? 1, relative: !!e.relative, seed: e.seed ?? 1 }, pattern);
+    case 'interpolate': return interpolateSubpaths(d, Math.max(2, Math.round(e.steps ?? 5)));
+    case 'rotatecopies': return rotateCopies(d, { copies: Math.min(360, e.copies ?? 6), start: e.startAngle ?? 0, angle: e.rotAngle ?? 60, ox: e.ox ?? 0, oy: e.oy ?? 0, mirror: !!e.mirrorCopies, fuse: !!e.fuse });
+    case 'mirror': return mirrorSymmetry(d, { axis: e.axis ?? 'vertical', angle: e.angle ?? 90, offset: e.axisOffset ?? 0, fuse: !!e.fuse, discard: !!e.discard, opposite: !!e.opposite });
+    case 'knot': return knot(d, { gap: e.gap ?? 6, both: !!e.both, swap: !!e.swap });
+    case 'vonkoch': return vonKoch(d, { generations: Math.min(8, e.generations ?? 2), preset: e.preset ?? 'koch', drawAll: !!e.drawAll }, pattern);
+    case 'extrude': return extrude(d, e.dx ?? -10, e.dy ?? 10);
+    case 'bspline': return bspline(d, e.weight ?? 1 / 3);
+    case 'interppoints': return interpolatePoints(d);
+    case 'simplify': return simplifyPath(d, e.threshold ?? 5, Math.min(10, e.repeats ?? 1));
+    case 'ruler': return ruler(d, { distance: e.markDistance ?? 20, major: e.major ?? 14, minor: e.minor ?? 7, steps: e.majorSteps ?? 5, side: e.side ?? 'right', offset: e.markOffset ?? 0, shift: e.shift ?? 0, angle: e.markAngle ?? 0, border: e.border ?? 'both' });
+    case 'grid': return constructGrid(d, Math.max(1, Math.min(500, Math.round(e.nx ?? 5))), Math.max(1, Math.min(500, Math.round(e.ny ?? 5))));
+    case 'handles': return showHandles(d, { nodes: e.showNodes ?? true, handles: e.showHandles ?? true, path: e.showPath ?? true, size: e.nodeSize ?? 10 });
+    case 'bbox': return boundingBox(d);
+    case 'gears': return gears(d, { teeth: e.teeth ?? 10, phi: e.phi ?? 5, minRadius: e.minRadius ?? 5 });
+    case 'circle3': return circle3(d);
+    case 'circleradius': return circleRadius(d);
+    case 'ellipse5': return ellipse5(d);
+    case 'pts2ellipse': return ellipseFromPoints(d, e.method ?? 'auto', !!e.keepSource);
     case 'envelope': return e.env ? warpPath(d, e.env.D as Mat, e.env.grid) : d;
     case 'perspective': return e.persp ? perspectivePath(d, e.persp.D as Mat, e.persp.quad) : d;
     case 'powerstroke': {
@@ -191,9 +300,26 @@ export function runEffect(d: PathData, e: PathEffect, pattern?: PathData | null)
   }
 }
 
+/** Closed rings → bodies: each outer ring with the holes directly inside it (a ring inside an odd number of others
+ *  is a hole of the smallest one round it). */
+function pathBodies(rings: Vec[][]): Vec[][][] {
+  const area = (r: Vec[]) => { let a = 0; for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; a += p.x * q.y - q.x * p.y; } return Math.abs(a / 2); };
+  const inside = (p: Vec, r: Vec[]) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const a = r[i], b = r[j]; if ((a.y > p.y) !== (b.y > p.y) && p.x < a.x + ((p.y - a.y) / (b.y - a.y)) * (b.x - a.x)) c = !c; } return c; };
+  const areas = rings.map(area);
+  const holders = rings.map((r, i) => rings.map((_, j) => j).filter((j) => j !== i && areas[j] > areas[i] && inside(r[0], rings[j])));
+  const bodies = new Map<number, Vec[][]>();
+  rings.forEach((r, i) => { if (holders[i].length % 2 === 0) bodies.set(i, [r]); });
+  rings.forEach((r, i) => {
+    if (holders[i].length % 2 === 0) return;
+    const owner = holders[i].filter((j) => bodies.has(j)).sort((a, b) => areas[a] - areas[b])[0];
+    if (owner !== undefined) bodies.get(owner)!.push(r);
+  });
+  return [...bodies.values()];
+}
+
 export function runEffects(d: PathData, list: PathEffect[] | undefined, pattern: (id: string) => PathData | null): PathData {
   let out = d;
-  for (const e of list ?? []) out = runEffect(out, e, e.kind === 'pattern' && e.source ? pattern(e.source) : null);
+  for (const e of list ?? []) out = runEffect(out, e, e.source && SOURCED.has(e.kind) ? pattern(e.source) : null);
   return out;
 }
 

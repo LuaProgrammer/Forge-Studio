@@ -1,4 +1,7 @@
 import { animatedProps, keyRef, selKeysList, setValue } from '../anim/keyframes';
+import { breakApart, canBreak, canCombine, combinePaths } from '../core/combine';
+import { setBlur } from '../ui/properties/section-motion-blur';
+import { Tools } from '../tools/canvas-tools';
 import { Builder } from '../tools/shape-builder';
 import { BOX_SHAPES } from '../core/geometry/live-shapes';
 import { shapeIcon } from '../ui/icons';
@@ -100,10 +103,12 @@ export const CMDS = {
   'layer.down': { label: 'Send backward', run: () => { const ls = [...topSelLayers()].reverse(); let m = false; for (const L of ls) m = moveAmongSiblings(L, 1) || m; if (m) { commit('Reorder'); UI.refreshAll(); } }, enabled: needSel },
   // Ctrl+A picks what you are working with: keyframes when keyframes are picked, otherwise every layer that can be selected
   // (shown and unlocked). While a path's nodes are being edited it picks that path's nodes (see app/keyboard.ts).
-  'layer.selectAll': { label: 'Select all', run: () => { if (S.selKeys.size) { runCmd('edit.allkeys'); return; } selectMany(selectableLayers().map(l => l.id), false); } },
+  'layer.selectAll': { label: 'Select all', run: () => { if (S.tool === 'motion' && Tools.motion.layer()) { Tools.motion.selectAll(); return; } if (S.selKeys.size) { runCmd('edit.allkeys'); return; } selectMany(selectableLayers().map(l => l.id), false); } },
   'layer.lock': { label: 'Lock selected layers', key: MODK + '+2', run: () => { const ls = selLayers(); if (!ls.length) return; for (const L of ls) L.locked = true; selectLayer(null); commit('Lock layers'); UI.refreshAll(); }, enabled: needSel },
   'layer.unlockAll': { label: 'Unlock all layers', key: MODK + '+Alt+2', run: () => { const ls = P.layers.filter(l => l.locked); if (!ls.length) return toast('No locked layers'); for (const L of ls) L.locked = false; commit('Unlock all layers'); UI.refreshAll(); }, enabled: () => P.layers.some(l => l.locked) },
   'tool.builder': { label: 'Shape builder', run: () => setTool('builder') },
+  'path.combine': { label: 'Combine into one path', icon: 'nodeJoin', run: () => { const L = combinePaths(); if (!L) return; commit('Combine'); selectLayer(L.id); UI.refreshAll(); View.request(); }, enabled: () => canCombine() },
+  'path.break': { label: 'Break path apart', icon: 'nodeBreak', run: () => { const ls = breakApart(); if (!ls.length) return; commit('Break apart'); selectMany(ls.map((l) => l.id), false); UI.refreshAll(); View.request(); }, enabled: () => canBreak() },
   'layer.group': { label: 'Group selection', icon: 'folder', run: () => { const ls = topSelLayers(); if (!ls.length) return; const G = groupLayers(ls); if (G) { S.sel = G.id; S.selSet = new Set([G.id]); commit('Group'); UI.refreshAll(); toast(`Grouped ${ls.length} layer${ls.length > 1 ? 's' : ''} into “${G.name}”`); } }, enabled: needSel },
   'layer.ungroup': { label: 'Ungroup', run: () => { const gs = topSelLayers().filter(isGroup); if (!gs.length) { toast('Select a group (folder) to ungroup'); return; } const kids = gs.flatMap(g => ungroupLayer(g) || []); selectMany(kids.map(k => k.id), false); commit('Ungroup'); UI.refreshAll(); }, enabled: () => topSelLayers().some(isGroup) },
   'layer.unparent': { label: 'Move out of group', run: () => { let m = false; for (const L of topSelLayers()) { const par = layerById(L.parent); if (par) m = moveLayersTo([L], par, 'before') || m; } if (m) { commit('Move out of group'); UI.refreshAll(); } }, enabled: () => !!(selLayer() && selLayer().parent) },
@@ -124,6 +129,7 @@ export const CMDS = {
   'layer.trimOut': { label: 'Trim layer end to playhead', key: 'Alt+]', run: () => life('trimOut') },
   'layer.fullLength': { label: 'Reset layer to full length', run: () => life('full') },
   'anim.smooth': { label: 'Smooth selected keyframes', key: 'F9', run: () => { if (!S.selKeys.size) return toast('Select keyframes first'); EaseUI.set(EASES.smooth.slice(), true); EaseUI.refresh(); } },
+  'anim.flow': { label: 'Flow through selected keyframes (no stop)', run: () => EaseUI.apply('flow') },
   'lib.graphic': { label: 'Layers and their animation', run: () => LibraryPanel.save('graphic'), enabled: needSel },
   'lib.anim': { label: 'Animation', run: () => LibraryPanel.save('anim'), enabled: needSel },
   'lib.fx': { label: 'Effects', run: () => LibraryPanel.save('fx'), enabled: needSel },
@@ -139,7 +145,7 @@ export const CMDS = {
   'marker.clips': { label: 'Make sheet clips from the markers', run: () => markersToClips(), enabled: () => markers().length > 0 },
   'marker.clear': { label: 'Delete all markers', run: () => { delete P.markers; commit('Delete markers'); Timeline.draw(); }, enabled: () => markers().length > 0 },
   'layer.solo': { label: 'Show only this layer (again: show all)', run: () => { const L = selLayer(); if (!L) return; const on = soloLayer(L); commit(on ? 'Show only this layer' : 'Show layers again'); UI.refreshAll(); }, enabled: needSel },
-  'layer.mblur': { label: 'Motion blur', run: () => { const ls = selLayers(), on = !ls.every(l => l.mblur); for (const l of ls) if (on) l.mblur = true; else delete l.mblur; commit('Motion blur'); UI.refreshAll(); }, checked: () => { const ls = selLayers(); return !!ls.length && ls.every(l => l.mblur); }, enabled: needSel },
+  'layer.mblur': { label: 'Motion blur', run: () => { const ls = selLayers(); setBlur(ls, !ls.every(l => l.mblur)); }, checked: () => { const ls = selLayers(); return !!ls.length && ls.every(l => l.mblur); }, enabled: needSel },
   'comp.mblur': { label: 'Motion blur in this composition', checked: () => !P.noBlur, run: () => { if (P.noBlur) delete P.noBlur; else P.noBlur = true; commit('Motion blur'); UI.refreshAll(); } },
   'anim.linear': { label: 'Linear selected keyframes', run: () => { EaseUI.set(EASES.linear.slice(), true); EaseUI.refresh(); } },
   'anim.hold': { label: 'Hold selected keyframes', run: () => { EaseUI.set('hold', true); EaseUI.refresh(); } },

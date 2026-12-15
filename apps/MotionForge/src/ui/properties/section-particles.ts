@@ -38,7 +38,7 @@ export function setupParticlesSection() {
     const num = (k, o: any = {}) => numInput(Object.assign({ value: c[k], width: 56, dec: 2, live: v => { L.pt = Object.assign(ptCfg(L), { [k]: v }); View.request(); }, onChange: v => set(k, v) }, o));
     kids.push(this.prow('Preset', [dd([['', 'Choose a preset…'], ...Object.entries(PT_PRESETS).map(([k, p]) => [k, p.label])], '', v => { if (!v) return; applyPtPreset(L, v); commit('Particle preset'); Props.build(); View.request(); })]));
     kids.push(this.prow('Emission', [dd([['burst', 'Burst (all at once)'], ['stream', 'Stream (continuous)']], c.mode, v => set('mode', v, true))]));
-    if (c.mode === 'burst') kids.push(this.prow('Count', [num('count', { int: true, dec: 0, min: 1, max: 2000 })]), this.prow('Starts at', [num('start', { min: 0 }), h('span', { class: 'unit' }, 's · spread over'), num('burstLen', { min: 0, width: 44 }), h('span', { class: 'unit' }, 's')]));
+    if (c.mode === 'burst') kids.push(this.prow('Count', [num('count', { int: true, dec: 0, min: 1, max: 2000 })]), this.prow('Starts at', [num('start', { min: 0 }), h('span', { class: 'unit' }, 's · spread over'), num('burstLen', { unit: ' s', min: 0, width: 44 })]));
     else kids.push(this.prow('Per second', [num('rate', { min: 0.1, max: 500 })]), this.prow('', [h('label', { class: 'chkl', title: 'Particles wrap around the end of the timeline, so the exported frames loop perfectly' }, (() => { const cb = h('input', { type: 'checkbox', checked: !!c.prewarm }); cb.onchange = () => set('prewarm', cb.checked, true); return cb; })(), 'Seamless loop')]));
     kids.push(this.prow('Shape', [dd(Object.entries(PT_SHAPES), c.shape, v => { if (v === 'image' && !c.asset) { pickParticleSprite(L); return; } set('shape', v, true); })]));
     if (c.shape === 'image') {
@@ -54,9 +54,9 @@ export function setupParticlesSection() {
     kids.push(this.prow('Speed / size', [num('speedVar', { min: 0, max: 1, width: 46 }), num('sizeVar', { min: 0, max: 1, width: 46 })]), this.prow('Lifetime', [num('lifeVar', { min: 0, max: 1, width: 46 })]), this.prow('Air drag', [num('drag', { min: 0, max: 20, width: 46 })]));
     kids.push(h('div', { class: 'unit', style: 'padding:8px 0 2px 40px' }, 'Motion'));
     const tick = (k, label, title) => { const cb = h('input', { type: 'checkbox', checked: !!c[k] }); cb.onchange = () => set(k, cb.checked); return this.prow('', [h('label', { class: 'chkl', title }, cb, label)]); };
-    kids.push(this.prow('Trail', [num('trail', { min: 0, max: 5, step: 0.02, width: 46, title: 'How long a tail each particle leaves behind' }), h('span', { class: 'unit' }, 's')]),
+    kids.push(this.prow('Trail', [num('trail', { unit: ' s', min: 0, max: 5, step: 0.02, width: 46, title: 'How long a tail each particle leaves behind' })]),
       this.prow('Wander', [num('wander', { min: 0, max: 2000, width: 46, title: 'How far particles drift off their line' }), h('span', { class: 'unit' }, 'px · smoothness'), num('wanderSize', { min: 0.1, max: 10, step: 0.1, width: 40, title: 'Higher: slow, wide curves' })]),
-      this.prow('Orbit', [num('orbit', { width: 52, title: 'Turns the flight around the emitter' }), h('span', { class: 'unit' }, '°/s')]),
+      this.prow('Orbit', [num('orbit', { unit: '°/s', width: 52, title: 'Turns the flight around the emitter' })]),
       this.prow('Fade in', [num('fadeIn', { min: 0, max: 1, step: 0.05, width: 46, title: 'The part of its life a particle takes to appear' }), h('span', { class: 'unit' }, 'of its life')]),
       tick('gather', 'Fly inward (gather)', 'Particles start far away and end at the emitter: charging up, absorbing'),
       tick('face', 'Turn along the flight', 'Each particle points where it is going'));

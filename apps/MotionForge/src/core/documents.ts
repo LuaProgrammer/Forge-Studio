@@ -33,6 +33,8 @@ export const Docs = {
   onHome: (_shown: boolean) => {},
   /** Called after a composition comes to the front (linked library copies catch up). */
   onLoad: () => {},
+  /** Called when a composition is started: made new or opened from a file (not when changing tabs). */
+  onStart: () => {},
   cur() { return this.list[this.active]; },
   stash() { const d = this.cur(); if (!d) return; d.P = P; d.hist = { stack: Hist.stack, idx: Hist.idx }; d.view = {}; for (const k of VIEW_KEYS) d.view[k] = S[k]; },
   load(d) {
@@ -54,7 +56,7 @@ export const Docs = {
     // An untouched empty composition gives its tab to the new one.
     if (this.isPristine(this.cur())) this.list[this.active] = d; else { this.list.push(d); this.active = this.list.length - 1; }
     this.load(d); Hist.reset(); if (o.saved) d.savedSig = Hist.stack[0].s;
-    S.fitPending = true; this.leaveHome(); Autosave.queue(); UI.refreshAll();
+    S.fitPending = true; this.leaveHome(); Autosave.queue(); UI.refreshAll(); this.onStart();
     noteActive(600);
   },
   /** Bring tab i to the front (also from Home). */

@@ -14,6 +14,7 @@ import { fillsOf, strokesOf } from '../core/model/paints';
 import { layerShape, layerWorld, measureCtx, srcBounds, textFont, textLayout, textPieces } from './geometry';
 import { makePaint } from './paint';
 import { applyPaintPixels, paintAlpha, paintGeometryChanges, paintSubs } from './vf-fx';
+import { meltOf, meltedShape } from './melt';
 import { drawParticles } from './particles';
 import { drawImageLayer } from './image';
 import { drawWarpedRaster, warpFill, warpGradOn, warpOn, warpStroke } from './warp';
@@ -216,7 +217,18 @@ export function needsComp(G) { return !!(G.matte || fxActive(G) || hasTimeFx(G) 
 /** Layers the next renders leave out (the shape builder draws them as pieces instead). */
 export let skipLayers: Set<string> | null = null;
 export function setSkipLayers(ids: Set<string> | null) { skipLayers = ids; }
-export function drawKids(ctx, pid, t) { const ks = P.layers.filter(l => (l.parent || null) === pid); for (let i = ks.length - 1; i >= 0; i--) if (!skipLayers?.has(ks[i].id)) drawNode(ctx, ks[i], t); }
+/** A Metaball group (render/melt.ts): its shapes as one blended outline. Returns whether it was one. */
+function drawMelted(ctx, G, t) {
+  const m = meltedShape(G, t); if (!m) return false;
+  const gev = evalLayer(G, t), op = groupOpacity(m.like, t); if (op <= 0) return true;
+  ctx.save(); ctx.globalAlpha *= op; ctx.transform(...mArr(layerWorld(G, t, gev)));
+  drawShape(ctx, { ...m.like, fillRule: 'nonzero', arrowStart: false, arrowEnd: false }, evalLayer(m.like, t), m.subs); ctx.restore();
+  return true;
+}
+export function drawKids(ctx, pid, t, plain = false) {
+  const G = pid && !plain ? P.layers.find(l => l.id === pid) : null, melted = G && meltOf(G) ? drawMelted(ctx, G, t) : false;
+  if (plain || melted) { const ks = P.layers.filter(l => (l.parent || null) === pid); for (let i = ks.length - 1; i >= 0; i--) { if (ks[i].type === 'null') { if (ks[i].visible && alive(ks[i], t)) drawKids(ctx, ks[i].id, t, true); } else if (ks[i].type !== 'shape' && ks[i].type !== 'path' && !skipLayers?.has(ks[i].id)) drawNode(ctx, ks[i], t); } return; }
+  const ks = P.layers.filter(l => (l.parent || null) === pid); for (let i = ks.length - 1; i >= 0; i--) if (!skipLayers?.has(ks[i].id)) drawNode(ctx, ks[i], t); }
 export function drawNode(ctx, L, t, force?: any) {
   if (!force && (!L.visible || !alive(L, t))) return;
   if (L.type === 'null' && !needsComp(L)) { drawKids(ctx, L.id, t); return; }

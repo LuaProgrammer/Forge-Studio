@@ -41,9 +41,9 @@ export function groupify(p) {
     if (L.type === 'null') continue;
     const kids = p.layers.filter(l => l.parent === L.id); if (!kids.length) continue;
     const G = newLayer('null', { name: L.name + ' group', parent: L.parent || null });
-    for (const n of ['anchor', 'position', 'rotation', 'scale']) { G.props[n] = deep(L.props[n] || { v: deep(PD[n].def) }); }
-    L.props.anchor = { v: [0, 0] }; L.props.position = { v: [0, 0] }; L.props.rotation = { v: 0 }; L.props.scale = { v: [100, 100] };
-    if (L.mods) { G.mods = {}; for (const n of ['anchor', 'position', 'rotation', 'scale']) if (L.mods[n]) { G.mods[n] = L.mods[n]; delete L.mods[n]; } }
+    for (const n of ['anchor', 'position', 'rotation', 'skew', 'scale']) { G.props[n] = deep(L.props[n] || { v: deep(PD[n].def) }); }
+    L.props.anchor = { v: [0, 0] }; L.props.position = { v: [0, 0] }; L.props.rotation = { v: 0 }; L.props.skew = { v: 0 }; L.props.scale = { v: [100, 100] };
+    if (L.mods) { G.mods = {}; for (const n of ['anchor', 'position', 'rotation', 'skew', 'scale']) if (L.mods[n]) { G.mods[n] = L.mods[n]; delete L.mods[n]; } }
     L.parent = G.id; for (const k of kids) k.parent = G.id;
     p.layers.splice(p.layers.indexOf(L), 0, G);
   }

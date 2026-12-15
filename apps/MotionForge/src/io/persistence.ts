@@ -90,6 +90,11 @@ export function addAsset(data, name, id = uid('a'), w0?: any, h0?: any) {
 export function normalizeProject(p) {
   p = Object.assign(newProject(), p);
   for (const L of p.layers) { if (L.parent === undefined) L.parent = null; for (const n of layerPropNames(L)) if (!L.props[n]) L.props[n] = { v: deep(PD[n].def) }; }
+  // Before 0.11 the shutter was the composition's: its blurred layers take it over.
+  if (p.shutter != null || p.blurSamples != null) {
+    for (const L of p.layers) if (L.mblur) { if (p.shutter != null && !L.props.mbAngle?.k) L.props.mbAngle = { v: p.shutter }; if (p.blurSamples != null) L.mb = { ...(L.mb || {}), samples: p.blurSamples }; }
+    delete p.shutter; delete p.blurSamples;
+  }
   return p;
 }
 export interface OpenInfo { name?: string | null; path?: string | null; uid?: string }

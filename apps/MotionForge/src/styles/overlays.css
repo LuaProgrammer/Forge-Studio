@@ -194,7 +194,10 @@ kbd{display:inline-block;padding:0 5px;border:1px solid var(--line);border-botto
 .cs-chl { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .cs-chl > span { color: var(--dim); font-size: 10px; flex: none; }
 .cs-fields .cs-ch, .cs-a { width: 100% !important; min-width: 0; padding: 0 2px !important; text-align: center; font-size: 11px; }
-.cs-a { width: 40px !important; flex: none; }
+.cs-a.nb { width: 50px !important; flex: none; padding: 0 !important; }
+.cs-fields .nb { flex: 1 1 0; width: auto !important; min-width: 0; }
+.cs-fields .nb-in, .cs-a .nb-in { padding: 0 2px !important; text-align: center; font-size: 11px; }
+.modal .nb.numf, .frow .nb.numf { flex: 0 1 auto; width: 84px; min-width: 64px; }
 .cs-fields .cs-hex { width: 100%; font-family: ui-monospace, Consolas, monospace; font-size: 11px; text-transform: uppercase; }
 .cpop .cs-fmt { width: 112px; flex: none; }
 

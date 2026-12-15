@@ -19,10 +19,20 @@ const each = (v: any, fn: (x: number, i: number) => number) => (Array.isArray(v)
 const pick = (v: any, i: number) => (Array.isArray(v) ? v[i] : v);
 
 /** Put an animation on a layer from time `t0`. One that is longer than what is left of the composition is sped up to fit. */
+/** Motion blur as it was saved (older items only say that it is on). */
+function blurFrom(L: any, o: any) {
+  if (!o.mblur) return;
+  L.mblur = true;
+  if (!o.mb) return;
+  const { props, ...look } = deep(o.mb); if (Object.keys(look).length) L.mb = look;
+  for (const n in props) L.props[n] = { v: props[n] };
+}
+/** A key's motion path handles at this layer's size, and whether the motion flows through it. */
+const bend = (x: any, s: number) => { const o: any = {}; for (const p of ['to', 'ti']) if (x[p]) o[p] = x[p].map((v) => v * s); if (x.flow) o.flow = true; return o; };
 export function applyAnim(L, a: AnimPreset, t0 = S.t, fit = true) {
   const size = Math.min(P.w, P.h) / 256, room = P.duration - t0, k = fit && a.duration > room && room >= tf(2) ? room / a.duration : 1;
   if (a.textAnim && L.type === 'text') L.textAnim = deep(a.textAnim);
-  if (a.mblur) L.mblur = true;
+  blurFrom(L, a);
   const names = new Set(layerPropNames(L));
   if (a.textAnim && L.type === 'text') for (const n in a.text) L.props[n] = { v: each(a.text[n], (v) => (n === 'taPos' && a.props.taStart?.px ? v * size : v)) };
   let done = 0;
@@ -34,7 +44,7 @@ export function applyAnim(L, a: AnimPreset, t0 = S.t, fit = true) {
       return each(own, (o, i) => { const r = pick(p.ref, i), x = pick(v, i); let w = p.how === 'add' ? o + (x - r) * s : r ? o * x / r : x; if (d.min != null) w = Math.max(d.min, w); if (d.max != null) w = Math.min(d.max, w); return w; });
     };
     const made: any[] = [];
-    for (const x of p.k) { const key = { id: uid('k'), t: snapT(t0 + x.t * k), v: to(x.v), e: cloneEase(x.e) }; const at = made.findIndex((m) => Math.abs(m.t - key.t) < 1e-6); if (at >= 0) made[at] = key; else made.push(key); }
+    for (const x of p.k) { const key = { id: uid('k'), t: snapT(t0 + x.t * k), v: to(x.v), e: cloneEase(x.e), ...bend(x, s) }; const at = made.findIndex((m) => Math.abs(m.t - key.t) < 1e-6); if (at >= 0) made[at] = key; else made.push(key); }
     const lo = made[0].t - 1e-6, hi = made[made.length - 1].t + 1e-6, old = (L.props[n]?.k || []).filter((x) => x.t < lo || x.t > hi);
     L.props[n] = { v: deep(made[0].v), k: [...old, ...made].sort((u, v) => u.t - v.t) };
     done++;
@@ -52,7 +62,7 @@ export function applyFx(L, f: FxPreset, t0 = S.t) {
   for (const k in f.fx) if (L.fxOff) delete L.fxOff[k];
   Object.assign(L, deep(f.extra || {}));
   if (f.blend) L.blend = f.blend;
-  if (f.mblur) L.mblur = true;
+  blurFrom(L, f);
   for (const n in f.props) {
     const p = deep(f.props[n]);
     if (p.v === '@fill') p.v = fillColorOf(L, deep(PD[n].def));

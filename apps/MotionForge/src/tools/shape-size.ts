@@ -24,7 +24,7 @@ export function askShapeSize(kind: string, create: (r: { x: number; y: number; w
   const body = document.createElement('div');
   if (radial) body.append(frow('Radius', radius), ...(counted ? [frow(kind === 'star' ? 'Points' : 'Sides', points)] : []));
   else body.append(frow('Width', w), frow('Height', h2));
-  const read = (i: HTMLInputElement, d: number) => { const v = parseFloat(i.value); return v > 0 ? v : d; };
+  const read = (i: { value: string }, d: number) => { const v = parseFloat(i.value); return v > 0 ? v : d; };
   Dialog.open({
     title: SHAPE_KINDS[kind], width: 280, body,
     buttons: [{ label: 'Cancel' }, {

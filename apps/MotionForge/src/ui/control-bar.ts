@@ -1,5 +1,6 @@
 // The control bar under the menus (VectorForge's): what is selected, then the active tool's own actions and settings.
 // It replaced the floating tool bars. It rebuilds when what it shows changes, and otherwise just updates its values.
+import { applyTransform, transformItems } from '../view/transform-box';
 import { SYSTEM_UI, FontList } from '../io/fonts';
 import { TextEdit } from '../tools/text-edit';
 import { pointText } from '../tools/text-width';
@@ -70,17 +71,13 @@ function place(to: (aw: number[]) => number[], also?: (L: any, ev: any) => void)
 }
 const middle = () => { const b = View.groupBox(); return b ? [b.x + b.w / 2, b.y + b.h / 2] : [0, 0]; };
 function rotate90(deg: number) {
-  const [cx, cy] = middle(), r = deg * Math.PI / 180, c = Math.round(Math.cos(r)), s = Math.round(Math.sin(r));
-  place((a) => [cx + (a[0] - cx) * c - (a[1] - cy) * s, cy + (a[0] - cx) * s + (a[1] - cy) * c], (L, ev) => setValue(L, 'rotation', round2(ev.rotation + deg)));
+  const [cx, cy] = middle();
+  applyTransform(transformItems(), new DOMMatrix().translateSelf(cx, cy).rotateSelf(deg).translateSelf(-cx, -cy), deg);
   done('Rotate 90°');
 }
 function flip(axis: 0 | 1) {
   const m = middle();
-  // A mirrored object turns the other way: M·R(θ) = R(−θ)·M.
-  place((a) => (axis ? [a[0], 2 * m[1] - a[1]] : [2 * m[0] - a[0], a[1]]), (L, ev) => {
-    setValue(L, 'scale', axis ? [ev.scale[0], -ev.scale[1]] : [-ev.scale[0], ev.scale[1]]);
-    if (ev.rotation) setValue(L, 'rotation', round2(-ev.rotation));
-  });
+  applyTransform(transformItems(), new DOMMatrix(axis ? [1, 0, 0, -1, 0, 2 * m[1]] : [-1, 0, 0, 1, 2 * m[0], 0]));
   done(axis ? 'Flip vertical' : 'Flip horizontal');
 }
 /** All the way to the front (-1) or the back (1) among its siblings, keeping the selection's own order. */
@@ -185,7 +182,7 @@ function xform(): (Node | null)[] {
     const b = box(), cur = axis ? b.h : b.w;
     if (cur > 1e-6 && v > 0) {
       const f = v / cur, fx = !axis || ControlBar.link ? f : 1, fy = axis || ControlBar.link ? f : 1;
-      place((a) => [b.x + (a[0] - b.x) * fx, b.y + (a[1] - b.y) * fy], (L, ev) => setValue(L, 'scale', [round2(ev.scale[0] * fx), round2(ev.scale[1] * fy)]));
+      applyTransform(transformItems(), new DOMMatrix([fx, 0, 0, fy, b.x * (1 - fx), b.y * (1 - fy)]));
       UI.live();
     }
     if (final) commit('Resize');
@@ -202,7 +199,7 @@ function xform(): (Node | null)[] {
   const Ls = selLayers(), L = Ls[0];
   if (Ls.length === 1) {
     const rot = () => evalProp(L, 'rotation', S.t) as number;
-    out.push(bar.num({ icon: 'rotateT', title: 'Rotation (full turns count: 450° is one turn and 90°)', suffix: '°', width: 90, get: rot, set: (v, f) => { setValue(L, 'rotation', round2(v)); UI.live(); if (f) commit('Rotate'); } }));
+    out.push(bar.num({ icon: 'rotateT', title: 'Rotation (full turns count: 450° is one turn and 90°)', suffix: '°', width: 90, reset: 0, get: rot, set: (v, f) => { setValue(L, 'rotation', round2(v)); UI.live(); if (f) commit('Rotate'); } }));
     // Past a full turn, say it in turns too (Illustrator-clear rotation data).
     const turns = bar.word('');
     ControlBar.updaters.push(() => { const r = rot(), n = Math.trunc(r / 360); turns.textContent = n ? `${n}× ${r - n * 360 >= 0 ? '+' : '−'}${Math.round(Math.abs(r - n * 360) * 10) / 10}°` : ''; turns.style.display = n ? '' : 'none'; });

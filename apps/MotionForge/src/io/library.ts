@@ -7,9 +7,9 @@ export type LibKind = 'graphic' | 'anim' | 'fx' | 'ease' | 'style' | 'color' | '
 /** Layers with the composition they were made in, so they keep their timing and can be drawn on their own. */
 export interface LayerBundle { w: number; h: number; fps: number; duration: number; layers: any[]; assets?: Record<string, any>; fonts?: any[]; /** Where they sit: x, y, width, height. */ box: [number, number, number, number] }
 /** Keyframes and motion helpers, kept relative to where the layer rests (library/apply.ts). */
-export interface AnimPreset { props: Record<string, { how: 'add' | 'mul' | 'set'; ref: any; k: { t: number; v: any; e: any }[]; px?: boolean }>; mods?: Record<string, any[]>; textAnim?: any; text?: Record<string, any>; duration: number; mblur?: boolean }
+export interface AnimPreset { props: Record<string, { how: 'add' | 'mul' | 'set'; ref: any; k: { t: number; v: any; e: any }[]; px?: boolean }>; mods?: Record<string, any[]>; textAnim?: any; text?: Record<string, any>; duration: number; mblur?: boolean; mb?: any }
 /** Effects and their settings. */
-export interface FxPreset { fx: Record<string, boolean>; props: Record<string, any>; extra?: Record<string, any>; blend?: string; mblur?: boolean }
+export interface FxPreset { fx: Record<string, boolean>; props: Record<string, any>; extra?: Record<string, any>; blend?: string; mblur?: boolean; mb?: any }
 export interface LibItem {
   id: string;
   name: string;

@@ -79,6 +79,8 @@ export function themeVars(t: Theme, brightness = 0): Record<string, string> {
   const accent = t.accent ?? BRAND.accentColor;
   out['--accent'] = accent;
   out['--accent-hi'] = mix(accent, t.light ? '#000000' : '#ffffff', 0.18);
+  // The property picked in the timeline: a lighter row.
+  out['--row-cur'] = mix(out['--bg'], t.light ? '#000000' : '#ffffff', 0.16);
   out['--accent-soft'] = hexA(accent, t.light ? 0.2 : 0.28);
   out['--shadow'] = t.light ? 'rgba(0,0,0,.2)' : 'rgba(0,0,0,.5)';
   out['--glow'] = t.light ? 'rgba(0,0,0,.07)' : 'rgba(255,255,255,.06)';
