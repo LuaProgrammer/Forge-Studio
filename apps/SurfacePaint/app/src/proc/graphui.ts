@@ -13,7 +13,7 @@ import { showMenu, iconBtn, slider } from '../ui/widgets';
 import type { MenuItem } from '../ui/widgets';
 import { Graph, snapshot, timeGraph } from './engine';
 import { pixelsToCanvas } from '../gl/gpu';
-import { linkKey, type GTie, NODE_BY, newNode, nodeTitle, insOf, subOuts, newSubGraph, SUB_SLOTS, linkInto, makesLoop, outKind, compileGraph, type GraphDoc, type GNode, type GFrame } from './graph';
+import { pickSource, canPick, linkKey, type GTie, NODE_BY, newNode, nodeTitle, insOf, subOuts, newSubGraph, SUB_SLOTS, linkInto, makesLoop, outKind, compileGraph, type GraphDoc, type GNode, type GFrame } from './graph';
 import { genDefaults } from './stack';
 import { quickSearch, closeQuick, NODE_MIME, NODE_CARDS, savedSubs, setSavedSubs } from './nodelib';
 import type { GLink } from './graph';
@@ -554,6 +554,8 @@ export function createGraphView(host: GraphHost) {
   function collapseSub() {
     const d = host.doc()!; const S = new Set([...sel()].filter((id) => { const n = d.nodes.find((x) => x.id === id); return n && n.type !== 'output' && n.type !== 'subin' && n.type !== 'subout'; }));
     if (!S.size) return;
+    // an Other output card reads its card's settings: the two go into the sub-graph together
+    if (d.nodes.some((n) => { if (n.type !== 'pick') return false; const q = pickSource(d, n); return !!q && S.has(n.id) !== S.has(q.src.id); })) { toast('An Other output card and the card it reads belong together: select both, or neither.', 'bad'); return; }
     const inL = d.links.filter((l) => S.has(l.to) && !S.has(l.from)), outL = d.links.filter((l) => S.has(l.from) && !S.has(l.to));
     const srcs = [...new Set(inL.map((l) => l.from))];
     if (srcs.length > SUB_SLOTS.length) { toast(`A sub-graph takes up to ${SUB_SLOTS.length} inputs; this selection is fed by ${srcs.length} nodes.`, 'bad'); return; }
@@ -1084,6 +1086,7 @@ export function createGraphView(host: GraphHost) {
       { sep: true },
       ...(n.type === 'sub' && !many ? [{ label: 'Open the sub-graph', key: 'Ctrl Enter', run: () => host.enter?.(id) }, { label: 'Expand it back into nodes', run: () => expandSub(id) },
         { label: 'Save to the Nodes tab…', run: () => saveSub(n) }] as MenuItem[] : []),
+      { label: 'Add another output of it', run: () => { host.touch(); const k = newNode(d, 'pick', n.x + 240, n.y + 300); d.links.push({ from: n.type === 'pick' ? pickSource(d, n)!.src.id : id, to: k.id, in: 'a' }); sel().clear(); sel().add(k.id); host.changed(); host.edit(k.id); render(); }, disabled: !canPick(d, n) },
       { label: many ? 'Collapse them into a sub-graph' : 'Collapse into a sub-graph', key: 'Ctrl Alt G', run: collapseSub, disabled: n.type === 'output' && !many },
       { label: 'Unlink its inputs', run: () => { host.touch(); d.links = d.links.filter((l) => l.to !== id); host.changed(); render(); } },
       { sep: true }, { label: many ? 'Delete them' : 'Delete', key: 'Delete', run: removeSelected, disabled: n.type === 'output' && !many }]), e.clientX, e.clientY);

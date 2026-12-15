@@ -8,7 +8,7 @@
 // tiling, adjustments and exports work on them like on image maps.
 import * as THREE from 'three';
 import { runTileFx, type TileFx } from '../gl/tilefx';
-import { makeRT, pass, readRT, RT, HF } from '../gl/gpu';
+import { makeRT, pass, readRT, RT, HF, FLOAT_OK, renderer } from '../gl/gpu';
 import { passMat } from '../gl/shaders';
 
 // ---------------------------------------------------------------- shared GLSL
@@ -927,6 +927,12 @@ ${SHAPE_GLSL}    vec2 rot(vec2 v, float a){ float c = cos(a), s = sin(a); return
     }`, { uA: T(), uB: T(), uMode: V(0), uAmt: V(0.1), uCount: V(8), uAngle: V(0), uSpec: V(0.5), uSize: V(0.5), uOut: V(0), uTx: V(0.001), uHasB: V(0) }),
 };
 
+/** Add a pass from another file (its GLSL gets the shared functions, `vUv` and, when it declares it, `uTx` = one pixel). */
+export function defineOp(name: string, body: string, uni: Record<string, any> = {}) { OPS[name] = op(body, uni); }
+export const hasOp = (name: string) => !!OPS[name];
+export const dropOp = (name: string) => { OPS[name]?.dispose(); delete OPS[name]; };
+export const GLSL_LIB = LIB;
+
 // ---------------------------------------------------------------- graph
 export interface PNode { op: string; ins: Record<string, number>; u: Record<string, any>; hf: boolean; /** drawn by code instead of a shader pass (given its inputs' textures) */ fn?: (rt: RT, n: number, ins: Record<string, THREE.Texture>) => void; /** for a node drawn by code: what it draws depends only on this and its inputs (so its result can be kept) */ key?: string }
 export class Graph {
@@ -1120,6 +1126,17 @@ export class Graph {
       uMaskRnd: o.maskRnd ?? 0, uShape: pats.length && (o.shape ?? -1) < 0 ? 0 : Math.max(1, o.shape ?? 2), uSpec: o.spec ?? 0.2, uNIn: Math.max(1, Math.min(pats.length || 1, 4)), uBlend: o.blend ?? 0, uOut: o.out ?? 0,
       uHasBg: maps.bg != null ? 1 : 0, uHasMask: maps.mask != null ? 1 : 0, uMaskThr: o.maskThr ?? 0.5, uHasScale: maps.scale != null ? 1 : 0, uFlip: o.flip ? 1 : 0, uStr: new THREE.Vector2(o.sx ?? 1, o.sy ?? o.sx ?? 1), uSeed: this.seed + (o.seed ?? 0) });
   }
+  /** A pass added with defineOp (nodes kept in their own files, such as simnodes.ts). */
+  op(name: string, ins: Record<string, number | undefined>, u: Record<string, any>, hf = true) { return this.add(name, Object.fromEntries(Object.entries(ins).filter(([, v]) => v != null)) as Record<string, number>, u, hf); }
+  /** A simulation: `make` works at its own fixed size `S`, given its inputs built at that size, so a small preview and a
+   *  4K export get the very same result (smoothly enlarged). `key` says everything else it depends on. */
+  sim(key: string, S: number, ins: Record<string, number | undefined>, make: (t: Record<string, THREE.Texture>, S: number) => RT) {
+    const links = Object.fromEntries(Object.entries(ins).filter(([, v]) => v != null)) as Record<string, number>;
+    this.nodes.push({ op: 'custom', ins: links, u: {}, hf: true, key: `sim|${S}|${key}`, fn: (rt, _n) => {
+      simResult(this, `${S}|${key}`, S, links, (t) => make(t, S), (r) => { cubicMat.uniforms.uA.value = r.texture; cubicMat.uniforms.uS.value = S; pass(cubicMat, rt); cubicMat.uniforms.uA.value = null; }, (r) => r.dispose(), (r) => r._bytes);
+    } });
+    return this.nodes.length - 1;
+  }
   creases(scale: number, oct = 4, sharp = 4, warp = 0.1, invert = false, seed = 0) { return this.add('creases', {}, { uPer: this.per(scale), uOct: oct, uSharp: sharp, uWarp: warp, uInv: invert ? 1 : 0, uSeed: this.seed + seed }); }
   /** Two normal maps into one (`mode` 0 whiteout, 1 detail oriented, 2 linear); `amount` scales the detail's slopes. */
   normalCombine(base: number, detail: number, mode = 0, amount = 1) { return this.add('ncomb', { uA: base, uB: detail }, { uMode: mode, uAmt: amount }, false); }
@@ -1156,7 +1173,7 @@ function curveTex(c: CurveSet | undefined, color: boolean): THREE.DataTexture {
   if (lutCache.size > 48) { const k0 = lutCache.keys().next().value!; lutCache.get(k0)!.dispose(); lutCache.delete(k0); }
   lutCache.set(key, t); return t;
 }
-function hexSrgb(hex: string): [number, number, number] { const n = parseInt(hex.replace('#', '').padEnd(6, '0').slice(0, 6), 16); return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; }
+export function hexSrgb(hex: string): [number, number, number] { const n = parseInt(hex.replace('#', '').padEnd(6, '0').slice(0, 6), 16); return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; }
 
 // ---------------------------------------------------------------- materials
 export type ProcParam = { id: string; label: string; type: 'num' | 'int' | 'color' | 'bool' | 'select'; opts?: { v: any; l: string }[]; def: any; min?: number; max?: number; step?: number; title?: string; group?: string };
@@ -1217,10 +1234,13 @@ export function trimPool(keepUpTo = 0) { for (let i = pool.length - 1; i >= 0; i
 // before it, and every branch it does not feed, is taken as it was. Nodes nobody needs are not drawn at all.
 const KEEP_MB = 192, KEEP_MAX_N = 2048;
 const kept = new Map<string, { rt: RT; used: number }>(); let keptBytes = 0, runNo = 0;
+/** The outermost build running (0: none): a simulation builds its inputs at its own size in the middle of a build, and
+ *  making room for them must not free what the outer one holds. */
+let holdFrom = 0;
 /** On only while Material Lab or Material Graph is open (they turn it on and free it when left): while painting, the
  *  video memory belongs to the texture sets. */
 export const nodeCache = { on: false, hits: 0, drawn: 0 };
-export function clearNodeCache() { for (const e of kept.values()) { (e.rt as any)._kept = false; e.rt.dispose(); } kept.clear(); keptBytes = 0; }
+export function clearNodeCache() { clearSims(); for (const e of kept.values()) { (e.rt as any)._kept = false; e.rt.dispose(); } kept.clear(); keptBytes = 0; }
 /** A setting as text for the key; null when it cannot be told apart from another (the node is then drawn every time). */
 function keyOf(v: any): string | null {
   if (v == null) return '_'; const t = typeof v;
@@ -1251,8 +1271,50 @@ function nodeKeys(g: Graph, n: number): (string | null)[] {
 const autoCopy = passMat(`uniform sampler2D uA; varying vec2 vUv; void main(){ gl_FragColor = vec4(clamp(texture2D(uA, vUv).rgb, 0.0, 1.0), 1.0); }`, { uA: { value: null } });
 const copyMat = passMat(`uniform sampler2D uA; uniform float uGrey; varying vec2 vUv; void main(){ vec4 t = texture2D(uA, vUv); gl_FragColor = uGrey > 0.5 ? vec4(vec3(clamp(t.r, 0.0, 1.0)), 1.0) : vec4(clamp(t.rgb, 0.0, 1.0), 1.0); }`, { uA: { value: null }, uGrey: { value: 0 } });
 
+// ---- simulations: results kept apart from the nodes' tiles (one result serves every size, and every output of a node)
+const sims = new Map<string, { v: any; drop: (v: any) => void; bytes: number }>(); const SIM_MB = 96;
+export function clearSims() { for (const e of sims.values()) e.drop(e.v); sims.clear(); }
+/** A simulation's result, made once per `key` and inputs: `make` gets the inputs' tiles built at S × S; `use` draws with it. */
+export function simResult<V>(g: Graph, key: string, S: number, ins: Record<string, number>, make: (t: Record<string, THREE.Texture>) => V, use: (v: V) => void, drop: (v: V) => void = () => {}, bytes: (v: V) => number = () => 65536) {
+  let k: string | null = key; const names = Object.keys(ins);
+  if (names.length) { const ks = nodeKeys(g, S); for (const x of names) { if (ks[ins[x]] == null) { k = null; break; } k += '|' + x + '<' + ks[ins[x]]; } }
+  const got = k != null ? sims.get(k) : undefined;
+  if (got) { sims.delete(k!); sims.set(k!, got); use(got.v); return; }
+  let v: V;
+  if (names.length) {
+    const keep = new Set(Object.values(ins)); const rts = run(g, S, keep);
+    try { v = make(Object.fromEntries(names.map((x) => [x, rts[ins[x]]!.texture]))); } finally { for (const r of rts) if (r) give(r); }
+  } else v = make({});
+  use(v);
+  if (k == null) { drop(v); return; }   // the inputs cannot be told apart from others: made each time
+  sims.set(k, { v, drop, bytes: bytes(v) });
+  let sum = 0; for (const e of sims.values()) sum += e.bytes;
+  for (const [ok, e] of sims) { if (sum <= SIM_MB * 1048576 || ok === k) break; sims.delete(ok); sum -= e.bytes; e.drop(e.v); }
+}
+/** GLSL: a tile of uS pixels sampled smoothly (B-spline), for enlarging a simulation without its pixels showing. */
+export const CUBIC_GLSL = /* glsl */`
+vec4 cubicTile(sampler2D t, vec2 uv, float S){
+  vec2 p = uv*S - 0.5; vec2 f = fract(p); p = floor(p); vec2 f2 = f*f, f3 = f2*f;
+  vec2 w0 = (1.0 - 3.0*f + 3.0*f2 - f3)/6.0, w1 = (4.0 - 6.0*f2 + 3.0*f3)/6.0, w3 = f3/6.0, w2 = 1.0 - w0 - w1 - w3;
+  vec2 g0 = w0 + w1, g1 = w2 + w3; vec2 a = (p - 0.5 + w1/g0)/S, b = (p + 1.5 + w3/g1)/S;
+  return (texture2D(t, a)*g0.x + texture2D(t, vec2(b.x, a.y))*g1.x)*g0.y + (texture2D(t, vec2(a.x, b.y))*g0.x + texture2D(t, b)*g1.x)*g1.y;
+}`;
+const cubicMat = passMat(`${CUBIC_GLSL}\nuniform sampler2D uA; uniform float uS; varying vec2 vUv; void main(){ gl_FragColor = cubicTile(uA, vUv, uS); }`, { uA: { value: null }, uS: { value: 256 } });
+/** A tile's red channel as numbers, at its full precision (rows bottom-up). */
+export function readFloats(t: THREE.Texture, S: number): Float32Array {
+  const out = new Float32Array(S * S); const rt = makeRT(S, S, { type: FLOAT_OK ? THREE.FloatType : THREE.UnsignedByteType, nearest: true });
+  ffCopy.uniforms.uA.value = t; pass(ffCopy, rt); ffCopy.uniforms.uA.value = null;
+  if (FLOAT_OK) { const px = new Float32Array(S * S * 4); renderer.readRenderTargetPixels(rt, 0, 0, S, S, px); for (let i = 0; i < out.length; i++) out[i] = px[i * 4]; }
+  else { const px = readRT(rt, S, S); for (let i = 0; i < out.length; i++) out[i] = px[i * 4] / 255; }
+  rt.dispose(); return out;
+}
+
 /** Run every node of a graph at `n` × `n`. Targets no longer needed are given back as it goes, except `keep`. */
 function run(g: Graph, n: number, keep: Set<number>, each?: (i: number, rt: RT) => void, times?: number[]): (RT | null)[] {
+  const outer = holdFrom; if (!outer) holdFrom = runNo + 1;
+  try { return runNow(g, n, keep, each, times); } finally { holdFrom = outer; }
+}
+function runNow(g: Graph, n: number, keep: Set<number>, each?: (i: number, rt: RT) => void, times?: number[]): (RT | null)[] {
   const N = g.nodes; const rts: (RT | null)[] = new Array(N.length).fill(null);
   // timing a graph draws every node afresh, waiting for the graphics card after each one
   const cache = nodeCache.on && !times && n <= KEEP_MAX_N; const keys = cache ? nodeKeys(g, n) : []; const me = ++runNo;
@@ -1269,7 +1331,7 @@ function run(g: Graph, n: number, keep: Set<number>, each?: (i: number, rt: RT) 
   const budget = KEEP_MB * 1048576;
   const store = (i: number, rt: RT) => {
     const k = cache ? keys[i] : null; if (k == null || kept.has(k)) return;
-    if (keptBytes + rt._bytes > budget) for (const [ok, e] of kept) { if (keptBytes + rt._bytes <= budget) break; if (e.used === me) continue; kept.delete(ok); keptBytes -= e.rt._bytes; (e.rt as any)._kept = false; e.rt.dispose(); }
+    if (keptBytes + rt._bytes > budget) for (const [ok, e] of kept) { if (keptBytes + rt._bytes <= budget) break; if (e.used >= holdFrom) continue; kept.delete(ok); keptBytes -= e.rt._bytes; (e.rt as any)._kept = false; e.rt.dispose(); }
     if (keptBytes + rt._bytes > budget) return;   // a graph too big to keep whole: the rest is drawn each time, as before
     (rt as any)._kept = true; kept.set(k, { rt, used: me }); keptBytes += rt._bytes;
   };
@@ -1308,6 +1370,7 @@ function waitFor(rt: RT) {
 }
 /** How long each node of a graph takes to draw at n × n, in ms (every node drawn afresh, one at a time). */
 export function timeGraph(g: Graph, n: number): number[] {
+  clearSims();
   const times: number[] = new Array(g.nodes.length).fill(0);
   if (!tinyRT) tinyRT = makeRT(1, 1); readRT(tinyRT, 1, 1);   // whatever was still being drawn is not counted
   run(g, n, new Set(), undefined, times).forEach((r) => r && give(r));
@@ -1343,6 +1406,7 @@ export function evaluate(def: ProcDef, params: Record<string, any>, n: number): 
   if (out.opacity != null) maps.opacity = fin(out.opacity, true);
   for (const r of rts) if (r) give(r);
   trimPool(512);   // 2K and 4K working targets are big: not kept
+  if (!nodeCache.on) clearSims();   // only worth keeping while a material is being edited
   return maps;
 }
 /** Tiles keep sRGB bytes (like image files) in plain render targets, which three.js reads as linear: make a

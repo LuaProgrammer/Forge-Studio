@@ -32,7 +32,9 @@ import { ASSET_MIME } from '../layers/layerspanel';
 import { renderOverride, makeBrushRing, placeBrushRing } from '../viewport/viewport';
 import { setGizmoDriver } from '../viewport/axisgizmo';
 import * as GRAPH from './graph';
-import { newGraph, newNode, NODE_BY, nodeTitle, setMaterialChoices, outOn, outFile, graphAt, insOf, subIns, subOuts, type GraphDoc, type GNode } from './graph';
+import { pickSource, newGraph, newNode, NODE_BY, nodeTitle, setMaterialChoices, outOn, outFile, graphAt, insOf, subIns, subOuts, type GraphDoc, type GNode } from './graph';
+import { SIM_GRAPHS } from './simgraphs';
+import { compileFormula, FORMULA_DEF, FORMULA_HELP, FORMULA_PRESETS } from './formula';
 import { createGraphView } from './graphui';
 import { createNodeLibrary } from './nodelib';
 import { setDockApp } from '../ui/dock';
@@ -481,6 +483,25 @@ function outputProps(n: GNode, xc?: XCtx): HTMLElement[] {
     h('div.row', {}, btn('Export maps…', () => void exportMaps(), 'small', 'Build the enabled maps at the output size and save them as PNG files'))];
 }
 /** A Sub-graph node's Properties: which result it gives, a way in, and the settings of the nodes inside it. */
+/** Other output: which of the linked card's outputs. */
+function pickProps(G: GraphDoc, n: GNode): HTMLElement[] {
+  const s = pickSource(G, n); if (!s) return [note('Link a card with several outputs into it (one with a Gives or Output setting, such as Erosion, Water level, Voronoi pro or Flood fill).', 'dim')];
+  const opts = s.spec.opts!; const cur = () => (opts.some((o) => o.v === n.p.out) ? n.p.out : opts[Math.min(1, opts.length - 1)].v);
+  return [h('div.ml-sub', { text: nodeTitle(s.src) }), selectRow('Gives', opts, cur, (v) => { touch(); n.p.out = typeof s.spec.def === 'number' ? +v : v; changed(true); }, 'Which output of the linked card this gives. Everything else follows that card’s settings')];
+}
+/** Formula: the text (checked as it is typed), examples and what can be written. */
+function formulaProps(n: GNode): HTMLElement[] {
+  const box = h('textarea.ml-formula', { rows: '4', spellcheck: 'false', 'aria-label': 'Formula' }) as HTMLTextAreaElement; box.value = String(n.p.f ?? FORMULA_DEF);
+  const msg = h('div.ml-fmsg', { role: 'status' }); let tm = 0; let typed = false;
+  const check = () => { const c = compileFormula(box.value); const bad = 'err' in c; msg.classList.toggle('bad', bad); box.classList.toggle('bad', bad);
+    if (bad) { const line = box.value.slice(0, c.at).split('\n').length; msg.textContent = c.err + (box.value.includes('\n') ? ` (line ${line})` : ''); } else msg.textContent = ''; return !bad; };
+  const put = () => { clearTimeout(tm); if (box.value === String(n.p.f ?? FORMULA_DEF)) { check(); return; } if (!check()) return; if (!typed) { touch(); typed = true; } n.p.f = box.value; changed(true); };
+  box.addEventListener('keydown', (e) => e.stopPropagation()); box.addEventListener('input', () => { clearTimeout(tm); tm = window.setTimeout(put, 250); }); box.addEventListener('blur', () => { put(); typed = false; });
+  const ex = h('select.ml-fex', { 'aria-label': 'Examples' }, h('option', { value: '', text: 'Examples…' }), ...FORMULA_PRESETS.map((x, i) => h('option', { value: String(i), text: x.name }))) as HTMLSelectElement;
+  ex.addEventListener('change', () => { const x = FORMULA_PRESETS[+ex.value]; if (ex.value !== '' && x) { typed = false; box.value = x.f; put(); typed = false; } ex.value = ''; });
+  check();
+  return [h('div.ml-sub', { text: 'Formula' }), box, msg, ex, h('details.ml-fhelp', {}, h('summary', { text: 'What you can write' }), ...FORMULA_HELP.map(([k, t]) => h('div.ml-fh', {}, h('code', { text: k }), h('span', { text: t }))))];
+}
 function subProps(G: GraphDoc, n: GNode): HTMLElement[] {
   const src = n.type === 'sub' ? n : G.nodes.find((x) => x.id === G.links.find((l) => l.to === n.id && l.in === 'a')?.from);
   const sg = src?.type === 'sub' ? src.p.graph as GraphDoc : undefined; const kids: HTMLElement[] = [];
@@ -513,6 +534,8 @@ function nodeProps(G: GraphDoc, n: GNode): HTMLElement[] {
   // settings inside a sub-graph cannot be material Parameters (they are reached through the Sub-graph node)
   const top = kids.length; const xc: XCtx | undefined = !ML.gpath.length && (graphLayer() || selLayer()) ? { uid: (graphLayer() || selLayer())!.uid, node: n.id } : undefined;
   if (n.type === 'sub' || n.type === 'subpick') kids.push(...subProps(G, n));
+  if (n.type === 'pick') kids.push(...pickProps(G, n));
+  if (n.type === 'formula') kids.push(...formulaProps(n));
   if (n.type === 'gen') kids.push(...genBlock(n.p.gen, 'Generator', xc));
   if (n.type === 'image') kids.push(h('button.ml-genpick', { type: 'button', title: 'Choose another image', onclick: (e: Event) => pickPicture(e.currentTarget as HTMLElement, (pic) => { touch(); Object.assign(n.p, { picId: pic.id, picName: pic.name, picUrl: pic.url }); changed(true); }) },
     n.p.picUrl ? h('img', { src: n.p.picUrl, alt: '' }) : h('span.ml-noimg'), h('span', {}, h('b', { text: n.p.picName || 'Choose an image…' }), h('small', { text: 'From the Library or your computer' })), h('span.ml-chev', { html: icon('chevronDown', 12) })));
@@ -739,6 +762,7 @@ export const GRAPH_TEMPLATES: { id: string; name: string; desc: string; make: ()
     g.links.push({ from: n.id, to: m.id, in: 'a' }, { from: rust.id, to: rc.id, in: 'a' }, { from: metal.id, to: col.id, in: 'a' }, { from: rc.id, to: col.id, in: 'b' }, { from: m.id, to: col.id, in: 'm' },
       { from: col.id, to: o.id, in: 'color' }, { from: m.id, to: inv.id, in: 'a' }, { from: inv.id, to: o.id, in: 'metal' }, { from: m.id, to: r.id, in: 'a' }, { from: r.id, to: o.id, in: 'rough' });
   }) },
+  ...SIM_GRAPHS.map((t) => ({ id: t.id, name: t.name, desc: t.desc, make: () => { const d = graphDoc(t.name, t.make); d.relief = t.relief; return d; } })),
 ];
 /** What kind of material the draft is (for the start screen's Continue). */
 /** Whether a workspace has a material to continue (open in it, waiting, or kept as its draft). */

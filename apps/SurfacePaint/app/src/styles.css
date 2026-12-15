@@ -2539,3 +2539,15 @@ body:has(.modal-back) .pk-pop, body:has(.modal-back) .gw, body:has(.modal-back) 
 .theme-editor:empty { display: none; }
 .theme-editor { display: grid; gap: 4px; padding: 8px; border: 1px solid #3a3a3a; border-radius: 6px; background: rgba(0, 0, 0, .12); }
 .theme-ed-btns { display: flex; justify-content: flex-end; gap: 6px; margin-top: 4px; }
+
+/* Material Graph: the Formula node */
+.ml-formula { display: block; width: 100%; box-sizing: border-box; min-height: 72px; resize: vertical; padding: 8px; font: 12px/1.5 ui-monospace, Consolas, monospace; color: var(--text-hi); background: var(--field); border: 1px solid var(--line-2); border-radius: var(--r); white-space: pre; tab-size: 2; }
+.ml-formula:focus { outline: none; border-color: var(--accent); }
+.ml-formula.bad { border-color: #c4523e; }
+.ml-fmsg { min-height: 16px; margin: 4px 0; font-size: 11.5px; line-height: 1.35; }
+.ml-fmsg.bad { color: #f0907c; }
+.ml-fex { width: 100%; }
+.ml-fhelp { margin: 8px 0; }
+.ml-fh { display: grid; grid-template-columns: minmax(0, 11em) minmax(0, 1fr); gap: 8px; padding: 2px 0; font-size: 11.5px; line-height: 1.4; }
+.ml-fh code { color: #cfe3f3; font: 11.5px/1.4 ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+.ml-fh span { color: #a8a8a8; }

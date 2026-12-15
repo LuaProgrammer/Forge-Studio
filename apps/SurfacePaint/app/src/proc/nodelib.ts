@@ -53,6 +53,7 @@ const CATS: { id: string; label: string; icon: string; test: (c: NodeCard) => bo
   { id: 'Channels', label: 'Channels', icon: 'palette', test: (c) => c.cat === 'Channels' },
   { id: 'Filters', label: 'Filters', icon: 'filter', test: (c) => c.cat === 'Filters' },
   { id: 'Blend', label: 'Blending', icon: 'paintLayer', test: (c) => c.cat === 'Blend' },
+  { id: 'Sims', label: 'Simulations', icon: 'ppBranch', test: (c) => c.cat === 'Sims' },
   { id: 'Splines', label: 'Splines & paths', icon: 'path', test: (c) => c.cat === 'Splines' },
   { id: 'Output', label: 'Output', icon: 'sphere', test: (c) => c.cat === 'Output' },
   { id: 'Sub', label: 'Sub-graphs', icon: 'nodes', test: (c) => c.cat === 'Sub' },
@@ -66,7 +67,7 @@ export function nodePic(key: string): string | null {
   const c = pics.get(key); if (c !== undefined) return c || null;
   let url = '';
   try {
-    if (['image', 'output', 'material', 'sub', 'subin', 'subout', 'subpick'].includes(key)) { pics.set(key, ''); return null; }
+    if (['image', 'output', 'material', 'sub', 'subin', 'subout', 'subpick', 'pick'].includes(key)) { pics.set(key, ''); return null; }
     const d: GraphDoc = { nodes: [], links: [], next: 1 };
     let n;
     if (key.startsWith('gen:')) n = newNode(d, 'gen', 0, 0, { gen: { id: key.slice(4), p: genDefaults(key.slice(4)) } });
@@ -81,7 +82,7 @@ export function nodePic(key: string): string | null {
       // spline inputs get a sample spline (the second one a circle, for bridges)
       const spl = newNode(d, 'splquad', 0, 0, { prevPts: false }), circ = newNode(d, 'splcircle', 0, 0, { rx: 0.2, prevPts: false });
       def.ins.forEach((s, k) => { if (s.kind === 'spline') { if (!s.opt || k === 0) d.links.push({ from: k === 0 ? spl.id : circ.id, to: n.id, in: s.k }); return; }
-        if (s.opt && s.k !== 'b') return; d.links.push({ from: s.kind === 'color' || (key === 'blend' && s.k === 'b') ? col.id : src.id, to: n.id, in: s.k }); });
+        if (s.opt && s.k !== 'b' && !(s.k === 'a' && (key === 'formula' || key === 'erosion'))) return; d.links.push({ from: s.kind === 'color' || (key === 'blend' && s.k === 'b') ? col.id : src.id, to: n.id, in: s.k }); });
     }
     const g = new Graph(); const r = compileGraph(d, g, [n.id]); const i = r.nodes.get(n.id);
     if (i != null) { const px = snapshot(g, [{ i, grey: outKind(d, n.id) === 'gray' }], PIC).get(i); if (px) url = pixelsToCanvas(px, PIC, PIC).toDataURL(); }

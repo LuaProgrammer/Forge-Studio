@@ -5,6 +5,8 @@
 import { svgTexture } from './svgdoc';
 import { svgOf } from './svgedit';
 import { SPLINE_NODES } from './splinenodes';
+import { SIM_NODES, SIM_KIND } from './simnodes';
+import { formula, compileFormula, FORMULA_DEF } from './formula';
 import { isSpl, splOf, previewSplines } from './splines';
 import { Graph } from './engine';
 import { getTex } from '../core/textures';
@@ -14,7 +16,7 @@ import { GENS, GEN_BY, genDefaults, buildGen, LTYPE, BLENDS, blendsAfter, CHS, n
 export type Sock = 'gray' | 'color' | 'spline';
 export interface GIn { k: string; label: string; kind: Sock | 'any'; opt?: boolean }
 export interface GNodeDef {
-  type: string; label: string; cat: 'Inputs' | 'Generators' | 'Adjust' | 'Channels' | 'Filters' | 'Blend' | 'Output' | 'Sub' | 'Splines'; icon: string; desc: string;
+  type: string; label: string; cat: 'Inputs' | 'Generators' | 'Adjust' | 'Channels' | 'Filters' | 'Blend' | 'Output' | 'Sub' | 'Splines' | 'Sims'; icon: string; desc: string;
   /** The Nodes tab's sub-list for a generator (Shapes when not given). */
   sub?: string;
   ins: GIn[]; out: Sock | 'same' | null; params: PSpec[];
@@ -365,6 +367,13 @@ export function insOf(n: GNode): GIn[] {
   return subIns(n.p.graph).map((x, i) => ({ k: x.p.k, label: x.name || x.p.label || 'Input ' + (i + 1), kind: (x.p.kind === 'color' ? 'color' : 'gray') as Sock, opt: true }));
 }
 
+const FORMULA_NODE: GNodeDef = { type: 'formula', label: 'Formula', cat: 'Adjust', icon: 'svCode', desc: 'Your own math for every pixel: type a formula from up to four inputs, the position and four sliders (like Designer’s Pixel processor). Combine heights, make masks, bend values, draw patterns',
+  ins: ['a', 'b', 'c', 'd'].map((k) => ({ k, label: k, kind: 'any' as const, opt: true })), out: 'same', params: [
+    ...[1, 2, 3, 4].map((x) => num('k' + x, 'k' + x, 0.5, 0, 1, { title: 'The slider k' + x + ' of the formula' })),
+    { k: 'clamp', label: 'Keep within 0 to 1', kind: 'bool', def: true }, sel('kind', 'Gives', 'auto', [{ v: 'auto', l: 'Automatic' }, { v: 'gray', l: 'Gray' }, { v: 'color', l: 'Color' }], { title: 'Automatic: a color when an input is one, or the formula makes one with rgb( )' }), seed()],
+  build: (g, i, p) => formula(g, i, p) };
+const PICK_NODE: GNodeDef = { type: 'pick', label: 'Other output', cat: 'Channels', icon: 'sort', desc: 'Another output of the card linked into it, with the same settings: an Erosion’s flow map beside its height, a Water level’s color, height and roughness, a Flood fill’s color beside its gray',
+  ins: [A], out: 'same', params: [], build: (g, i) => i.a ?? g.constant(0) };
 export const NODES: GNodeDef[] = [
   // inputs
   { type: 'color', label: 'Color', cat: 'Inputs', icon: 'palette', desc: 'One color', ins: [], out: 'color', params: [col('c', 'Color', '#8a8a8a')], build: (g, _i, p) => g.constant(p.c || '#8a8a8a') },
@@ -471,7 +480,7 @@ export const NODES: GNodeDef[] = [
   { type: 'reroute', label: 'Reroute', cat: 'Channels', icon: 'dot', desc: 'A dot on a wire to bend it round other cards: what comes in goes out unchanged', ins: [{ k: 'a', label: 'In', kind: 'any' }], out: 'same', params: [], build: (g, i) => i.a ?? g.constant(0.5) },
   { type: 'normal', label: 'Normal from height', cat: 'Filters', icon: 'meshmaps', desc: 'A normal map from a height', ins: [{ k: 'a', label: 'Height', kind: 'gray' }], out: 'color',
     params: [num('str', 'Strength', 1, 0, 8)], build: (g, i, p) => g.normal(grey(g, i.a), p.str ?? 1) },
-  NCOMBINE_NODE, ...FLOOD_NODES, ...SHAPE_FX, ...FX2_NODES, ...FX3_NODES, ...SPLINE_NODES, ...SUB_NODES,
+  NCOMBINE_NODE, ...FLOOD_NODES, ...SHAPE_FX, ...FX2_NODES, ...FX3_NODES, ...SIM_NODES, FORMULA_NODE, PICK_NODE, ...SPLINE_NODES, ...SUB_NODES,
   { type: 'n2h', label: 'Height from normal', cat: 'Filters', icon: 'meshmaps', desc: 'A height worked out from a normal map: good for the shapes, the very large areas stay flat. Give it the strength the normal was made with', ins: [{ k: 'a', label: 'Normal', kind: 'color' }], out: 'gray',
     params: [num('str', 'Strength', 1, 0.05, 8), num('reach', 'Reach', 0.25, 0.02, 0.5, { title: 'How far it looks around each pixel (as a share of the tile)' })], build: (g, i, p) => g.n2h(i.a ?? g.constant('#8080ff'), p.str ?? 1, p.reach ?? 0.25) },
   // blend
@@ -488,6 +497,17 @@ export const NODE_BY = new Map(NODES.map((d) => [d.type, d]));
 // the material list for Material channel nodes (filled in when the procedural materials are known)
 export function setMaterialChoices(opts: { v: string; l: string }[]) { const s = NODE_BY.get('material')!.params[0]; s.opts = opts; if (opts.length && !opts.some((o) => o.v === s.def)) s.def = opts[0].v; }
 
+/** The settings behind an Other output node: the card it reads (through Reroute dots) and that card's "Gives" / "Output"
+ *  setting; undefined when nothing fitting is linked. */
+export function pickSource(d: GraphDoc, n: GNode): { src: GNode; spec: PSpec } | undefined {
+  let l = linkInto(d, n.id, 'a'); let src = l && d.nodes.find((x) => x.id === l!.from); let hops = 0;
+  while (src && (src.type === 'reroute' || muteLink(d, src)) && hops++ < 100) { l = muteLink(d, src) || linkInto(d, src.id, 'a'); src = l && d.nodes.find((x) => x.id === l!.from); }
+  const def = src && NODE_BY.get(src.type); const spec = def?.params.find((s) => s.k === 'out' && s.kind === 'select'); return src && spec && def!.out && def!.out !== 'spline' ? { src, spec } : undefined;
+}
+/** Has the card several outputs to choose from (so an Other output card can read it)? */
+export const canPick = (d: GraphDoc, n: GNode) => { if (n.type === 'pick') return !!pickSource(d, n); const def = NODE_BY.get(n.type); return !!def && !!def.out && def.out !== 'spline' && def.params.some((s) => s.k === 'out' && s.kind === 'select'); };
+/** The source as if its own output setting were the one picked. */
+const pickedNode = (n: GNode, s: { src: GNode; spec: PSpec }): GNode => ({ ...s.src, p: { ...s.src.p, out: s.spec.opts!.some((o) => o.v === n.p.out) ? n.p.out : s.spec.opts![Math.min(1, s.spec.opts!.length - 1)].v } });
 /** A node's title: its own name, a generator's name, or its type. */
 export function nodeTitle(n: GNode) { return n.name || ((n.type === 'subin' || n.type === 'subout') && n.p.label ? n.p.label : '') || (n.type === 'gen' ? GEN_BY.get(n.p.gen?.id)?.name || 'Generator' : NODE_BY.get(n.type)?.label || n.type); }
 export function newNode(doc: GraphDoc, type: string, x: number, y: number, p: Record<string, any> = {}): GNode {
@@ -519,9 +539,12 @@ export function muteLink(d: GraphDoc, n: GNode): GLink | undefined {
 }
 /** What a node puts out: gray or color ('same' nodes follow their first input). */
 export function outKind(d: GraphDoc, id: number, seen = new Set<number>()): Sock {
-  const n = d.nodes.find((x) => x.id === id); const def = n && NODE_BY.get(n.type); if (!n || !def) return 'gray';
+  let n = d.nodes.find((x) => x.id === id); let def = n && NODE_BY.get(n.type); if (!n || !def) return 'gray';
   const ml = muteLink(d, n); if (ml) { if (seen.has(id)) return 'gray'; seen.add(id); return outKind(d, ml.from, seen); }
+  if (n.type === 'pick') { const s = pickSource(d, n); if (s) { n = pickedNode(n, s); id = n.id; def = NODE_BY.get(n.type)!; } }
   if (def.out === 'gray' || def.out === 'color' || def.out === 'spline') return def.out;
+  if (SIM_KIND[n.type]) { const k = SIM_KIND[n.type](n.p.out ?? 0); if (k !== 'in') return k; const l = linkInto(d, id, 'a'); return l ? outKind(d, l.from, new Set([...seen, id])) : 'gray'; }
+  if (n.type === 'formula') { if (n.p.kind === 'gray' || n.p.kind === 'color') return n.p.kind; const c = compileFormula(String(n.p.f ?? FORMULA_DEF)); if ('rgb' in c && c.rgb) return 'color'; if (seen.has(id)) return 'gray'; const s2 = new Set([...seen, id]); return def.ins.some((x) => { const l = linkInto(d, id, x.k); return l && outKind(d, l.from, s2) === 'color'; }) ? 'color' : 'gray'; }
   if (n.type === 'material') return n.p.ch === 'color' ? 'color' : 'gray';
   if (n.type === 'lava') return n.p.out === 2 || n.p.out === 3 ? 'color' : 'gray';
   if (n.type === 'subin') return n.p.kind === 'color' ? 'color' : 'gray';
@@ -556,24 +579,31 @@ export function compileGraph(d: GraphDoc, g: Graph, want: number[] = [], ext?: R
     }
     return got.get(o.id);
   };
-  const build = (id: number): number | undefined => {
-    if (done.has(id)) return done.get(id); if (busy.has(id)) return undefined;   // a loop (should not happen)
-    const n = d.nodes.find((x) => x.id === id); const def = n && NODE_BY.get(n.type); if (!n || !def || !def.out) return undefined;
-    busy.add(id);
-    const ml = muteLink(d, n); if (ml) { const r = build(ml.from); busy.delete(id); if (r != null) done.set(id, r); return r; }
+  const inputs = (n: GNode) => {
     const ins: Record<string, number | undefined> = {};
-    // another result of a sub-graph: built from that sub-graph with the same inputs
-    if (n.type === 'subpick') { const l = linkInto(d, id, 'a'); const src = l && d.nodes.find((x) => x.id === l.from);
-      if (src?.type === 'sub' && !muteLink(d, src)) { const r = subResult(src, n.p.out || 0); busy.delete(id); if (r != null) done.set(id, r); return r; } }
-    if (n.type === 'sub') { const r = subResult(n, n.p.out || 0); busy.delete(id); if (r != null) done.set(id, r); return r; }
     for (const s of insOf(n)) {
-      const l = linkInto(d, id, s.k); let v = l ? build(l.from) : undefined;
+      const l = linkInto(d, n.id, s.k); let v = l ? build(l.from) : undefined;
       // splines only into spline inputs (anything else gets the spline's preview picture)
       if (s.kind === 'spline') { if (!isSpl(v)) v = undefined; } else v = img(v);
       // a color into a gray input: its brightness
       if (v != null && s.kind === 'gray' && outKind(d, l!.from) === 'color') v = g.levels(v, 0, 1, { ch: 4 });
       ins[s.k] = v;
     }
+    return ins;
+  };
+  const build = (id: number): number | undefined => {
+    if (done.has(id)) return done.get(id); if (busy.has(id)) return undefined;   // a loop (should not happen)
+    const n = d.nodes.find((x) => x.id === id); const def = n && NODE_BY.get(n.type); if (!n || !def || !def.out) return undefined;
+    busy.add(id);
+    const ml = muteLink(d, n); if (ml) { const r = build(ml.from); busy.delete(id); if (r != null) done.set(id, r); return r; }
+    // another output of the card linked into it: that card's inputs, built once more with the other output chosen
+    if (n.type === 'pick') { const s = pickSource(d, n); if (s) { const sd = NODE_BY.get(s.src.type)!; const ins = inputs(s.src); const f0 = sd.ins[0] && linkInto(d, s.src.id, sd.ins[0].k); const g0 = g.nodes.length;
+      const r = sd.build(g, ins, pickedNode(n, s).p, { color: !!f0 && outKind(d, f0.from) === 'color', ext }); busy.delete(id); done.set(id, r); own.set(id, [g0, g.nodes.length]); return r; } }
+    // another result of a sub-graph: built from that sub-graph with the same inputs
+    if (n.type === 'subpick') { const l = linkInto(d, id, 'a'); const src = l && d.nodes.find((x) => x.id === l.from);
+      if (src?.type === 'sub' && !muteLink(d, src)) { const r = subResult(src, n.p.out || 0); busy.delete(id); if (r != null) done.set(id, r); return r; } }
+    if (n.type === 'sub') { const r = subResult(n, n.p.out || 0); busy.delete(id); if (r != null) done.set(id, r); return r; }
+    const ins = inputs(n);
     const first = def.ins[0] && linkInto(d, id, def.ins[0].k);
     const g0 = g.nodes.length;
     const r = def.build(g, ins, n.p, { color: !!first && outKind(d, first.from) === 'color', ext }); busy.delete(id); done.set(id, r); own.set(id, [g0, g.nodes.length]); return r;
