@@ -5,10 +5,10 @@ import { flatten } from '../core/geometry/path';
 import { alive } from '../core/groups';
 import { evalLayer } from '../core/model/interp';
 import { P } from '../core/model/project';
-import { engine } from '../vforge/core/geometry/boolean';
-import type { PathEffect } from '../vforge/core/geometry/effects';
-import { fitRing } from '../vforge/core/geometry/fit';
-import { metaballRings } from '../vforge/core/geometry/metaball';
+import { engine } from '@forge/drawing/geometry/boolean';
+import type { PathEffect } from '@forge/drawing/geometry/effects';
+import { fitRing } from '@forge/drawing/geometry/fit';
+import { metaballRings } from '@forge/drawing/geometry/metaball';
 import { layerShape, layerWorld } from './geometry';
 import { fromPathData, pathEffects } from './vf-fx';
 

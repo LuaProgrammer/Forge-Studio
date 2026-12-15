@@ -3,16 +3,16 @@
 // filled with it where the objects were. Pattern to Objects gives the objects back. From the pattern list each one
 // can be updated from the selection, renamed or deleted; every paint made from it follows an update or a rename.
 import type { Editor } from '../core/editor';
-import { byPaintOrder, topLevelSelection, translateWorld } from '../core/commands';
-import { createNode, defaultStyle, uid } from '../core/model/factory';
-import type { DocPattern, Paint, PatternPaint, Style, VNode } from '../core/model/types';
-import type { Store } from '../core/model/store';
-import { svgPattern } from '../core/paint/patterns';
-import { captureNodes, placeNodes } from '../core/placement';
+import { byPaintOrder, topLevelSelection, translateWorld } from '@forge/drawing/commands';
+import { createNode, defaultStyle, uid } from '@forge/drawing/model/factory';
+import type { DocPattern, Paint, PatternPaint, Style, VNode } from '@forge/drawing/model/types';
+import type { Store } from '@forge/drawing/model/store';
+import { svgPattern } from '@forge/drawing/paint/patterns';
+import { captureNodes, placeNodes } from '@forge/drawing/placement';
 import { visualSelectionBounds } from '../core/geometry/visualbounds';
-import { localBounds } from '../core/geometry/compute';
-import { apply } from '../core/math/matrix';
-import { exportSVG } from '../io/svg-export';
+import { localBounds } from '@forge/drawing/geometry/compute';
+import { apply } from '@forge/drawing/math/matrix';
+import { exportSVG } from '@forge/drawing/io/svg-export';
 
 export const docPatterns = (s: Store): DocPattern[] => s.doc.patterns ?? [];
 

@@ -2,7 +2,7 @@
 // is shown: a room corner whose faces are the left wall, the floor and the right wall. Click a face to draw on that
 // plane, the ⊘ for none. A short how-to card opens the first time the grid is shown (and from the ?).
 import type { Editor } from '../core/editor';
-import type { PersPlane } from '../core/model/types';
+import type { PersPlane } from '@forge/drawing/model/types';
 import { PLANE_COLORS, planeName } from '../core/perspgrid';
 import { setActivePlane, toggleGrid } from '../core/tools/perspgrid-tool';
 import { h } from './dom';

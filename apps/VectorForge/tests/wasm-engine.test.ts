@@ -2,14 +2,14 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as wasm from '../wasm-geometry/pkg/wasm_geometry.js';
-import { engine, jsEngine, setEngine, type GeometryEngine } from '../src/core/geometry/boolean';
-import { fitRing, fitRingJS } from '../src/core/geometry/fit';
+import { engine, jsEngine, setEngine, type GeometryEngine } from '@forge/drawing/geometry/boolean';
+import { fitRing, fitRingJS } from '@forge/drawing/geometry/fit';
 import { strokeOutline } from '../src/core/geometry/stroke';
-import { createMesh, rasterMesh } from '../src/core/paint/mesh';
+import { createMesh, rasterMesh } from '@forge/drawing/paint/mesh';
 import { maskRings } from '../src/core/extensions';
-import { anchor } from '../src/core/geometry/path';
-import { polygonArea } from '../src/core/geometry/path';
-import type { PathData } from '../src/core/model/types';
+import { anchor } from '@forge/drawing/geometry/path';
+import { polygonArea } from '@forge/drawing/geometry/path';
+import type { PathData } from '@forge/drawing/model/types';
 
 let rust: GeometryEngine;
 beforeAll(async () => {

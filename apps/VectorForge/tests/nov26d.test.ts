@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 // Stroke to Path with everything the stroke is drawn with; extension-made groups pivot on their middle.
 import { describe, expect, it } from 'vitest';
-import { Store } from '../src/core/model/store';
-import { createNode } from '../src/core/model/factory';
+import { Store } from '@forge/drawing/model/store';
+import { createNode } from '@forge/drawing/model/factory';
 import { strokeToPath } from '../src/core/pathfinder';
-import { worldBounds } from '../src/core/geometry/compute';
+import { worldBounds } from '@forge/drawing/geometry/compute';
 
 function rectWithStroke(extra: Record<string, unknown> = {}) {
   const s = new Store();
@@ -40,7 +40,7 @@ describe('Stroke to Path bakes what the stroke is drawn with', () => {
   });
 });
 
-import { centerNewPivots } from '../src/core/commands';
+import { centerNewPivots } from '@forge/drawing/commands';
 describe('rotation centers of made objects', () => {
   it('a new group of shapes pivots on its middle', () => {
     const s = new Store();

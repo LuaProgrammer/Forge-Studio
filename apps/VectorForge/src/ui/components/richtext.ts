@@ -4,8 +4,8 @@
 //
 // One component for every place text is edited: the Character section in Properties and the box that opens on the
 // canvas (double-click a text, or the Type tool). Keys: Ctrl+B / Ctrl+I / Ctrl+U, Enter is a new line.
-import type { TextRun } from '../../core/model/types';
-import { charStyles, runsOrNone, type CharStyle } from '../../core/geometry/richtext';
+import type { TextRun } from '@forge/drawing/model/types';
+import { charStyles, runsOrNone, type CharStyle } from '@forge/drawing/geometry/richtext';
 import { h, svgIcon } from '../dom';
 import { ICONS } from '../icons';
 

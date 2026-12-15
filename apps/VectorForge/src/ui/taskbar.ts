@@ -2,20 +2,20 @@ import { NumberBox } from './components/numbox';
 import { rememberStrokeWidth } from './widgets';
 import type { PropKey } from './components/props';
 import type { Editor } from '../core/editor';
-import { paintOverflow, selectionBounds } from '../core/geometry/compute';
+import { paintOverflow, selectionBounds } from '@forge/drawing/geometry/compute';
 import { h, svgIcon } from './dom';
 import { ICONS, type IconName } from './icons';
 import type { Keymap } from './keymap';
 import { commandChooser, PROP_ITEMS } from './cmdchooser';
 import { resizeSelection, scaleRules, selectionSize } from './controlbar';
-import { translateWorld } from '../core/commands';
-import { deg360, fromUnit, toUnit, type Unit } from '../core/units';
+import { translateWorld } from '@forge/drawing/commands';
+import { deg360, fromUnit, toUnit, type Unit } from '@forge/drawing/units';
 import { PREFS, setPrefs, type TaskbarPrefs } from './prefs';
 import { contextMenu } from './ctxmenu';
-import type { VNode } from '../core/model/types';
+import type { VNode } from '@forge/drawing/model/types';
 import { editorPaintHost } from './components/painthost';
 import { openColorPopup } from './components/colorpopup';
-import { paintPreview } from '../core/renderer/paint';
+import { paintPreview } from '@forge/drawing/renderer/paint';
 
 /** Everything that can be pinned on the task bar: an action id and its icon. */
 export const TASK_ITEMS: { id: string; icon: IconName; short?: string }[] = [

@@ -1,7 +1,7 @@
 // File › Snapshots… (SurfacePaint-style): save the current state with a thumbnail, go back to any of them (one undo
 // step, so Ctrl+Z returns), rename, delete, and compare one with now (drag the wipe). Kept in the document.
 import type { Editor } from '../core/editor';
-import { uid } from '../core/model/factory';
+import { uid } from '@forge/drawing/model/factory';
 import { PREFS } from './prefs';
 import { askText, askYesNo, modal } from './dialogs';
 import { h, svgIcon, toast } from './dom';

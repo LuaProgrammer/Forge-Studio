@@ -1,15 +1,15 @@
 // Page-space regions of artwork and the shape operations built on them (the extension API's vf.path.boolean /
 // offset / sweep, and the extensions that use them: Sticker Outline, Long Shadow / Extrude).
-import { apply, invert, type Vec } from '../math/matrix';
-import type { Store } from '../model/store';
-import type { Style, TextNode, VNode } from '../model/types';
-import { createNode } from '../model/factory';
-import { engine, type RingSet } from './boolean';
-import { nodeGeometry, regionOf } from './compute';
-import { flattenPath, polygonArea } from './path';
+import { apply, invert, type Vec } from '@forge/drawing/math/matrix';
+import type { Store } from '@forge/drawing/model/store';
+import type { Style, TextNode, VNode } from '@forge/drawing/model/types';
+import { createNode } from '@forge/drawing/model/factory';
+import { engine, type RingSet } from '@forge/drawing/geometry/boolean';
+import { nodeGeometry, regionOf } from '@forge/drawing/geometry/compute';
+import { flattenPath, polygonArea } from '@forge/drawing/geometry/path';
 import { strokeOutline } from './stroke';
-import { textOutlines } from './textoutline';
-import { normalizePathOrigin, ringsToFittedPath } from '../commands';
+import { textOutlines } from '@forge/drawing/geometry/textoutline';
+import { normalizePathOrigin, ringsToFittedPath } from '@forge/drawing/commands';
 
 /**
  * Everything an object paints, as one page-space region: fills, (optionally) strokes, text letters and pictures' boxes,

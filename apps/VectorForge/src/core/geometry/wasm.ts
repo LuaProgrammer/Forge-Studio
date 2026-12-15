@@ -1,6 +1,6 @@
 import { BRAND } from '../../brand';
-import { jsEngine, setEngine, type GeometryEngine } from './boolean';
-import { wasmEngine, type WasmExports } from './wasm-engine';
+import { jsEngine, setEngine, type GeometryEngine } from '@forge/drawing/geometry/boolean';
+import { wasmEngine, type WasmExports } from '@forge/drawing/geometry/wasm-engine';
 
 // Resolved at build time: empty when `npm run wasm` has not been run, so the app falls back to JS.
 const candidates = import.meta.glob('../../../wasm-geometry/pkg/wasm_geometry.js');

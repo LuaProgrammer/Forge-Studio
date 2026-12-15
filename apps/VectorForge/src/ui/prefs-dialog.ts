@@ -17,11 +17,11 @@ import { setModCombo } from './modkeys';
 import { LAYERS_PANEL_DEFAULT, NOTIFY_DEFAULTS, SWATCH_DEFAULTS, PICK_DEFAULTS, grabSensitivity, doubleClickMs, notifyRange, PREFS, layersPanelPrefs, setPrefs, type LayersPanelPrefs } from './prefs';
 import { notify } from './notify';
 import { allThemes, themeSwatch, type Theme } from './theme';
-import { uid } from '../core/model/factory';
+import { uid } from '@forge/drawing/model/factory';
 import { applyStatusHeight, applyUIScale, STATUS_HEIGHT } from './uiscale';
 import { pickFolder } from '../io/files';
 import { CHECKS_DARK, CHECKS_LIGHT } from './page-backdrop';
-import { duplicateSettings } from '../core/commands';
+import { duplicateSettings } from '@forge/drawing/commands';
 import { clearCaches, visibleCaches } from '../io/cache';
 
 /** Edit › Preferences. */

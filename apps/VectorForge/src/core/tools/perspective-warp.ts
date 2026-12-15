@@ -7,9 +7,9 @@
 // be seen in perspective (the quad stays convex).
 import { held } from '../bindings';
 import type { PointerInfo } from '../editor';
-import { apply, type Mat, type Rect, type Vec } from '../math/matrix';
-import type { PathEffect } from '../geometry/effects';
-import { convexQuad, flatQuad, perspectiveSurface, type Quad } from '../geometry/perspective';
+import { apply, type Mat, type Rect, type Vec } from '@forge/drawing/math/matrix';
+import type { PathEffect } from '@forge/drawing/geometry/effects';
+import { convexQuad, flatQuad, perspectiveSurface, type Quad } from '@forge/drawing/geometry/perspective';
 import { COLORS } from './draw';
 import { LiveWarpTool } from './envelope-warp';
 

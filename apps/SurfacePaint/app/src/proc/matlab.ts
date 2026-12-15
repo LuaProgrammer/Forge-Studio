@@ -4,6 +4,7 @@
 //
 // The stack (stack.ts) builds on the GPU: a quick 512 version while you drag, the full size when you let go. Save
 // to Library makes it a material for model texturing; Export maps writes the PNG files.
+import { DRAWING_ACCEPT, drawingShapes } from '../decals/drawing';
 import { openSvgEditor, SVG_EDITABLE, svgOf } from './svgedit';
 import { codeWindow } from '../ui/codewin';
 import { parseSvg } from './svgdoc';
@@ -545,7 +546,7 @@ function nodeProps(G: GraphDoc, n: GNode): HTMLElement[] {
     touch(); n.p.strokes = c.strokes; changed(false); renderPropsSoon(); }, 'small', 'Use the paths copied in Texture Painting'), btn((n.p.strokes?.length || 0) + ' · Clear', () => { touch(); n.p.strokes = []; changed(false); renderPropsSoon(); }, 'small ghost')));
   if (n.type === 'spldraw') kids.push(h('div.row', {}, btn((n.p.strokes?.length || 0) + ' strokes · Clear', () => { touch(); n.p.strokes = []; changed(false); sped?.draw(); renderPropsSoon(); }, 'small ghost', 'Remove every stroke')));
   if (SVG_EDITABLE.has(n.type)) kids.push(h('div.row', {}, btn('✎ SVG editor…', () => editSvg(n), 'small primary', 'Draw and edit the SVG in its own window: pen, shapes, live corners, shape builder, booleans…'),
-    btn('</> Code…', () => editSvgCode(n), 'small ghost', 'The SVG as formatted code in a window'), btn('Load .svg…', () => loadSvgInto(n), 'small ghost', 'Use an SVG file (Inkscape, Illustrator, Figma…)')));
+    btn('</> Code…', () => editSvgCode(n), 'small ghost', 'The SVG as formatted code in a window'), btn('Load drawing…', () => loadSvgInto(n), 'small ghost', 'Use a VectorForge drawing or an SVG file (Inkscape, Illustrator, Figma…)')));
   if (EDITABLE.has(n.type)) kids.push(note('Select the node to edit its points in the 2D view: drag them, click the curve to add one, right-click to remove, ✎ Draw (D) to sketch freehand.', 'dim'));
   if (n.type === 'transform') kids.push(h('div.ml-sub', { text: 'Quick' }), quickRow((op) => { touch(); quickOps(n.p, op); changed(false); renderPropsSoon(); }), note('Select the node to edit it with the frame in the 2D view: drag inside to move, a corner to scale (Shift: evenly), a side to stretch, just outside a corner to turn (Shift: 15° steps).', 'dim'));
   if (n.type === 'curve') kids.push(h('div.ml-sub', { text: 'Curve' }), curveEditor(G, n));
@@ -565,8 +566,8 @@ function nodeProps(G: GraphDoc, n: GNode): HTMLElement[] {
 let nodeQ = { id: -1, q: '' };
 /** SVG Path to Spline: every <path d> of a chosen file, joined. */
 function loadSvgInto(n: GNode) {
-  const inp = h('input', { type: 'file', accept: '.svg,image/svg+xml' }) as HTMLInputElement;
-  inp.onchange = async () => { const f = inp.files?.[0]; if (!f) return; const txt = await f.text();
+  const inp = h('input', { type: 'file', accept: DRAWING_ACCEPT }) as HTMLInputElement;
+  inp.onchange = async () => { const f = inp.files?.[0]; if (!f) return; let txt = ''; try { txt = await drawingShapes(f); } catch (e) { toast('Could not read that drawing: ' + (e as Error).message, 'bad'); return; }
     if (!parseSvg(txt)) { toast('That file is not a valid SVG', 'bad'); return; }
     touch(); n.p.svg = txt; changed(false); renderPropsSoon(); requestRender(); };
   inp.click();

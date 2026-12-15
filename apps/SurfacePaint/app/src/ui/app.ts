@@ -59,6 +59,8 @@ import { allThemes, themeSwatch } from './theme';
 import { confirmDiscard, newProjectDialog, openProjectDialog, exportDialog, shortcutsDialog, robloxHelp, libraryHelp, aboutDialog, addHighPolyDialog, preferencesDialog } from './dialogs';
 import { clipboardInfo } from '../layers/multi';
 import { DEC } from '../decals/decals';
+import { isDrawingFile } from '../decals/drawing';
+import { drawingOn } from '@forge/drawing/exchange';
 import { registerCommands, dispatch } from './shortcuts';
 import { workspaceTabs, tabHooks } from './wstabs';
 import { HIDDEN, showAllParts, invertHidden } from '../viewport/hideparts';
@@ -294,7 +296,7 @@ function buildMenubar(bar: HTMLElement) {
       { sep: true },
       { label: 'Reload mesh from disk', run: C.reloadMeshNow, disabled: !M.model?.sourcePath },
       { label: 'Import image as a layer…', run: C.importImageDialog, disabled: !M.model },
-      { label: 'Import SVG as a decal…', run: () => { if (S.tool !== 'decal') C.setTool('decal'); void C.importSvgDecal(); }, disabled: !M.model },
+      { label: 'Import drawing as a decal (.svg, .vforge)…', run: () => { if (S.tool !== 'decal') C.setTool('decal'); void C.importSvgDecal(); }, disabled: !M.model },
       { label: 'Add high poly mesh for baking…', run: addHighPolyDialog, disabled: !M.model },
       { sep: true },
       { label: 'Export textures…', key: 'Ctrl Shift E', run: exportDialog, disabled: !M.model },
@@ -830,7 +832,8 @@ function setupDrops(vp: HTMLElement, zone: HTMLElement) {
     if (shared.length) { await importAssetFiles(shared); return; }
     // an image file from Explorer: the same choice (it is kept inside the project)
     // an SVG: a vector decal where it was dropped (its colors stay swappable)
-    const svgf = files.find((f) => /\.svg$/i.test(f.name) || f.type === 'image/svg+xml');
+    const svgf = files.find(isDrawingFile);
+    if (svgf && !M.model) { toast('Open a model first, then drop the drawing on it.'); return; }
     if (svgf && M.model) { void C.dropSvgDecal(svgf, e.clientX, e.clientY); return; }
     const pic = files.find((f) => /^image\//.test(f.type) || /\.(png|jpe?g|webp|bmp|tga|gif)$/i.test(f.name));
     if (pic && !files.some((f) => MESH_EXT.includes(f.name.split('.').pop()!.toLowerCase()) || /\.(sfp|zip)$/i.test(f.name))) {
@@ -947,12 +950,23 @@ function setupShortcuts(canvas: HTMLCanvasElement) {
     { id: 'mode.leavebake', label: 'Leave baking mode', group: 'View', keys: ['Escape'], run: () => C.exitBake(), when: () => S.mode === 'bake' },
   ]);
   const typing = (e: KeyboardEvent) => /^(INPUT|SELECT|TEXTAREA)$/.test((e.target as HTMLElement).tagName) || document.querySelector('.modal-back');
+  const pasteHere = () => !!M.model && S.mode === 'paint' && !matLabActive() && !toolLock.on;
+  let pasteTimer = 0;
+  document.addEventListener('paste', (e) => {
+    clearTimeout(pasteTimer);
+    if (e.defaultPrevented || typing(e as unknown as KeyboardEvent) || !pasteHere()) return;
+    e.preventDefault(); void C.pasteAny(drawingOn(e.clipboardData));
+  });
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Alt') { setAlt(true); e.preventDefault(); }
     if (typing(e)) return;
     // hold Space for the hand (pan) with any tool, like Photoshop
     if (e.code === 'Space' && !e.ctrlKey && !e.altKey) { e.preventDefault(); if (!e.repeat) setSpace(true); return; }
     if (decalKey(e)) { e.preventDefault(); return; }
+    const clip = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey ? e.key.toLowerCase() : '';
+    if (clip === 'c' && S.tool === 'decal' && DEC.sel && S.mode === 'paint' && !matLabActive() && !toolLock.on && !window.getSelection()?.toString()) { e.preventDefault(); void C.copyDecal(DEC.sel); return; }
+    // Ctrl+V is left to the browser, whose paste event brings what the clipboard holds
+    if (clip === 'v' && pasteHere()) { clearTimeout(pasteTimer); pasteTimer = window.setTimeout(() => C.pasteLayersHere(false), 250); return; }
     dispatch(e);
   });
   window.addEventListener('keyup', (e) => { if (e.key === 'Alt') setAlt(false); if (e.code === 'Space') setSpace(false); });

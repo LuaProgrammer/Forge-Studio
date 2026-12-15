@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
-import { createDocument, createNode, defaultStyle, solid } from '../src/core/model/factory';
-import { Store } from '../src/core/model/store';
-import type { CloneNode, GroupNode, RectNode, VNode } from '../src/core/model/types';
-import { cloneSelection, unlinkClone } from '../src/core/commands';
-import { effectiveStyle, setCloneOwn, withCloneStyles, wrapperStyle } from '../src/core/cloneown';
-import { exportSVG } from '../src/io/svg-export';
+import { createDocument, createNode, defaultStyle, solid } from '@forge/drawing/model/factory';
+import { Store } from '@forge/drawing/model/store';
+import type { CloneNode, GroupNode, RectNode, VNode } from '@forge/drawing/model/types';
+import { cloneSelection, unlinkClone } from '@forge/drawing/commands';
+import { effectiveStyle, setCloneOwn, withCloneStyles, wrapperStyle } from '@forge/drawing/cloneown';
+import { exportSVG } from '@forge/drawing/io/svg-export';
 
 // Clones can exclude properties from the replication (Inkscape's Clone Original, per property).
 

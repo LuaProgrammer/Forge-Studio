@@ -1,4 +1,4 @@
-import type { Rect } from '../math/matrix';
+import type { Rect } from '@forge/drawing/math/matrix';
 
 /** Uniform-grid spatial hash for AABBs — O(1) inserts, fast region queries for snapping and hit tests. */
 export class SpatialIndex<T = string> {

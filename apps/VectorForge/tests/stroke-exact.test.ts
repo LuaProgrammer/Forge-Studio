@@ -2,11 +2,11 @@
 // Stroke to Path looks exactly like the stroke: its edge stays half the width from the shape, on its own curves,
 // at any size (it used to be re-fitted loosely and came out puffy and uneven).
 import { describe, expect, it } from 'vitest';
-import { Store } from '../src/core/model/store';
-import { createNode } from '../src/core/model/factory';
+import { Store } from '@forge/drawing/model/store';
+import { createNode } from '@forge/drawing/model/factory';
 import { strokeToPath } from '../src/core/pathfinder';
-import { anchor, ellipsePath, flattenPath } from '../src/core/geometry/path';
-import type { PathData, PathNode, Style } from '../src/core/model/types';
+import { anchor, ellipsePath, flattenPath } from '@forge/drawing/geometry/path';
+import type { PathData, PathNode, Style } from '@forge/drawing/model/types';
 
 function convert(d: PathData, style: Partial<Style>) {
   const s = new Store();

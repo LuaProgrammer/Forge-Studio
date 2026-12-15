@@ -1,5 +1,5 @@
 import { BRAND } from '../brand';
-import type { VDocument } from '../core/model/types';
+import type { VDocument } from '@forge/drawing/model/types';
 import { filesRoot } from '../desktop/files';
 
 /** Project persistence in the app's own files: on disk in VectorForge.exe, the browser's private file system otherwise. */

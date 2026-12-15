@@ -9,11 +9,11 @@
 // anchors that ended up lying flat between their neighbors.
 import { toolKey, held } from '../bindings';
 import type { Editor, PointerInfo, Tool } from '../editor';
-import type { Anchor, PathData, PathNode, SubPath, VNode } from '../model/types';
-import { apply, invert, type Mat, type Vec } from '../math/matrix';
-import { bakeNode, topLevelSelection } from '../commands';
-import { cubicAt, isLine, splitSegment } from '../geometry/path';
-import { worldBounds } from '../geometry/compute';
+import type { Anchor, PathData, PathNode, SubPath, VNode } from '@forge/drawing/model/types';
+import { apply, invert, type Mat, type Vec } from '@forge/drawing/math/matrix';
+import { bakeNode, topLevelSelection } from '@forge/drawing/commands';
+import { cubicAt, isLine, splitSegment } from '@forge/drawing/geometry/path';
+import { worldBounds } from '@forge/drawing/geometry/compute';
 import { COLORS } from './draw';
 
 export type LiquifyKind = 'warp' | 'twirl' | 'pucker' | 'bloat' | 'wrinkle';

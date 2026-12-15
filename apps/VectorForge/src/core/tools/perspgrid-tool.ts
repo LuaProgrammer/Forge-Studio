@@ -7,8 +7,8 @@
 // the three extent handles set how far the walls and the floor reach. 1, 2, 3, 4 pick the left wall, the floor,
 // the right wall, or no plane. Clicking an object puts it on the active plane.
 import type { Editor, PointerInfo, Tool } from '../editor';
-import type { PersPlane, PerspGrid } from '../model/types';
-import type { Vec } from '../math/matrix';
+import type { PersPlane, PerspGrid } from '@forge/drawing/model/types';
+import type { Vec } from '@forge/drawing/math/matrix';
 import {
   attachToPlane, attached, camera, defaultGrid, followPlanes, gridLines, PLANE_COLORS, planeAxes, planeName, planeOutline, planePoint, PLANES, setGrid, project,
 } from '../perspgrid';

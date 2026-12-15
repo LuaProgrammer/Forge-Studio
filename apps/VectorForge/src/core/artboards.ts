@@ -1,13 +1,13 @@
 // Artboards (Illustrator): the page is artboard 1, at (0, 0) with the document's size; more can sit anywhere beside
 // it (`doc.artboards`). Moving the page moves everything else the other way instead (the page is the origin), so
 // to the eye it is the same as moving it. Artwork whose center lies on an artboard moves and is copied with it.
-import type { Rect, Vec } from './math/matrix';
-import type { Store } from './model/store';
-import type { Artboard, VDocument } from './model/types';
-import { worldBounds } from './geometry/compute';
-import { translateWorld } from './commands';
-import { captureNodes, placeNodes } from './placement';
-import { uid } from './model/factory';
+import type { Rect, Vec } from '@forge/drawing/math/matrix';
+import type { Store } from '@forge/drawing/model/store';
+import type { Artboard, VDocument } from '@forge/drawing/model/types';
+import { worldBounds } from '@forge/drawing/geometry/compute';
+import { translateWorld } from '@forge/drawing/commands';
+import { captureNodes, placeNodes } from '@forge/drawing/placement';
+import { uid } from '@forge/drawing/model/factory';
 
 export const PAGE = 'page';
 export interface AB extends Rect { id: string; name: string }

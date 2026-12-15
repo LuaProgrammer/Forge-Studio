@@ -4,8 +4,8 @@ import { artboardOf } from '../core/artboards';
 // Fit Drawing, Fit Selection and common percentages.
 import { BRAND } from '../brand';
 import type { Editor } from '../core/editor';
-import { selectionBounds } from '../core/geometry/compute';
-import { toUnit, UNIT_LIST, type Unit } from '../core/units';
+import { selectionBounds } from '@forge/drawing/geometry/compute';
+import { toUnit, UNIT_LIST, type Unit } from '@forge/drawing/units';
 import { h, svgIcon } from './dom';
 import { NumberBox } from './components/numbox';
 import { Dropdown } from './components/dropdown';

@@ -1,9 +1,9 @@
 /* ================= the box shapes =================
-   VectorForge's Shapes tool shapes (vforge/core/geometry/shapes.ts, unchanged) and MotionForge's own, all drawn the
+   VectorForge's Shapes tool shapes (packages/drawing/src/geometry/shapes.ts) and MotionForge's own, all drawn the
    same way: a recipe that fills a box of the layer's Size, with settings that can be keyframed. */
-import { SHAPES } from '../../vforge/core/geometry/shapes';
-import { arcAnchors, pathBounds } from '../../vforge/core/geometry/path';
-import type { Anchor, PathData } from '../../vforge/core/model/types';
+import { SHAPES } from '@forge/drawing/geometry/shapes';
+import { arcAnchors, pathBounds } from '@forge/drawing/geometry/path';
+import type { Anchor, PathData } from '@forge/drawing/model/types';
 
 export interface BoxParam { key: string; label: string; def: number; min: number; max: number; step?: number; suffix?: string; title?: string; toggle?: boolean }
 export interface BoxShape { name: string; params: BoxParam[]; build: (w: number, h: number, p: Record<string, number>) => PathData; aspect?: (p: Record<string, number>) => number }

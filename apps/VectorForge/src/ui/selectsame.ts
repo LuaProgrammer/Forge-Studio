@@ -4,10 +4,10 @@
 // "Look in" list says (the current group, all groups, the current layer, the layers of the selection, the whole
 // document, what's in view, or top-level objects only). The count updates as you change it; Select picks them.
 import type { Editor } from '../core/editor';
-import type { Paint, VNode } from '../core/model/types';
-import type { Store } from '../core/model/store';
-import { topLevelSelection } from '../core/commands';
-import { worldBounds } from '../core/geometry/compute';
+import type { Paint, VNode } from '@forge/drawing/model/types';
+import type { Store } from '@forge/drawing/model/store';
+import { topLevelSelection } from '@forge/drawing/commands';
+import { worldBounds } from '@forge/drawing/geometry/compute';
 import { h, toast } from './dom';
 import { Dropdown } from './components/dropdown';
 import { PREFS, setPrefs } from './prefs';

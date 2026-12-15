@@ -1,17 +1,17 @@
 import { held } from '../bindings';
-import { apply, invert, type Mat, type Vec } from '../math/matrix';
+import { apply, invert, type Mat, type Vec } from '@forge/drawing/math/matrix';
 import { dragArcKnot, drawArcKnots, hitArcKnot, pressArcKnot, releaseArcKnot, type ArcDrag, type ArcKnot } from './arc-knots';
 import type { Editor, PointerInfo, Tool } from '../editor';
-import { createNode, solid } from '../model/factory';
-import type { PathNode, VNode } from '../model/types';
-import { anchor } from '../geometry/path';
-import { normalizePathOrigin } from '../commands';
+import { createNode, solid } from '@forge/drawing/model/factory';
+import type { PathNode, VNode } from '@forge/drawing/model/types';
+import { anchor } from '@forge/drawing/geometry/path';
+import { normalizePathOrigin } from '@forge/drawing/commands';
 import { COLORS, fmt, label } from './draw';
 import { clearHoverSnap, hoverSnap } from './hover-snap';
-import { flattenPath } from '../geometry/path';
-import { nodeGeometry, worldBounds } from '../geometry/compute';
-import { canHoldText } from '../geometry/textshape';
-import { defaultTextOnPath } from '../geometry/textpath';
+import { flattenPath } from '@forge/drawing/geometry/path';
+import { nodeGeometry, worldBounds } from '@forge/drawing/geometry/compute';
+import { canHoldText } from '@forge/drawing/geometry/textshape';
+import { defaultTextOnPath } from '@forge/drawing/geometry/textpath';
 import { CURSOR_TEXT_IN_SHAPE, CURSOR_TEXT_ON_PATH } from './textcursors';
 
 /** Convert a world point to the local space of the insertion parent. */

@@ -7,9 +7,9 @@
 //   • rx / ry (squares): the radii, around the center. Ctrl: a circle (both radii the same).
 //   • center (×): moves the ellipse.
 import { held } from '../bindings';
-import { apply, invert, multiply, transformToMatrix, type Vec } from '../math/matrix';
+import { apply, invert, multiply, transformToMatrix, type Vec } from '@forge/drawing/math/matrix';
 import type { Editor, PointerInfo } from '../editor';
-import type { EllipseNode } from '../model/types';
+import type { EllipseNode } from '@forge/drawing/model/types';
 import { COLORS, drawNode } from './draw';
 
 export type ArcKnot = 'start' | 'end' | 'rx' | 'ry' | 'center';

@@ -1,9 +1,9 @@
 import { test, expect } from 'vitest';
-import { Store } from '../src/core/model/store';
-import { createNode } from '../src/core/model/factory';
-import { shownText } from '../src/core/geometry/richtext';
-import { textLayout } from '../src/core/geometry/compute';
-import { exportSVG } from '../src/io/svg-export';
+import { Store } from '@forge/drawing/model/store';
+import { createNode } from '@forge/drawing/model/factory';
+import { shownText } from '@forge/drawing/geometry/richtext';
+import { textLayout } from '@forge/drawing/geometry/compute';
+import { exportSVG } from '@forge/drawing/io/svg-export';
 import { rasterLimit, RASTER_MAX_PIXELS, RASTER_MAX_SIDE } from '../src/io/rasterlimits';
 
 // No canvas in Node: letters measure 0.55 × font size (10 px → 5.5 px a letter).
@@ -60,7 +60,7 @@ test('export limits: 32768 px a side, 2^28 pixels', () => {
   expect(rasterLimit(20000, 20000)).toMatch(/megapixels/);
 });
 
-import { packState, unpackState } from '../src/core/model/store';
+import { packState, unpackState } from '@forge/drawing/model/store';
 test('unloaded tabs: pack and unpack keep the document, history and selection', () => {
   const s = new Store();
   const r = createNode({ type: 'rect', w: 10, h: 10 });
@@ -91,7 +91,7 @@ test('multiple fills: SVG writes every fill, then the strokes', () => {
   expect(i1).toBeGreaterThan(0); expect(i2).toBeGreaterThan(i1); expect(i3).toBeGreaterThan(i2);
 });
 
-import { fxGeometry, fxReach } from '../src/core/paint/paintfx';
+import { fxGeometry, fxReach } from '@forge/drawing/paint/paintfx';
 import { encodeBMP, encodeTIFF } from '../src/io/formats';
 test('paint effects: transform moves the paint outline, reach grows', () => {
   const sq = [{ closed: true, nodes: [[0, 0], [10, 0], [10, 10], [0, 10]].map(([x, y]) => ({ x, y, ix: x, iy: y, ox: x, oy: y })) }];

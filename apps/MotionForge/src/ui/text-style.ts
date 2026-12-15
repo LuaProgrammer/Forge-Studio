@@ -8,7 +8,7 @@ import { setRuns, styleWhole, wholeHas } from '../core/text';
 import { deep, h } from '../core/util';
 import { S } from '../state/app-state';
 import { TextEdit } from '../tools/text-edit';
-import { charStyles, runsOrNone } from '../vforge/core/geometry/richtext';
+import { charStyles, runsOrNone } from '@forge/drawing/geometry/richtext';
 import { View } from '../view/viewport';
 import { ColorPop, hex8, hex8rgba, hx8css, pickColor } from './components/color-popup';
 import type { RichText } from './components/richtext';

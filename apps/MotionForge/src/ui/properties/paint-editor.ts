@@ -2,7 +2,7 @@
 // Gradient, Pattern, Image), then the kind's own settings.
 //   Gradient offers every kind VectorForge has. Linear, radial, conic and diamond are MotionForge's own (keyframes
 //   blend between them, the Gradient tool edits them on the canvas); reflected, mesh, freeform, aurora, diffusion,
-//   repeating, stacked, hard-stop, duotone and grainy are VectorForge's, drawn by its code (src/vforge).
+//   repeating, stacked, hard-stop, duotone and grainy are VectorForge's, drawn by its code (packages/drawing).
 //   Pattern: VectorForge's presets in two colors, with their tiling settings. Image: a picture laid into the shape.
 // Switching kinds keeps the colors (stops become color points and back), and each kind remembers its last paint
 // while the panel is open, so trying another kind and coming back loses nothing.
@@ -17,11 +17,11 @@ import { deep, h } from '../../core/util';
 import { GRADIENT_PRESETS, presetStops } from '../../render/paint';
 import { gradPoints, rawBounds } from '../../render/geometry';
 import { S } from '../../state/app-state';
-import { GRADIENT_KINDS, POINT_KINDS, kindOf } from '../../vforge/core/paint/gradx';
-import { convertGradient, stopsOf } from '../../vforge/core/paint/gradconvert';
-import { createMesh, meshColorAt } from '../../vforge/core/paint/mesh';
-import { PATTERN_PRESETS, presetPattern } from '../../vforge/core/paint/patterns';
-import { paintPreview } from '../../vforge/core/renderer/paint';
+import { GRADIENT_KINDS, POINT_KINDS, kindOf } from '@forge/drawing/paint/gradx';
+import { convertGradient, stopsOf } from '@forge/drawing/paint/gradconvert';
+import { createMesh, meshColorAt } from '@forge/drawing/paint/mesh';
+import { PATTERN_PRESETS, presetPattern } from '@forge/drawing/paint/patterns';
+import { paintPreview } from '@forge/drawing/renderer/paint';
 import { pickColor } from '../components/color-popup';
 import { dd } from '../components/dropdown-field';
 import { gradientBar } from '../components/gradient-bar';

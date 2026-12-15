@@ -5,7 +5,7 @@
 import { NumberBox } from './components/numbox';
 import { openColorPopup } from './components/colorpopup';
 import { colorHost } from './components/painthost';
-import { fromUnit, toUnit, UNIT_LIST, type Unit } from '../core/units';
+import { fromUnit, toUnit, UNIT_LIST, type Unit } from '@forge/drawing/units';
 import { askText, askYesNo, modal, type DocSpec } from './dialogs';
 import { h, svgIcon } from './dom';
 import { ICONS } from './icons';

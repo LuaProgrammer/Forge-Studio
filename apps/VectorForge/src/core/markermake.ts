@@ -1,15 +1,15 @@
 // Object › Objects to Marker (Inkscape's): the selected objects, as they look, become a marker for any stroke. Their
 // middle goes on the node and their right-hand side points along the path. Also a marker from SVG path data.
-import type { Store } from './model/store';
-import type { PathData, VNode } from './model/types';
-import { registerMarker, type CustomMarker, type MarkerKind, type MarkerPart } from './geometry/markers';
-import { inkGeometry, nodeGeometry } from './geometry/compute';
-import { pathBounds, pathToSVG, transformPath } from './geometry/path';
-import { parsePathData } from './geometry/svgpath';
+import type { Store } from '@forge/drawing/model/store';
+import type { PathData, VNode } from '@forge/drawing/model/types';
+import { registerMarker, type CustomMarker, type MarkerKind, type MarkerPart } from '@forge/drawing/geometry/markers';
+import { inkGeometry, nodeGeometry } from '@forge/drawing/geometry/compute';
+import { pathBounds, pathToSVG, transformPath } from '@forge/drawing/geometry/path';
+import { parsePathData } from '@forge/drawing/geometry/svgpath';
 import { strokePath } from './geometry/stroke-curves';
-import { paintColor } from './renderer/paint';
-import { byPaintOrder, topLevelSelection } from './commands';
-import { uid } from './model/factory';
+import { paintColor } from '@forge/drawing/renderer/paint';
+import { byPaintOrder, topLevelSelection } from '@forge/drawing/commands';
+import { uid } from '@forge/drawing/model/factory';
 
 /** The longer side of a new marker, in stroke widths (like the presets; Marker size changes it). */
 export const NEW_MARKER_SIZE = 5;

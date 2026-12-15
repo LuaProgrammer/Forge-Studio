@@ -1,6 +1,6 @@
 // Corner rounding on any node (v[6] = radius, v[7] = style), built by VectorForge's own live-corner code so shapes
 // round exactly as they do there. The node itself stays sharp and editable.
-import { applyLiveCorners } from '../../vforge/core/geometry/corners';
+import { applyLiveCorners } from '@forge/drawing/geometry/corners';
 
 export const CORNER_STYLES = ['round', 'inverted', 'chamfer'] as const;
 export const CORNER_LABELS = ['Round', 'Inverted round', 'Chamfer'];

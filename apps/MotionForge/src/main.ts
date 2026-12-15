@@ -1,6 +1,6 @@
 // First: it puts the settings kept on disk in place before anything reads them.
 import { native } from './desktop';
-import { IMAGE_FILLS } from './vforge/core/renderer/paint';
+import { IMAGE_FILLS } from '@forge/drawing/renderer/paint';
 import { setupNodeEditor } from './tools/node-editor';
 import { setupColorRows } from './ui/properties/color-rows';
 import { setupEffectsSection } from './ui/properties/section-effects';

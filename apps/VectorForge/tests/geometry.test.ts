@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { apply, invert, matrixToTransform, movePivot, multiply, transformToMatrix } from '../src/core/math/matrix';
-import { parsePathData } from '../src/core/geometry/svgpath';
-import { ellipsePath, flattenPath, pathBounds, pathToSVG, polygonArea, rectPath, splitSegment } from '../src/core/geometry/path';
-import { decodeRings, encodeRings, jsEngine } from '../src/core/geometry/boolean';
-import { fitRing } from '../src/core/geometry/fit';
-import { radialAngles, wedgeGeometry } from '../src/core/geometry/compute';
-import { createNode } from '../src/core/model/factory';
+import { apply, invert, matrixToTransform, movePivot, multiply, transformToMatrix } from '@forge/drawing/math/matrix';
+import { parsePathData } from '@forge/drawing/geometry/svgpath';
+import { ellipsePath, flattenPath, pathBounds, pathToSVG, polygonArea, rectPath, splitSegment } from '@forge/drawing/geometry/path';
+import { decodeRings, encodeRings, jsEngine } from '@forge/drawing/geometry/boolean';
+import { fitRing } from '@forge/drawing/geometry/fit';
+import { radialAngles, wedgeGeometry } from '@forge/drawing/geometry/compute';
+import { createNode } from '@forge/drawing/model/factory';
 
 const sq = (x: number, y: number, s: number) => [{ x, y }, { x: x + s, y }, { x: x + s, y: y + s }, { x, y: y + s }];
 const area = (rs: { x: number; y: number }[][]) => rs.reduce((a, r) => a + polygonArea(r), 0);
@@ -133,7 +133,7 @@ describe('radial generator', () => {
   });
 });
 
-import { Store } from '../src/core/model/store';
+import { Store } from '@forge/drawing/model/store';
 import { Snapper } from '../src/core/snapping/snapper';
 import { SpatialIndex } from '../src/core/snapping/spatial-index';
 

@@ -1,14 +1,14 @@
 // Nov 30 (c): live basic shapes (Shapes tool) and snapping to shape / rotation centers.
 import { describe, expect, it } from 'vitest';
-import { Store } from '../src/core/model/store';
-import { createNode } from '../src/core/model/factory';
-import { liveShape, BUILTIN_SHAPE_KINDS as SHAPE_KINDS, shapeNode, shapeParams, SHAPES } from '../src/core/geometry/shapes';
-import { applyLiveCorners } from '../src/core/geometry/corners';
-import { flattenPath, pathBounds, polygonArea } from '../src/core/geometry/path';
-import { normalizeScale, createBoolean } from '../src/core/commands';
-import { nodeGeometry } from '../src/core/geometry/compute';
+import { Store } from '@forge/drawing/model/store';
+import { createNode } from '@forge/drawing/model/factory';
+import { liveShape, BUILTIN_SHAPE_KINDS as SHAPE_KINDS, shapeNode, shapeParams, SHAPES } from '@forge/drawing/geometry/shapes';
+import { applyLiveCorners } from '@forge/drawing/geometry/corners';
+import { flattenPath, pathBounds, polygonArea } from '@forge/drawing/geometry/path';
+import { normalizeScale, createBoolean } from '@forge/drawing/commands';
+import { nodeGeometry } from '@forge/drawing/geometry/compute';
 import { Snapper } from '../src/core/snapping/snapper';
-import type { PathNode } from '../src/core/model/types';
+import type { PathNode } from '@forge/drawing/model/types';
 
 const area = (d: ReturnType<typeof applyLiveCorners>) => Math.abs(flattenPath(d, 0.05).reduce((a, r) => a + polygonArea(r.pts), 0));
 

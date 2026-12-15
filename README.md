@@ -20,11 +20,28 @@ Each exe needs the `WebView2Loader.dll` beside it. Each app has its own README i
 
 Close an app before starting its other copy: the two count as the same program.
 
+## Passing work between the apps
+
+**Copy in one app, paste in another** (Ctrl+C, Ctrl+V). Whole objects travel, not a picture of them:
+
+| From → to | What arrives |
+|---|---|
+| VectorForge → MotionForge | Layers with every fill, stroke, gradient and effect, ready to animate |
+| MotionForge → VectorForge | The current frame as objects. Edit them, copy them back, and they have their keyframes again |
+| VectorForge or MotionForge → SurfacePaint | A sharp vector decal with swappable colors. A single plain text becomes a text decal you can type in |
+| SurfacePaint → VectorForge or MotionForge | The selected decal: its objects (with your color swaps), its text, or its picture |
+
+Other apps that take SVG (Inkscape, Illustrator, Figma) can paste the same copy. `.vforge` files open in all three apps, and
+MotionForge exports the current frame as `.vforge` or `.svg` (File menu).
+
+Each app remembers, inside the objects, what the others have no place for: a boolean made in VectorForge is one again when it
+comes back from MotionForge, unless its shape was changed there. A message says what could only be shown simplified.
+
 ## Where this is going
 
 1. ✅ All three apps in one repository, working as they did.
-2. One document format: fills, strokes, gradients and effects defined once, so every app reads and writes them. What an app doesn't
-   know is kept when it saves.
+2. ✅ One drawing format (`packages/drawing`): fills, strokes, gradients and effects defined once, so every app reads and writes
+   them. What an app doesn't know is kept.
 3. Shared controls: VectorForge's dropdown, number box, slider, color picker, rich text, docking, layers list and panel sections;
    its gradient editor with SurfacePaint's smoothness and large window; SurfacePaint's start screen; one dark gray look with an
    accent color per app.

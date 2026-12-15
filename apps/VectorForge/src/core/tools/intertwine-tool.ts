@@ -4,11 +4,11 @@
 // right-click where three or more overlap: Bring to Front, Bring Forward, Send Backward, Send to Back for the nearest
 // object. Esc or Enter goes back to the tool used before.
 import type { Editor, PointerInfo, Tool, ToolId } from '../editor';
-import type { GroupNode } from '../model/types';
-import type { RingSet } from '../geometry/boolean';
+import type { GroupNode } from '@forge/drawing/model/types';
+import type { RingSet } from '@forge/drawing/geometry/boolean';
 import type { CtxItem } from '../../ui/ctxmenu';
-import { apply, invert, type Vec } from '../math/matrix';
-import { topLevelSelection } from '../commands';
+import { apply, invert, type Vec } from '@forge/drawing/math/matrix';
+import { topLevelSelection } from '@forge/drawing/commands';
 import { arrange, faceAt, facesIn, facesOf, intertwineAround, isIntertwine, makeIntertwine, memberRegions, selectedIntertwine, type Face, type Order } from '../intertwine';
 
 /** The fewest objects an overlap needs for the right-click menu that arranges one of them. */

@@ -9,15 +9,15 @@
 // copy of each member with an area of that tier, clipped to it.
 //
 // Limits (Adobe's): no nested Intertwine groups, and an object already in one can't take part in another.
-import type { Store } from './model/store';
-import type { GroupNode, VNode } from './model/types';
-import { createNode } from './model/factory';
-import { engine, type RingSet } from './geometry/boolean';
+import type { Store } from '@forge/drawing/model/store';
+import type { GroupNode, VNode } from '@forge/drawing/model/types';
+import { createNode } from '@forge/drawing/model/factory';
+import { engine, type RingSet } from '@forge/drawing/geometry/boolean';
 import { artRegion } from './geometry/artregion';
-import { polygonArea } from './geometry/path';
+import { polygonArea } from '@forge/drawing/geometry/path';
 import { interiorPoint, pointInRings, splitComponents } from './tools/shape-builder';
-import { apply, invert, type Vec } from './math/matrix';
-import { byPaintOrder, indexInParent, topLevelSelection, wrapSelection } from './commands';
+import { apply, invert, type Vec } from '@forge/drawing/math/matrix';
+import { byPaintOrder, indexInParent, topLevelSelection, wrapSelection } from '@forge/drawing/commands';
 
 /** What a member's tiers hold: `weave[k]` is the area it is drawn at tier k + 1 in. */
 export type Weave = Vec[][][];
@@ -30,7 +30,7 @@ export const SEAM = 1.5;
 const areaOf = (r: RingSet) => Math.abs(r.reduce((a, q) => a + polygonArea(q), 0));
 const nonempty = (r: RingSet): RingSet => (areaOf(r) > SLIVER ? r : []);
 
-import { isIntertwine } from './weave';
+import { isIntertwine } from '@forge/drawing/weave';
 export { isIntertwine };
 
 /** The Intertwine group `id` is (or lies inside): the innermost one. */
@@ -246,4 +246,4 @@ export function arrange(s: Store, gid: string, faces: Face[], regions: RingSet[]
   return { count: plans.length, top: plans.map((p) => g.children[p.order[p.order.length - 1]]) };
 }
 
-export { raisedCopies } from './weave';
+export { raisedCopies } from '@forge/drawing/weave';

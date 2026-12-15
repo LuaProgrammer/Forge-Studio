@@ -1,8 +1,8 @@
 import { held, modCombo } from '../bindings';
-import { about, apply, DEG, invert, movePivot, multiply, normAngle, rotate, scale, translate, type Mat, type Rect, type Transform, type Vec } from '../math/matrix';
+import { about, apply, DEG, invert, movePivot, multiply, normAngle, rotate, scale, translate, type Mat, type Rect, type Transform, type Vec } from '@forge/drawing/math/matrix';
 import type { Editor, PointerInfo, Tool } from '../editor';
-import { metaballOf, selectionBounds, worldBounds } from '../geometry/compute';
-import { normalizeScale, topLevelSelection, translateWorld } from '../commands';
+import { metaballOf, selectionBounds, worldBounds } from '@forge/drawing/geometry/compute';
+import { normalizeScale, topLevelSelection, translateWorld } from '@forge/drawing/commands';
 import { scaleNodes } from '../scale';
 import { applyWorld } from './edit-tools';
 import { offsetHandle } from '../extensions';

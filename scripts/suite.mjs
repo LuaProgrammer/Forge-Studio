@@ -24,6 +24,8 @@ const pick = only.length ? apps.filter((a) => only.some((o) => o.toLowerCase() =
 if (!forge[what] || what === 'dir' || !pick.length) { console.error(`usage: suite.mjs setup | check | build | exe  [${apps.join(' | ')}]`); process.exit(2); }
 
 const failed = [];
+// The shared code has a few packages of its own; every app needs them.
+if (what === 'setup') { console.log('\n── packages/drawing: npm ci'); execSync('npm ci --no-audit --no-fund', { cwd: join(root, 'packages/drawing'), stdio: 'inherit' }); }
 for (const name of pick) {
   const cwd = join(root, 'apps', name, APPS[name].dir);
   for (const cmd of APPS[name][what]) {

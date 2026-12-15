@@ -2,11 +2,11 @@
 // Dec 2: the gradient tab lists every gradient the document uses (Inkscape's gradient list) and lays the picked one
 // across the object being edited.
 import { describe, expect, it } from 'vitest';
-import { Store } from '../src/core/model/store';
-import { createNode } from '../src/core/model/factory';
+import { Store } from '@forge/drawing/model/store';
+import { createNode } from '@forge/drawing/model/factory';
 import { documentGradients, gradientInBox, gradientKey } from '../src/core/paint/docgradients';
-import { localBounds } from '../src/core/geometry/compute';
-import type { Paint } from '../src/core/model/types';
+import { localBounds } from '@forge/drawing/geometry/compute';
+import type { Paint } from '@forge/drawing/model/types';
 import { GradientBody } from '../src/ui/components/colorselector/gradient';
 import type { PaintHost } from '../src/ui/components/painthost';
 import type { Editor } from '../src/core/editor';

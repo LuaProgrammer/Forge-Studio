@@ -1,6 +1,6 @@
 import { cssFont } from '../core/css-font';
 import { isStyled, letterWeight, type CharStyle } from '../core/text';
-import { charStyles, sameStyle } from '../vforge/core/geometry/richtext';
+import { charStyles, sameStyle } from '@forge/drawing/geometry/richtext';
 import { cornerStyleIndex, expandCorners } from '../core/geometry/corners';
 import { V, subsBounds } from '../core/geometry/path';
 import { BOX_SHAPES, boxParams, roundable } from '../core/geometry/live-shapes';

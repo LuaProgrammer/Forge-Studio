@@ -2,8 +2,8 @@
 // word spacing, ligatures and other features, figures, stylistic sets, variable-font axes, and the Glyphs window.
 // Features the font doesn't have are grayed out once the font file has been read.
 import type { Editor } from '../../core/editor';
-import type { TextNode, VNode } from '../../core/model/types';
-import { faceInfo, faceState, glyphPreview, type FaceInfo } from '../../core/geometry/typeset';
+import type { TextNode, VNode } from '@forge/drawing/model/types';
+import { faceInfo, faceState, glyphPreview, type FaceInfo } from '@forge/drawing/geometry/typeset';
 import { h, toast } from '../dom';
 import { selectField, sliderField, type FieldBinding } from '../fields';
 import { modal } from '../dialogs';

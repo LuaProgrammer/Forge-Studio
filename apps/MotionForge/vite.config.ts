@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 
 /**
@@ -59,6 +60,8 @@ export default defineConfig({
     // When this copy was built (local time), shown next to the version: tells two builds of one version apart.
     __APP_BUILT__: JSON.stringify(new Date().toISOString()),
   },
+  // The code every app in the suite shares (packages/ in the repository).
+  resolve: { alias: { '@forge/drawing': fileURLToPath(new URL('../../packages/drawing/src', import.meta.url)) } },
   plugins: [serviceWorkerPlugin()],
   build: {
     target: 'es2022',
@@ -67,7 +70,7 @@ export default defineConfig({
     chunkSizeWarningLimit: 600,
   },
   server: {
-    fs: { allow: ['.'] },
+    fs: { allow: ['.', '../../packages'] },
   },
   test: {
     environment: 'node',

@@ -1,12 +1,12 @@
 // Dec 2: a gradient given to a new object (the current fill, or a Shape Builder piece) is laid across that object,
 // not left at the size of the box it was picked in.
 import { describe, expect, it } from 'vitest';
-import { Store } from '../src/core/model/store';
-import { createNode } from '../src/core/model/factory';
+import { Store } from '@forge/drawing/model/store';
+import { createNode } from '@forge/drawing/model/factory';
 import { Editor } from '../src/core/editor';
-import { refitStyle, refitPaint, DEFAULT_FIT_BOX } from '../src/core/paint/refit';
-import { localBounds } from '../src/core/geometry/compute';
-import type { Paint, Style } from '../src/core/model/types';
+import { refitStyle, refitPaint, DEFAULT_FIT_BOX } from '@forge/drawing/paint/refit';
+import { localBounds } from '@forge/drawing/geometry/compute';
+import type { Paint, Style } from '@forge/drawing/model/types';
 
 const grad = (x2: number): Paint => ({ type: 'linear', x1: 0, y1: 50, x2, y2: 50, stops: [{ offset: 0, color: '#ff0000', alpha: 1 }, { offset: 1, color: '#0000ff', alpha: 1 }] });
 const lin = (p: Paint) => p as Extract<Paint, { type: 'linear' }>;

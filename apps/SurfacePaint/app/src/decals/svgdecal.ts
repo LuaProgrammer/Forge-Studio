@@ -41,14 +41,22 @@ export function svgColors(text: string): string[] {
   for (const x of colored(doc)) n.set(x.c, (n.get(x.c) || 0) + 1);
   return [...n.entries()].sort((a, b) => b[1] - a[1]).map(([c]) => c);
 }
+/** The SVG's text with its colors swapped. */
+export function recolorSvg(src: SvgSrc): string {
+  const doc = new DOMParser().parseFromString(src.text, 'image/svg+xml'); swapColors(doc, src.colors);
+  return new XMLSerializer().serializeToString(doc);
+}
+function swapColors(doc: Document, colors: Record<string, string>) {
+  for (const x of colored(doc)) {
+    const to = colors[x.c]; if (!to || to === x.c) continue;
+    if (x.inStyle) (x.el as SVGElement).style.setProperty(x.prop, to); else x.el.setAttribute(x.prop, to);
+  }
+}
 /** Draw the SVG (with its swapped colors) into a PNG; returns its url and the embed key that saves it in projects. */
 export async function renderSvg(src: SvgSrc): Promise<{ url: string; embedKey: string; aspect: number }> {
   const doc = new DOMParser().parseFromString(src.text, 'image/svg+xml');
   const root = doc.documentElement; if (root.nodeName.toLowerCase() !== 'svg') throw new Error('That is not an SVG file');
-  for (const x of colored(doc)) {
-    const to = src.colors[x.c]; if (!to || to === x.c) continue;
-    if (x.inStyle) (x.el as SVGElement).style.setProperty(x.prop, to); else x.el.setAttribute(x.prop, to);
-  }
+  swapColors(doc, src.colors);
   // its size: viewBox, else width / height, else square
   const vb = (root.getAttribute('viewBox') || '').split(/[\s,]+/).map(Number);
   let w = vb.length === 4 && vb[2] > 0 ? vb[2] : parseFloat(root.getAttribute('width') || '') || 512;

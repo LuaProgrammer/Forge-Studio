@@ -1,7 +1,7 @@
 // Appearance effects: Offset Path stays true to the outline (no swelling), and every effect (VectorCraft's too) runs.
 import { describe, it, test, expect } from 'vitest';
-import { fxGeometry, PAINT_FX, defaultPaintFx } from '../src/core/paint/paintfx';
-import { flattenPath } from '../src/core/geometry/path';
+import { fxGeometry, PAINT_FX, defaultPaintFx } from '@forge/drawing/paint/paintfx';
+import { flattenPath } from '@forge/drawing/geometry/path';
 test('offset not swollen', () => {
   const a = (x: number, y: number) => ({ x, y, ix: x, iy: y, ox: x, oy: y });
   const d = [{ closed: true, nodes: [a(0, 0), a(400, 0), a(400, 440), a(0, 440)] }];
@@ -20,8 +20,8 @@ test('offset not swollen', () => {
   }
 });
 
-import { WARP_STYLES } from '../src/core/paint/fxshapes';
-import { pathBounds } from '../src/core/geometry/path';
+import { WARP_STYLES } from '@forge/drawing/paint/fxshapes';
+import { pathBounds } from '@forge/drawing/geometry/path';
 const pt = (x: number, y: number) => ({ x, y, ix: x, iy: y, ox: x, oy: y });
 const d = [{ closed: true, nodes: [pt(0, 0), pt(100, 0), pt(100, 60), pt(0, 60)] }];
 test('all fx run', () => {
@@ -35,7 +35,7 @@ test('all fx run', () => {
 
 describe('pattern placement', () => {
   it('adds the offset and rotation to where align puts the tiles, and stretches height with scaleY', async () => {
-    const { patternCell, patternPlacement } = await import('../src/core/paint/patterns');
+    const { patternCell, patternPlacement } = await import('@forge/drawing/paint/patterns');
     const p = { type: 'pattern', svg: '', w: 20, h: 10, name: 't', tile: 'grid', scale: 200, scaleY: 50, spacingX: 0, spacingY: 0, align: 0, dx: 5, dy: -3, rotation: 90 } as const;
     const c = patternCell(p as never);
     expect([c.tw, c.th]).toEqual([40, 5]);

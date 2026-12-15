@@ -4,8 +4,8 @@
 import { NumberBox } from './components/numbox';
 import type { Editor } from '../core/editor';
 import { arrangeCircle, arrangeGrid, type CircleArrange, type GridArrange } from '../core/arrange';
-import { selectionBounds } from '../core/geometry/compute';
-import { topLevelSelection } from '../core/commands';
+import { selectionBounds } from '@forge/drawing/geometry/compute';
+import { topLevelSelection } from '@forge/drawing/commands';
 import { modal } from './dialogs';
 import { h, svgIcon } from './dom';
 import { ICONS } from './icons';

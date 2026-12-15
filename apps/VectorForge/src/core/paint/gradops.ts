@@ -1,7 +1,7 @@
 // Gradient helpers shared by the gradient editor and the screen gradient picker (SurfacePaint's Gradient Editor, ported):
 // fit a gradient to colors picked along a line, space stops evenly, reverse, desaturate, invert colors.
-import type { GradientStop } from '../model/types';
-import { hexToRgb, rgbToHex } from '../renderer/paint';
+import type { GradientStop } from '@forge/drawing/model/types';
+import { hexToRgb, rgbToHex } from '@forge/drawing/renderer/paint';
 
 export const MAX_STOPS = 16;
 

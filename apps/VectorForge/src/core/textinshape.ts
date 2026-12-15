@@ -1,9 +1,9 @@
 // Text › Flow into Shape and Release from Shape (Inkscape's Text › Flow into Frame, Alt+W, and Unflow).
-import type { Store } from './model/store';
-import type { TextNode, VNode } from './model/types';
-import { multiply, translate } from './math/matrix';
-import { topLevelSelection } from './commands';
-import { canHoldText, shapeTextLayout } from './geometry/textshape';
+import type { Store } from '@forge/drawing/model/store';
+import type { TextNode, VNode } from '@forge/drawing/model/types';
+import { multiply, translate } from '@forge/drawing/math/matrix';
+import { topLevelSelection } from '@forge/drawing/commands';
+import { canHoldText, shapeTextLayout } from '@forge/drawing/geometry/textshape';
 
 /** The text and the shape when the selection is exactly one text object and one shape, path or group; else null. */
 export function textAndShape(s: Store): { text: TextNode; shape: VNode } | null {

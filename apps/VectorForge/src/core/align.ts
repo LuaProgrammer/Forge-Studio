@@ -2,10 +2,10 @@
 // and any task-bar buttons). Relative to: last / first selected, biggest / smallest object, page, drawing or the
 // selection area; "as group" moves the selection as one block. Also distribute by edges, centers or gaps, exchange
 // positions, randomize and remove overlaps.
-import type { Store } from './model/store';
-import type { Rect } from './math/matrix';
-import { selectionBounds, worldBounds } from './geometry/compute';
-import { topLevelSelection, translateWorld } from './commands';
+import type { Store } from '@forge/drawing/model/store';
+import type { Rect } from '@forge/drawing/math/matrix';
+import { selectionBounds, worldBounds } from '@forge/drawing/geometry/compute';
+import { topLevelSelection, translateWorld } from '@forge/drawing/commands';
 
 export type AlignTo = 'last' | 'first' | 'biggest' | 'smallest' | 'page' | 'drawing' | 'selection';
 export const ALIGN_TO: [AlignTo, string][] = [['last', 'Last selected'], ['first', 'First selected'], ['biggest', 'Biggest object'], ['smallest', 'Smallest object'], ['page', 'Page'], ['drawing', 'Drawing'], ['selection', 'Selection area']];

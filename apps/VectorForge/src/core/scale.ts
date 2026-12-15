@@ -2,12 +2,12 @@
 // (an uneven one squishes the line and its caps), so every resize goes into the geometry instead, as Inkscape does
 // with paths: transforms keep position and rotation only, and the stroke width is then set on its own, from the
 // “Scale stroke width” toggle.
-import { apply, identity, invert, matrixToTransform, multiply, transformToMatrix, type Mat } from './math/matrix';
-import { Store } from './model/store';
-import { isContainer, type Paint, type PathData, type PathNode, type Style, type VNode } from './model/types';
-import { bakeNode, keepGradientFit, normalizePathOrigin, normalizeScale } from './commands';
-import { liveShape, shapeNode } from './geometry/shapes';
-import { liveSpiral, pathSig } from './geometry/spiral';
+import { apply, identity, invert, matrixToTransform, multiply, transformToMatrix, type Mat } from '@forge/drawing/math/matrix';
+import { Store } from '@forge/drawing/model/store';
+import { isContainer, type Paint, type PathData, type PathNode, type Style, type VNode } from '@forge/drawing/model/types';
+import { bakeNode, keepGradientFit, normalizePathOrigin, normalizeScale } from '@forge/drawing/commands';
+import { liveShape, shapeNode } from '@forge/drawing/geometry/shapes';
+import { liveSpiral, pathSig } from '@forge/drawing/geometry/spiral';
 
 const EPS = 1e-9;
 const sizeOf = (m: Mat) => Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;

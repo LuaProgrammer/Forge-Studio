@@ -1,16 +1,16 @@
 import { KEEP_DEFAULT, keptKeys } from './keepstyle';
-import type { Mat, Rect, Vec } from './math/matrix';
-import type { Unit } from './units';
+import type { Mat, Rect, Vec } from '@forge/drawing/math/matrix';
+import type { Unit } from '@forge/drawing/units';
 import type { Widget } from './tools/corner-widgets';
-import { Store } from './model/store';
+import { Store } from '@forge/drawing/model/store';
 import { Viewport } from './viewport';
-import { Renderer } from './renderer/renderer';
+import { Renderer } from '@forge/drawing/renderer/renderer';
 import { Snapper, type SnapDistance, type SnapLine } from './snapping/snapper';
-import { worldBounds, selectionBounds, leafWorldBounds, paintOverflow, localBounds, metaballOf } from './geometry/compute';
-import { DEFAULT_FIT_BOX, hasGradient, refitStyle, type FitBoxes } from './paint/refit';
+import { worldBounds, selectionBounds, leafWorldBounds, paintOverflow, localBounds, metaballOf } from '@forge/drawing/geometry/compute';
+import { DEFAULT_FIT_BOX, hasGradient, refitStyle, type FitBoxes } from '@forge/drawing/paint/refit';
 import { visualSelectionBounds, visualWorldBounds } from './geometry/visualbounds';
-import type { Style, VNode } from './model/types';
-import { none, solid, colorsOnly } from './model/factory';
+import type { Style, VNode } from '@forge/drawing/model/types';
+import { none, solid, colorsOnly } from '@forge/drawing/model/factory';
 
 export type ToolId =
   | 'select' | 'direct' | 'lasso'
@@ -71,8 +71,8 @@ export interface ToolOptions {
   /** Measure tool: kept measurements are guide lines (run across the canvas, snap anywhere along and where they cross). */
   measureGuides: boolean;
   /** Shapes tool: the shape it draws, and each shape's settings for new ones. */
-  shapeKind: import('./geometry/shapes').ShapeKind;
-  shapeParams: Partial<Record<import('./geometry/shapes').ShapeKind, Record<string, number>>>;
+  shapeKind: import('@forge/drawing/geometry/shapes').ShapeKind;
+  shapeParams: Partial<Record<import('@forge/drawing/geometry/shapes').ShapeKind, Record<string, number>>>;
   /** Inkscape's Commands bar toggles: scaling an object scales its stroke width / its rounded corners too. */
   scaleStroke: boolean;
   scaleCorners: boolean;
@@ -217,7 +217,7 @@ export class Editor {
   hooks: {
     cornerOptions?: (targets: Widget[]) => void;
     /** A paint is about to be set on the selection: a tool can take it instead (the Mesh tool colors its picked points). */
-    paintOverride?: (p: import('./model/types').Paint, which: 'fill' | 'stroke', commit: string | false) => boolean;
+    paintOverride?: (p: import('@forge/drawing/model/types').Paint, which: 'fill' | 'stroke', commit: string | false) => boolean;
     toolOptionsChanged?: () => void;
     /** The Node tool's selected nodes changed. */
     nodeSelection?: () => void;

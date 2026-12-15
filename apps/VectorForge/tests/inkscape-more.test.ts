@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
-import { worldBounds } from '../src/core/geometry/compute';
-import { Store } from '../src/core/model/store';
-import { createNode } from '../src/core/model/factory';
-import { cloneSelection, deleteSelection, unlinkSelection } from '../src/core/commands';
-import { exportSVG } from '../src/io/svg-export';
+import { worldBounds } from '@forge/drawing/geometry/compute';
+import { Store } from '@forge/drawing/model/store';
+import { createNode } from '@forge/drawing/model/factory';
+import { cloneSelection, deleteSelection, unlinkSelection } from '@forge/drawing/commands';
+import { exportSVG } from '@forge/drawing/io/svg-export';
 
 function storeWithRect(x = 0, y = 0, w = 100, h = 100) {
   const s = new Store();
@@ -78,10 +78,10 @@ describe('symbols', () => {
   });
 });
 
-import { nodeGeometry } from '../src/core/geometry/compute';
-import { defaultEffect } from '../src/core/geometry/effects';
-import { bakeNode } from '../src/core/commands';
-import { flattenPath, polygonArea } from '../src/core/geometry/path';
+import { nodeGeometry } from '@forge/drawing/geometry/compute';
+import { defaultEffect } from '@forge/drawing/geometry/effects';
+import { bakeNode } from '@forge/drawing/commands';
+import { flattenPath, polygonArea } from '@forge/drawing/geometry/path';
 describe('path effects', () => {
   const line = () => {
     const s = new Store();
@@ -114,7 +114,7 @@ describe('path effects', () => {
 });
 
 import { alignSelection, distributeSelection, exchangePositions, removeOverlaps, ALIGN_DEFAULTS } from '../src/core/align';
-import { deg360 } from '../src/core/units';
+import { deg360 } from '@forge/drawing/units';
 describe('align & distribute (Inkscape)', () => {
   const three = () => {
     const s = new Store();

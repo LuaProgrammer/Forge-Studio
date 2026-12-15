@@ -6,10 +6,10 @@ import { ICONS, type IconName } from './icons';
 import { modal } from './dialogs';
 import { PREFS, setPrefs } from './prefs';
 import { cornerFromSVG } from '../io/corner-svg';
-import { CUSTOM_CORNERS, registerCorner } from '../core/geometry/corners';
-import { rectGeometry } from '../core/geometry/compute';
-import { flattenPath } from '../core/geometry/path';
-import type { CornerStyle } from '../core/model/types';
+import { CUSTOM_CORNERS, registerCorner } from '@forge/drawing/geometry/corners';
+import { rectGeometry } from '@forge/drawing/geometry/compute';
+import { flattenPath } from '@forge/drawing/geometry/path';
+import type { CornerStyle } from '@forge/drawing/model/types';
 
 /** Register the saved corners (at startup). */
 export function loadCustomCorners() { for (const c of PREFS.customCorners ?? []) registerCorner(c.id, c); }
@@ -22,7 +22,7 @@ export function cornerChoices(): [CornerStyle, string, IconName][] {
 }
 export function cornerIcon(cs: CornerStyle): IconName { return cs === 'inverted' ? 'cornerInvTL' : cs === 'chamfer' ? 'cornerChamTL' : cs.startsWith('custom:') ? 'cornerCustTL' : 'cornerTL'; }
 
-export { keepCornerInDoc } from '../core/geometry/corners';
+export { keepCornerInDoc } from '@forge/drawing/geometry/corners';
 
 /** Draw a box with the profile in all four corners and the 9-slice guides. */
 function preview(cv: HTMLCanvasElement, pts: [number, number][] | null) {

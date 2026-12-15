@@ -1,16 +1,16 @@
 // Nov 30 (b): path operations keep the shapes' own curves (no re-fitting that puffs small shapes up), and flipping
 // several objects flips them together.
 import { describe, expect, it } from 'vitest';
-import { Store } from '../src/core/model/store';
-import { createNode } from '../src/core/model/factory';
-import { createBoolean, flip } from '../src/core/commands';
+import { Store } from '@forge/drawing/model/store';
+import { createNode } from '@forge/drawing/model/factory';
+import { createBoolean, flip } from '@forge/drawing/commands';
 import { division, pathfinder } from '../src/core/pathfinder';
-import { regionOf, worldBounds } from '../src/core/geometry/compute';
-import { engine, type RingSet } from '../src/core/geometry/boolean';
-import { CurveSource, rebuildRing, subCubic } from '../src/core/geometry/curve-keep';
-import { flattenPath } from '../src/core/geometry/path';
-import type { Anchor, PathData } from '../src/core/model/types';
-import type { Vec } from '../src/core/math/matrix';
+import { regionOf, worldBounds } from '@forge/drawing/geometry/compute';
+import { engine, type RingSet } from '@forge/drawing/geometry/boolean';
+import { CurveSource, rebuildRing, subCubic } from '@forge/drawing/geometry/curve-keep';
+import { flattenPath } from '@forge/drawing/geometry/path';
+import type { Anchor, PathData } from '@forge/drawing/model/types';
+import type { Vec } from '@forge/drawing/math/matrix';
 
 const A = (x: number, y: number, ix = x, iy = y, ox = x, oy = y): Anchor => ({ x, y, ix, iy, ox, oy });
 const segDist = (p: Vec, a: Vec, b: Vec) => { const dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L)); return Math.hypot(p.x - a.x - dx * t, p.y - a.y - dy * t); };

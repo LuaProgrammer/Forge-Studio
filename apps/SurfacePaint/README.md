@@ -544,9 +544,18 @@ width or dot size, **Softness**, **Lay out** in UV or on the **Model** (projecte
   click on the model cuts through that spot instead. **Make rings** adds parallel rings, *Rings each side* on both sides of
   the plane at *Ring spacing* apart (one undo step). With the magnet on, path points snap onto the cut line.
 
-## SVG decals
+## Drawing decals (SVG and VectorForge)
 
-**File › Import SVG as a decal…**, the decal tool's *Import SVG…*, or drop an .svg on the model. The vector is drawn at
+**Ctrl+V** with objects copied in VectorForge, MotionForge or any app that copies SVG makes them a decal (click the model to
+place it; with a decal selected it takes that one's place). Or **File › Import drawing as a decal…**, the decal tool's *Import
+drawing…*, or drop an .svg or .vforge on the model. One plain text comes in as a text decal you can type in. Copied layers
+still paste with Ctrl+V: whichever you copied last.
+
+**Ctrl+C on a selected decal** (or *Copy for VectorForge or MotionForge* in its menu) copies it out: a drawing as the objects it
+came from with your color swaps, a text as text with its outline, shadow, glow and gradient, a picture as a picture. Edit it
+there, copy, and paste it back over the decal. A bent text goes out straight.
+
+The vector is drawn at
 4096 px (crisp on a 4K texture) and kept with the decal: **SVG colors** in its Properties lists every color it uses, and each
 can be swapped (the picture is drawn again; one undo step).
 

@@ -5,13 +5,13 @@
 //  • Live preview on (the default): every change shows on the selection at once (and is one undo step when done).
 //  • Live preview off: the settings wait here; Apply puts them on the selection.
 import type { Editor } from '../../core/editor';
-import type { PathData, VNode } from '../../core/model/types';
-import { HALFTONE_ANGLES, HALFTONE_DEFAULT, HALFTONE_PRESETS, halftonePaths, halftonePaper, type Halftone, type HalftoneMode, type HalftoneShape } from '../../core/paint/halftone';
-import { createNode } from '../../core/model/factory';
-import { inkGeometry } from '../../core/geometry/compute';
-import { clonePath } from '../../core/geometry/path';
-import { indexInParent } from '../../core/commands';
-import { invert } from '../../core/math/matrix';
+import type { PathData, VNode } from '@forge/drawing/model/types';
+import { HALFTONE_ANGLES, HALFTONE_DEFAULT, HALFTONE_PRESETS, halftonePaths, halftonePaper, type Halftone, type HalftoneMode, type HalftoneShape } from '@forge/drawing/paint/halftone';
+import { createNode } from '@forge/drawing/model/factory';
+import { inkGeometry } from '@forge/drawing/geometry/compute';
+import { clonePath } from '@forge/drawing/geometry/path';
+import { indexInParent } from '@forge/drawing/commands';
+import { invert } from '@forge/drawing/math/matrix';
 import { renderRaster } from '../../io/png-export';
 import { colorHost } from '../components/painthost';
 import { h, toast } from '../dom';

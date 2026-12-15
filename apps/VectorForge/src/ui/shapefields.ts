@@ -2,15 +2,15 @@
 // opens the shape gallery (pictures, search, tiles or list), and one field per setting of that shape. With live
 // shapes selected they change those; otherwise they set what the tool draws next.
 import type { Editor } from '../core/editor';
-import { isCustomKind, liveShape, registerCustomShape, shapeDef, shapeKinds, shapeNode, shapeParams, unregisterCustomShape, type CustomShape, type ShapeKind } from '../core/geometry/shapes';
-import { nodeGeometry } from '../core/geometry/compute';
-import { transformPath } from '../core/geometry/path';
-import { topLevelSelection } from '../core/commands';
-import { uid } from '../core/model/factory';
+import { isCustomKind, liveShape, registerCustomShape, shapeDef, shapeKinds, shapeNode, shapeParams, unregisterCustomShape, type CustomShape, type ShapeKind } from '@forge/drawing/geometry/shapes';
+import { nodeGeometry } from '@forge/drawing/geometry/compute';
+import { transformPath } from '@forge/drawing/geometry/path';
+import { topLevelSelection } from '@forge/drawing/commands';
+import { uid } from '@forge/drawing/model/factory';
 import { PREFS, setPrefs } from './prefs';
 import { askText } from './dialogs';
-import { applyLiveCorners } from '../core/geometry/corners';
-import { pathBounds, pathToSVG } from '../core/geometry/path';
+import { applyLiveCorners } from '@forge/drawing/geometry/corners';
+import { pathBounds, pathToSVG } from '@forge/drawing/geometry/path';
 import { setShapeKind, setShapeParams } from '../core/tools/shapes-tool';
 import { openGallery } from './components/gallery';
 import { h, svgIcon } from './dom';

@@ -3,12 +3,12 @@
 // presets, the stop bar and the list of stops or color points (each a ColorInput and a NumberBox: the same components
 // as everywhere else). The canvas handles (Gradient tool) and this
 // list share the selected stop through `ed.gradStop`.
-import type { GradientStop, MeshPaint, Paint } from '../../../core/model/types';
-import { GRADIENT_KINDS, isPointKind, kindOf, type GradKind, type GradLayer, type GradPoint } from '../../../core/paint/gradx';
-import { colorAtPoint, convertGradient } from '../../../core/paint/gradconvert';
-import { createMesh, meshColorAt } from '../../../core/paint/mesh';
-import { hexToRgb, paintPreview, rgbToHex } from '../../../core/renderer/paint';
-import { deg360 } from '../../../core/units';
+import type { GradientStop, MeshPaint, Paint } from '@forge/drawing/model/types';
+import { GRADIENT_KINDS, isPointKind, kindOf, type GradKind, type GradLayer, type GradPoint } from '@forge/drawing/paint/gradx';
+import { colorAtPoint, convertGradient } from '@forge/drawing/paint/gradconvert';
+import { createMesh, meshColorAt } from '@forge/drawing/paint/mesh';
+import { hexToRgb, paintPreview, rgbToHex } from '@forge/drawing/renderer/paint';
+import { deg360 } from '@forge/drawing/units';
 import { h, svgIcon, toast } from '../../dom';
 import { ICONS, type IconName } from '../../icons';
 import { desaturateStops, evenStops, invertStops, MAX_STOPS, reverseStops, simplifyStops } from '../../../core/paint/gradops';
@@ -20,7 +20,7 @@ import { Dropdown } from '../dropdown';
 import { NumberBox } from '../numbox';
 import { colorHost, type Box, type PaintHost } from '../painthost';
 import { documentGradients, gradientInBox, gradientKey, type DocGradient } from '../../../core/paint/docgradients';
-import { localBounds } from '../../../core/geometry/compute';
+import { localBounds } from '@forge/drawing/geometry/compute';
 
 type Grad = Extract<Paint, { type: 'linear' | 'radial' }>;
 const DEG = Math.PI / 180;

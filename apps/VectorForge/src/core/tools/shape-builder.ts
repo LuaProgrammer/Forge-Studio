@@ -19,19 +19,19 @@
 // picture can be cut into shapes. Strokes without a fill and text join as outlines (option); small gaps between
 // shapes can be closed so the areas they almost enclose become pieces.
 import { held } from '../bindings';
-import { apply, invert, matrixToTransform, multiply, type Mat, type Vec } from '../math/matrix';
+import { apply, invert, matrixToTransform, multiply, type Mat, type Vec } from '@forge/drawing/math/matrix';
 import type { Editor, PointerInfo, Tool } from '../editor';
-import type { Store } from '../model/store';
-import { createNode, uid } from '../model/factory';
-import type { ImageNode, Paint, Style, TextNode, VNode } from '../model/types';
-import { engine, type RingSet } from '../geometry/boolean';
-import { localBounds, nodeGeometry, regionOf } from '../geometry/compute';
-import { DEFAULT_FIT_BOX } from '../paint/refit';
-import { flattenPath, polygonArea, transformPath } from '../geometry/path';
-import { worldCurves } from '../geometry/curve-keep';
+import type { Store } from '@forge/drawing/model/store';
+import { createNode, uid } from '@forge/drawing/model/factory';
+import type { ImageNode, Paint, Style, TextNode, VNode } from '@forge/drawing/model/types';
+import { engine, type RingSet } from '@forge/drawing/geometry/boolean';
+import { localBounds, nodeGeometry, regionOf } from '@forge/drawing/geometry/compute';
+import { DEFAULT_FIT_BOX } from '@forge/drawing/paint/refit';
+import { flattenPath, polygonArea, transformPath } from '@forge/drawing/geometry/path';
+import { worldCurves } from '@forge/drawing/geometry/curve-keep';
 import { strokeOutline } from '../geometry/stroke';
-import { textOutlines } from '../geometry/textoutline';
-import { byPaintOrder, centerPivot, indexInParent, normalizePathOrigin, ringsToFittedPath, topLevelSelection } from '../commands';
+import { textOutlines } from '@forge/drawing/geometry/textoutline';
+import { byPaintOrder, centerPivot, indexInParent, normalizePathOrigin, ringsToFittedPath, topLevelSelection } from '@forge/drawing/commands';
 import { COLORS } from './draw';
 import { cleanPathData } from '../geometry/cleanup';
 

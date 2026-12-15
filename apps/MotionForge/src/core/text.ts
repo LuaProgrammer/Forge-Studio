@@ -1,7 +1,7 @@
 // A text layer's letters: the runs that style some of them (VectorForge's rich text: color, bold, italic, underline),
 // the kerning between pairs of letters, and keeping both on the same letters when the text is edited.
-import { charStyles, remapRuns, runsOrNone, type CharStyle } from '../vforge/core/geometry/richtext';
-import type { TextRun } from '../vforge/core/model/types';
+import { charStyles, remapRuns, runsOrNone, type CharStyle } from '@forge/drawing/geometry/richtext';
+import type { TextRun } from '@forge/drawing/model/types';
 
 export type { CharStyle, TextRun };
 /** Extra space before the character at an offset, in thousandths of the font size (Illustrator's kerning unit). */

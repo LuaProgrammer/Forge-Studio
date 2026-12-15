@@ -1,13 +1,13 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
-import { Store } from '../src/core/model/store';
-import { createNode } from '../src/core/model/factory';
-import { shapeTextLayout } from '../src/core/geometry/textshape';
-import { textGlyphs } from '../src/core/geometry/textglyphs';
-import { worldBounds } from '../src/core/geometry/compute';
-import { exportSVG } from '../src/io/svg-export';
+import { Store } from '@forge/drawing/model/store';
+import { createNode } from '@forge/drawing/model/factory';
+import { shapeTextLayout } from '@forge/drawing/geometry/textshape';
+import { textGlyphs } from '@forge/drawing/geometry/textglyphs';
+import { worldBounds } from '@forge/drawing/geometry/compute';
+import { exportSVG } from '@forge/drawing/io/svg-export';
 import { flowIntoShape, releaseFromShape } from '../src/core/textinshape';
-import type { TextNode } from '../src/core/model/types';
+import type { TextNode } from '@forge/drawing/model/types';
 
 const LOREM = 'How to flow text inside a frame in an easy way just like with this cat image and some more words to fill it';
 function setup(shape: 'rect' | 'ellipse' = 'rect') {

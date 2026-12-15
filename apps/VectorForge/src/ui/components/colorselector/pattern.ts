@@ -2,9 +2,9 @@
 // own patterns made with Object › Pattern › Objects to Pattern), preset colors, tile type, scale, spacing and where the
 // tiles start. The document's patterns follow the presets; each has a ⋯ menu (update from the selection, rename,
 // delete) on hover.
-import type { Paint, PatternPaint } from '../../../core/model/types';
-import { onPaintReady, paintPreview, paintStyle } from '../../../core/renderer/paint';
-import { PATTERN_PRESETS, presetPattern } from '../../../core/paint/patterns';
+import type { Paint, PatternPaint } from '@forge/drawing/model/types';
+import { onPaintReady, paintPreview, paintStyle } from '@forge/drawing/renderer/paint';
+import { PATTERN_PRESETS, presetPattern } from '@forge/drawing/paint/patterns';
 import { h, svgIcon, toast } from '../../dom';
 import { contextMenu } from '../../ctxmenu';
 import { askText } from '../../dialogs';

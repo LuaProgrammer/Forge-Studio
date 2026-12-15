@@ -1,8 +1,8 @@
 // 3D and Materials › Export 3D object (Illustrator's quick action): the solid as a real 3D mesh — OBJ (with vertex
 // colors), glTF 2.0 (one .gltf file, its buffer inside) or binary STL. Every face is written, the ones turned away
 // from the view too; y points up and the units are document units.
-import type { PathData } from '../model/types';
-import { buildSolidScene, triangulateContours, type Solid3DParams, type V3 } from './solid3d';
+import type { PathData } from '@forge/drawing/model/types';
+import { buildSolidScene, triangulateContours, type Solid3DParams, type V3 } from '@forge/drawing/geometry/solid3d';
 
 export type Mesh3DFormat = 'obj' | 'gltf' | 'stl';
 export interface Mesh3D { pos: number[]; tris: number[]; color: [number, number, number] }

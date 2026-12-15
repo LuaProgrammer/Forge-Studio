@@ -5,17 +5,17 @@
 //  • the shape's own curves for an inside / outside stroke, and the markers' outlines.
 // So the path looks the same as the stroke did, at any zoom and any size. (Fitting new curves to the polygon instead
 // made outlines puffy and uneven.)
-import type { Mat, Vec } from '../math/matrix';
-import type { PathData, Style, SubPath, WidthPoint } from '../model/types';
-import { engine, type RingSet } from './boolean';
-import { applyLiveCorners } from './corners';
-import { CurveSource, rebuildRing, subCubic } from './curve-keep';
-import { fitRing } from './fit';
-import { markerParts, markerSpots, type MarkerKind, markerMatrix, type MarkerAdjust } from './markers';
-import { cubicAt, flattenPath, forEachSegment, transformPath } from './path';
+import type { Mat, Vec } from '@forge/drawing/math/matrix';
+import type { PathData, Style, SubPath, WidthPoint } from '@forge/drawing/model/types';
+import { engine, type RingSet } from '@forge/drawing/geometry/boolean';
+import { applyLiveCorners } from '@forge/drawing/geometry/corners';
+import { CurveSource, rebuildRing, subCubic } from '@forge/drawing/geometry/curve-keep';
+import { fitRing } from '@forge/drawing/geometry/fit';
+import { markerParts, markerSpots, type MarkerKind, markerMatrix, type MarkerAdjust } from '@forge/drawing/geometry/markers';
+import { cubicAt, flattenPath, forEachSegment, transformPath } from '@forge/drawing/geometry/path';
 import { strokeOutline } from './stroke';
-import { parsePathData } from './svgpath';
-import { widthAt, widthOutline } from './width';
+import { parsePathData } from '@forge/drawing/geometry/svgpath';
+import { widthAt, widthOutline } from '@forge/drawing/geometry/width';
 
 type Cubic = [Vec, Vec, Vec, Vec];
 export type StrokeShape = Pick<Style, 'strokeWidth' | 'lineJoin' | 'lineCap' | 'miterLimit' | 'dash' | 'strokeAlign' | 'fillRule'> & {

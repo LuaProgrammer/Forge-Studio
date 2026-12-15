@@ -1,8 +1,8 @@
 // What sits behind the art on the page: the transparency checks (light, or Inkscape's dark checks when the desk is
 // set to checkers) and the document's background color on top. The canvas and the Layers thumbnails both draw it
 // from here, so a thumbnail always shows its object on the same background as the canvas.
-import type { VDocument } from '../core/model/types';
-import { rgba } from '../core/renderer/paint';
+import type { VDocument } from '@forge/drawing/model/types';
+import { rgba } from '@forge/drawing/renderer/paint';
 import { PREFS } from './prefs';
 
 export const CHECKS_LIGHT: [string, string] = ['#ffffff', '#e6e6e6'];

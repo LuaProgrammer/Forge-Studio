@@ -1,6 +1,6 @@
 // Keep last used (the Fill & Stroke widget's lock): which properties of the style last given to objects new objects
 // start with. Chosen in Preferences › Editing; fill, stroke and stroke width are on by default.
-import type { Style } from './model/types';
+import type { Style } from '@forge/drawing/model/types';
 
 export interface KeepProp { id: string; label: string; keys: (keyof Style)[] }
 export const KEEP_PROPS: KeepProp[] = [

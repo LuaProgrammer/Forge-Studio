@@ -1,11 +1,11 @@
 // Shared by the Width tool and the Node tool's stroke-edge drag: an object's width points (its variable-width stroke,
 // or its Power Stroke effect's knots), where they sit on screen, and changing them on the canvas.
 import type { Editor } from '../editor';
-import { apply, applyVec, invert, type Vec } from '../math/matrix';
-import type { PathData, Style, VNode, WidthPoint } from '../model/types';
-import { effectInput, inkGeometry } from '../geometry/compute';
-import { psPoints, withPoints, type PathEffect } from '../geometry/effects';
-import { nearestT, pointAtT, widthAt } from '../geometry/width';
+import { apply, applyVec, invert, type Vec } from '@forge/drawing/math/matrix';
+import type { PathData, Style, VNode, WidthPoint } from '@forge/drawing/model/types';
+import { effectInput, inkGeometry } from '@forge/drawing/geometry/compute';
+import { psPoints, withPoints, type PathEffect } from '@forge/drawing/geometry/effects';
+import { nearestT, pointAtT, widthAt } from '@forge/drawing/geometry/width';
 import { COLORS } from './draw';
 
 export const WIDTH_SHAPES = new Set(['path', 'rect', 'ellipse', 'star', 'offset', 'boolean', 'text']);

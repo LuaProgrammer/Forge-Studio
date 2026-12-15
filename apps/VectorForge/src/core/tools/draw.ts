@@ -1,4 +1,4 @@
-import type { Vec } from '../math/matrix';
+import type { Vec } from '@forge/drawing/math/matrix';
 
 export const COLORS = {
   accent: '#4c8dff',

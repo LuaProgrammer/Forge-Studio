@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
 import { held, modCombo, setBindingSource, toolKey } from '../src/core/bindings';
-import { colorsOnly, defaultStyle, solid } from '../src/core/model/factory';
+import { colorsOnly, defaultStyle, solid } from '@forge/drawing/model/factory';
 import { NumberBox } from '../src/ui/components/numbox';
 import { Slider } from '../src/ui/components/slider';
 import { placeOnStrip } from '../src/ui/stripflow';

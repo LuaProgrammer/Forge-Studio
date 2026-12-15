@@ -15,7 +15,7 @@ import type { IconName } from '../ui/glyphs';
 type Entry = string | { label: string; sub: Entry[] };
 
 export const MENUS: [string, Entry[]][] = [
-  ['File', ['file.new', 'file.open', 'file.recent', 'file.home', 'file.close', '-', 'file.save', 'file.saveAs', 'file.saveCopy', '-', 'file.import', 'file.import3d', '-', 'file.seq', 'file.video', 'file.frame', 'file.sheet', '-', 'file.demos']],
+  ['File', ['file.new', 'file.open', 'file.recent', 'file.home', 'file.close', '-', 'file.save', 'file.saveAs', 'file.saveCopy', '-', 'file.import', 'file.import3d', '-', 'file.seq', 'file.video', 'file.frame', 'file.svg', 'file.vforge', 'file.sheet', '-', 'file.demos']],
   ['Edit', ['edit.undo', 'edit.redo', '-', 'edit.cut', 'edit.copy', 'edit.paste', 'edit.delete', '-', 'edit.allkeys', '-', 'edit.prefs']],
   ['Composition', ['comp.settings', 'comp.size', '-', 'comp.background', 'comp.transparent', 'comp.mblur', 'view.checkerColor']],
   ['Layer', [{ label: 'New', sub: ['new.rect', 'new.ellipse', 'new.polygon', 'new.star', 'new.burst', 'new.spiral', 'new.wave', { label: 'More shapes', sub: Object.keys(BOX_SHAPES).map((k) => 'new.' + k) }, '-', 'new.text', 'new.path', 'new.image', '-', 'new.particles', 'new.null'] }, '-', 'node.edit', 'layer.toPath', 'text.outline', 'path.combine', 'path.break', '-', 'layer.dup', 'layer.del', '-', 'layer.up', 'layer.down', '-', 'layer.group', 'layer.ungroup', 'layer.unparent', '-', 'layer.lock', 'layer.unlockAll', '-', MASK_MENU, FOLLOW_MENU, 'layer.mblur', 'layer.solo', '-', SAVE_MENU, 'lib.unlink', '-', 'layer.center', 'layer.centerComp']],

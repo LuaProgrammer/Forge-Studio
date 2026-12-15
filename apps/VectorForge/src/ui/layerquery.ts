@@ -3,10 +3,10 @@
 // means "any of these"; a leading `-` or `!` turns a term around.
 //   w>100  h<=20  x:0  size>50  area<1000  rotation!=0  opacity<100  fill:#ff0000  fill:none  stroke:gradient
 //   sw>=2  type:rect,ellipse  name:icon  text:play  font:inter  nodes>20  is:locked  is:hidden  has:effects  -is:visible
-import type { Store } from '../core/model/store';
-import type { Paint, VNode } from '../core/model/types';
-import { isContainer } from '../core/model/types';
-import { worldBounds } from '../core/geometry/compute';
+import type { Store } from '@forge/drawing/model/store';
+import type { Paint, VNode } from '@forge/drawing/model/types';
+import { isContainer } from '@forge/drawing/model/types';
+import { worldBounds } from '@forge/drawing/geometry/compute';
 
 type Op = ':' | '=' | '!=' | '>' | '<' | '>=' | '<=';
 interface Term { neg: boolean; key: string | null; op: Op; value: string }

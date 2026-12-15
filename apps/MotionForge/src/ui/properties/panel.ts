@@ -10,7 +10,7 @@ import { MOD_DEFS, evalProp } from '../../core/model/motion';
 import { Assets, P } from '../../core/model/project';
 import { BOX_SHAPES, roundable } from '../../core/geometry/live-shapes';
 import { ARC_TYPES, BLENDS, IMAGE_ADJUST, IMAGE_CROP, KIND_PROPS, PD, SHAPE_KINDS, TEXT_ANIM, TRANSFORM, layerPropNames } from '../../core/model/schema';
-import { FX_SPECS } from '../../vforge/core/paint/imagefx';
+import { FX_SPECS } from '@forge/drawing/paint/imagefx';
 import { $, deep, fmtNum, h, store } from '../../core/util';
 import { SYSTEM_UI, FontList } from '../../io/fonts';
 import { fontField } from '../components/font-field';

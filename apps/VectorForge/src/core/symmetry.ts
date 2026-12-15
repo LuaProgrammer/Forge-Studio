@@ -3,10 +3,10 @@
 // with their mirror matrix), so editing the drawing — its nodes, its colors — changes them too, and moving it moves
 // them along (re-applied at every commit). Unlink a copy (Edit › Clone › Unlink) to make it its own.
 import type { Editor, ToolId } from './editor';
-import { multiply, type Mat, type Vec } from './math/matrix';
-import { createNode } from './model/factory';
-import type { CloneNode, VNode } from './model/types';
-import { indexInParent } from './commands';
+import { multiply, type Mat, type Vec } from '@forge/drawing/math/matrix';
+import { createNode } from '@forge/drawing/model/factory';
+import type { CloneNode, VNode } from '@forge/drawing/model/types';
+import { indexInParent } from '@forge/drawing/commands';
 
 export type SymmetryMode = 'off' | 'vertical' | 'horizontal' | 'both' | 'radial';
 export interface Symmetry {

@@ -11,15 +11,15 @@
 // styles (Arc, Bulge, Flag, Wave…) with a Bend amount and a direction. Every drag or style change is one undo step.
 import { held } from '../bindings';
 import type { Editor, PointerInfo, Tool } from '../editor';
-import type { VNode } from '../model/types';
-import { apply, invert, multiply, type Mat, type Rect, type Vec } from '../math/matrix';
-import { bakeNode, topLevelSelection } from '../commands';
-import { selectionBounds } from '../geometry/compute';
-import type { PathEffect } from '../geometry/effects';
+import type { VNode } from '@forge/drawing/model/types';
+import { apply, invert, multiply, type Mat, type Rect, type Vec } from '@forge/drawing/math/matrix';
+import { bakeNode, topLevelSelection } from '@forge/drawing/commands';
+import { selectionBounds } from '@forge/drawing/geometry/compute';
+import type { PathEffect } from '@forge/drawing/geometry/effects';
 import { COLORS } from './draw';
-import { uid } from '../model/factory';
-import { B, boxToUnit, flatGrid, patchInverse, patchPoint, styleGrid, type WarpGrid, type WarpStyle } from '../geometry/envelope';
-export { flatGrid, patchInverse, patchJacobian, patchPoint, styleGrid, warpPathData, WARP_STYLES, type WarpGrid, type WarpStyle } from '../geometry/envelope';
+import { uid } from '@forge/drawing/model/factory';
+import { B, boxToUnit, flatGrid, patchInverse, patchPoint, styleGrid, type WarpGrid, type WarpStyle } from '@forge/drawing/geometry/envelope';
+export { flatGrid, patchInverse, patchJacobian, patchPoint, styleGrid, warpPathData, WARP_STYLES, type WarpGrid, type WarpStyle } from '@forge/drawing/geometry/envelope';
 
 /** Objects a warp can sit on (as a path effect). */
 const WARPABLE = new Set(['path', 'rect', 'ellipse', 'star', 'boolean', 'offset', 'text']);

@@ -1,3 +1,4 @@
+import { exportSvg, exportVforge } from '../io/drawing-files';
 import { animatedProps, keyRef, selKeysList, setValue } from '../anim/keyframes';
 import { breakApart, canBreak, canCombine, combinePaths } from '../core/combine';
 import { setBlur } from '../ui/properties/section-motion-blur';
@@ -70,6 +71,8 @@ export const CMDS = {
   'file.import3d': { label: 'Import 3D model…', icon: 'model3d', run: () => importFiles('Import a 3D model (pick its textures too)', KINDS.models) },
   'file.import': { label: 'Import image, SVG or VectorForge drawing…', key: MODK + '+I', run: () => importFiles('Import an image, SVG or VectorForge drawing', KINDS.importable) },
   'file.seq': { label: 'Export sprite sheet…', key: MODK + '+E', run: () => { if (S.mode !== 'sheet') setMode('sheet'); openExportPanel(); } },
+  'file.vforge': { label: 'Export current frame for VectorForge (.vforge)…', run: () => void exportVforge() },
+  'file.svg': { label: 'Export current frame (SVG)…', run: () => void exportSvg() },
   'file.frame': { label: 'Export current frame (PNG)', run: () => Exporter.frame() },
   'file.sheet': { label: 'Build sprite sheet…', key: MODK + '+Alt+S', run: () => setMode('sheet') },
   'file.demos': { label: 'Demos', sub: [{ label: 'Star fill (liquid + mask)', run: () => loadDemo('star') }, { label: 'Sci-fi dial (parenting + pop)', run: () => loadDemo('dial') }, { label: 'Spinner (trim paths)', run: () => loadDemo('spinner') }, { label: 'Loading bar (masks + stripes)', run: () => loadDemo('bar') }, { label: 'Typewriter text', run: () => loadDemo('type') }] },

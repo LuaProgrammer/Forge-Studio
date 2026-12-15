@@ -1,9 +1,9 @@
 // Edit › Find / Replace… (Inkscape, Ctrl+F): search names, text, IDs, colors and fonts; in the whole document, the
 // current layer or the selection; Find selects every match, Replace changes them (one undo step).
-import { remapRuns } from '../core/geometry/richtext';
-import { paintColors } from '../core/renderer/paint';
+import { remapRuns } from '@forge/drawing/geometry/richtext';
+import { paintColors } from '@forge/drawing/renderer/paint';
 import type { Editor } from '../core/editor';
-import type { Paint, VNode } from '../core/model/types';
+import type { Paint, VNode } from '@forge/drawing/model/types';
 import { h, toast } from './dom';
 
 type Field = 'name' | 'text' | 'id' | 'color' | 'font';

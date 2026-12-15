@@ -1,9 +1,9 @@
 // Image mode of the color selector: choose a picture (Browse, drop it on the pop-up, or paste it), lay it in with
 // Fill / Fit / Crop / Tile, crop it right in the pop-up with Photoshop-style handles, and adjust it with sliders.
-import type { ImageFx, ImagePaint } from '../../../core/model/types';
-import { loadedImage, onPaintReady } from '../../../core/renderer/paint';
-import { FX_SPECS } from '../../../core/paint/imagefx';
-import { uid } from '../../../core/model/factory';
+import type { ImageFx, ImagePaint } from '@forge/drawing/model/types';
+import { loadedImage, onPaintReady } from '@forge/drawing/renderer/paint';
+import { FX_SPECS } from '@forge/drawing/paint/imagefx';
+import { uid } from '@forge/drawing/model/factory';
 import { h, svgIcon, toast } from '../../dom';
 import { ICONS } from '../../icons';
 import { Dropdown } from '../dropdown';

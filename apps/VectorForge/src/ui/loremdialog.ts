@@ -1,10 +1,10 @@
 // Extensions › Text › Lorem Ipsum…: placeholder text into the selected text objects, a new text box, or the
 // clipboard. Live: the canvas shows the text while the settings change; OK keeps it as one undo step.
 import type { Editor } from '../core/editor';
-import { topLevelSelection } from '../core/commands';
-import { createNode } from '../core/model/factory';
-import type { TextNode } from '../core/model/types';
-import { invert } from '../core/math/matrix';
+import { topLevelSelection } from '@forge/drawing/commands';
+import { createNode } from '@forge/drawing/model/factory';
+import type { TextNode } from '@forge/drawing/model/types';
+import { invert } from '@forge/drawing/math/matrix';
 import { lorem, textStats, type LoremOptions } from '../core/lorem';
 import { extDialog } from './userext';
 import { toast } from './dom';

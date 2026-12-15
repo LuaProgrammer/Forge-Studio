@@ -1,9 +1,9 @@
 // Dec 2: 3D objects as live groups: make, change, release, remove.
 import { describe, expect, it } from 'vitest';
-import { Store } from '../src/core/model/store';
-import { createNode } from '../src/core/model/factory';
-import { makeSolid3D, releaseSolid3D, removeSolid3D, selectedSolids, solidOf, updateSolid3D } from '../src/core/solid3d';
-import type { GroupNode } from '../src/core/model/types';
+import { Store } from '@forge/drawing/model/store';
+import { createNode } from '@forge/drawing/model/factory';
+import { makeSolid3D, releaseSolid3D, removeSolid3D, selectedSolids, solidOf, updateSolid3D } from '@forge/drawing/solid3d';
+import type { GroupNode } from '@forge/drawing/model/types';
 
 const make = () => {
   const s = new Store(), layer = s.insertionParent();

@@ -9,10 +9,10 @@ import { NumberBox } from './components/numbox';
 import { ColorInput } from './components/colorinput';
 import { colorHost } from './components/painthost';
 import type { Editor } from '../core/editor';
-import type { Rect } from '../core/math/matrix';
-import { selectionBounds } from '../core/geometry/compute';
-import { topLevelSelection } from '../core/commands';
-import { fromUnit, toUnit, UNIT_LIST, type Unit } from '../core/units';
+import type { Rect } from '@forge/drawing/math/matrix';
+import { selectionBounds } from '@forge/drawing/geometry/compute';
+import { topLevelSelection } from '@forge/drawing/commands';
+import { fromUnit, toUnit, UNIT_LIST, type Unit } from '@forge/drawing/units';
 import { safeName } from '../io/download';
 import { rasterLimit, rasterLimitNote } from '../io/rasterlimits';
 import { baseName, canPickFolders, defaultFolder, dirName, fileExists, joinPath, pickFolder, pickSavePath, writeFilePath, writeInto, type Folder } from '../io/files';
@@ -356,7 +356,7 @@ export function exportDialog(ed: Editor) {
       try { return await busy('Exporting PDF…', () => exportPDF(ed, { ids: only, area: tab === 'batch' || area !== 'document' ? region : undefined, artboards: tab === 'single' && area === 'document' ? undefined : false })); } catch (e) { toast(`Export failed: ${(e as Error).message}`); return null; }
     }
     if (!raster(r.format)) {
-      const { exportSVG } = await import('../io/svg-export');
+      const { exportSVG } = await import('@forge/drawing/io/svg-export');
       const svg = exportSVG(s, { ids: only, embedProject: r.format === 'svg' });
       if (r.format !== 'svgz') return svg;
       const { encodeSVGZ } = await import('../io/formats');

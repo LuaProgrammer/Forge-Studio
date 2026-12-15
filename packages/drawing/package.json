@@ -1,0 +1,11 @@
+{
+  "name": "@forge/drawing",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "The drawing every Forge Studio app shares: its model, geometry, paints and SVG",
+  "dependencies": {
+    "harfbuzzjs": "^1.6.4",
+    "polygon-clipping": "^0.15.7"
+  }
+}

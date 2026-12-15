@@ -8,11 +8,11 @@
 // Alt+click a handle resets what it controls. Esc or Enter goes back to the previous tool. Every drag is one undo step.
 // It stays on until then (or another tool is picked): clicks elsewhere, and the pop-up closing, don't end it.
 import { held } from '../bindings';
-import { apply, invert, type Mat, type Vec } from '../math/matrix';
+import { apply, invert, type Mat, type Vec } from '@forge/drawing/math/matrix';
 import type { Editor, PointerInfo, Tool } from '../editor';
-import type { Paint, PatternPaint } from '../model/types';
-import { localBounds } from '../geometry/compute';
-import { patternCell, patternPlacement } from '../paint/patterns';
+import type { Paint, PatternPaint } from '@forge/drawing/model/types';
+import { localBounds } from '@forge/drawing/geometry/compute';
+import { patternCell, patternPlacement } from '@forge/drawing/paint/patterns';
 import { COLORS } from './draw';
 
 /** What the tool edits: one paint (a fill or stroke of the selection), read and written through its color pop-up. */

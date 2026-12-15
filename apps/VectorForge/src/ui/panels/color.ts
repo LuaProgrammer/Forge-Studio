@@ -1,7 +1,7 @@
 import { linkedPaint } from '../../core/globalcolors';
 import type { Editor } from '../../core/editor';
-import type { Paint } from '../../core/model/types';
-import { localBounds } from '../../core/geometry/compute';
+import type { Paint } from '@forge/drawing/model/types';
+import { localBounds } from '@forge/drawing/geometry/compute';
 import { h } from '../dom';
 import { fillStrokeWidget, Panel, setPaint, styleTargets } from '../widgets';
 import { syncBinding } from '../fields';

@@ -21,7 +21,7 @@ export interface Prefs {
   /** The color picker's shape (picked with the format in the picker's format menu). */
   colorPicker?: 'square' | 'triangle' | 'ring' | 'wheel' | 'sliders';
   /** Gradients saved with + in the color selector's gradient presets. */
-  gradientPresets?: { name: string; stops: import('../core/model/types').GradientStop[] }[];
+  gradientPresets?: { name: string; stops: import('@forge/drawing/model/types').GradientStop[] }[];
   /** Colors picked recently (color selector's Recent row), newest first. */
   recentColors?: string[];
   /** Color selector sizes (Preferences › Interface › Color selector): pop-up width, stop list height, crop area height. */
@@ -68,17 +68,17 @@ export interface Prefs {
   /** Save As: the format picked last. */
   saveFormat?: string;
   /** Shapes tool: the user's own shapes (gallery › My shapes). */
-  customShapes?: import('../core/geometry/shapes').CustomShape[];
+  customShapes?: import('@forge/drawing/geometry/shapes').CustomShape[];
   /** Path › Clean Up Path options (only the ones changed from the defaults). */
   cleanup?: Partial<import('../core/geometry/cleanup').CleanupOptions>;
   /** Shape Builder options (its control bar). */
   builder?: Partial<import('../core/tools/shape-builder').BuilderOptions>;
   /** The last radial menu made (the generator starts from it). */
-  radialMenu?: Partial<import('../core/radialmenu').RadialMenuSpec>;
+  radialMenu?: Partial<import('@forge/drawing/radialmenu').RadialMenuSpec>;
   /** Contextual task bar: pinned items in order, rows, and where it was dragged to. */
   taskbar?: TaskbarPrefs;
   /** My presets in the New Document dialog (sizes in px, shown in their unit). */
-  docPresets?: { name: string; w: number; h: number; unit: import('../core/units').Unit; seamless?: boolean }[];
+  docPresets?: { name: string; w: number; h: number; unit: import('@forge/drawing/units').Unit; seamless?: boolean }[];
   /** New Document › Recent: the last sizes made. */
   recentDocs?: { name: string; w: number; h: number; unit: string; seamless?: boolean }[];
   /** New Document: Advanced Options open. */
@@ -187,7 +187,7 @@ export interface Prefs {
   /** Rulers shown (View › Rulers). */
   rulers?: boolean;
   /** Unit of transform fields and rulers. */
-  unit?: import('../core/units').Unit;
+  unit?: import('@forge/drawing/units').Unit;
   /** Canvas cues: transform handle and rotation-center sizes (1 = normal), and how selected objects are marked. */
   canvas?: { handleSize: number; centerSize: number; cue: 'box' | 'outline' | 'both'; looks?: Partial<Record<import('../core/tools/draw').LookKind, Partial<import('../core/tools/draw').HandleLook>>> };
   /** Checkerboard colors: the page's transparency checks and the desk's checks (each two colors). */

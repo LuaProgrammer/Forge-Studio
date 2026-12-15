@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { ADDABLE, defaultEffect, runEffect, type EffectKind, type PathEffect } from '../src/core/geometry/effects';
-import { flattenPath, pathBounds } from '../src/core/geometry/path';
-import type { Anchor, PathData } from '../src/core/model/types';
+import { ADDABLE, defaultEffect, runEffect, type EffectKind, type PathEffect } from '@forge/drawing/geometry/effects';
+import { flattenPath, pathBounds } from '@forge/drawing/geometry/path';
+import type { Anchor, PathData } from '@forge/drawing/model/types';
 
 const A = (x: number, y: number): Anchor => ({ x, y, ix: x, iy: y, ox: x, oy: y });
 const open = (...p: [number, number][]): PathData => [{ closed: false, nodes: p.map(([x, y]) => A(x, y)) }];

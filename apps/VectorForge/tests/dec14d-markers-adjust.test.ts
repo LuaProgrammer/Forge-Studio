@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
-import { Store } from '../src/core/model/store';
-import { createNode } from '../src/core/model/factory';
-import { markerMatrix, markerShift } from '../src/core/geometry/markers';
-import { exportSVG } from '../src/io/svg-export';
+import { Store } from '@forge/drawing/model/store';
+import { createNode } from '@forge/drawing/model/factory';
+import { markerMatrix, markerShift } from '@forge/drawing/geometry/markers';
+import { exportSVG } from '@forge/drawing/io/svg-export';
 import { svgToDocument } from '../src/io/svg-import';
 
 describe('marker turn and offset', () => {

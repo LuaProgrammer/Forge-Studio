@@ -1,8 +1,8 @@
 // Dec 2: 3D and Materials engine (a port of VectorCraft's three-d): extrude, bevel, revolve, inflate, plane, lighting.
 import { describe, expect, it } from 'vitest';
-import { buildSolid, defaultSolid3D, defaultBevel, sanitizeSolid3D, lightDirection, defaultLight, type Face3D, type Solid3DParams } from '../src/core/geometry/solid3d';
-import { rectPath, ellipsePath } from '../src/core/geometry/path';
-import type { PathData } from '../src/core/model/types';
+import { buildSolid, defaultSolid3D, defaultBevel, sanitizeSolid3D, lightDirection, defaultLight, type Face3D, type Solid3DParams } from '@forge/drawing/geometry/solid3d';
+import { rectPath, ellipsePath } from '@forge/drawing/geometry/path';
+import type { PathData } from '@forge/drawing/model/types';
 
 const rect = (w = 100, h = 60): PathData => rectPath(w, h);
 const P = (kind: Solid3DParams['kind'], f: (p: Solid3DParams) => void = () => {}): Solid3DParams => { const p = defaultSolid3D(kind); f(p); return p; };

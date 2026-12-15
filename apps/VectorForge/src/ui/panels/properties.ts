@@ -1,9 +1,9 @@
 import { releaseFromShape } from '../../core/textinshape';
-import { liveShape, shapeDef } from '../../core/geometry/shapes';
+import { liveShape, shapeDef } from '@forge/drawing/geometry/shapes';
 import { markerPickers, orderButtons } from '../components/strokecontrols';
-import { strokeUnder, withStrokeUnder } from '../../core/model/paintorder';
+import { strokeUnder, withStrokeUnder } from '@forge/drawing/model/paintorder';
 import { shapeFields, shapePicker } from '../shapefields';
-import { expandRadialMenu, radialMenuOf, updateRadialMenu } from '../../core/radialmenu';
+import { expandRadialMenu, radialMenuOf, updateRadialMenu } from '@forge/drawing/radialmenu';
 import { radialDialog } from '../radialdialog';
 import { INKSCAPE_OPS } from './arrange';
 import type { Editor } from '../../core/editor';
@@ -12,15 +12,15 @@ import { typeRows } from './typepanel';
 import { drawOnPlane, planeName } from '../../core/perspgrid';
 import { refreshCopy, unlink } from '../../core/liblink';
 import { libraryActions } from './library';
-import type { BooleanOp, CornerStyle, ImageNode, RadialNode, RadialParams, RectNode, StarNode, StrokePaint, Style, TextNode, VNode, GroupNode, WidthPoint } from '../../core/model/types';
-import { widthAt, WIDTH_PRESETS } from '../../core/geometry/width';
-import { bakeSelection, createBoolean, releaseClip } from '../../core/commands';
-import { TEXT_DEFAULTS } from '../../core/model/factory';
-import { cornerName, keepCornerInDoc, rectCorner } from '../../core/geometry/corners';
-import { textLayout } from '../../core/geometry/compute';
-import { DEFAULT_FIT_BOX } from '../../core/paint/refit';
-import { defaultPaintFx, PAINT_FX, paintFxName, type PaintFx } from '../../core/paint/paintfx';
-import { WARP_STYLES, type WarpStyle } from '../../core/paint/fxshapes';
+import type { BooleanOp, CornerStyle, ImageNode, RadialNode, RadialParams, RectNode, StarNode, StrokePaint, Style, TextNode, VNode, GroupNode, WidthPoint } from '@forge/drawing/model/types';
+import { widthAt, WIDTH_PRESETS } from '@forge/drawing/geometry/width';
+import { bakeSelection, createBoolean, releaseClip } from '@forge/drawing/commands';
+import { TEXT_DEFAULTS } from '@forge/drawing/model/factory';
+import { cornerName, keepCornerInDoc, rectCorner } from '@forge/drawing/geometry/corners';
+import { textLayout } from '@forge/drawing/geometry/compute';
+import { DEFAULT_FIT_BOX } from '@forge/drawing/paint/refit';
+import { defaultPaintFx, PAINT_FX, paintFxName, type PaintFx } from '@forge/drawing/paint/paintfx';
+import { WARP_STYLES, type WarpStyle } from '@forge/drawing/paint/fxshapes';
 import { slotName } from '../../core/paint/paintslot';
 import { cornerChoices, cornerIcon, customCornerDialog } from '../cornerdialog';
 import { contextMenu } from '../ctxmenu';
@@ -37,9 +37,9 @@ import { activeStyle, getOpacity, Panel, rememberStrokeWidth, setOpacity, setSty
 import { transformBlock } from '../transformblock';
 import { pageChecks } from '../page-backdrop';
 import { withCloneToggle } from '../components/clonetoggle';
-import { CLONE_PROPS, setAllCloneOwn } from '../../core/cloneown';
-import { selectOriginal, unlinkSelection } from '../../core/commands';
-import type { CloneNode, CloneProp } from '../../core/model/types';
+import { CLONE_PROPS, setAllCloneOwn } from '@forge/drawing/cloneown';
+import { selectOriginal, unlinkSelection } from '@forge/drawing/commands';
+import type { CloneNode, CloneProp } from '@forge/drawing/model/types';
 
 /**
  * Properties (Illustrator's main panel): only what applies to the current selection — Transform, the shape's own

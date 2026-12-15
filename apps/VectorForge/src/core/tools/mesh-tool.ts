@@ -6,11 +6,11 @@
 // Delete) removes its row and column; Esc lets go of the points.
 import { held, toolKey } from '../bindings';
 import type { Editor, PointerInfo, Tool } from '../editor';
-import type { MeshPaint, Paint, VNode } from '../model/types';
-import { apply, invert, type Vec } from '../math/matrix';
-import { localBounds } from '../geometry/compute';
-import { paintColor } from '../renderer/paint';
-import { addMeshLines, cloneMesh, createMesh, meshColorAt, mi, moveMeshPoint, removeMeshLines } from '../paint/mesh';
+import type { MeshPaint, Paint, VNode } from '@forge/drawing/model/types';
+import { apply, invert, type Vec } from '@forge/drawing/math/matrix';
+import { localBounds } from '@forge/drawing/geometry/compute';
+import { paintColor } from '@forge/drawing/renderer/paint';
+import { addMeshLines, cloneMesh, createMesh, meshColorAt, mi, moveMeshPoint, removeMeshLines } from '@forge/drawing/paint/mesh';
 import { COLORS } from './draw';
 import { rectFrom } from './select-tool';
 

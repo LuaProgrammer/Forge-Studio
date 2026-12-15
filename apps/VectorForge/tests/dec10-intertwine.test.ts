@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
-import { Store } from '../src/core/model/store';
-import { createNode } from '../src/core/model/factory';
-import type { GroupNode } from '../src/core/model/types';
+import { Store } from '@forge/drawing/model/store';
+import { createNode } from '@forge/drawing/model/factory';
+import type { GroupNode } from '@forge/drawing/model/types';
 import { arrange, drawnOrder, facesOf, intertwineAround, makeIntertwine, memberRegions, moved, raisedCopies, refusedMember, releaseIntertwine, tierAt, tiersFor } from '../src/core/intertwine';
-import { exportSVG } from '../src/io/svg-export';
+import { exportSVG } from '@forge/drawing/io/svg-export';
 
 /** A page with squares of 100 at the given x, one behind the other (the first is the bottom one). */
 const squares = (...xs: number[]) => {

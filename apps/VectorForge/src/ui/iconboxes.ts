@@ -8,12 +8,12 @@
 //
 // Shown live on the canvas; Apply keeps it (one undo step), Cancel puts everything back.
 import type { Editor } from '../core/editor';
-import { byPaintOrder, topLevelSelection, centerNewPivots } from '../core/commands';
-import { selectionBounds } from '../core/geometry/compute';
-import { createNode, uid } from '../core/model/factory';
-import type { GroupNode, Style, TextNode, VNode } from '../core/model/types';
-import { invert, matrixToTransform, multiply, type Mat } from '../core/math/matrix';
-import { hexToRgb, rgbToHex } from '../core/renderer/paint';
+import { byPaintOrder, topLevelSelection, centerNewPivots } from '@forge/drawing/commands';
+import { selectionBounds } from '@forge/drawing/geometry/compute';
+import { createNode, uid } from '@forge/drawing/model/factory';
+import type { GroupNode, Style, TextNode, VNode } from '@forge/drawing/model/types';
+import { invert, matrixToTransform, multiply, type Mat } from '@forge/drawing/math/matrix';
+import { hexToRgb, rgbToHex } from '@forge/drawing/renderer/paint';
 import { mapPaint } from './recolor';
 import { modal } from './dialogs';
 import { selectField } from './fields';

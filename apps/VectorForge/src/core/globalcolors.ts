@@ -2,8 +2,8 @@
 // to (`ref` on a solid paint or a gradient stop, with a `tint`). The paints keep their own `color` (so drawing and
 // export need nothing new); changing the global color rewrites every linked one. A paint given another color some
 // other way loses its link (Store.linkGuard).
-import { Store } from './model/store';
-import type { Paint, Style, Swatch, VNode } from './model/types';
+import { Store } from '@forge/drawing/model/store';
+import type { Paint, Style, Swatch, VNode } from '@forge/drawing/model/types';
 
 type Linked = { color: string; ref?: string; tint?: number; cmyk?: unknown };
 

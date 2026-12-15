@@ -1,9 +1,9 @@
 // Drag a swatch onto the canvas (Inkscape): the object under the pointer gets it as its fill, or its stroke with
 // Shift held. The object lights up while the swatch is over it. A short press without moving is still a click.
 import type { Editor } from '../core/editor';
-import type { Paint, VNode } from '../core/model/types';
-import { localBounds } from '../core/geometry/compute';
-import { paintPreview } from '../core/renderer/paint';
+import type { Paint, VNode } from '@forge/drawing/model/types';
+import { localBounds } from '@forge/drawing/geometry/compute';
+import { paintPreview } from '@forge/drawing/renderer/paint';
 import { h } from './dom';
 
 /** A paint for one object: gradients are laid across its own bounds (like applying a swatch). */

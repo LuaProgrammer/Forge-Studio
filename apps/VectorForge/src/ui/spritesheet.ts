@@ -5,8 +5,8 @@
 //     Sheet.apply(imageLabel, "Coin")
 // Packing is the Rust engine's `pack_rects` (skyline, tallest first), with a JS fallback.
 import type { Editor } from '../core/editor';
-import { topLevelSelection } from '../core/commands';
-import { engine } from '../core/geometry/boolean';
+import { topLevelSelection } from '@forge/drawing/commands';
+import { engine } from '@forge/drawing/geometry/boolean';
 import { renderRaster } from '../io/png-export';
 import { encodePNG } from '../io/png-encode';
 import { download, safeName } from '../io/download';

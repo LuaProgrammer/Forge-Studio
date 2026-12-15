@@ -2,8 +2,8 @@
 // The Libraries panel draws (and switches between list and thumbnails) when a library holds a saved style:
 // it used to throw while redrawing, so saves and the list / grid buttons looked dead.
 import { describe, expect, it } from 'vitest';
-import { Store } from '../src/core/model/store';
-import { createNode } from '../src/core/model/factory';
+import { Store } from '@forge/drawing/model/store';
+import { createNode } from '@forge/drawing/model/factory';
 import type { Editor } from '../src/core/editor';
 import { LibraryPanel } from '../src/ui/panels/library';
 import { addItem, libraries } from '../src/io/library';

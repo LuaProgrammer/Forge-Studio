@@ -2,9 +2,9 @@
 // Change one (its color box) and every fill, stroke and gradient stop linked to it follows, live. Click a row to
 // give the selection that color (linked); the selection's links show at the top with a tint slider.
 import type { Editor } from '../../core/editor';
-import type { Paint, Swatch, VNode } from '../../core/model/types';
+import type { Paint, Swatch, VNode } from '@forge/drawing/model/types';
 import { globalSwatches, linkedPaint, linkMatching, syncGlobal, tinted, unlinkGlobal, usersOf, eachColor, globalById } from '../../core/globalcolors';
-import { uid } from '../../core/model/factory';
+import { uid } from '@forge/drawing/model/factory';
 import { contextMenu } from '../ctxmenu';
 import { askText, askYesNo } from '../dialogs';
 import { h, svgIcon, toast } from '../dom';

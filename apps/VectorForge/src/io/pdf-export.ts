@@ -4,18 +4,18 @@
 // outline effects, clip groups, group opacity as transparency groups, pictures as images — and text as outlines.
 // What PDF can't draw the same way (pattern and mesh paints, blurs, masks, halftones, gradient strokes, styled or
 // path text) goes in as a picture of that object alone at high resolution, so the page always looks like the canvas.
-import { isIntertwine, raisedCopies } from '../core/weave';
-import { isGradX } from '../core/paint/gradx';
+import { isIntertwine, raisedCopies } from '@forge/drawing/weave';
+import { isGradX } from '@forge/drawing/paint/gradx';
 import type { Editor } from '../core/editor';
-import type { Store } from '../core/model/store';
-import type { PathData, Paint, VNode, Style, TextNode } from '../core/model/types';
-import { hasFill, hasStroke } from '../core/model/types';
-import { multiply, transformToMatrix, type Mat, type Rect } from '../core/math/matrix';
-import { inkGeometry, worldBounds, localBounds, metaballOf, metaballStyle, textHasEffects } from '../core/geometry/compute';
-import { widthOutline } from '../core/geometry/width';
-import { hasRuns } from '../core/geometry/richtext';
-import { fillLayers, strokeLayers, paintOpacity } from '../core/renderer/paint';
-import { fxBlur, fxShadow, fxChangesGeometry, fxGeometry } from '../core/paint/paintfx';
+import type { Store } from '@forge/drawing/model/store';
+import type { PathData, Paint, VNode, Style, TextNode } from '@forge/drawing/model/types';
+import { hasFill, hasStroke } from '@forge/drawing/model/types';
+import { multiply, transformToMatrix, type Mat, type Rect } from '@forge/drawing/math/matrix';
+import { inkGeometry, worldBounds, localBounds, metaballOf, metaballStyle, textHasEffects } from '@forge/drawing/geometry/compute';
+import { widthOutline } from '@forge/drawing/geometry/width';
+import { hasRuns } from '@forge/drawing/geometry/richtext';
+import { fillLayers, strokeLayers, paintOpacity } from '@forge/drawing/renderer/paint';
+import { fxBlur, fxShadow, fxChangesGeometry, fxGeometry } from '@forge/drawing/paint/paintfx';
 import { allArtboards } from '../core/artboards';
 import { renderRaster } from './png-export';
 

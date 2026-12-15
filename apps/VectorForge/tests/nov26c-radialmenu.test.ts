@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 // The Radial Menu Generator's live group.
 import { describe, expect, it } from 'vitest';
-import { Store } from '../src/core/model/store';
-import { buildRadialMenu, contentRotation, createRadialMenu, defaultRadialMenu, defaultSubRing, expandRadialMenu, iconParts, menuRadius, ringLayout, sliceGeometry, updateRadialMenu } from '../src/core/radialmenu';
+import { Store } from '@forge/drawing/model/store';
+import { buildRadialMenu, contentRotation, createRadialMenu, defaultRadialMenu, defaultSubRing, expandRadialMenu, iconParts, menuRadius, ringLayout, sliceGeometry, updateRadialMenu } from '@forge/drawing/radialmenu';
 
 const names = (s: Store, id: string) => { const out: string[] = []; const walk = (c: string) => { const n = s.get(c)!; out.push(n.name); if ('children' in n) n.children.forEach(walk); }; s.get(id)!.type === 'group' && (s.get(id) as { children: string[] }).children.forEach(walk); return out; };
 

@@ -1,11 +1,11 @@
 // Shapes tool: drag to draw the live basic shape picked in the control bar (arrow, heart, gear, speech bubble…).
 // Ctrl: equal width and height · Shift: from the center · Alt: no snapping · click: type a size. Before pressing,
 // the snap indicator shows where the shape will start. The new shape keeps its settings (control bar / Properties).
-import { apply, invert, type Vec } from '../math/matrix';
+import { apply, invert, type Vec } from '@forge/drawing/math/matrix';
 import type { Editor, PointerInfo, Tool } from '../editor';
-import { createNode } from '../model/factory';
-import type { PathNode, VNode } from '../model/types';
-import { liveShape, shapeDef, shapeNode, shapeParams, type ShapeKind } from '../geometry/shapes';
+import { createNode } from '@forge/drawing/model/factory';
+import type { PathNode, VNode } from '@forge/drawing/model/types';
+import { liveShape, shapeDef, shapeNode, shapeParams, type ShapeKind } from '@forge/drawing/geometry/shapes';
 import { COLORS, fmt, label } from './draw';
 import { hoverSnap } from './hover-snap';
 

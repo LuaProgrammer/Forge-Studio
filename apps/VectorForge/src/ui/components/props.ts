@@ -2,10 +2,10 @@
 // Copying objects snapshots their properties, so pasting into a number box (Ctrl+V) writes the matching reference and
 // the value is the one the object had when it was copied, even if it has been moved or deleted since. A name that
 // isn't among the copied objects is looked up live in the open document.
-import type { Store } from '../../core/model/store';
-import type { VNode } from '../../core/model/types';
-import { localBounds, selectionBounds } from '../../core/geometry/compute';
-import { deg360 } from '../../core/units';
+import type { Store } from '@forge/drawing/model/store';
+import type { VNode } from '@forge/drawing/model/types';
+import { localBounds, selectionBounds } from '@forge/drawing/geometry/compute';
+import { deg360 } from '@forge/drawing/units';
 
 export type PropKey = 'x' | 'y' | 'w' | 'h' | 'rotation' | 'opacity' | 'strokeWidth' | 'radius' | 'radiusTL' | 'radiusTR' | 'radiusBR' | 'radiusBL' | 'fontSize' | 'points' | 'blur';
 /** How a value is shown: lengths follow the document unit; the rest are plain numbers. */

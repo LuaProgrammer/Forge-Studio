@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { applyLiveCorners, cornerInfo, starPath } from '../src/core/geometry/corners';
-import { anchor, flattenPath, pathBounds, polygonArea, rectPath } from '../src/core/geometry/path';
-import { rectGeometry, worldBounds } from '../src/core/geometry/compute';
-import { Store } from '../src/core/model/store';
-import { createNode } from '../src/core/model/factory';
+import { applyLiveCorners, cornerInfo, starPath } from '@forge/drawing/geometry/corners';
+import { anchor, flattenPath, pathBounds, polygonArea, rectPath } from '@forge/drawing/geometry/path';
+import { rectGeometry, worldBounds } from '@forge/drawing/geometry/compute';
+import { Store } from '@forge/drawing/model/store';
+import { createNode } from '@forge/drawing/model/factory';
 import { pathfinder, transformDestructive } from '../src/core/pathfinder';
-import { bakeNode, breakAt, joinEndpoints, reversePaths } from '../src/core/commands';
-import type { PathNode } from '../src/core/model/types';
+import { bakeNode, breakAt, joinEndpoints, reversePaths } from '@forge/drawing/commands';
+import type { PathNode } from '@forge/drawing/model/types';
 import { comboOf, INKSCAPE, ILLUSTRATOR } from '../src/ui/keymap';
 
 const area = (d: ReturnType<typeof rectPath>) => Math.abs(flattenPath(d, 0.01).reduce((a, r) => a + polygonArea(r.pts), 0));

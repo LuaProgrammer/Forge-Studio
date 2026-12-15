@@ -1,8 +1,8 @@
 // Gradient kinds (core/paint/gradx.ts), switching between them, and Inkscape's spiral recipe.
 import { describe, expect, it } from 'vitest';
-import { GRADIENT_KINDS, sampler, toKind, type LinearPaint } from '../src/core/paint/gradx';
-import { colorAtPoint, convertGradient } from '../src/core/paint/gradconvert';
-import { liveSpiral, pathSig, spiralNode, spiralPoint } from '../src/core/geometry/spiral';
+import { GRADIENT_KINDS, sampler, toKind, type LinearPaint } from '@forge/drawing/paint/gradx';
+import { colorAtPoint, convertGradient } from '@forge/drawing/paint/gradconvert';
+import { liveSpiral, pathSig, spiralNode, spiralPoint } from '@forge/drawing/geometry/spiral';
 
 const BW: LinearPaint = { type: 'linear', x1: 0, y1: 0, x2: 100, y2: 0, stops: [{ offset: 0, color: '#000000', alpha: 1 }, { offset: 1, color: '#ffffff', alpha: 1 }] };
 const box = { x: 0, y: 0, w: 100, h: 100 };

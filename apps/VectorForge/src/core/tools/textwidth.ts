@@ -3,9 +3,9 @@
 // (`boxWidth`) and its words flow onto more or fewer lines. The left edge stays where it is. Alt+click it to go back
 // to point text (lines break only where Enter was pressed).
 import type { Editor } from '../editor';
-import type { TextNode } from '../model/types';
-import { apply, invert, type Vec } from '../math/matrix';
-import { localBounds } from '../geometry/compute';
+import type { TextNode } from '@forge/drawing/model/types';
+import { apply, invert, type Vec } from '@forge/drawing/math/matrix';
+import { localBounds } from '@forge/drawing/geometry/compute';
 import { COLORS } from './draw';
 
 /** The text open for typing (set by the canvas): its handle shows whatever the tool. */

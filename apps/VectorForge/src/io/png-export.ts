@@ -1,8 +1,8 @@
-import { invert, multiply, type Mat, type Rect } from '../core/math/matrix';
+import { invert, multiply, type Mat, type Rect } from '@forge/drawing/math/matrix';
 import type { Editor } from '../core/editor';
-import { localBounds, paintOverflow, selectionBounds } from '../core/geometry/compute';
-import { engine } from '../core/geometry/boolean';
-import { rgba } from '../core/renderer/paint';
+import { localBounds, paintOverflow, selectionBounds } from '@forge/drawing/geometry/compute';
+import { engine } from '@forge/drawing/geometry/boolean';
+import { rgba } from '@forge/drawing/renderer/paint';
 import { download, safeName } from './download';
 import { encodePNG, encodePNGStrips } from './png-encode';
 import { native } from '../desktop';

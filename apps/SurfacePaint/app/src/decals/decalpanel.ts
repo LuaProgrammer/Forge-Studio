@@ -119,6 +119,7 @@ export function decalSections(rerender: () => void): HTMLElement[] {
       more.addEventListener('click', (e) => { e.stopPropagation(); showMenuBeside([
         ...(inMask ? [] : [{ label: 'Move to layer', icon: 'paintLayer', sub: () => moveMenu(x) }]),
         { label: inMask ? 'Bake into the mask' : 'Bake into the layer', icon: 'bake', run: () => C.bakeDecals([x]) },
+        { label: 'Copy for VectorForge or MotionForge', icon: 'copy', key: 'Ctrl C', run: () => void C.copyDecal(x) },
         { sep: true }, { label: 'Delete', icon: 'trash', run: () => deleteDecal(x) }], more); });
       return h('div.path-it' + (x === d ? '.on' : ''), { onclick: () => selectDecal(x === d ? null : x) },
         h('button.eye', { type: 'button', title: x.visible ? 'Hide' : 'Show', html: icon(x.visible ? 'eye' : 'eyeOff', 13), onclick: (e: MouseEvent) => { e.stopPropagation(); toggleDecalVisible(x); } }),
@@ -139,7 +140,7 @@ export function decalSections(rerender: () => void): HTMLElement[] {
     kids.push(pictureSlot({ url: src.url, name: src.name, empty: 'No image yet', sub: src.url ? (decalPicture(d || ({ src } as any)) ? 'Ready · click to change' : 'Loading…') : 'Click to pick one from the Library, or import your own',
       onPick: (id) => { const im = [...(library.index?.decals || []), ...(library.index?.alphas || [])].find((x) => x.id === id); if (im) C.setDecalImage({ url: api.libUrl(im.path), rel: im.path, name: im.name, useAlpha: im.id.startsWith('decal') }, C.decalKit(im)); },
       onClear: () => edit('decal image', (x) => { const sr = x ? x.src : DEC.def.src; sr.url = undefined; sr.rel = undefined; sr.name = undefined; sr.svg = undefined; }, true, rerender) }));
-    kids.push(h('div.row', {}, btn('Import image…', () => C.importDecalImage(), 'small'), btn('Import SVG…', () => { void C.importSvgDecal(); }, 'small ghost', 'A vector picture: drawn crisp at 4096 px, its colors swappable')),
+    kids.push(h('div.row', {}, btn('Import image…', () => C.importDecalImage(), 'small'), btn('Import drawing…', () => { void C.importSvgDecal(); }, 'small ghost', 'A VectorForge drawing or an SVG: drawn crisp at 4096 px, its colors swappable. Objects copied in VectorForge or MotionForge can be pasted too (Ctrl+V)')),
       d ? toggleRow('Shaped by the picture', () => !d.fullShape, (v) => edit('decal shape', (x) => { if (x) x.fullShape = !v; }, true, rerender), 'Off: the decal fills its whole box (for a height, normal or roughness picture that should cover the area, not follow its outline)') : null,
       toggleRow('Shape from the alpha channel', () => src.useAlpha !== false, (v) => edit('decal alpha', (x) => { (x ? x.src : DEC.def.src).useAlpha = v; }), 'Off: brightness shapes it (for black and white images)'));
   } else {

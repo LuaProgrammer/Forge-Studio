@@ -3,9 +3,9 @@
 // come out as closed paths. Runs where the test fonts are installed (skipped elsewhere).
 import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
-import { createNode } from '../src/core/model/factory';
-import type { TextNode } from '../src/core/model/types';
-import { faceFor, harfbuzzReady, runOutline, shapeRun, typeHooks, casedText, featuresOf, typeCss, typeFromCss } from '../src/core/geometry/typeset';
+import { createNode } from '@forge/drawing/model/factory';
+import type { TextNode } from '@forge/drawing/model/types';
+import { faceFor, harfbuzzReady, runOutline, shapeRun, typeHooks, casedText, featuresOf, typeCss, typeFromCss } from '@forge/drawing/geometry/typeset';
 
 const INTER = '/usr/share/fonts/opentype/inter/Inter-Regular.otf';
 const OPEN = '/usr/share/fonts/truetype/google-fonts/ofl/opensans/OpenSans[wdth,wght].ttf';

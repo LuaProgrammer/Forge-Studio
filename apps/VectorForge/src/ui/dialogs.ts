@@ -1,20 +1,20 @@
 import { FIXED_INPUTS, MOD_ACTIONS, modCombo, TOOL_KEYS, toolKeysFor } from '../core/bindings';
-import { centerNewPivots } from '../core/commands';
+import { centerNewPivots } from '@forge/drawing/commands';
 import { displayKey } from './keyname';
 import { cornerChoices } from './cornerdialog';
 import { ColorInput } from './components/colorinput';
 import { NumberBox } from './components/numbox';
 import { Slider } from './components/slider';
 import { colorHost } from './components/painthost';
-import type { CornerStyle } from '../core/model/types';
+import type { CornerStyle } from '@forge/drawing/model/types';
 import type { Editor } from '../core/editor';
-import type { Store } from '../core/model/store';
-import { localBounds } from '../core/geometry/compute';
+import type { Store } from '@forge/drawing/model/store';
+import { localBounds } from '@forge/drawing/geometry/compute';
 import { deleteProject, listProjects, type ProjectEntry } from '../io/project';
 import { h, svgIcon, toast } from './dom';
 import { ICONS, type IconName } from './icons';
 import type { PanelHost } from './workspace';
-import { type Unit } from '../core/units';
+import { type Unit } from '@forge/drawing/units';
 /** A number field's value, math included. */
 const nv = (f: { val: () => number }) => f.val();
 import { keysFor, type Keymap } from './keymap';

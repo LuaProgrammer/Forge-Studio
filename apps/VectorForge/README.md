@@ -652,6 +652,9 @@ Inkscape still sees an ordinary layered SVG.
 
 ## Architecture
 
+The drawing itself (`math/`, `model/`, most of `geometry/`, the paints, commands and SVG export) is in `packages/drawing/src` at the top of
+the repository, shared with MotionForge and SurfacePaint and imported as `@forge/drawing/…`. The list below shows both together.
+
 ```
 src/
   core/
@@ -747,6 +750,8 @@ pages of at most 1024 px, applies the same alpha edge-bleed, and writes `atlas.j
 with `ImageRectOffset`/`ImageRectSize` and an `Atlas.Apply(label, name)` helper. Only Pillow is required.
 
 Copy and paste use SVG on the system clipboard, so you can paste between VectorForge, Inkscape, Illustrator, Figma and browsers.
+In **MotionForge** the objects become layers you can animate, in **SurfacePaint** a vector decal (or a text decal). Copied back from
+either they are whole objects again, and they carry MotionForge's keyframes with them while you edit.
 Pasting inside VectorForge is lossless and lands at the pointer (Inkscape), and **Paste in Place** keeps the position.
 You can also drop SVG, PNG or `.vforge` files onto the canvas.
 

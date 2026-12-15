@@ -1,9 +1,9 @@
 // Inkscape's Object › Arrange: put the selected objects on a grid (rows × columns, gaps, alignment in each cell) or on a
 // circle / ellipse (center, radius, angles, optionally turned to follow it). Pure layout maths + store moves.
-import type { Store } from './model/store';
-import { selectionBounds, worldBounds } from './geometry/compute';
-import { byPaintOrder, topLevelSelection, translateWorld } from './commands';
-import { multiply, rotate, translate, type Rect } from './math/matrix';
+import type { Store } from '@forge/drawing/model/store';
+import { selectionBounds, worldBounds } from '@forge/drawing/geometry/compute';
+import { byPaintOrder, topLevelSelection, translateWorld } from '@forge/drawing/commands';
+import { multiply, rotate, translate, type Rect } from '@forge/drawing/math/matrix';
 
 export interface GridArrange { rows: number; cols: number; gapX: number; gapY: number; alignX: 0 | 0.5 | 1; alignY: 0 | 0.5 | 1; equalSize: boolean; byRows: boolean }
 export interface CircleArrange { cx?: number; cy?: number; rx: number; ry: number; start: number; end: number; rotate: boolean }

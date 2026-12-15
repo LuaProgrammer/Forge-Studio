@@ -1,14 +1,14 @@
 // Inkscape's extras, offered from the Extensions menu: Dynamic Offset, Linked Offset, Fill between paths and
 // Trace Bitmap (the pixel tracing is here; the dialog that reads the image's pixels is in the UI).
-import { apply, invert, type Vec } from './math/matrix';
-import type { Store } from './model/store';
-import { createNode } from './model/factory';
-import type { Style, VNode } from './model/types';
-import { nodeGeometry } from './geometry/compute';
-import { clonePath, flattenPath } from './geometry/path';
-import { fitRing } from './geometry/fit';
-import { engine } from './geometry/boolean';
-import { byPaintOrder, indexInParent, normalizePathOrigin, topLevelSelection, centerNewPivots } from './commands';
+import { apply, invert, type Vec } from '@forge/drawing/math/matrix';
+import type { Store } from '@forge/drawing/model/store';
+import { createNode } from '@forge/drawing/model/factory';
+import type { Style, VNode } from '@forge/drawing/model/types';
+import { nodeGeometry } from '@forge/drawing/geometry/compute';
+import { clonePath, flattenPath } from '@forge/drawing/geometry/path';
+import { fitRing } from '@forge/drawing/geometry/fit';
+import { engine } from '@forge/drawing/geometry/boolean';
+import { byPaintOrder, indexInParent, normalizePathOrigin, topLevelSelection, centerNewPivots } from '@forge/drawing/commands';
 
 const shapeTypes = new Set(['path', 'rect', 'star', 'ellipse', 'boolean', 'offset', 'radial']);
 
@@ -82,7 +82,7 @@ export function fillBetweenPaths(store: Store, style?: Style) {
 
 export { traceImage, traceMask, snapToLines, TRACE_DEFAULTS, TRACE_PRESETS, type TraceLayer, type TraceOptions, type TraceMode } from './trace';
 import type { TraceLayer } from './trace';
-export { maskRings } from './geometry/maskrings';
+export { maskRings } from '@forge/drawing/geometry/maskrings';
 
 /**
  * Put traced layers next to an image: paths in the image's space (pixel → image size), grouped. Center-line layers

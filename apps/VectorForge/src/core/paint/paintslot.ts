@@ -1,7 +1,7 @@
 // Which paint the gradient tool (and its control bar) edits: the fill or the stroke, and which row of it in
 // Appearance (−1: the main one at the bottom; 0, 1…: the extra fills / strokes stacked over it). An index the
 // object doesn't have falls back to the main paint.
-import type { Paint, Style, StrokePaint } from '../model/types';
+import type { Paint, Style, StrokePaint } from '@forge/drawing/model/types';
 
 export type PaintWhich = 'fill' | 'stroke';
 

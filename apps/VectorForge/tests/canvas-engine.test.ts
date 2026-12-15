@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { Store } from '../src/core/model/store';
-import { createNode } from '../src/core/model/factory';
+import { Store } from '@forge/drawing/model/store';
+import { createNode } from '@forge/drawing/model/factory';
 import { bendSegment } from '../src/core/tools/direct-tool';
-import type { Anchor } from '../src/core/model/types';
+import type { Anchor } from '@forge/drawing/model/types';
 
 const at = (a: Anchor, b: Anchor, t: number) => {
   const u = 1 - t, f = (p0: number, p1: number, p2: number, p3: number) => u * u * u * p0 + 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t * p3;

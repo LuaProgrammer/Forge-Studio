@@ -1,9 +1,9 @@
 // Path › Text Along a Path and Remove from Path (Inkscape's Text › Put on Path / Remove from Path).
-import type { Store } from './model/store';
-import type { TextNode, TextOnPath, VNode } from './model/types';
-import { multiply, translate } from './math/matrix';
-import { topLevelSelection } from './commands';
-import { defaultTextOnPath, textPathBounds, textPathLayout } from './geometry/textpath';
+import type { Store } from '@forge/drawing/model/store';
+import type { TextNode, TextOnPath, VNode } from '@forge/drawing/model/types';
+import { multiply, translate } from '@forge/drawing/math/matrix';
+import { topLevelSelection } from '@forge/drawing/commands';
+import { defaultTextOnPath, textPathBounds, textPathLayout } from '@forge/drawing/geometry/textpath';
 
 const outlined = (n: VNode | undefined) => !!n && (n.type === 'path' || n.type === 'rect' || n.type === 'ellipse' || n.type === 'star' || n.type === 'boolean' || n.type === 'offset');
 

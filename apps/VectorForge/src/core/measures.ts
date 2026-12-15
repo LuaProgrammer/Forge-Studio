@@ -7,14 +7,14 @@
 // and, hovering a path, Measure & Inspect's numbers (VectorCraft): open or closed, nodes, segment and path length,
 // enclosed area.
 import type { Editor } from './editor';
-import type { Measure, PathData } from './model/types';
-import type { Mat, Vec } from './math/matrix';
-import { apply } from './math/matrix';
-import { nodeGeometry } from './geometry/compute';
-import { cubicAt, flattenPath, forEachSegment, isLine, polygonArea } from './geometry/path';
-import { toUnit, type Unit } from './units';
+import type { Measure, PathData } from '@forge/drawing/model/types';
+import type { Mat, Vec } from '@forge/drawing/math/matrix';
+import { apply } from '@forge/drawing/math/matrix';
+import { nodeGeometry } from '@forge/drawing/geometry/compute';
+import { cubicAt, flattenPath, forEachSegment, isLine, polygonArea } from '@forge/drawing/geometry/path';
+import { toUnit, type Unit } from '@forge/drawing/units';
 import { COLORS, label } from './tools/draw';
-import { uid } from './model/factory';
+import { uid } from '@forge/drawing/model/factory';
 import { clipLineToRect } from './snapping/snapper';
 
 export const MEASURE_COLOR = '#ff8a1f';

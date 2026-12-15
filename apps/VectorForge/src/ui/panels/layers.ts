@@ -9,12 +9,12 @@
 // same background as the canvas page. A locked layer locks everything in it. Double-click a row, or press F2 with the
 // pointer over the panel, to rename. Drag rows onto the footer buttons to duplicate or delete them (Photoshop).
 import type { Editor } from '../../core/editor';
-import { multiply } from '../../core/math/matrix';
-import { isContainer, type BlendMode, type VNode } from '../../core/model/types';
-import { LAYER_COLORS } from '../../core/model/layers';
-import { worldBounds } from '../../core/geometry/compute';
-import { addLayer, byPaintOrder, deleteLayers, duplicate, duplicateIds, duplicateLayers, indexInParent, layersIn, setLocked, topLevelSelection } from '../../core/commands';
-import { parseColor } from '../../core/renderer/paint';
+import { multiply } from '@forge/drawing/math/matrix';
+import { isContainer, type BlendMode, type VNode } from '@forge/drawing/model/types';
+import { LAYER_COLORS } from '@forge/drawing/model/layers';
+import { worldBounds } from '@forge/drawing/geometry/compute';
+import { addLayer, byPaintOrder, deleteLayers, duplicate, duplicateIds, duplicateLayers, indexInParent, layersIn, setLocked, topLevelSelection } from '@forge/drawing/commands';
+import { parseColor } from '@forge/drawing/renderer/paint';
 import { contextMenu, type CtxItem } from '../ctxmenu';
 import { clear, h, svgIcon } from '../dom';
 import { ICONS, type IconName } from '../icons';
@@ -27,7 +27,7 @@ import { goTo } from '../goto';
 import { isPropertyQuery, matchesQuery, parseQuery, QUERY_KEYS } from '../layerquery';
 import { openList, type ListItem } from '../components/listpop';
 import { clearMeasures, lenText, measureMenu, measureState, removeMeasure, setMeasureGuides } from '../../core/measures';
-import type { Measure } from '../../core/model/types';
+import type { Measure } from '@forge/drawing/model/types';
 import { askText } from '../dialogs';
 
 const TYPE_NAMES: Record<VNode['type'], string> = { layer: 'Layer', group: 'Group', path: 'Path', rect: 'Rectangle', ellipse: 'Ellipse', star: 'Star', image: 'Image', text: 'Text', boolean: 'Compound Shape', radial: 'Radial Array', offset: 'Offset', clone: 'Clone' };

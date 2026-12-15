@@ -7,7 +7,7 @@ import { TRANSFORM } from '../core/model/schema';
 import { deep, h, uid } from '../core/util';
 import { FontSource } from '../io/fonts';
 import { letterWeight, type CharStyle } from '../core/text';
-import { charStyles } from '../vforge/core/geometry/richtext';
+import { charStyles } from '@forge/drawing/geometry/richtext';
 import { centerPath } from '../io/svg-import';
 import { textLayout } from '../render/geometry';
 import { S, selLayer } from '../state/app-state';

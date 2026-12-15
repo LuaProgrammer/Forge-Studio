@@ -1,6 +1,6 @@
-import type { Store } from '../../core/model/store';
-import type { CloneProp } from '../../core/model/types';
-import { CLONE_PROPS, isOwn, setCloneOwn } from '../../core/cloneown';
+import type { Store } from '@forge/drawing/model/store';
+import type { CloneProp } from '@forge/drawing/model/types';
+import { CLONE_PROPS, isOwn, setCloneOwn } from '@forge/drawing/cloneown';
 import { h, svgIcon } from '../dom';
 import { ICONS } from '../icons';
 

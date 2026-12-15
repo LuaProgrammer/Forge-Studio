@@ -1,8 +1,8 @@
 // The stroke's marker pickers and stroke order buttons, used by both the Stroke panel and Properties.
 import type { Editor } from '../../core/editor';
-import { CUSTOM_MARKERS, keepMarkerInDoc, markerName, markerParts, MARKERS, type MarkerKind } from '../../core/geometry/markers';
+import { CUSTOM_MARKERS, keepMarkerInDoc, markerName, markerParts, MARKERS, type MarkerKind } from '@forge/drawing/geometry/markers';
 import { markerFromPath, removeMarker } from '../../core/markermake';
-import { PAINT_ORDERS, type PaintOrder } from '../../core/model/paintorder';
+import { PAINT_ORDERS, type PaintOrder } from '@forge/drawing/model/paintorder';
 import { askText } from '../dialogs';
 import { h, svgIcon, toast } from '../dom';
 import { ICONS, orderIcon } from '../icons';

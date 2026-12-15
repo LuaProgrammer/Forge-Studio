@@ -1,8 +1,8 @@
-import { apply, applyVec, type Vec } from '../math/matrix';
+import { apply, applyVec, type Vec } from '@forge/drawing/math/matrix';
 import type { Editor } from '../editor';
-import type { CornerStyle, PathNode, RectNode, StarNode, SubPath } from '../model/types';
-import { allCornerStyles, cornerInfo, cornerName, keepCornerInDoc, rectCorner } from '../geometry/corners';
-import { anchor } from '../geometry/path';
+import type { CornerStyle, PathNode, RectNode, StarNode, SubPath } from '@forge/drawing/model/types';
+import { allCornerStyles, cornerInfo, cornerName, keepCornerInDoc, rectCorner } from '@forge/drawing/geometry/corners';
+import { anchor } from '@forge/drawing/geometry/path';
 import { COLORS, LOOKS, paintGlyph } from './draw';
 
 /**

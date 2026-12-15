@@ -3,10 +3,10 @@
 // it was erased. Shapes (rectangles, ellipses, stars) become paths first.
 import { toolKey } from '../bindings';
 import type { Editor, PointerInfo, Tool } from '../editor';
-import type { Anchor, PathData, SubPath, VNode } from '../model/types';
-import { apply, invert, type Mat, type Vec } from '../math/matrix';
-import { bakeNode, editableAnchors, topLevelSelection } from '../commands';
-import { cubicAt } from '../geometry/path';
+import type { Anchor, PathData, SubPath, VNode } from '@forge/drawing/model/types';
+import { apply, invert, type Mat, type Vec } from '@forge/drawing/math/matrix';
+import { bakeNode, editableAnchors, topLevelSelection } from '@forge/drawing/commands';
+import { cubicAt } from '@forge/drawing/geometry/path';
 import { COLORS } from './draw';
 
 type Cubic = [Vec, Vec, Vec, Vec];

@@ -2,7 +2,7 @@
 // menu (core/radialmenu.ts) with a live result on the canvas; OK keeps it as one undo step, Cancel takes it back.
 // Built from the app's own form components (the extension UI kit), like every other generator window.
 import type { Editor } from '../core/editor';
-import { createRadialMenu, defaultRadialMenu, defaultSubRing, DEFAULT_ICONS, isRadialMenu, menuRadius, setRadialIconSource, iconParts, updateRadialMenu, type RadialMenuSpec, type SubRing } from '../core/radialmenu';
+import { createRadialMenu, defaultRadialMenu, defaultSubRing, DEFAULT_ICONS, isRadialMenu, menuRadius, setRadialIconSource, iconParts, updateRadialMenu, type RadialMenuSpec, type SubRing } from '@forge/drawing/radialmenu';
 import { extDialog } from './userext';
 import type { ExtField } from './extui';
 import { ICONS, type IconName } from './icons';

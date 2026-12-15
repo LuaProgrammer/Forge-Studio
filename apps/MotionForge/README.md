@@ -52,7 +52,7 @@ npm run icons          # PNG and ICO icons from the SVGs in brand/
 | `src/ui/components/` | The shared inputs (number box, dropdown, menu, dialog, color popup, toast…). Every panel uses these. |
 | `src/ui/` | Menus, panels and docking, Properties, Easing, Timeline, dialogs, spelling, themes. |
 | `src/app/` | Startup, commands, menus, shortcuts. |
-| `src/vforge/` | Code copied from VectorForge (corners, booleans, effects, fills, text outlines, `.vforge` model). |
+| `../../packages/drawing/` | The drawing code every app of the suite shares (corners, booleans, effects, fills, text outlines, SVG, the `.vforge` model). |
 | `src/engine/` | The Rust engine's loader, its built WebAssembly (`pkg/`, committed) and the dictionary. |
 | `wasm-engine/` | Rust: GIF frames, path booleans for the shape builder, ZIP writing; it carries the geometry engine too. |
 | `wasm-geometry/` | Rust: VectorForge's geometry engine, unchanged: booleans, offsets, curve fitting, strokes, halftones, metaballs, picture adjustments, spelling. |
@@ -292,7 +292,15 @@ The timeline keeps After Effects' keys ([ ], Home / End, F9 for smooth keys).
 
 ## VectorForge drawings
 
-`.vforge` files work as if the two apps were one suite.
+`.vforge` files and the clipboard work as if the two apps were one.
+
+* **Ctrl+C in VectorForge, Ctrl+V here** (and the other way round): objects become layers and layers objects, with every fill,
+  stroke, gradient, effect and mask. Pasted objects stay where they were when that is on the canvas, else they are centered.
+* **A layer that comes back from VectorForge or SurfacePaint still has its animation.** What you changed there is taken over: a
+  moved, turned or scaled object moves its whole animation; a new color goes on the keyframe it was copied at.
+* Layers also paste into another MotionForge window, and into any app that takes SVG.
+* **File › Export current frame for VectorForge (.vforge)** and **(SVG)**. Particles and 3D models go as pictures; repeater
+  copies, letter animation and a few effects only show in MotionForge (a message says so).
 
 * **Drop or File › Import** into a composition: one group named after the file, centered, with the drawing's groups, names
   and color tags inside. Shapes, paths, text, pictures, fills, strokes and clips stay editable.
@@ -305,13 +313,13 @@ The timeline keeps After Effects' keys ([ ], Home / End, F9 for smooth keys).
   * pattern, picture (with its image adjustments), mesh and special gradient fills.
   The same effects can be added to layers made in MotionForge, except Pattern Along Path, envelope and perspective.
 * What MotionForge has no equivalent for is baked or simplified, and a message says what: booleans and custom corners
-  become paths; variable-width strokes become filled outlines; clones and radial repeats become copies; luminance masks
+  become paths (VectorForge gets the originals back if you paste them there again); variable-width strokes become filled outlines; clones and radial repeats become copies; luminance masks
   become alpha masks; middle markers are dropped; text on a path or with effects that reshape it becomes outlines. Letters with their own color, bold, italic or
   underline stay live text.
 * A composition imported by an older version doesn't gain the effects by itself: import the `.vforge` again.
 
-The outlines and effects come from VectorForge's own code, copied into `src/vforge/` (see its README). The converter is
-`src/io/vforge-convert.ts`.
+The outlines and effects are drawn by the code VectorForge uses (`packages/drawing`). The converters are `src/io/vforge-convert.ts`
+(objects to layers) and `src/io/drawing-export.ts` (layers to objects).
 
 ## Sheet mode
 

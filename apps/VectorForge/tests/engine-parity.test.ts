@@ -1,10 +1,10 @@
 // The Rust engine gives the same pictures and outlines as the JavaScript it replaces.
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { jsEngine, setEngine, type GeometryEngine, type RingSet } from '../src/core/geometry/boolean';
-import { metaballRings } from '../src/core/geometry/metaball';
-import { wasmEngine, type WasmExports } from '../src/core/geometry/wasm-engine';
-import { applyFx, pixelate } from '../src/core/paint/imagefx';
+import { jsEngine, setEngine, type GeometryEngine, type RingSet } from '@forge/drawing/geometry/boolean';
+import { metaballRings } from '@forge/drawing/geometry/metaball';
+import { wasmEngine, type WasmExports } from '@forge/drawing/geometry/wasm-engine';
+import { applyFx, pixelate } from '@forge/drawing/paint/imagefx';
 import * as wasm from '../wasm-geometry/pkg/wasm_geometry.js';
 
 let rust: GeometryEngine;

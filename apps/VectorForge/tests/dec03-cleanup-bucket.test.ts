@@ -1,12 +1,12 @@
 // Dec 3: Path › Clean Up Path (stray, stacked, spikes, straight-line nodes, slivers) and the Paint Bucket's exact
 // regions (traced like the Shape Builder).
 import { describe, expect, it } from 'vitest';
-import { Store } from '../src/core/model/store';
-import { createNode } from '../src/core/model/factory';
+import { Store } from '@forge/drawing/model/store';
+import { createNode } from '@forge/drawing/model/factory';
 import { cleanPathData } from '../src/core/geometry/cleanup';
 import { bucketRegion } from '../src/core/tools/ink-tools';
-import { polygonArea } from '../src/core/geometry/path';
-import type { Anchor, PathData } from '../src/core/model/types';
+import { polygonArea } from '@forge/drawing/geometry/path';
+import type { Anchor, PathData } from '@forge/drawing/model/types';
 
 const A = (x: number, y: number, h: Partial<Anchor> = {}): Anchor => ({ x, y, ix: x, iy: y, ox: x, oy: y, ...h });
 
@@ -113,12 +113,12 @@ describe('Paint Bucket regions', () => {
 
 describe('Shape presets (Dec 3)', () => {
   it('has no trapezoid, parallelogram or cloud any more; keeps the rest', async () => {
-    const { BUILTIN_SHAPE_KINDS } = await import('../src/core/geometry/shapes');
+    const { BUILTIN_SHAPE_KINDS } = await import('@forge/drawing/geometry/shapes');
     expect(BUILTIN_SHAPE_KINDS).toEqual(expect.arrayContaining(['triangle', 'arrow', 'cross', 'ring', 'gear', 'bubble', 'heart', 'crescent']));
     for (const k of ['trapezoid', 'parallelogram', 'cloud']) expect(BUILTIN_SHAPE_KINDS).not.toContain(k);
   });
   it('the heart is the geometric one from the user’s file: round lobes, straight sides at 45° to a sharp point', async () => {
-    const { shapeNode, shapeDef } = await import('../src/core/geometry/shapes');
+    const { shapeNode, shapeDef } = await import('@forge/drawing/geometry/shapes');
     const ar = shapeDef('heart')!.aspect!({ lobes: 100, notch: 45 });
     // The user's heart: 249.83 × 213.73.
     expect(ar).toBeCloseTo(249.83 / 213.73, 1);
@@ -132,11 +132,11 @@ describe('Shape presets (Dec 3)', () => {
     expect(notch.y).toBeCloseTo(36.1, -1);
   });
   it('the crescent is made of true circles at its natural proportions (the user’s: 234 × 341)', async () => {
-    const { shapeDef } = await import('../src/core/geometry/shapes');
+    const { shapeDef } = await import('@forge/drawing/geometry/shapes');
     expect(shapeDef('crescent')!.aspect!({ thick: 38, cut: 100 })).toBeCloseTo(234.3 / 340.6, 1);
   });
   it('the user’s own shapes: registered, drawn into any box, removed', async () => {
-    const { registerCustomShape, unregisterCustomShape, shapeKinds, shapeNode, liveShape } = await import('../src/core/geometry/shapes');
+    const { registerCustomShape, unregisterCustomShape, shapeKinds, shapeNode, liveShape } = await import('@forge/drawing/geometry/shapes');
     registerCustomShape({ id: 'abc', name: 'Blob', d: [{ closed: true, nodes: [A(10, 10), A(30, 10), A(30, 50)] }] });
     expect(shapeKinds()).toContain('custom:abc');
     const n = shapeNode('custom:abc', 200, 100, {});
@@ -151,8 +151,8 @@ describe('Shape presets (Dec 3)', () => {
 
 describe('3D and Materials (Dec 3)', () => {
   it('inflate follows the outline exactly: its rim sits on the shape, its middle puffs out', async () => {
-    const { buildSolidScene, defaultSolid3D } = await import('../src/core/geometry/solid3d');
-    const { shapeNode } = await import('../src/core/geometry/shapes');
+    const { buildSolidScene, defaultSolid3D } = await import('@forge/drawing/geometry/solid3d');
+    const { shapeNode } = await import('@forge/drawing/geometry/shapes');
     const d = shapeNode('ring', 200, 200, { thick: 100 }).d;
     const p = { ...defaultSolid3D('inflate'), rotX: 0, rotY: 0, rotZ: 0 };
     const { faces } = buildSolidScene(d, p);
@@ -165,9 +165,9 @@ describe('3D and Materials (Dec 3)', () => {
     for (const v of rim) expect(Math.hypot(v[0], v[1])).toBeCloseTo(100, -0.5);
   });
   it('renders a smooth raster picture, with a ground shadow when asked', async () => {
-    const { buildSolidScene, defaultSolid3D } = await import('../src/core/geometry/solid3d');
-    const { renderSolid, defaultRender3D } = await import('../src/core/geometry/render3d');
-    const { shapeNode } = await import('../src/core/geometry/shapes');
+    const { buildSolidScene, defaultSolid3D } = await import('@forge/drawing/geometry/solid3d');
+    const { renderSolid, defaultRender3D } = await import('@forge/drawing/geometry/render3d');
+    const { shapeNode } = await import('@forge/drawing/geometry/shapes');
     const p = defaultSolid3D('extrude');
     const { faces, cam } = buildSolidScene(shapeNode('cross', 80, 80, {}).d, p);
     const plain = renderSolid(faces, cam!, [200, 50, 50], p, { ...defaultRender3D(), vector: false, quality: 'low' }, null)!;
@@ -179,9 +179,9 @@ describe('3D and Materials (Dec 3)', () => {
     expect(shade).toBeGreaterThan(50);
   });
   it('exports a closed mesh as OBJ, STL and glTF', async () => {
-    const { defaultSolid3D } = await import('../src/core/geometry/solid3d');
+    const { defaultSolid3D } = await import('@forge/drawing/geometry/solid3d');
     const { solidMesh, encodeMesh } = await import('../src/core/geometry/export3d');
-    const { shapeNode } = await import('../src/core/geometry/shapes');
+    const { shapeNode } = await import('@forge/drawing/geometry/shapes');
     const m = solidMesh(shapeNode('cross', 80, 80, {}).d, defaultSolid3D('extrude'), [1, 0, 0]);
     expect(m.tris.length % 3).toBe(0);
     // A closed solid: every edge is shared by exactly two triangles.
@@ -201,9 +201,9 @@ describe('3D and Materials (Dec 3)', () => {
 
 describe('3D wireframes and Paint Bucket (Dec 3, second batch)', () => {
   it('wireframes are the shaping lines only (outlines, creases, contours), chained into long paths', async () => {
-    const { wireLines } = await import('../src/core/solid3d');
-    const { defaultSolid3D, buildSolid } = await import('../src/core/geometry/solid3d');
-    const { shapeNode } = await import('../src/core/geometry/shapes');
+    const { wireLines } = await import('@forge/drawing/solid3d');
+    const { defaultSolid3D, buildSolid } = await import('@forge/drawing/geometry/solid3d');
+    const { shapeNode } = await import('@forge/drawing/geometry/shapes');
     const d = shapeNode('heart', 200, 180, {}).d;
     const src = { d, rule: 'nonzero' as const, fill: { type: 'solid' as const, color: '#ff0000', alpha: 1 }, stroke: { type: 'none' as const }, strokeWidth: 0, name: 'H', node: {} as never };
     const inflate = wireLines({ p: defaultSolid3D('inflate'), src });

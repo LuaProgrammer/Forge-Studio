@@ -2,8 +2,8 @@
 // (up to ten, the same size as the rest), a divider, then every other swatch — colors, then gradients (the Swatches panel's + New saves new ones). Click applies to the fill, Shift+click to the stroke; any swatch works for either.
 import { swatchDraggable } from './swatchdrag';
 import type { Editor } from '../core/editor';
-import type { Paint, Swatch } from '../core/model/types';
-import { paintPreview } from '../core/renderer/paint';
+import type { Paint, Swatch } from '@forge/drawing/model/types';
+import { paintPreview } from '@forge/drawing/renderer/paint';
 import { applySwatch } from './panels/color';
 import { contextMenu } from './ctxmenu';
 import { h, toast } from './dom';

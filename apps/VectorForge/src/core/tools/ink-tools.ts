@@ -1,19 +1,19 @@
 // Inkscape tools: Paint Bucket (U), Tweak (W), Spray (A) and Calligraphy (C). Their settings are in the control bar.
 import { toolKey, held } from '../bindings';
 import type { Editor, PointerInfo, Tool } from '../editor';
-import type { Paint, PathData, SubPath, VNode } from '../model/types';
-import { apply, applyVec, invert, multiply, rotate, scale, translate, type Mat, type Vec } from '../math/matrix';
-import { createNode } from '../model/factory';
-import { byPaintOrder, cloneSubtree, indexInParent, normalizePathOrigin, ringsToFittedPath, topLevelSelection, bakeNode } from '../commands';
-import { regionOf, worldBounds } from '../geometry/compute';
-import type { Store } from '../model/store';
-import type { RingSet } from '../geometry/boolean';
+import type { Paint, PathData, SubPath, VNode } from '@forge/drawing/model/types';
+import { apply, applyVec, invert, multiply, rotate, scale, translate, type Mat, type Vec } from '@forge/drawing/math/matrix';
+import { createNode } from '@forge/drawing/model/factory';
+import { byPaintOrder, cloneSubtree, indexInParent, normalizePathOrigin, ringsToFittedPath, topLevelSelection, bakeNode } from '@forge/drawing/commands';
+import { regionOf, worldBounds } from '@forge/drawing/geometry/compute';
+import type { Store } from '@forge/drawing/model/store';
+import type { RingSet } from '@forge/drawing/geometry/boolean';
 import { collectSources, pointInRings, splitComponents, type Source } from './shape-builder';
-import { polygonArea } from '../geometry/path';
-import { worldCurves } from '../geometry/curve-keep';
+import { polygonArea } from '@forge/drawing/geometry/path';
+import { worldCurves } from '@forge/drawing/geometry/curve-keep';
 import { cleanPathData } from '../geometry/cleanup';
-import { fitRing } from '../geometry/fit';
-import { engine } from '../geometry/boolean';
+import { fitRing } from '@forge/drawing/geometry/fit';
+import { engine } from '@forge/drawing/geometry/boolean';
 import { COLORS } from './draw';
 
 const center = (b: { x: number; y: number; w: number; h: number }) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });

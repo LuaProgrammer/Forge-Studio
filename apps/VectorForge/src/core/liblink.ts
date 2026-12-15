@@ -1,12 +1,12 @@
 // Linked Library items (Illustrator's linked library graphics, Inkscape's symbols): a placed item is one group that
 // remembers the item it came from (`GroupNode.libLink`). Its children are the item's objects, centered on the group's
 // origin, so the group's own move, turn and scale stay when the item is updated and the children are swapped.
-import { Store } from './model/store';
-import type { GroupNode, VNode } from './model/types';
-import { createNode } from './model/factory';
-import { placeNodes, captureNodes, type NodeBundle } from './placement';
-import { selectionBounds } from './geometry/compute';
-import { apply, invert, translate } from './math/matrix';
+import { Store } from '@forge/drawing/model/store';
+import type { GroupNode, VNode } from '@forge/drawing/model/types';
+import { createNode } from '@forge/drawing/model/factory';
+import { placeNodes, captureNodes, type NodeBundle } from '@forge/drawing/placement';
+import { selectionBounds } from '@forge/drawing/geometry/compute';
+import { apply, invert, translate } from '@forge/drawing/math/matrix';
 
 /** What a linked copy needs from a Library item. */
 export interface LinkSource { id: string; name: string; ver?: number; data: NodeBundle }

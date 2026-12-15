@@ -3,19 +3,19 @@
 // Lighting (lights, ambient). A solid is a live group: every change rebuilds its faces (core/solid3d.ts); one undo step
 // when the change is done. Every field is the shared NumberBox / Slider / Dropdown / ColorInput component.
 import type { Editor } from '../../core/editor';
-import type { GroupNode, VNode } from '../../core/model/types';
-import { makeSolid3D, rasterMode, releaseSolid3D, removeSolid3D, solidGeometry, solidOf, updateSolid3D } from '../../core/solid3d';
-import { BEVEL_SHAPES, defaultBevel, defaultLight, lightDirection, MAX_LIGHTS, type BevelShape, type Light3D, type Solid3DKind, type Solid3DParams } from '../../core/geometry/solid3d';
-import { defaultRender3D, defaultShadow3D, type Render3D, type Shadow3D } from '../../core/geometry/render3d';
+import type { GroupNode, VNode } from '@forge/drawing/model/types';
+import { makeSolid3D, rasterMode, releaseSolid3D, removeSolid3D, solidGeometry, solidOf, updateSolid3D } from '@forge/drawing/solid3d';
+import { BEVEL_SHAPES, defaultBevel, defaultLight, lightDirection, MAX_LIGHTS, type BevelShape, type Light3D, type Solid3DKind, type Solid3DParams } from '@forge/drawing/geometry/solid3d';
+import { defaultRender3D, defaultShadow3D, type Render3D, type Shadow3D } from '@forge/drawing/geometry/render3d';
 import { encodeMesh, solidMesh, type Mesh3DFormat } from '../../core/geometry/export3d';
 import { contextMenu } from '../ctxmenu';
 import { saveDialog } from '../../io/files';
-import { paintColor } from '../../core/renderer/paint';
+import { paintColor } from '@forge/drawing/renderer/paint';
 import { colorHost } from '../components/painthost';
-import { rgbToHex, hexToRgb } from '../../core/renderer/paint';
+import { rgbToHex, hexToRgb } from '@forge/drawing/renderer/paint';
 import { h, svgIcon, toast } from '../dom';
 import { ICONS, type IconName } from '../icons';
-import { topLevelSelection } from '../../core/commands';
+import { topLevelSelection } from '@forge/drawing/commands';
 import { Panel } from '../widgets';
 
 type Tab = 'object' | 'materials' | 'lighting';

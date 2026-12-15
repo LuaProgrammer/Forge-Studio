@@ -4,8 +4,12 @@ import { MAX_SIDE } from '../core/limits';
 import { Docs } from '../core/documents';
 import { normalizeOrder } from '../core/groups';
 import { commit } from '../core/history';
+import { selectMany } from '../core/layer-ops';
 import { Assets, P, newLayer, newProject, setStatic } from '../core/model/project';
-import { clamp, mkCanvas, cx } from '../core/util';
+import { clamp } from '../core/util';
+import { freshLayers } from '../core/refs';
+import { bundleToDocument, type NodeBundle } from '@forge/drawing/exchange';
+import { baselineDrop } from './baseline';
 import { Prefs } from '../state/prefs';
 import { S, selLayer, layerById } from '../state/app-state';
 import { toast } from '../ui/components/toast';
@@ -13,20 +17,10 @@ import { UI } from '../ui/ui';
 import { addAsset } from './persistence';
 import { convertVforge, parseVforge, type Converted } from './vforge-convert';
 
-/** How far the alphabetic baseline sits below the canvas 'middle' line for a font. */
-function baselineDrop(font: string, size: number) {
-  const c = cx(mkCanvas(4, 4));
-  c.font = font;
-  c.textBaseline = 'alphabetic';
-  const a = c.measureText('x').actualBoundingBoxAscent;
-  c.textBaseline = 'middle';
-  const m = c.measureText('x').actualBoundingBoxAscent;
-  const d = a - m;
-  return Number.isFinite(d) && d > 0 ? d : size * 0.3;
-}
-
 async function loadPictures(v: Converted) {
   const ids = new Map<string, string>();
+  // A picture this project already has (the drawing came from here) is used as it is.
+  for (const { asset, data } of [...v.images, ...v.fills.map((f) => ({ asset: f.paint.vf.asset as string, data: f.data }))]) if (Assets[asset]?.data === data) ids.set(asset, asset);
   for (const im of v.images) {
     let id = ids.get(im.asset);
     if (!id) { id = await addAsset(im.data, im.name) as string; ids.set(im.asset, id); }
@@ -53,6 +47,32 @@ async function read(file: File) {
 }
 
 const report = (v: Converted, what: string) => toast(v.notes.length ? `${what} — ${v.notes.join(' · ')}` : what, v.notes.length ? 6000 : 2200);
+
+/**
+ * Objects copied in VectorForge, SurfacePaint or another MotionForge window, pasted as layers: where they were when
+ * that is on the canvas, else centered. A layer copied in MotionForge is itself again, animation and all.
+ */
+export async function pasteDrawing(b: NodeBundle) {
+  await document.fonts?.ready;
+  const v = convertVforge(bundleToDocument(b), 'Pasted', { baselineDrop });
+  if (!v.layers.length) { toast('Nothing on the clipboard can be pasted here'); return; }
+  await loadPictures(v);
+  const made = freshLayers(v.layers, (id) => !!layerById(id)), ids = new Set(made.map((l) => l.id)), tops = made.filter((l) => !l.parent || !ids.has(l.parent));
+  for (const L of tops) L.parent = null;
+  const box = v.bounds;
+  if (box && (box.x < 0 || box.y < 0 || box.x + box.w > P.w || box.y + box.h > P.h)) {
+    const d = [P.w / 2 - box.x - box.w / 2, P.h / 2 - box.y - box.h / 2];
+    for (const L of tops) { const p = L.props.position, go = (q: number[]) => [Math.round((q[0] + d[0]) * 1000) / 1000, Math.round((q[1] + d[1]) * 1000) / 1000]; p.v = go(p.v); for (const k of p.k ?? []) k.v = go(k.v); }
+  }
+  const i = selLayer() ? P.layers.indexOf(selLayer()) : 0;
+  P.layers.splice(Math.max(0, i), 0, ...made);
+  normalizeOrder(P);
+  const shown = tops.filter((l) => l.visible);
+  selectMany((shown.length ? shown : tops).map((l) => l.id), false);
+  commit('Paste');
+  UI.refreshAll();
+  report(v, `Pasted ${tops.length} layer${tops.length === 1 ? '' : 's'}`);
+}
 
 /** The drawing as one group in the open composition, centered (or around `at`), shrunk only if it is larger. */
 export async function importVforge(file: File, at?: number[]) {

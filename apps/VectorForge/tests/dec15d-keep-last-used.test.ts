@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Keep last used carries the chosen style properties to new objects (stroke width with fill and stroke by default).
 import { describe, expect, it } from 'vitest';
-import { Store } from '../src/core/model/store';
+import { Store } from '@forge/drawing/model/store';
 import { Editor } from '../src/core/editor';
 import { KEEP_DEFAULT, keepSummary, keptKeys } from '../src/core/keepstyle';
 

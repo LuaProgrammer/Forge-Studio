@@ -1,10 +1,10 @@
 // Dec 2: the Shape Builder leaves untouched pieces out when applying (Inkscape), unless "Keep untouched pieces" is on.
 import { describe, expect, it } from 'vitest';
-import { Store } from '../src/core/model/store';
-import { createNode } from '../src/core/model/factory';
+import { Store } from '@forge/drawing/model/store';
+import { createNode } from '@forge/drawing/model/factory';
 import { ShapeBuilderTool, BUILDER_DEFAULTS } from '../src/core/tools/shape-builder';
 import type { Editor } from '../src/core/editor';
-import { engine } from '../src/core/geometry/boolean';
+import { engine } from '@forge/drawing/geometry/boolean';
 
 /** Two overlapping squares → three pieces (left, overlap, right). The tool only needs a small part of the editor. */
 const setup = (keepUntouched?: boolean) => {

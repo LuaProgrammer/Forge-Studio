@@ -34,7 +34,7 @@ import { icon } from '../ui/icons';
 import { cssVar } from '../ui/theme';
 import { UI } from '../ui/ui';
 import { View } from '../view/viewport';
-import { jsEngine } from '../vforge/core/geometry/boolean';
+import { jsEngine } from '@forge/drawing/geometry/boolean';
 import { Fit } from './curve-fit';
 
 export interface BuilderOptions { mode: 'add' | 'remove'; straight: boolean; gap: number; keepOriginals: boolean; keepUntouched: boolean; group: boolean; canvasOpacity: number; cursorSwatches: boolean }

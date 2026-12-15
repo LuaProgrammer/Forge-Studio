@@ -1,17 +1,17 @@
 // @vitest-environment happy-dom
 // Dec 10: resizing never stretches a stroke (the size goes into the geometry), stroke orders, and custom markers.
 import { describe, expect, it } from 'vitest';
-import { Store } from '../src/core/model/store';
-import { createNode } from '../src/core/model/factory';
+import { Store } from '@forge/drawing/model/store';
+import { createNode } from '@forge/drawing/model/factory';
 import { scaleNodes } from '../src/core/scale';
 import { markerFromObjects, markerFromPath } from '../src/core/markermake';
-import { markerParts } from '../src/core/geometry/markers';
-import { parsePaintOrder, strokeUnder, withStrokeUnder } from '../src/core/model/paintorder';
+import { markerParts } from '@forge/drawing/geometry/markers';
+import { parsePaintOrder, strokeUnder, withStrokeUnder } from '@forge/drawing/model/paintorder';
 import { resizeSelection } from '../src/ui/controlbar';
-import { exportSVG } from '../src/io/svg-export';
+import { exportSVG } from '@forge/drawing/io/svg-export';
 import { svgToDocument } from '../src/io/svg-import';
-import { parsePathData } from '../src/core/geometry/svgpath';
-import type { PathNode, VNode } from '../src/core/model/types';
+import { parsePathData } from '@forge/drawing/geometry/svgpath';
+import type { PathNode, VNode } from '@forge/drawing/model/types';
 
 const OFF = { stroke: false, corners: false };
 const make = (d = 'M0 0L100 100', patch: Partial<PathNode> = {}) => {

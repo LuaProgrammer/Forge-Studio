@@ -3,8 +3,8 @@
 // adjustments are worked out in Rust.
 import init, * as wasm from './pkg/wasm_engine';
 import wasmUrl from './pkg/wasm_engine_bg.wasm?url';
-import { setEngine } from '../vforge/core/geometry/boolean';
-import { wasmEngine, type WasmExports } from '../vforge/core/geometry/wasm-engine';
+import { setEngine } from '@forge/drawing/geometry/boolean';
+import { wasmEngine, type WasmExports } from '@forge/drawing/geometry/wasm-engine';
 
 const use = () => setEngine(wasmEngine(wasm as unknown as WasmExports));
 /** The module's address, for workers that start their own. */

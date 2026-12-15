@@ -4,7 +4,7 @@ import { clamp, cx, lerp, scratch } from '../core/util';
 import { _compG, drawKids, drawLayerContent, mArr } from './draw';
 import { layerWorld, rawBounds } from './geometry';
 import { makePaint } from './paint';
-import { patchPoint } from '../vforge/core/geometry/envelope';
+import { patchPoint } from '@forge/drawing/geometry/envelope';
 import { Prefs } from '../state/prefs';
 
 

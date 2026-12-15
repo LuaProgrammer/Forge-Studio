@@ -16,9 +16,9 @@ test('math', () => {
 });
 
 import { formatColor, readColor } from '../src/ui/components/colorfmt';
-import { applyFx, pixelate, posterLevels } from '../src/core/paint/imagefx';
-import { patternCell, patternOrigin, presetPattern, svgPattern } from '../src/core/paint/patterns';
-import { imagePlacement } from '../src/core/renderer/paint';
+import { applyFx, pixelate, posterLevels } from '@forge/drawing/paint/imagefx';
+import { patternCell, patternOrigin, presetPattern, svgPattern } from '@forge/drawing/paint/patterns';
+import { imagePlacement } from '@forge/drawing/renderer/paint';
 
 test('color formats round-trip', () => {
   expect(formatColor('#d32424', 'hex')).toBe('D32424');
@@ -68,7 +68,7 @@ test('image fill placement', () => {
   expect(imagePlacement({ ...base, mode: 'tile', scale: 50 }, b, 100, 100, 1)).toEqual({ m: [0.5, 0.5, 0, 0], repeat: true });
 });
 
-import { smoothStops } from '../src/core/renderer/paint';
+import { smoothStops } from '@forge/drawing/renderer/paint';
 import { editedAgo } from '../src/io/recents';
 test('hard gradient stops are spread over one screen pixel', () => {
   const s = smoothStops([{ offset: 0, color: '#fff', alpha: 1 }, { offset: 0.46, color: '#fff', alpha: 1 }, { offset: 0.46, color: '#fff', alpha: 0.5 }, { offset: 0.46, color: '#fff', alpha: 0.2 }, { offset: 1, color: '#fff', alpha: 0 }], 1000);

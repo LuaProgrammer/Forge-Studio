@@ -1,8 +1,8 @@
 // ColorInput: the color box used everywhere a paint is shown — [swatch] [color in the chosen format] | [opacity %].
 // The swatch opens the color selector pop-up (Color, Gradient, Pattern, Image); a solid color can also be typed
 // straight into the box in any format. Gradients, patterns and images show their name.
-import type { Paint } from '../../core/model/types';
-import { paintOpacity, paintPreview } from '../../core/renderer/paint';
+import type { Paint } from '@forge/drawing/model/types';
+import { paintOpacity, paintPreview } from '@forge/drawing/renderer/paint';
 import { h } from '../dom';
 import { onColorFormat, readColor, rememberColor } from './colorfmt';
 import { NumberBox } from './numbox';

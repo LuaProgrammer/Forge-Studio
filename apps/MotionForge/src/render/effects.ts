@@ -1,7 +1,7 @@
 import { css } from '../core/color';
 import { clamp, cx, lerp, scratch } from '../core/util';
 import { drawLayerContent } from './draw';
-import { drawHalftone, hardMask, HALFTONE_DEFAULT } from '../vforge/core/paint/halftone';
+import { drawHalftone, hardMask, HALFTONE_DEFAULT } from '@forge/drawing/paint/halftone';
 import { GL_FX, glEffects } from './glfx';
 import { layerWorld } from './geometry';
 import { FX_DEFS, PT_PROPS, REP_PROPS, extraPropNames } from '../core/model/layer-extras';

@@ -5,6 +5,8 @@ import { native } from '../desktop';
 export interface FileKind { name: string; ext: string[]; mime: string }
 export const KINDS = {
   project: { name: 'MotionForge project', ext: ['mfproj'], mime: 'application/json' },
+  vforge: { name: 'VectorForge drawing', ext: ['vforge'], mime: 'application/json' },
+  svg: { name: 'SVG image', ext: ['svg'], mime: 'image/svg+xml' },
   openable: { name: 'MotionForge and VectorForge projects, SVGs, images and 3D models', ext: ['mfproj', 'vforge', 'json', 'svg', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'glb', 'gltf', 'obj', 'fbx', 'mtl', 'bin', 'tga'], mime: 'application/octet-stream' },
   importable: { name: 'Images, SVGs, VectorForge drawings, 3D models and projects', ext: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg', 'vforge', 'mfproj', 'json', 'glb', 'gltf', 'obj', 'fbx', 'mtl', 'bin', 'tga'], mime: 'application/octet-stream' },
   models: { name: '3D models and their textures', ext: ['glb', 'gltf', 'obj', 'fbx', 'mtl', 'bin', 'png', 'jpg', 'jpeg', 'webp', 'tga', 'bmp'], mime: 'application/octet-stream' },

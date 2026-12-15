@@ -6,15 +6,15 @@
 //    so curves stay curves.
 //  • Different shapes: both outlines are walked at even steps (the start lined up, the same direction), in between
 //    points are fitted back to curves.
-import type { Store } from './model/store';
-import { createNode } from './model/factory';
-import type { Anchor, GradientStop, GroupNode, Paint, PathData, Style, SubPath, VNode } from './model/types';
-import { apply, invert, multiply, type Mat, type Vec } from './math/matrix';
-import { nodeGeometry } from './geometry/compute';
-import { flattenPath, polygonArea, transformPath } from './geometry/path';
-import { fitRing } from './geometry/fit';
-import { byPaintOrder, indexInParent, topLevelSelection } from './commands';
-import { hexToRgb, rgbToHex } from './renderer/paint';
+import type { Store } from '@forge/drawing/model/store';
+import { createNode } from '@forge/drawing/model/factory';
+import type { Anchor, GradientStop, GroupNode, Paint, PathData, Style, SubPath, VNode } from '@forge/drawing/model/types';
+import { apply, invert, multiply, type Mat, type Vec } from '@forge/drawing/math/matrix';
+import { nodeGeometry } from '@forge/drawing/geometry/compute';
+import { flattenPath, polygonArea, transformPath } from '@forge/drawing/geometry/path';
+import { fitRing } from '@forge/drawing/geometry/fit';
+import { byPaintOrder, indexInParent, topLevelSelection } from '@forge/drawing/commands';
+import { hexToRgb, rgbToHex } from '@forge/drawing/renderer/paint';
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 

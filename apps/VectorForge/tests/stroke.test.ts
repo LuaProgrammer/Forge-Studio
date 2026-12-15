@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { strokeOutline, dashPolyline } from '../src/core/geometry/stroke';
-import { anchor, ellipsePath } from '../src/core/geometry/path';
-import type { PathData, Style } from '../src/core/model/types';
+import { anchor, ellipsePath } from '@forge/drawing/geometry/path';
+import type { PathData, Style } from '@forge/drawing/model/types';
 
 const area = (rs: { x: number; y: number }[][]) => rs.reduce((t, r) => { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j].x + r[i].x) * (r[j].y - r[i].y); return t + a / 2; }, 0);
 const st = (o: Partial<Style> = {}) => ({ strokeWidth: 10, lineJoin: 'miter' as CanvasLineJoin, lineCap: 'butt' as CanvasLineCap, miterLimit: 4, dash: [], fillRule: 'nonzero' as CanvasFillRule, ...o });

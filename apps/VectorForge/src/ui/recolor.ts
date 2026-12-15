@@ -4,11 +4,11 @@
 //  • The artwork's colors are listed (most used first): change any of them on its own.
 // Fills, strokes, gradient stops, mesh points, pattern preset colors and rich-text letter colors all follow.
 // Live preview (on by default) shows the result on the canvas; Apply keeps it (one undo step), Cancel puts it back.
-import { gradxColors, gradxMap, isGradX } from '../core/paint/gradx';
+import { gradxColors, gradxMap, isGradX } from '@forge/drawing/paint/gradx';
 import type { Editor } from '../core/editor';
-import { topLevelSelection } from '../core/commands';
-import type { Paint, Style, TextNode, VNode } from '../core/model/types';
-import { hexToRgb, rgbToHex } from '../core/renderer/paint';
+import { topLevelSelection } from '@forge/drawing/commands';
+import type { Paint, Style, TextNode, VNode } from '@forge/drawing/model/types';
+import { hexToRgb, rgbToHex } from '@forge/drawing/renderer/paint';
 import { hslToRgb, rgbToHsl } from './colormath';
 import { ColorInput } from './components/colorinput';
 import { colorHost } from './components/painthost';

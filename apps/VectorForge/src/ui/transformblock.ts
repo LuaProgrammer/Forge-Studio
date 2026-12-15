@@ -4,11 +4,11 @@
 // The reference point is a point of the object's own frame (its box turned with it) for one object, or of the
 // selection's bounds for several. X / Y are where that point is; resizing and rotating keep it where it is.
 import type { Editor } from '../core/editor';
-import { apply, movePivot, type Vec } from '../core/math/matrix';
-import { localBounds, selectionBounds } from '../core/geometry/compute';
-import { flip, topLevelSelection, translateWorld } from '../core/commands';
+import { apply, movePivot, type Vec } from '@forge/drawing/math/matrix';
+import { localBounds, selectionBounds } from '@forge/drawing/geometry/compute';
+import { flip, topLevelSelection, translateWorld } from '@forge/drawing/commands';
 import { applyWorld, numericMatrix } from '../core/tools/edit-tools';
-import { deg360 } from '../core/units';
+import { deg360 } from '@forge/drawing/units';
 import { h, svgIcon } from './dom';
 import { ICONS } from './icons';
 import { PREFS, setPrefs } from './prefs';

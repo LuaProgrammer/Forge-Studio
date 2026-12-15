@@ -1,8 +1,8 @@
 // Snapping for dragged points (construction guides, perpendicular, handles, gradient stops), kept measurements as
 // snap targets, and the notification time limits.
 import { describe, expect, it } from 'vitest';
-import { Store } from '../src/core/model/store';
-import { createNode } from '../src/core/model/factory';
+import { Store } from '@forge/drawing/model/store';
+import { createNode } from '@forge/drawing/model/factory';
 import { Snapper } from '../src/core/snapping/snapper';
 import { notifyLife } from '../src/ui/notify';
 import { PREFS } from '../src/ui/prefs';

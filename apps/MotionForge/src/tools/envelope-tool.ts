@@ -20,7 +20,7 @@ import { Props } from '../ui/properties/panel';
 import { UI } from '../ui/ui';
 import { Snap } from '../view/snap';
 import { View } from '../view/viewport';
-import { B, WARP_STYLES, flatGrid, patchInverse, patchPoint, styleGrid, type WarpGrid, type WarpStyle } from '../vforge/core/geometry/envelope';
+import { B, WARP_STYLES, flatGrid, patchInverse, patchPoint, styleGrid, type WarpGrid, type WarpStyle } from '@forge/drawing/geometry/envelope';
 import { bakeWarp } from './bake-warp';
 
 /** Corner index → its two neighboring edge handles. */

@@ -13,7 +13,8 @@
     "skipLibCheck": true,
     "resolveJsonModule": true,
     "useDefineForClassFields": true,
-    "types": ["vite/client"]
+    "types": ["vite/client"],
+    "paths": { "@forge/drawing/*": ["../../packages/drawing/src/*"] }
   },
   "include": ["src", "tests", "vite.config.ts"]
 }

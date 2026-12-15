@@ -1,9 +1,9 @@
 // Global colors: linked paints follow their global color (fills, strokes, gradient stops), tints, the link breaks
 // when a paint is given another color, undo brings the old color back.
 import { describe, expect, it } from 'vitest';
-import { Store } from '../src/core/model/store';
-import { createNode } from '../src/core/model/factory';
-import type { Paint, RectNode } from '../src/core/model/types';
+import { Store } from '@forge/drawing/model/store';
+import { createNode } from '@forge/drawing/model/factory';
+import type { Paint, RectNode } from '@forge/drawing/model/types';
 import { linkedPaint, linkMatching, syncGlobal, tinted, unlinkGlobal, usersOf } from '../src/core/globalcolors';
 
 const solid = (color: string): Paint => ({ type: 'solid', color, alpha: 1 });

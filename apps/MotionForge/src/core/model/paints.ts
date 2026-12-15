@@ -3,7 +3,7 @@
 // properties: fill2, stroke2, strokeWidth2…
 import { deep } from '../util';
 import { ensurePaintDef, PD } from './schema';
-import type { PaintFx } from '../../vforge/core/paint/paintfx';
+import type { PaintFx } from '@forge/drawing/paint/paintfx';
 
 export type PaintKind = 'fill' | 'stroke';
 export type StrokeAlign = 'center' | 'inside' | 'outside';

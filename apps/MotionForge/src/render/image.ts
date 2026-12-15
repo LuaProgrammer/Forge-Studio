@@ -3,8 +3,8 @@
 // animates like a wipe; the layer's bounds follow the crop.
 import { Assets } from '../core/model/project';
 import { IMAGE_ADJUST } from '../core/model/schema';
-import { FX_SPECS } from '../vforge/core/paint/imagefx';
-import { processedImage } from '../vforge/core/renderer/paint';
+import { FX_SPECS } from '@forge/drawing/paint/imagefx';
+import { processedImage } from '@forge/drawing/renderer/paint';
 
 const assetData = new Proxy({} as Record<string, string>, { get: (_t, id) => Assets[id as string]?.data });
 const cl = (v: any) => Math.max(0, Math.min(100, +v || 0)) / 100;

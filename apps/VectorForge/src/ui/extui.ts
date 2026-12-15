@@ -4,7 +4,7 @@
 // ColorInput and the color selector, the font picker, CodeEditor…), so they look and behave like the rest of the app —
 // drag to scrub, wheel and arrow keys, math in number boxes, live previews.
 import type { Editor } from '../core/editor';
-import type { Paint } from '../core/model/types';
+import type { Paint } from '@forge/drawing/model/types';
 import { h, svgIcon } from './dom';
 import { ICONS, type IconName } from './icons';
 import { NumberBox } from './components/numbox';

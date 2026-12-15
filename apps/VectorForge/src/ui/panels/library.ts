@@ -4,13 +4,13 @@
 // or by dropping files (SVG, pictures, .vflib libraries) on it. Drag an item onto the canvas to place it there,
 // or onto another item or a group heading to move it.
 import type { Editor } from '../../core/editor';
-import type { GroupNode, Paint, TextNode, VNode } from '../../core/model/types';
-import { captureNodes, placeNodes, type NodeBundle } from '../../core/placement';
-import { selectionBounds } from '../../core/geometry/compute';
-import { DEFAULT_FIT_BOX } from '../../core/paint/refit';
-import { topLevelSelection } from '../../core/commands';
-import { Store } from '../../core/model/store';
-import { createNode, TEXT_DEFAULTS, uid } from '../../core/model/factory';
+import type { GroupNode, Paint, TextNode, VNode } from '@forge/drawing/model/types';
+import { captureNodes, placeNodes, type NodeBundle } from '@forge/drawing/placement';
+import { selectionBounds } from '@forge/drawing/geometry/compute';
+import { DEFAULT_FIT_BOX } from '@forge/drawing/paint/refit';
+import { topLevelSelection } from '@forge/drawing/commands';
+import { Store } from '@forge/drawing/model/store';
+import { createNode, TEXT_DEFAULTS, uid } from '@forge/drawing/model/factory';
 import { captureForItem, linkedCopies, linkedGroupOf, placeLinked, refreshCopy, refreshItem, staleCopies, unlink, type LinkSource } from '../../core/liblink';
 import {
   addGroup, addItem, addLibrary, deleteLibrary, findItem, groupsOf, importLibraryText, LIB_EXT, libraries, libraryById, libraryFileText,
@@ -24,7 +24,7 @@ import { h, svgIcon, toast } from '../dom';
 import { searchField, sliderField } from '../fields';
 import { ICONS } from '../icons';
 import { PREFS, setPrefs } from '../prefs';
-import { paintPreview } from '../../core/renderer/paint';
+import { paintPreview } from '@forge/drawing/renderer/paint';
 import { hoverObjectZone, objectZoneAt } from '../objdrop';
 
 type Kind = 'color' | 'text' | 'style' | 'graphic';

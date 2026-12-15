@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { drawHalftone, HALFTONE_ANGLES, HALFTONE_DEFAULT, type Halftone } from '../src/core/paint/halftone';
+import { drawHalftone, HALFTONE_ANGLES, HALFTONE_DEFAULT, type Halftone } from '@forge/drawing/paint/halftone';
 const CMYK: Halftone = { ...HALFTONE_DEFAULT, mode: 'cmyk', angles: HALFTONE_ANGLES.cmyk };
 
 /** A stand-in 2D context that counts the dots drawn per ink. */
@@ -52,7 +52,7 @@ describe('Color Halftone', () => {
   });
 });
 
-import { halftoneDots, halftonePaths, toneInk, HALFTONE_PRESETS } from '../src/core/paint/halftone';
+import { halftoneDots, halftonePaths, toneInk, HALFTONE_PRESETS } from '@forge/drawing/paint/halftone';
 describe('Halftone, more', () => {
   const gray = solid(60, 60, 128, 128, 128);
   it('every dot shape draws one outline per dot', () => {

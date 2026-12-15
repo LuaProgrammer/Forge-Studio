@@ -1,8 +1,8 @@
 // ColorSelector: one component for every paint — Color, Gradient, Pattern or Image (the buttons along the top),
 // plus None. It edits whatever "paint host" it is given (an object's fill or stroke, a gradient stop, a preset
 // color…). Used in the color pop-up, and in place by the Color and Gradient panels.
-import type { Paint } from '../../../core/model/types';
-import { presetPattern } from '../../../core/paint/patterns';
+import type { Paint } from '@forge/drawing/model/types';
+import { presetPattern } from '@forge/drawing/paint/patterns';
 import { h, svgIcon } from '../../dom';
 import { ICONS, type IconName } from '../../icons';
 import { modeOf, type PaintHost, type PaintMode } from '../painthost';

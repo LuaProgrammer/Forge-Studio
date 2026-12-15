@@ -9,16 +9,16 @@
 // makes one undo step; `vf.revert` drops changes not yet committed). Dialogs are built from the app's own input
 // components (number boxes, dropdowns, color boxes), with a live preview.
 import type { Editor } from '../core/editor';
-import { byPaintOrder, centerNewPivots, centerPivot, cloneSubtree, indexInParent, topLevelSelection } from '../core/commands';
-import { selectionBounds } from '../core/geometry/compute';
-import { parsePathData } from '../core/geometry/svgpath';
-import { pathToSVG } from '../core/geometry/path';
-import { createNode, uid } from '../core/model/factory';
+import { byPaintOrder, centerNewPivots, centerPivot, cloneSubtree, indexInParent, topLevelSelection } from '@forge/drawing/commands';
+import { selectionBounds } from '@forge/drawing/geometry/compute';
+import { parsePathData } from '@forge/drawing/geometry/svgpath';
+import { pathToSVG } from '@forge/drawing/geometry/path';
+import { createNode, uid } from '@forge/drawing/model/factory';
 import { artRegion, pathFromRegion, sweepRegion } from '../core/geometry/artregion';
-import { engine, type RingSet } from '../core/geometry/boolean';
-import type { GroupNode, Style, TextNode, VNode } from '../core/model/types';
-import { invert, matrixToTransform, multiply, type Mat, type Rect } from '../core/math/matrix';
-import { hexToRgb, rgbToHex } from '../core/renderer/paint';
+import { engine, type RingSet } from '@forge/drawing/geometry/boolean';
+import type { GroupNode, Style, TextNode, VNode } from '@forge/drawing/model/types';
+import { invert, matrixToTransform, multiply, type Mat, type Rect } from '@forge/drawing/math/matrix';
+import { hexToRgb, rgbToHex } from '@forge/drawing/renderer/paint';
 import { hexToHsv, hslToRgb, hsvToHex, rgbToHsl, shiftHsv } from './colormath';
 import { mapPaint, paintColors } from './recolor';
 import { renderRaster } from '../io/png-export';

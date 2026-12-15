@@ -7,12 +7,12 @@
 // Brightness steps / Colors / Grays as multiple scans, Pixel art) and VectorCraft's Image Trace extras (centerline
 // strokes, ignore a color, remove only the background that touches the edges, snap curves to lines, presets).
 // The dialog that reads an image's pixels is ui/tracedialog.ts.
-import type { Vec } from './math/matrix';
-import type { PathData, SubPath } from './model/types';
-import { fitRing } from './geometry/fit';
-import { engine } from './geometry/boolean';
-import { anchor } from './geometry/path';
-import { maskRings } from './geometry/maskrings';
+import type { Vec } from '@forge/drawing/math/matrix';
+import type { PathData, SubPath } from '@forge/drawing/model/types';
+import { fitRing } from '@forge/drawing/geometry/fit';
+import { engine } from '@forge/drawing/geometry/boolean';
+import { anchor } from '@forge/drawing/geometry/path';
+import { maskRings } from '@forge/drawing/geometry/maskrings';
 
 export type TraceMode =
   | 'alpha' | 'brightness' | 'edges' | 'quantize' // one scan (Inkscape's single scan; alpha: by transparency)

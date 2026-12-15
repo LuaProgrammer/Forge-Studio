@@ -13,7 +13,7 @@ import { deep } from '../core/util';
 import { cornerCount, cornerRadius, layerWorld, shapeNodes } from '../render/geometry';
 import { S } from '../state/app-state';
 import { cssVar } from '../ui/theme';
-import { cornerInfo } from '../vforge/core/geometry/corners';
+import { cornerInfo } from '@forge/drawing/geometry/corners';
 import { View } from './viewport';
 
 export interface Widget {

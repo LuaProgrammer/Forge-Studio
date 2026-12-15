@@ -1,10 +1,10 @@
 // The Rust engine gives the same pictures and outlines as the JavaScript it replaces.
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { jsEngine, setEngine, type GeometryEngine, type RingSet } from '../src/vforge/core/geometry/boolean';
-import { metaballRings } from '../src/vforge/core/geometry/metaball';
-import { wasmEngine, type WasmExports } from '../src/vforge/core/geometry/wasm-engine';
-import { applyFx, pixelate } from '../src/vforge/core/paint/imagefx';
+import { jsEngine, setEngine, type GeometryEngine, type RingSet } from '@forge/drawing/geometry/boolean';
+import { metaballRings } from '@forge/drawing/geometry/metaball';
+import { wasmEngine, type WasmExports } from '@forge/drawing/geometry/wasm-engine';
+import { applyFx, pixelate } from '@forge/drawing/paint/imagefx';
 import * as wasm from '../src/engine/pkg/wasm_engine';
 
 let rust: GeometryEngine;

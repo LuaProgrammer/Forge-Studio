@@ -2,22 +2,22 @@
 // New tools and features: liquify brushes, path eraser, mesh gradients, the envelope warp, text along a path,
 // Select Same, corner clicks, swatch matching and the keymap.
 import { describe, expect, it } from 'vitest';
-import { Store } from '../src/core/model/store';
-import { createNode } from '../src/core/model/factory';
-import type { MeshPaint, PathData, TextNode } from '../src/core/model/types';
+import { Store } from '@forge/drawing/model/store';
+import { createNode } from '@forge/drawing/model/factory';
+import type { MeshPaint, PathData, TextNode } from '@forge/drawing/model/types';
 import { dabsAlong, liquifyPath, type LiquifyParams } from '../src/core/tools/liquify';
 import { erasePath, subCubic } from '../src/core/tools/path-eraser';
-import { addMeshLines, createMesh, invBilinear, locate, meshColorAt, moveMeshPoint, rasterMesh, removeMeshLines } from '../src/core/paint/mesh';
+import { addMeshLines, createMesh, invBilinear, locate, meshColorAt, moveMeshPoint, rasterMesh, removeMeshLines } from '@forge/drawing/paint/mesh';
 import { flatGrid, patchInverse, patchPoint, styleGrid, warpPathData } from '../src/core/tools/envelope-warp';
-import { textPathLayout } from '../src/core/geometry/textpath';
-import { nodeGeometry } from '../src/core/geometry/compute';
+import { textPathLayout } from '@forge/drawing/geometry/textpath';
+import { nodeGeometry } from '@forge/drawing/geometry/compute';
 import { putOnPath, removeFromPath, textAndPath } from '../src/core/textonpath';
 import { sameAs } from '../src/ui/selectsame';
 import { CornerClicks, clickCorner, type Widget } from '../src/core/tools/corner-widgets';
 import { paintMatches } from '../src/ui/swatch-lib';
 import { INKSCAPE } from '../src/ui/keymap';
-import { exportSVG } from '../src/io/svg-export';
-import { anchor } from '../src/core/geometry/path';
+import { exportSVG } from '@forge/drawing/io/svg-export';
+import { anchor } from '@forge/drawing/geometry/path';
 
 const line = (x0: number, y0: number, x1: number, y1: number): PathData => [{ closed: false, nodes: [anchor(x0, y0), anchor(x1, y1)] }];
 const square = (s = 100): PathData => [{ closed: true, nodes: [anchor(0, 0), anchor(s, 0), anchor(s, s), anchor(0, s)] }];

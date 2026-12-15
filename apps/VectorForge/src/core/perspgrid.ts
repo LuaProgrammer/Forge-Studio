@@ -6,15 +6,15 @@
 // center of vision), so each plane is a homography of flat coordinates. An object on a plane keeps its own flat
 // geometry plus a rectangle on the plane (`Base.persp`); a `perspective` path effect (the Perspective Warp's) maps its
 // flat box onto that rectangle's four corners, so what is drawn, hit, snapped and exported is the object in perspective.
-import type { Store } from './model/store';
-import type { PersPlane, PerspAttach, PerspGrid, VNode } from './model/types';
-import { apply, invert, multiply, type Mat, type Rect, type Vec } from './math/matrix';
-import { uid } from './model/factory';
-import { effectInput, inkGeometry, worldBounds } from './geometry/compute';
-import { pathBounds, transformPath } from './geometry/path';
-import { boxToUnit } from './geometry/envelope';
-import { convexQuad, type Quad } from './geometry/perspective';
-import type { PathEffect } from './geometry/effects';
+import type { Store } from '@forge/drawing/model/store';
+import type { PersPlane, PerspAttach, PerspGrid, VNode } from '@forge/drawing/model/types';
+import { apply, invert, multiply, type Mat, type Rect, type Vec } from '@forge/drawing/math/matrix';
+import { uid } from '@forge/drawing/model/factory';
+import { effectInput, inkGeometry, worldBounds } from '@forge/drawing/geometry/compute';
+import { pathBounds, transformPath } from '@forge/drawing/geometry/path';
+import { boxToUnit } from '@forge/drawing/geometry/envelope';
+import { convexQuad, type Quad } from '@forge/drawing/geometry/perspective';
+import type { PathEffect } from '@forge/drawing/geometry/effects';
 
 type V3 = [number, number, number];
 const norm = (v: V3): V3 => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };

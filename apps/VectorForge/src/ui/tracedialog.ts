@@ -16,17 +16,17 @@ import { trace, traceMaxSide } from '../io/trace-run';
 import { ColorInput } from './components/colorinput';
 import { colorHost } from './components/painthost';
 import type { Editor } from '../core/editor';
-import { topLevelSelection } from '../core/commands';
+import { topLevelSelection } from '@forge/drawing/commands';
 import { busy } from './busy';
 import { placeTrace, TRACE_DEFAULTS, TRACE_PRESETS, type TraceLayer, type TraceOptions } from '../core/extensions';
 import { hasTransparency } from '../core/trace';
-import { engine } from '../core/geometry/boolean';
-import { toPath2D } from '../core/geometry/path';
+import { engine } from '@forge/drawing/geometry/boolean';
+import { toPath2D } from '@forge/drawing/geometry/path';
 import { modal } from './dialogs';
 import { h, svgIcon, toast } from './dom';
 import { ICONS } from './icons';
 import { selectField } from './fields';
-import type { Rect } from '../core/math/matrix';
+import type { Rect } from '@forge/drawing/math/matrix';
 
 let last: TraceOptions = { ...TRACE_DEFAULTS };
 let lastView: 'result' | 'over' | 'original' = 'result';
@@ -72,7 +72,7 @@ export async function traceBitmapDialog(ed: Editor) {
       }
       // Anything else: the picture it draws, at 2 px per document px (at most 2400 px), on its page box.
       const { renderRaster } = await import('../io/png-export');
-      const b0 = (await import('../core/geometry/compute')).selectionBounds(s, [id]);
+      const b0 = (await import('@forge/drawing/geometry/compute')).selectionBounds(s, [id]);
       if (!b0) return null;
       const scale = Math.min(2, 2400 / Math.max(b0.w, b0.h, 1));
       const r = renderRaster(ed, { ids: [id], scale, bleed: false });

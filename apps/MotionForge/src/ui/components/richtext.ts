@@ -6,8 +6,8 @@
 // Keys: Ctrl+B / Ctrl+I / Ctrl+U, Enter is a new line.
 import { letterWeight } from '../../core/text';
 import { h } from '../../core/util';
-import { charStyles, runsOrNone, type CharStyle } from '../../vforge/core/geometry/richtext';
-import type { TextRun } from '../../vforge/core/model/types';
+import { charStyles, runsOrNone, type CharStyle } from '@forge/drawing/geometry/richtext';
+import type { TextRun } from '@forge/drawing/model/types';
 import { icon } from '../icons';
 
 export interface RichValue { text: string; runs?: TextRun[] }

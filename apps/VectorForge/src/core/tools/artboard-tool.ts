@@ -1,5 +1,5 @@
 import { held, toolKey } from '../bindings';
-import type { Rect, Vec } from '../math/matrix';
+import type { Rect, Vec } from '@forge/drawing/math/matrix';
 import type { Editor, PointerInfo, Tool } from '../editor';
 import { allArtboards, artboardAt, artboardById, artworkOn, addArtboard, deleteArtboard, duplicateArtboard, setArtboardRect, PAGE, type AB } from '../artboards';
 import { doubleArrow, label, resizeCursor } from './draw';

@@ -6,7 +6,7 @@ import { BRAND } from '../brand';
 import { h } from './dom';
 import { modal } from './dialogs';
 import { versionText } from './statusbar';
-import { engine } from '../core/geometry/boolean';
+import { engine } from '@forge/drawing/geometry/boolean';
 import { native } from '../desktop';
 
 export function aboutDialog(o: { shortcuts: () => void; start: () => void }) {

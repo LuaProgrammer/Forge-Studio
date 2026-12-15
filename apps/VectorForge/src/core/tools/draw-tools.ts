@@ -1,13 +1,13 @@
 import { toolKey, held } from '../bindings';
-import { apply, invert, type Vec } from '../math/matrix';
+import { apply, invert, type Vec } from '@forge/drawing/math/matrix';
 import type { Editor, PointerInfo, Tool } from '../editor';
-import { createNode } from '../model/factory';
-import type { Anchor, PathNode, StarNode, SubPath } from '../model/types';
-import { anchor } from '../geometry/path';
-import { liveSpiral, pathSig, spiralNode, spiralPath, spiralPoint, type LiveSpiral, type SpiralParams } from '../geometry/spiral';
-import { fitRing } from '../geometry/fit';
-import { simplifyClosedJS } from '../geometry/boolean';
-import { normalizePathOrigin } from '../commands';
+import { createNode } from '@forge/drawing/model/factory';
+import type { Anchor, PathNode, StarNode, SubPath } from '@forge/drawing/model/types';
+import { anchor } from '@forge/drawing/geometry/path';
+import { liveSpiral, pathSig, spiralNode, spiralPath, spiralPoint, type LiveSpiral, type SpiralParams } from '@forge/drawing/geometry/spiral';
+import { fitRing } from '@forge/drawing/geometry/fit';
+import { simplifyClosedJS } from '@forge/drawing/geometry/boolean';
+import { normalizePathOrigin } from '@forge/drawing/commands';
 import { COLORS, fmt, label } from './draw';
 import { hoverSnap } from './hover-snap';
 

@@ -1,4 +1,5 @@
 import { flowIntoShape, releaseFromShape, textAndShape, textsInShape } from '../core/textinshape';
+import { drawingOn } from '@forge/drawing/exchange';
 import { ShapesTool } from '../core/tools/shapes-tool';
 import { PatternTool } from '../core/tools/pattern-tool';
 import { recolorDialog } from './recolor';
@@ -14,19 +15,19 @@ import { loadCustomShapes } from './shapefields';
 import { ArtboardTool } from '../core/tools/artboard-tool';
 import { setLooks } from '../core/tools/draw';
 import { BRAND } from '../brand';
-import { keepCornerInDoc, rectCorner } from '../core/geometry/corners';
+import { keepCornerInDoc, rectCorner } from '@forge/drawing/geometry/corners';
 import { allArtboards } from '../core/artboards';
 import { loadCustomCorners } from './cornerdialog';
-import { about, apply, invert, multiply, rotate, scale as scaleM, type Vec } from '../core/math/matrix';
+import { about, apply, invert, multiply, rotate, scale as scaleM, type Vec } from '@forge/drawing/math/matrix';
 import { Editor, type ToolId } from '../core/editor';
-import { Store } from '../core/model/store';
-import { createDocument, createNode, uid } from '../core/model/factory';
-import { type Style, type TextNode, type VDocument, type VNode } from '../core/model/types';
-import type { PathEffect } from '../core/geometry/effects';
-import { clearGeometryCache, selectionBounds, worldBounds } from '../core/geometry/compute';
-import { engine } from '../core/geometry/boolean';
+import { Store } from '@forge/drawing/model/store';
+import { createDocument, createNode, uid } from '@forge/drawing/model/factory';
+import { type Style, type TextNode, type VDocument, type VNode } from '@forge/drawing/model/types';
+import type { PathEffect } from '@forge/drawing/geometry/effects';
+import { clearGeometryCache, selectionBounds, worldBounds } from '@forge/drawing/geometry/compute';
+import { engine } from '@forge/drawing/geometry/boolean';
 import { loadWasmEngine } from '../core/geometry/wasm';
-import * as cmd from '../core/commands';
+import * as cmd from '@forge/drawing/commands';
 import { dynamicOffset, fillBetweenPaths, linkedOffset } from '../core/extensions';
 import { traceBitmapDialog } from './tracedialog';
 import { radialDialog } from './radialdialog';
@@ -41,8 +42,8 @@ import { TextPathPanel } from './panels/textpath';
 import { putOnPath, removeFromPath, textAndPath, textsOnPath } from '../core/textonpath';
 import { EffectsPanel } from './panels/effects';
 import { Solid3DPanel } from './panels/solid3d';
-import { makeSolid3D, releaseSolid3D, removeSolid3D, selectedSolids, updateSolid3D } from '../core/solid3d';
-import type { Solid3DKind } from '../core/geometry/solid3d';
+import { makeSolid3D, releaseSolid3D, removeSolid3D, selectedSolids, updateSolid3D } from '@forge/drawing/solid3d';
+import type { Solid3DKind } from '@forge/drawing/geometry/solid3d';
 import { objectsToSymbol } from '../core/symbols';
 import { markerFromObjects } from '../core/markermake';
 import { arrangeDialog } from './arrangedialog';
@@ -79,7 +80,7 @@ import { MeshTool } from '../core/tools/mesh-tool';
 import { PathEraserTool } from '../core/tools/path-eraser';
 import { EnvelopeWarpTool } from '../core/tools/envelope-warp';
 import { PerspectiveWarpTool } from '../core/tools/perspective-warp';
-import { WARP_EFFECTS } from '../core/geometry/effects';
+import { WARP_EFFECTS } from '@forge/drawing/geometry/effects';
 import { EyedropperTool, GradientTool, HandTool, MeasureTool, ZoomTool } from '../core/tools/util-tools';
 import { setCornerRadius } from '../core/tools/corner-widgets';
 import { listProjects, loadAutosave, loadProject, loadSession, parseDoc, saveProject, saveSessionText, serializeDoc } from '../io/project';
@@ -96,7 +97,7 @@ import { documentDialog, provideFiles, type DocSpecX, type FilesHooks } from './
 import { canPatternToObjects, objectsToPattern, patternToObjects } from './docpatterns';
 import { askText, askYesNo, cornerDialog, nineSlicePreview, projectsDialog, shortcutsDialog, sizeDialog, type DocSpec, pausePreviews, previewStore, windowHost } from './dialogs';
 import { preferencesDialog } from './prefs-dialog';
-import type { Paint } from '../core/model/types';
+import type { Paint } from '@forge/drawing/model/types';
 import { h, svgIcon, toast } from './dom';
 import { evalMath, installSliderGlide, syncRangesSoon } from './mathfield';
 import { installDropdowns } from './components/dropdown';
@@ -106,10 +107,10 @@ import { NumberBox, installNumberInputs } from './components/numbox';
 import { openColorPopup } from './components/colorpopup';
 import { colorHost } from './components/painthost';
 import { noteCopied, setLiveStore } from './components/props';
-import { docExtras, embedBundle, extractBundle, placeNodes, type NodeBundle } from '../core/placement';
+import { docExtras, embedBundle, extractBundle, placeNodes, type NodeBundle } from '@forge/drawing/placement';
 import { goTo } from './goto';
 import { KEEP_DEFAULT, keepSummary, keptKeys } from '../core/keepstyle';
-import { familyList, typeHooks } from '../core/geometry/typeset';
+import { familyList, typeHooks } from '@forge/drawing/geometry/typeset';
 import { perspectiveWidget } from './perspwidget';
 import { installPerspectiveGrid, PerspectiveGridTool, presetGrid, toggleGrid } from '../core/tools/perspgrid-tool';
 import { attachToPlane, perspLeaves, releaseFromPlane } from '../core/perspgrid';
@@ -118,7 +119,7 @@ import { LibraryPanel, libraryActions, overLibrary } from './panels/library';
 import { hoverObjectZone, objectZoneAt } from './objdrop';
 import { initTooltips } from './tooltip';
 import { installAppShell } from './appshell';
-import { UNITS } from '../core/units';
+import { UNITS } from '@forge/drawing/units';
 import { setRulersVisible } from './canvas-view';
 import { contextMenu, type CtxItem } from './ctxmenu';
 import { Keymap, type Action } from './keymap';
@@ -1274,16 +1275,16 @@ export class App {
   // ───────────── clipboard ─────────────
   private bindClipboard() {
     document.addEventListener('copy', (e) => { if (isTyping(e) || !this.store.selection.length) return; e.preventDefault(); const svg = this.copy(); e.clipboardData?.setData('text/plain', svg); e.clipboardData?.setData('image/svg+xml', svg); });
-    document.addEventListener('cut', (e) => { if (isTyping(e) || !this.store.selection.length) return; e.preventDefault(); const svg = this.copy(); e.clipboardData?.setData('text/plain', svg); cmd.deleteSelection(this.store); });
+    document.addEventListener('cut', (e) => { if (isTyping(e) || !this.store.selection.length) return; e.preventDefault(); const svg = this.copy(); e.clipboardData?.setData('text/plain', svg); e.clipboardData?.setData('image/svg+xml', svg); cmd.deleteSelection(this.store); });
     document.addEventListener('paste', async (e) => {
       if (isTyping(e)) return;
       e.preventDefault();
       const dt = e.clipboardData;
       const files = Array.from(dt?.files ?? []);
       if (files.length) { for (const f of files) await this.openFile(f, true); return; }
-      const text = dt?.getData('image/svg+xml') || dt?.getData('text/plain') || '';
+      const text = drawingOn(dt);
       if (this.clipboard && text === this.clipboard.svg) { this.pasteInternal(false); return; }
-      // Copied in VectorForge (this window or another, this document or another): the objects themselves, not
+      // Copied in VectorForge (this window or another, this document or another) or another app of the suite: the objects themselves, not
       // the SVG, so live corners, path effects, strokes and everything else come across unchanged.
       const bundle = extractBundle(text);
       if (bundle) { this.clipboard = this.clipFrom(bundle, text); this.pasteInternal(false); return; }
@@ -1542,7 +1543,7 @@ export class App {
   }
 
   private async exportSVG(ids?: string[], embed = false) {
-    const { exportSVG } = await import('../io/svg-export');
+    const { exportSVG } = await import('@forge/drawing/io/svg-export');
     const name = ids?.length === 1 ? this.store.get(ids[0])!.name : this.store.doc.name;
     const path = await saveDialog(embed ? 'Save as Inkscape SVG' : 'Export SVG', `${safeName(name)}.svg`, exportSVG(this.store, { ids, embedProject: embed }), [{ name: 'SVG', ext: ['svg'], mime: 'image/svg+xml' }], (await this.exportFolder())?.path);
     if (path) { rememberRecent(path); notifySaved(`Exported ${baseName(path)}`, native() ? path : null); }
@@ -1593,7 +1594,7 @@ export class App {
 
   /** Called once the SVG exporter is loaded so copy events can provide SVG synchronously. */
   async warmup() {
-    const { exportSVG } = await import('../io/svg-export');
+    const { exportSVG } = await import('@forge/drawing/io/svg-export');
     this.svgCache = (ids) => exportSVG(this.store, { ids, inkscape: false });
   }
 }

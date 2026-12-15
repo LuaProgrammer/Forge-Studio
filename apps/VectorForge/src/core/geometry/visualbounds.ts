@@ -2,13 +2,13 @@
 // as opposed to the geometric box round its outline. Measured from the stroke as drawn: half its width each side of
 // the path, its joins (miter tips while within the miter limit, round joins), its caps (butt, square, round), its
 // inside / outside alignment and a variable width. Dashes are ignored (the box is the undashed stroke's).
-import { MARKER_REACH, markerShift } from './markers';
-import { apply, multiply, rectUnion, transformToMatrix, type Mat, type Rect } from '../math/matrix';
-import type { Store } from '../model/store';
-import { hasStroke } from '../model/types';
-import { strokeLayers } from '../renderer/paint';
-import { geomKey, nodeGeometry, radialInstances, worldBounds } from './compute';
-import { measured, widthAt } from './width';
+import { MARKER_REACH, markerShift } from '@forge/drawing/geometry/markers';
+import { apply, multiply, rectUnion, transformToMatrix, type Mat, type Rect } from '@forge/drawing/math/matrix';
+import type { Store } from '@forge/drawing/model/store';
+import { hasStroke } from '@forge/drawing/model/types';
+import { strokeLayers } from '@forge/drawing/renderer/paint';
+import { geomKey, nodeGeometry, radialInstances, worldBounds } from '@forge/drawing/geometry/compute';
+import { measured, widthAt } from '@forge/drawing/geometry/width';
 
 const SHAPES = new Set(['path', 'rect', 'ellipse', 'star', 'offset', 'boolean']);
 const cache = new Map<string, { g: string | number; st: unknown; m: Mat; r: Rect | null }>();

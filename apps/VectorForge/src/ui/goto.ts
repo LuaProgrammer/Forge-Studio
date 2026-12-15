@@ -1,7 +1,7 @@
 // "Go to": move the camera straight to objects (Layers panel, canvas menu). The view centers on them and zooms out
 // only when they don't fit; it never zooms in, so a small object isn't blown up to fill the screen.
 import type { Editor } from '../core/editor';
-import { selectionBounds } from '../core/geometry/compute';
+import { selectionBounds } from '@forge/drawing/geometry/compute';
 
 export function goTo(ed: Editor, ids: string[]) {
   const b = selectionBounds(ed.store, ids);

@@ -1,11 +1,11 @@
 // What a color box or the color selector edits: a "paint host" reads and writes one paint. The editor's fill and
 // stroke are the usual hosts; a gradient stop, a pattern preset color or the document background are others.
 import type { Editor } from '../../core/editor';
-import type { Paint, VNode } from '../../core/model/types';
-import { localBounds } from '../../core/geometry/compute';
+import type { Paint, VNode } from '@forge/drawing/model/types';
+import { localBounds } from '@forge/drawing/geometry/compute';
 import { activeStyle, getPaint, setPaint, styleTargets } from '../widgets';
 import { hasSlot, slotName, slotPaint, slotPatch } from '../../core/paint/paintslot';
-import { refitPaint } from '../../core/paint/refit';
+import { refitPaint } from '@forge/drawing/paint/refit';
 
 export type PaintMode = 'color' | 'gradient' | 'pattern' | 'image';
 export type Box = { x: number; y: number; w: number; h: number };

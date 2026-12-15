@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
-import { Store } from '../src/core/model/store';
+import { Store } from '@forge/drawing/model/store';
 import { svgToDocument } from '../src/io/svg-import';
-import { exportSVG } from '../src/io/svg-export';
-import { createBoolean, bakeSelection, group, ungroup, cloneSubtree } from '../src/core/commands';
-import { createNode } from '../src/core/model/factory';
-import { worldBounds } from '../src/core/geometry/compute';
+import { exportSVG } from '@forge/drawing/io/svg-export';
+import { createBoolean, bakeSelection, group, ungroup, cloneSubtree } from '@forge/drawing/commands';
+import { createNode } from '@forge/drawing/model/factory';
+import { worldBounds } from '@forge/drawing/geometry/compute';
 import { buildMotionPayload } from '../src/io/motion-bridge';
 
 const INKSCAPE = `<?xml version="1.0"?>
@@ -139,8 +139,8 @@ describe('stroke alignment', () => {
 describe('custom corners', () => {
   it('turns a pasted corner piece into a profile and uses it per corner', async () => {
     const { cornerFromSVG } = await import('../src/io/corner-svg');
-    const { registerCorner } = await import('../src/core/geometry/corners');
-    const { rectGeometry } = await import('../src/core/geometry/compute');
+    const { registerCorner } = await import('@forge/drawing/geometry/corners');
+    const { rectGeometry } = await import('@forge/drawing/geometry/compute');
     // A filled corner piece: the tile minus a quarter disc around the outer corner (an inverted round).
     const pts = cornerFromSVG('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M50 0H100V100H0V50A50 50 0 0 0 50 0Z"/></svg>')!;
     expect(pts).toBeTruthy();

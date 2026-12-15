@@ -1,3 +1,8 @@
+import { selectionDrawing } from '../io/drawing-files';
+import { compositionToDocument } from '../io/drawing-export';
+import { documentSvg } from '../io/drawing-svg';
+import { pasteDrawing } from '../io/vforge-import';
+import { extractBundle } from '@forge/drawing/exchange';
 import { noteActive } from '../io/note-recent';
 import { CMDS } from './commands';
 import { setValue } from '../anim/keyframes';
@@ -27,7 +32,7 @@ import { Exporter } from '../io/exporter';
 import { FontList, FontSource } from '../io/fonts';
 import { Autosave, loadAssetsFrom, loadSession, normalizeProject, openProjectObj, projectJSON } from '../io/persistence';
 import { loadFonts } from '../io/project-fonts';
-import { onPaintReady } from '../vforge/core/renderer/paint';
+import { onPaintReady } from '@forge/drawing/renderer/paint';
 import { StartPage } from '../ui/home/start-page';
 import { renderFrameCanvas } from '../render/draw';
 import { gradPoints, layerBounds, layerWorld } from '../render/geometry';
@@ -103,7 +108,7 @@ export async function init() {
   // Patterns and picture fills load on their own time: draw again when one is ready.
   onPaintReady(() => View.request());
   initFollowPath(evalLayer);
-  (window as any).MF = { get P() { return P; }, activateTool, Fit, Tools, shapeHandles, evalLayer, Builder, UI, normalize: normalizeProject, S, Sheet, Exporter, View, Timeline, renderFrameCanvas, loadDemo, setMode, Hist, setValue, evalProp, runCmd, Docs, Nodes, TextEdit, textToShapes, FontSource, FontList, openProjectObj, projectJSON, enterNodeEdit, selectLayer, setParent, Prefs, gradPoints, layerBounds, layerWorld, KeyMap, warpMap, warpUnmap, Snap, Grid, Guides, alignLayers, applyPtPreset, addHelper, Pop, Tip, CMDS, panels, groupLayers, ungroupLayer, moveLayersTo, normalizeOrder, isGroup, Measure, LibraryPanel, Graph, Box, exportVideo };
+  (window as any).MF = { get P() { return P; }, activateTool, Fit, Tools, shapeHandles, evalLayer, Builder, UI, normalize: normalizeProject, S, Sheet, Exporter, View, Timeline, renderFrameCanvas, loadDemo, setMode, Hist, setValue, evalProp, runCmd, Docs, Nodes, TextEdit, textToShapes, FontSource, FontList, openProjectObj, projectJSON, enterNodeEdit, selectLayer, setParent, Prefs, gradPoints, layerBounds, layerWorld, KeyMap, warpMap, warpUnmap, Snap, Grid, Guides, alignLayers, applyPtPreset, addHelper, Pop, Tip, CMDS, panels, groupLayers, ungroupLayer, moveLayersTo, normalizeOrder, isGroup, Measure, LibraryPanel, Graph, Box, exportVideo, Drawing: { selectionDrawing, pasteDrawing, compositionToDocument, documentSvg, extractBundle } };
 }
 
 /** The tabs from last time. Nothing open (or nothing saved yet) means the app starts on Home. */

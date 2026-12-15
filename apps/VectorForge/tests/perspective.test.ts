@@ -1,8 +1,8 @@
 // Perspective Warp: the quad surface and the live path effect.
 import { describe, expect, it } from 'vitest';
-import { convexQuad, flatQuad, perspectivePath, perspectiveSurface } from '../src/core/geometry/perspective';
-import { runEffect } from '../src/core/geometry/effects';
-import type { PathData } from '../src/core/model/types';
+import { convexQuad, flatQuad, perspectivePath, perspectiveSurface } from '@forge/drawing/geometry/perspective';
+import { runEffect } from '@forge/drawing/geometry/effects';
+import type { PathData } from '@forge/drawing/model/types';
 
 const square: PathData = [{ closed: true, nodes: [[0, 0], [100, 0], [100, 100], [0, 100]].map(([x, y]) => ({ x, y, ix: x, iy: y, ox: x, oy: y })) }];
 const quad = [{ x: 20, y: 0 }, { x: 80, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }];

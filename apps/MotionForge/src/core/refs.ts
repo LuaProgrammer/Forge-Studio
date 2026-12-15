@@ -9,6 +9,7 @@ export function freshLayers(layers: any[], known: (id: string) => boolean = () =
   for (const n of made) {
     n.parent = to(n.parent); n.matte = to(n.matte);
     if (n.follow?.path) { const p = to(n.follow.path); if (p) n.follow.path = p; else delete n.follow; }
+    for (const e of n.pathFx || []) if (e.source && map[e.source]) e.source = map[e.source];
     if (n.pt?.layer) n.pt.layer = to(n.pt.layer);
     for (const k in n.links || {}) { const p = to(n.links[k].layer); if (p) n.links[k].layer = p; else delete n.links[k]; }
   }

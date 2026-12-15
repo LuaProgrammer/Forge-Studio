@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
-import { Store } from '../src/core/model/store';
+import { Store } from '@forge/drawing/model/store';
 import { svgToDocument } from '../src/io/svg-import';
-import { exportSVG } from '../src/io/svg-export';
+import { exportSVG } from '@forge/drawing/io/svg-export';
 
 const CLIPPED = `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100">
   <defs><clipPath id="c"><rect width="200" height="100"/></clipPath></defs>

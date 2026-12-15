@@ -1,8 +1,8 @@
 // Pictures of the path effects for the Add effect gallery: each effect run on a small sample path, drawn in the
 // icons' two tones (the sample path soft, the result full), so the picture shows what the effect does.
-import { defaultEffect, EFFECTS, runEffect, type EffectKind, type PathEffect } from '../core/geometry/effects';
-import { pathBounds, pathToSVG } from '../core/geometry/path';
-import type { Anchor, PathData } from '../core/model/types';
+import { defaultEffect, EFFECTS, runEffect, type EffectKind, type PathEffect } from '@forge/drawing/geometry/effects';
+import { pathBounds, pathToSVG } from '@forge/drawing/geometry/path';
+import type { Anchor, PathData } from '@forge/drawing/model/types';
 
 const A = (x: number, y: number, ix = x, iy = y, ox = x, oy = y): Anchor => ({ x, y, ix, iy, ox, oy });
 const WAVE: PathData = [{ closed: false, nodes: [A(8, 62, 8, 62, 30, 10), A(50, 50, 36, 80, 64, 20), A(92, 38, 70, 90, 92, 38)] }];

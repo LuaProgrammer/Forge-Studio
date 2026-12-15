@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
-import { createDocument, createNode, defaultStyle, none, solid } from '../src/core/model/factory';
-import { Store } from '../src/core/model/store';
-import type { Style, TextNode } from '../src/core/model/types';
-import { letterRing } from '../src/core/geometry/textoutline';
-import { pathBounds, flattenPath } from '../src/core/geometry/path';
-import { exportSVG } from '../src/io/svg-export';
+import { createDocument, createNode, defaultStyle, none, solid } from '@forge/drawing/model/factory';
+import { Store } from '@forge/drawing/model/store';
+import type { Style, TextNode } from '@forge/drawing/model/types';
+import { letterRing } from '@forge/drawing/geometry/textoutline';
+import { pathBounds, flattenPath } from '@forge/drawing/geometry/path';
+import { exportSVG } from '@forge/drawing/io/svg-export';
 
 // Text takes the same appearance settings as paths.
 

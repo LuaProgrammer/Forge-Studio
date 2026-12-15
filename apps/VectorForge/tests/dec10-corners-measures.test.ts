@@ -1,11 +1,11 @@
 // Dec 10: Ctrl+click changes the corner that was clicked (and picks it), not whichever corner was picked before.
 import { describe, expect, it } from 'vitest';
-import { Store } from '../src/core/model/store';
-import { createNode } from '../src/core/model/factory';
+import { Store } from '@forge/drawing/model/store';
+import { createNode } from '@forge/drawing/model/factory';
 import { cornerCycleClick, cornerSel, wkey, type Widget } from '../src/core/tools/corner-widgets';
-import { rectCorner } from '../src/core/geometry/corners';
+import { rectCorner } from '@forge/drawing/geometry/corners';
 import type { Editor } from '../src/core/editor';
-import type { RectNode } from '../src/core/model/types';
+import type { RectNode } from '@forge/drawing/model/types';
 
 function setup() {
   const s = new Store();

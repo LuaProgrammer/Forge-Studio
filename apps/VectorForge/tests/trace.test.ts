@@ -56,8 +56,8 @@ describe('trace modes', () => {
 // few nodes, stacked colors without gaps.
 import { readFileSync } from 'node:fs';
 import * as wasm from '../wasm-geometry/pkg/wasm_geometry.js';
-import { readTraceLayers, readTraceSubs } from '../src/core/geometry/wasm-engine';
-import { engine, jsEngine, setEngine, type GeometryEngine } from '../src/core/geometry/boolean';
+import { readTraceLayers, readTraceSubs } from '@forge/drawing/geometry/wasm-engine';
+import { engine, jsEngine, setEngine, type GeometryEngine } from '@forge/drawing/geometry/boolean';
 import { beforeAll } from 'vitest';
 import { hasTransparency } from '../src/core/trace';
 

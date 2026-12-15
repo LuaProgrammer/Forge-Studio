@@ -2,10 +2,10 @@
 // Perspective Grid: the camera from the vanishing points (orthogonal directions), plane homographies that land on
 // their vanishing points and aren't mirrored, objects put on a plane and following a move, release.
 import { describe, expect, it } from 'vitest';
-import { Store } from '../src/core/model/store';
-import { createNode } from '../src/core/model/factory';
+import { Store } from '@forge/drawing/model/store';
+import { createNode } from '@forge/drawing/model/factory';
 import { attachToPlane, camera, defaultGrid, followPlanes, hmap, planeFrame, releaseFromPlane, setGrid, unmap, attached } from '../src/core/perspgrid';
-import type { VNode } from '../src/core/model/types';
+import type { VNode } from '@forge/drawing/model/types';
 
 const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const page = { x: 0, y: 0, w: 800, h: 600 };

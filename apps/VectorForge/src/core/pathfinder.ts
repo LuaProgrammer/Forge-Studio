@@ -1,17 +1,17 @@
-import { apply, invert, multiply, type Mat, type Vec } from './math/matrix';
-import type { Store } from './model/store';
-import { createNode } from './model/factory';
-import type { PathData, PathNode, Style, VNode } from './model/types';
-import { engine, type RingSet } from './geometry/boolean';
-import { nodeGeometry, regionOf } from './geometry/compute';
-import { worldCurves, type CurveSource } from './geometry/curve-keep';
-import { clonePath, flattenPath, transformPath } from './geometry/path';
-import { fitRing } from './geometry/fit';
+import { apply, invert, multiply, type Mat, type Vec } from '@forge/drawing/math/matrix';
+import type { Store } from '@forge/drawing/model/store';
+import { createNode } from '@forge/drawing/model/factory';
+import type { PathData, PathNode, Style, VNode } from '@forge/drawing/model/types';
+import { engine, type RingSet } from '@forge/drawing/geometry/boolean';
+import { nodeGeometry, regionOf } from '@forge/drawing/geometry/compute';
+import { worldCurves, type CurveSource } from '@forge/drawing/geometry/curve-keep';
+import { clonePath, flattenPath, transformPath } from '@forge/drawing/geometry/path';
+import { fitRing } from '@forge/drawing/geometry/fit';
 import { strokePath } from './geometry/stroke-curves';
-import { fillLayers, strokeLayers } from './renderer/paint';
-import { fxChangesGeometry, fxGeometry, type PaintFx } from './paint/paintfx';
-import { applyLiveCorners } from './geometry/corners';
-import { bakeNode, booleanBlocked, byPaintOrder, centerPivot, indexInParent, normalizePathOrigin, ringsToFittedPath, topLevelSelection } from './commands';
+import { fillLayers, strokeLayers } from '@forge/drawing/renderer/paint';
+import { fxChangesGeometry, fxGeometry, type PaintFx } from '@forge/drawing/paint/paintfx';
+import { applyLiveCorners } from '@forge/drawing/geometry/corners';
+import { bakeNode, booleanBlocked, byPaintOrder, centerPivot, indexInParent, normalizePathOrigin, ringsToFittedPath, topLevelSelection } from '@forge/drawing/commands';
 import { splitComponents } from './tools/shape-builder';
 
 /** Filled region of a node in world space. */

@@ -1,6 +1,6 @@
 // Local libraries (Illustrator's Libraries panel, VectorCraft's presets): objects saved once and placed again in any
 // document. Kept in the app's own storage (OPFS, with localStorage as a fallback), so every project sees them.
-import type { NodeBundle } from '../core/placement';
+import type { NodeBundle } from '@forge/drawing/placement';
 import { opfsDir, writeFile } from './project';
 
 export interface LibItem {
@@ -15,9 +15,9 @@ export interface LibItem {
   data: NodeBundle;
   /** A style preset (VectorCraft's): fill, stroke, width, opacity, effects; applied to the selection on click. */
   kind?: 'graphic' | 'style' | 'color' | 'text';
-  style?: import('../core/model/types').Style;
+  style?: import('@forge/drawing/model/types').Style;
   /** A saved color (a solid color or a gradient), for `kind: 'color'`. */
-  paint?: import('../core/model/types').Paint;
+  paint?: import('@forge/drawing/model/types').Paint;
   /** A saved text style, for `kind: 'text'`. */
   text?: TextPreset;
   /** Bumped each time the item is updated: linked copies older than this are refreshed (core/liblink.ts). */
@@ -29,7 +29,7 @@ export interface LibItem {
 export interface TextPreset {
   fontFamily: string; fontSize: number; fontWeight: number; fontStyle: 'normal' | 'italic';
   lineHeight: number; letterSpacing: number; align: 'start' | 'middle' | 'end';
-  fill?: import('../core/model/types').Paint;
+  fill?: import('@forge/drawing/model/types').Paint;
 }
 export interface Library { id: string; name: string; items: LibItem[]; /** Its groups, in order (empty ones too). */ groups?: string[] }
 

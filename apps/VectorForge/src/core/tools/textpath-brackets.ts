@@ -1,10 +1,10 @@
 // The start and end brackets of a text along a path (Illustrator's): with one such text selected, the Selection tool
 // shows them on the path; drag one along the path to move where the text starts or ends.
 import type { Editor } from '../editor';
-import type { TextNode, VNode } from '../model/types';
-import { apply, applyVec, invert, type Vec } from '../math/matrix';
-import { topLevelSelection } from '../commands';
-import { frameAt, nearestArc, pathFrame } from '../geometry/textpath';
+import type { TextNode, VNode } from '@forge/drawing/model/types';
+import { apply, applyVec, invert, type Vec } from '@forge/drawing/math/matrix';
+import { topLevelSelection } from '@forge/drawing/commands';
+import { frameAt, nearestArc, pathFrame } from '@forge/drawing/geometry/textpath';
 import { COLORS } from './draw';
 
 export interface Bracket { id: string; which: 'start' | 'end'; world: Vec; up: Vec; along: Vec }

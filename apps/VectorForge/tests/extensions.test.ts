@@ -1,13 +1,13 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
-import { flattenPath, polygonArea } from '../src/core/geometry/path';
-import { nodeGeometry, worldBounds } from '../src/core/geometry/compute';
-import { Store } from '../src/core/model/store';
-import { createNode } from '../src/core/model/factory';
+import { flattenPath, polygonArea } from '@forge/drawing/geometry/path';
+import { nodeGeometry, worldBounds } from '@forge/drawing/geometry/compute';
+import { Store } from '@forge/drawing/model/store';
+import { createNode } from '@forge/drawing/model/factory';
 import { dynamicOffset, fillBetweenPaths, linkedOffset, maskRings, traceImage, TRACE_DEFAULTS } from '../src/core/extensions';
-import { createBoolean, releaseClip, setClip } from '../src/core/commands';
+import { createBoolean, releaseClip, setClip } from '@forge/drawing/commands';
 import { evalMath } from '../src/ui/mathfield';
-import type { PathData } from '../src/core/model/types';
+import type { PathData } from '@forge/drawing/model/types';
 
 const area = (d: PathData) => flattenPath(d, 0.05).reduce((a, r) => a + polygonArea(r.pts), 0);
 const signedAbs = (d: PathData) => Math.abs(area(d));

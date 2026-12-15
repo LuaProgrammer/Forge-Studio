@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 // Rich text (SurfacePaint's runs): per-letter color, bold, italic, underline on text objects.
 import { describe, expect, it } from 'vitest';
-import { Store } from '../src/core/model/store';
-import { createNode } from '../src/core/model/factory';
-import type { TextNode } from '../src/core/model/types';
-import { charStyles, pieceWeight, remapRuns, styledLines, toRuns } from '../src/core/geometry/richtext';
-import { exportSVG } from '../src/io/svg-export';
+import { Store } from '@forge/drawing/model/store';
+import { createNode } from '@forge/drawing/model/factory';
+import type { TextNode } from '@forge/drawing/model/types';
+import { charStyles, pieceWeight, remapRuns, styledLines, toRuns } from '@forge/drawing/geometry/richtext';
+import { exportSVG } from '@forge/drawing/io/svg-export';
 import { importSVGInto } from '../src/io/svg-import';
 
 const text = (t: string, runs?: TextNode['runs']) => ({ ...createNode({ type: 'text', text: t }), runs } as TextNode);

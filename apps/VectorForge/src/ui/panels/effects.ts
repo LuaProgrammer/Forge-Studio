@@ -1,12 +1,12 @@
 // Path Effects panel (Inkscape, Ctrl+&): the selected path's live effects, top to bottom in the order they run.
 // + adds one; each has an eye, up / down, delete and its settings. Apply bakes them (Object to Path).
 import type { Editor } from '../../core/editor';
-import type { VNode } from '../../core/model/types';
-import { ADDABLE, defaultEffect, EFFECTS, FILL_TO_STROKE, psPoints, STROKE_TO_FILL, withPoints, type Cap, type EffectKind, type EllipseMethod, type Interp, type KochPreset, type MirrorAxis, type PathEffect, type RulerBorder, type RulerSide } from '../../core/geometry/effects';
-import { bakeNode } from '../../core/commands';
-import { localBounds } from '../../core/geometry/compute';
-import type { MetaballQuality, MetaballStyle } from '../../core/geometry/metaball';
-import { uid } from '../../core/model/factory';
+import type { VNode } from '@forge/drawing/model/types';
+import { ADDABLE, defaultEffect, EFFECTS, FILL_TO_STROKE, psPoints, STROKE_TO_FILL, withPoints, type Cap, type EffectKind, type EllipseMethod, type Interp, type KochPreset, type MirrorAxis, type PathEffect, type RulerBorder, type RulerSide } from '@forge/drawing/geometry/effects';
+import { bakeNode } from '@forge/drawing/commands';
+import { localBounds } from '@forge/drawing/geometry/compute';
+import type { MetaballQuality, MetaballStyle } from '@forge/drawing/geometry/metaball';
+import { uid } from '@forge/drawing/model/factory';
 import { openGallery } from '../components/gallery';
 import { EFFECT_GROUPS, effectGroup, effectThumb, ownEffect } from '../fxthumbs';
 import { h, svgIcon } from '../dom';

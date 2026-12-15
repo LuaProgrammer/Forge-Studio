@@ -1,11 +1,11 @@
-import { apply, type Rect, type Vec } from '../math/matrix';
-import type { Store } from '../model/store';
-import { nodeGeometry, worldBounds } from '../geometry/compute';
-import { flattenPath } from '../geometry/path';
+import { apply, type Rect, type Vec } from '@forge/drawing/math/matrix';
+import type { Store } from '@forge/drawing/model/store';
+import { nodeGeometry, worldBounds } from '@forge/drawing/geometry/compute';
+import { flattenPath } from '@forge/drawing/geometry/path';
 import { SpatialIndex } from './spatial-index';
 import { allArtboards } from '../artboards';
-import { liveSpiral } from '../geometry/spiral';
-import { liveShape } from '../geometry/shapes';
+import { liveSpiral } from '@forge/drawing/geometry/spiral';
+import { liveShape } from '@forge/drawing/geometry/shapes';
 
 export interface SnapSettings {
   /** The magnet: snapping on or off as a whole. */

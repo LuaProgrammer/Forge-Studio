@@ -1,8 +1,8 @@
 // The gradients a document uses (Inkscape's gradient selector lists every gradient of the document): found in the
 // fills and strokes of its objects (and the extra ones over them) and in its color swatches, each listed once.
-import type { Paint, VDocument } from '../model/types';
-import { kindOf } from './gradx';
-import { DEFAULT_FIT_BOX, refitPaint, type FitBox } from './refit';
+import type { Paint, VDocument } from '@forge/drawing/model/types';
+import { kindOf } from '@forge/drawing/paint/gradx';
+import { DEFAULT_FIT_BOX, refitPaint, type FitBox } from '@forge/drawing/paint/refit';
 
 export interface DocGradient {
   /** Same for gradients that look alike (same type, kind and colors), wherever they sit. */

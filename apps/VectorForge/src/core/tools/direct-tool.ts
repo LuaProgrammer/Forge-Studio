@@ -1,9 +1,9 @@
 import { held, toolKey } from '../bindings';
-import { apply, applyVec, invert, type Vec } from '../math/matrix';
+import { apply, applyVec, invert, type Vec } from '@forge/drawing/math/matrix';
 import type { Editor, PointerInfo, Tool } from '../editor';
-import type { Anchor, PathData, PathNode, SubPath } from '../model/types';
-import { autoSmooth, clonePath, nearestOnPath, retract, splitSegment } from '../geometry/path';
-import { bakeNode, breakAt, editableAnchors, joinEndpoints, joinWithSegment, makeSegments } from '../commands';
+import type { Anchor, PathData, PathNode, SubPath } from '@forge/drawing/model/types';
+import { autoSmooth, clonePath, nearestOnPath, retract, splitSegment } from '@forge/drawing/geometry/path';
+import { bakeNode, breakAt, editableAnchors, joinEndpoints, joinWithSegment, makeSegments } from '@forge/drawing/commands';
 import { COLORS, doubleArrow, drawNode, resizeCursor, rotateCursor, rotateHandle, rotationCenter } from './draw';
 import { dragArcKnot, drawArcKnots, hitArcKnot, knotEllipses, pressArcKnot, releaseArcKnot, type ArcDrag } from './arc-knots';
 import { rectFrom } from './select-tool';

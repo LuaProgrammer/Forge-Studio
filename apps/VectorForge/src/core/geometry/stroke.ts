@@ -10,11 +10,11 @@
 //    or the outside of the fill.
 // Inkscape fits Bézier offsets; VectorForge's boolean engine works on flattened rings, so the result is flattened
 // finely here and fitted back to curves by the caller (Pathfinder does the same).
-import type { Vec } from '../math/matrix';
-import type { PathData, Style } from '../model/types';
-import { engine, type RingSet } from './boolean';
-import { flattenPath } from './path';
-import { applyLiveCorners } from './corners';
+import type { Vec } from '@forge/drawing/math/matrix';
+import type { PathData, Style } from '@forge/drawing/model/types';
+import { engine, type RingSet } from '@forge/drawing/geometry/boolean';
+import { flattenPath } from '@forge/drawing/geometry/path';
+import { applyLiveCorners } from '@forge/drawing/geometry/corners';
 
 type Ring = Vec[];
 

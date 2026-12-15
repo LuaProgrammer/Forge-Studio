@@ -1,14 +1,14 @@
 // Dec 10 (b): a turned shape resized into a parallelogram keeps its rounded corners and path effects; copied objects
 // come back whole when pasted in another window or document; equal-spacing snapping (Inkscape's distribution snap).
 import { describe, expect, it } from 'vitest';
-import { Store } from '../src/core/model/store';
-import { createNode } from '../src/core/model/factory';
+import { Store } from '@forge/drawing/model/store';
+import { createNode } from '@forge/drawing/model/factory';
 import { scaleNodes } from '../src/core/scale';
-import { about, multiply, rotate, scale } from '../src/core/math/matrix';
-import { captureNodes, embedBundle, extractBundle, placeNodes } from '../src/core/placement';
+import { about, multiply, rotate, scale } from '@forge/drawing/math/matrix';
+import { captureNodes, embedBundle, extractBundle, placeNodes } from '@forge/drawing/placement';
 import { Snapper } from '../src/core/snapping/snapper';
-import { translatePath, anchor } from '../src/core/geometry/path';
-import type { PathNode, RectNode, VNode } from '../src/core/model/types';
+import { translatePath, anchor } from '@forge/drawing/geometry/path';
+import type { PathNode, RectNode, VNode } from '@forge/drawing/model/types';
 
 function turnedRect(extra: Partial<RectNode> = {}) {
   const s = new Store();

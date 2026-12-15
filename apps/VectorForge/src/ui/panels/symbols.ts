@@ -2,7 +2,7 @@
 // the middle of the view, dragging drops it where you let go; either way it's a clone of the symbol. Right-click a
 // document symbol to rename or delete it. Object › Objects to Symbol makes new ones.
 import type { Editor } from '../../core/editor';
-import { geomKey, worldBounds } from '../../core/geometry/compute';
+import { geomKey, worldBounds } from '@forge/drawing/geometry/compute';
 import { importSVGInto } from '../../io/svg-import';
 import { deleteSymbol, objectsToSymbol, placeSymbol, symbolList } from '../../core/symbols';
 import { GAME_UI, type BuiltinSymbol } from '../../core/symbolsets';

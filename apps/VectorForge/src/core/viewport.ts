@@ -1,4 +1,4 @@
-import type { Mat, Rect, Vec } from './math/matrix';
+import type { Mat, Rect, Vec } from '@forge/drawing/math/matrix';
 
 /** Infinite-canvas camera. Screen coords are CSS pixels relative to the canvas element. */
 export class Viewport {

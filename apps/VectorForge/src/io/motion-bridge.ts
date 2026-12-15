@@ -1,9 +1,9 @@
-import { apply, type Mat } from '../core/math/matrix';
-import type { Store } from '../core/model/store';
-import type { Anchor, VNode } from '../core/model/types';
-import { localBounds, nodeGeometry, radialInstances } from '../core/geometry/compute';
-import { pathToSVG } from '../core/geometry/path';
-import { topLevelSelection } from '../core/commands';
+import { apply, type Mat } from '@forge/drawing/math/matrix';
+import type { Store } from '@forge/drawing/model/store';
+import type { Anchor, VNode } from '@forge/drawing/model/types';
+import { localBounds, nodeGeometry, radialInstances } from '@forge/drawing/geometry/compute';
+import { pathToSVG } from '@forge/drawing/geometry/path';
+import { topLevelSelection } from '@forge/drawing/commands';
 
 export const CHANNEL = 'creative-suite-sync';
 

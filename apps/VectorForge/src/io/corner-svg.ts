@@ -1,10 +1,10 @@
 // Custom corners from a pasted SVG (Custom Corners window). The SVG is one corner tile with its outer corner at the
 // top left: either a filled corner piece (the outline follows its edge from the top side to the left side) or a
 // single open line (used as the outline itself). The result is a polyline in a unit tile, from ≈(1,0) to ≈(0,1).
-import type { Vec } from '../core/math/matrix';
-import { Store } from '../core/model/store';
-import { nodeGeometry } from '../core/geometry/compute';
-import { flattenPath } from '../core/geometry/path';
+import type { Vec } from '@forge/drawing/math/matrix';
+import { Store } from '@forge/drawing/model/store';
+import { nodeGeometry } from '@forge/drawing/geometry/compute';
+import { flattenPath } from '@forge/drawing/geometry/path';
 import { svgToDocument } from './svg-import';
 
 export interface CornerOpts { rot?: number; mirror?: boolean }

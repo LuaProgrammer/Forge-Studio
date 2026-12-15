@@ -4,11 +4,11 @@
 // and sliders are the shared components (scrub, wheel, math), and it docks like any panel.
 //  • Drag the view: turn the model (Shift: roll). Alt+drag: move the light. Wheel: zoom. Double-click: reset the turn.
 //  • Drop model files on the view (with their textures or .mtl alongside) or use Open model….
-import { centerNewPivots } from '../../core/commands';
+import { centerNewPivots } from '@forge/drawing/commands';
 import type { Editor } from '../../core/editor';
-import { createNode, uid } from '../../core/model/factory';
-import type { PathData, SubPath } from '../../core/model/types';
-import { invert } from '../../core/math/matrix';
+import { createNode, uid } from '@forge/drawing/model/factory';
+import type { PathData, SubPath } from '@forge/drawing/model/types';
+import { invert } from '@forge/drawing/math/matrix';
 import { traceImage, TRACE_DEFAULTS } from '../../core/trace';
 import { pickFile } from '../../io/download';
 import { modal } from '../dialogs';

@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { metaballRings } from '../src/core/geometry/metaball';
-import { engine, type RingSet } from '../src/core/geometry/boolean';
-import { ellipsePath, polygonArea, translatePath } from '../src/core/geometry/path';
-import { Store } from '../src/core/model/store';
-import { createNode } from '../src/core/model/factory';
-import { metaballStyle, nodeGeometry } from '../src/core/geometry/compute';
-import { defaultEffect, runEffect } from '../src/core/geometry/effects';
-import { bakeNode } from '../src/core/commands';
-import type { PathNode } from '../src/core/model/types';
+import { metaballRings } from '@forge/drawing/geometry/metaball';
+import { engine, type RingSet } from '@forge/drawing/geometry/boolean';
+import { ellipsePath, polygonArea, translatePath } from '@forge/drawing/geometry/path';
+import { Store } from '@forge/drawing/model/store';
+import { createNode } from '@forge/drawing/model/factory';
+import { metaballStyle, nodeGeometry } from '@forge/drawing/geometry/compute';
+import { defaultEffect, runEffect } from '@forge/drawing/geometry/effects';
+import { bakeNode } from '@forge/drawing/commands';
+import type { PathNode } from '@forge/drawing/model/types';
 
 const circle = (cx: number, cy: number, r: number, n = 128): RingSet =>
   engine().normalize([Array.from({ length: n }, (_, i) => ({ x: cx + r * Math.cos((i / n) * Math.PI * 2), y: cy + r * Math.sin((i / n) * Math.PI * 2) }))], 0);

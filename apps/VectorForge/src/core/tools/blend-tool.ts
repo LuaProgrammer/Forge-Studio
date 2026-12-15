@@ -2,9 +2,9 @@
 // bar). With a blend selected, the control bar changes its steps (rebuilt at once), updates it after its ends were
 // edited, or releases it. Object › Blend has the same as commands.
 import type { Editor, PointerInfo, Tool } from '../editor';
-import type { GroupNode } from '../model/types';
+import type { GroupNode } from '@forge/drawing/model/types';
 import { isBlend, makeBlend, rebuildBlend } from '../blend';
-import { topLevelSelection } from '../commands';
+import { topLevelSelection } from '@forge/drawing/commands';
 import { COLORS } from './draw';
 
 export class BlendTool implements Tool {

@@ -2,14 +2,14 @@
 // Inset / Outset keep the path's own nodes (a 1px Outset of a rectangle used to turn it into a blob), and the
 // paint slots the gradient tool edits (the main fill / stroke or one of the extra ones).
 import { describe, expect, it } from 'vitest';
-import { Store } from '../src/core/model/store';
-import { createNode } from '../src/core/model/factory';
-import { offsetSelection } from '../src/core/commands';
-import { worldBounds } from '../src/core/geometry/compute';
-import { fitRing } from '../src/core/geometry/fit';
-import { offsetPathStructural } from '../src/core/geometry/pathoffset';
+import { Store } from '@forge/drawing/model/store';
+import { createNode } from '@forge/drawing/model/factory';
+import { offsetSelection } from '@forge/drawing/commands';
+import { worldBounds } from '@forge/drawing/geometry/compute';
+import { fitRing } from '@forge/drawing/geometry/fit';
+import { offsetPathStructural } from '@forge/drawing/geometry/pathoffset';
 import { hasSlot, slotName, slotPaint, slotPatch } from '../src/core/paint/paintslot';
-import type { PathNode, Style } from '../src/core/model/types';
+import type { PathNode, Style } from '@forge/drawing/model/types';
 
 function one(type: 'rect' | 'ellipse' | 'star' | 'path', extra: Record<string, unknown> = {}) {
   const s = new Store();

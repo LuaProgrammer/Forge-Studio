@@ -1,16 +1,16 @@
 import { held, toolKey } from '../bindings';
-import { apply, invert, type Vec } from '../math/matrix';
+import { apply, invert, type Vec } from '@forge/drawing/math/matrix';
 import type { Editor, PointerInfo, Tool } from '../editor';
-import type { Paint, Style, VNode } from '../model/types';
-import { topLevelSelection } from '../commands';
+import type { Paint, Style, VNode } from '@forge/drawing/model/types';
+import { topLevelSelection } from '@forge/drawing/commands';
 import { COLORS } from './draw';
 import { addMeasure, angleOf, beginMeasureDrag, constrainAngle, drawDimension, endMeasureDrag, hitMeasure, inspectAt, lenText, measureState, moveMeasureDrag, type MeasureDrag } from '../measures';
 import { Snapper } from '../snapping/snapper';
 import { rectFrom } from './select-tool';
-import { localBounds, worldBounds } from '../geometry/compute';
-import { DEFAULT_FIT_BOX } from '../paint/refit';
-import { isPointKind } from '../paint/gradx';
-import { colorAtPoint } from '../paint/gradconvert';
+import { localBounds, worldBounds } from '@forge/drawing/geometry/compute';
+import { DEFAULT_FIT_BOX } from '@forge/drawing/paint/refit';
+import { isPointKind } from '@forge/drawing/paint/gradx';
+import { colorAtPoint } from '@forge/drawing/paint/gradconvert';
 import type { MeshTool } from './mesh-tool';
 import { slotPaint, slotPatch } from '../paint/paintslot';
 

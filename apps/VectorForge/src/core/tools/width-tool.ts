@@ -13,9 +13,9 @@
 // each rebuilding the stroke), and the path is measured once per shape (width-edit.ts keeps it).
 import { held } from '../bindings';
 import type { Editor, PointerInfo, Tool } from '../editor';
-import type { Vec } from '../math/matrix';
-import { nearestT, WIDTH_PRESETS } from '../geometry/width';
-import { topLevelSelection } from '../commands';
+import type { Vec } from '@forge/drawing/math/matrix';
+import { nearestT, WIDTH_PRESETS } from '@forge/drawing/geometry/width';
+import { topLevelSelection } from '@forge/drawing/commands';
 import { resizeCursor } from './draw';
 import { addWidthPoint, dragWidthPoint, drawWidthHandles, hasWidth, removeWidthPoint, screenScale, setWidthProfile, strokeEdgeAt, toLocal, widthGeom, widthHandles, widthOk, widthProfile, widthTol, widthUnit } from './width-edit';
 

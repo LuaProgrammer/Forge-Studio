@@ -45,7 +45,7 @@ export async function encodeDocument(ed: Editor, f: SaveFormat, serialize: () =>
   switch (f) {
     case 'vforge': return serialize();
     case 'svg': case 'plainsvg': case 'svgz': {
-      const { exportSVG } = await import('./svg-export');
+      const { exportSVG } = await import('@forge/drawing/io/svg-export');
       const svg = exportSVG(s, { embedProject: f === 'svg' });
       if (f !== 'svgz') return svg;
       const { encodeSVGZ } = await import('./formats');

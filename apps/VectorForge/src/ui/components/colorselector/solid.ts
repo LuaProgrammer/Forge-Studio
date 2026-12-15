@@ -1,8 +1,8 @@
 // The color picker body (Color mode of the color selector, and the stop / preset color pop-ups): a saturation ×
 // value square, hue and opacity bars, the eyedropper, the color in the chosen format and the page's colors.
 import type { Editor } from '../../../core/editor';
-import type { Paint } from '../../../core/model/types';
-import { hexToRgb, paintPreview, rgbToHex } from '../../../core/renderer/paint';
+import type { Paint } from '@forge/drawing/model/types';
+import { hexToRgb, paintPreview, rgbToHex } from '@forge/drawing/renderer/paint';
 import { cmykToRgb, hsbToRgb, rgbToCmyk, rgbToHsb } from '../../colormath';
 import { h, svgIcon } from '../../dom';
 import { ICONS } from '../../icons';

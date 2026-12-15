@@ -1,6 +1,6 @@
 import type { Editor } from '../core/editor';
-import { packState, unpackState, type DocState, type PackedState } from '../core/model/store';
-import type { VDocument } from '../core/model/types';
+import { packState, unpackState, type DocState, type PackedState } from '@forge/drawing/model/store';
+import type { VDocument } from '@forge/drawing/model/types';
 import { h, svgIcon } from './dom';
 import { ICONS } from './icons';
 import { askYesNo } from './dialogs';

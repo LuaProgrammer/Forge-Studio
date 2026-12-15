@@ -1,14 +1,14 @@
 // Nov 30: the new path effects — Power Stroke with width points and caps, Dashed Stroke, Hatches, Sketch (Inkscape)
 // and VectorForge's Drape, Ink Pool and Braid.
 import { describe, expect, it } from 'vitest';
-import { Store } from '../src/core/model/store';
-import { createNode } from '../src/core/model/factory';
-import { nodeGeometry } from '../src/core/geometry/compute';
-import { defaultEffect, runEffect, withPoints, type PathEffect } from '../src/core/geometry/effects';
-import { catenary, dashRanges, interpolate } from '../src/core/geometry/effects-strokes';
-import { flattenPath, pathBounds, polygonArea } from '../src/core/geometry/path';
-import type { PathData } from '../src/core/model/types';
-import { bakeNode } from '../src/core/commands';
+import { Store } from '@forge/drawing/model/store';
+import { createNode } from '@forge/drawing/model/factory';
+import { nodeGeometry } from '@forge/drawing/geometry/compute';
+import { defaultEffect, runEffect, withPoints, type PathEffect } from '@forge/drawing/geometry/effects';
+import { catenary, dashRanges, interpolate } from '@forge/drawing/geometry/effects-strokes';
+import { flattenPath, pathBounds, polygonArea } from '@forge/drawing/geometry/path';
+import type { PathData } from '@forge/drawing/model/types';
+import { bakeNode } from '@forge/drawing/commands';
 
 const A = (x: number, y: number) => ({ x, y, ix: x, iy: y, ox: x, oy: y });
 const line: PathData = [{ closed: false, nodes: [A(0, 0), A(200, 0)] }];

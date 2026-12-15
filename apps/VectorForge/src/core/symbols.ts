@@ -1,11 +1,11 @@
 // Inkscape's symbols: Object › Objects to Symbol turns the selection into a master kept outside the layers (like
 // <defs><symbol>), leaving a clone in its place; the Symbols panel places more clones. Editing a master is done by
 // unlinking a clone, changing it and turning it back into a symbol under the same name ("Replace").
-import type { Store } from './model/store';
-import { createNode } from './model/factory';
-import { selectionBounds } from './geometry/compute';
-import { byPaintOrder, topLevelSelection, translateWorld } from './commands';
-import type { VNode } from './model/types';
+import type { Store } from '@forge/drawing/model/store';
+import { createNode } from '@forge/drawing/model/factory';
+import { selectionBounds } from '@forge/drawing/geometry/compute';
+import { byPaintOrder, topLevelSelection, translateWorld } from '@forge/drawing/commands';
+import type { VNode } from '@forge/drawing/model/types';
 
 export const symbolList = (s: Store) => (s.doc.symbols ?? []).filter((x) => s.get(x.id));
 

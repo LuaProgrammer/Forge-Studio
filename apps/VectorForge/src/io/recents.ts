@@ -1,7 +1,7 @@
 // Recently viewed documents for the start page (Figma's Recents): name, size, when it was last edited, a thumbnail,
 // and where it can be opened from again. Every entry also keeps a copy in the app's own storage, so an unsaved
 // "Untitled" can be reopened too. The list lives in localStorage (small); the copies live in OPFS.
-import type { VDocument } from '../core/model/types';
+import type { VDocument } from '@forge/drawing/model/types';
 import { opfsDir, parseDoc, serializeDoc, writeFile } from './project';
 
 export interface RecentDoc {

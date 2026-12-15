@@ -1,6 +1,6 @@
 // Color formats for color boxes and the picker: HSV (default), HEX, RGB, CMYK, HSL. One place writes a color as text
 // and reads typed text back, whatever the person types (any format, CSS colors, names).
-import { hexToRgb, parseColor, rgbToHex } from '../../core/renderer/paint';
+import { hexToRgb, parseColor, rgbToHex } from '@forge/drawing/renderer/paint';
 import { cmykToRgb, hslToRgb, hsbToRgb, rgbToCmyk, rgbToHsb, rgbToHsl } from '../colormath';
 import { PREFS, setPrefs } from '../prefs';
 import type { PickerShape } from './colorselector/shapes';

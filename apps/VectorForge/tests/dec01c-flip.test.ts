@@ -1,10 +1,10 @@
 // Flip H / V go across the page's axes whatever the object's own rotation (Dec 1).
 import { describe, expect, it } from 'vitest';
-import { Store } from '../src/core/model/store';
-import { createNode } from '../src/core/model/factory';
-import { flip } from '../src/core/commands';
-import { worldBounds } from '../src/core/geometry/compute';
-import { apply } from '../src/core/math/matrix';
+import { Store } from '@forge/drawing/model/store';
+import { createNode } from '@forge/drawing/model/factory';
+import { flip } from '@forge/drawing/commands';
+import { worldBounds } from '@forge/drawing/geometry/compute';
+import { apply } from '@forge/drawing/math/matrix';
 
 function one(rotation: number) {
   const s = new Store();

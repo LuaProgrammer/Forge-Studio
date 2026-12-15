@@ -1,10 +1,10 @@
 import { held, toolKey } from '../bindings';
-import { about, apply, invert, multiply, rotate, scale, type Mat, type Vec } from '../math/matrix';
+import { about, apply, invert, multiply, rotate, scale, type Mat, type Vec } from '@forge/drawing/math/matrix';
 import type { Editor, PointerInfo, Tool } from '../editor';
-import type { PathNode } from '../model/types';
-import { nodeGeometry } from '../geometry/compute';
-import { nearestOnPath, splitSegment } from '../geometry/path';
-import { bakeNode, breakAt, editableAnchors, topLevelSelection } from '../commands';
+import type { PathNode } from '@forge/drawing/model/types';
+import { nodeGeometry } from '@forge/drawing/geometry/compute';
+import { nearestOnPath, splitSegment } from '@forge/drawing/geometry/path';
+import { bakeNode, breakAt, editableAnchors, topLevelSelection } from '@forge/drawing/commands';
 import { bufferPolyline, cutRegionFrom } from '../pathfinder';
 import { scaleNodes } from '../scale';
 import { COLORS } from './draw';

@@ -1,6 +1,6 @@
 import { BOX_SHAPES, boxProp, roundable } from '../geometry/live-shapes';
 import { extraPropNames } from './layer-extras';
-import { FX_SPECS } from '../../vforge/core/paint/imagefx';
+import { FX_SPECS } from '@forge/drawing/paint/imagefx';
 
 
 /* ================= property schema ================= */

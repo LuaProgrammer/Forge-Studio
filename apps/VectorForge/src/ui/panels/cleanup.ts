@@ -2,11 +2,11 @@
 // paths don't need — stray nodes, stacked nodes, spikes, nodes on straight lines, slivers (core/geometry/cleanup.ts) —
 // counts them per kind, marks each one red on the canvas, and takes them out with Apply (one undo step).
 import type { Editor } from '../../core/editor';
-import type { PathNode, VNode } from '../../core/model/types';
-import { apply } from '../../core/math/matrix';
-import { isContainer } from '../../core/model/types';
+import type { PathNode, VNode } from '@forge/drawing/model/types';
+import { apply } from '@forge/drawing/math/matrix';
+import { isContainer } from '@forge/drawing/model/types';
 import { CLEANUP_DEFAULTS, CLEANUP_LABELS, cleanPathData, type CleanupKind, type CleanupOptions, type CleanupResult } from '../../core/geometry/cleanup';
-import { topLevelSelection } from '../../core/commands';
+import { topLevelSelection } from '@forge/drawing/commands';
 import { h } from '../dom';
 import { PREFS, setPrefs } from '../prefs';
 import { Panel } from '../widgets';

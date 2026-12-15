@@ -2,13 +2,13 @@
 // Dec 1: Objects to Pattern (the document's own patterns), the visual bounding box, and double-clicking one of several
 // picked corners.
 import { describe, expect, it } from 'vitest';
-import { Store } from '../src/core/model/store';
-import { createNode, defaultStyle } from '../src/core/model/factory';
+import { Store } from '@forge/drawing/model/store';
+import { createNode, defaultStyle } from '@forge/drawing/model/factory';
 import type { Editor } from '../src/core/editor';
-import type { PatternPaint } from '../src/core/model/types';
+import type { PatternPaint } from '@forge/drawing/model/types';
 import { canPatternToObjects, deletePattern, objectsToPattern, patternToObjects, renamePattern, updatePatternFromSelection } from '../src/ui/docpatterns';
 import { visualWorldBounds } from '../src/core/geometry/visualbounds';
-import { worldBounds } from '../src/core/geometry/compute';
+import { worldBounds } from '@forge/drawing/geometry/compute';
 import { cornerDoubleClick, cornerPress, cornerRelease, cornerSel, wkey, type Widget } from '../src/core/tools/corner-widgets';
 
 const solid = (color: string) => ({ type: 'solid' as const, color, alpha: 1 });

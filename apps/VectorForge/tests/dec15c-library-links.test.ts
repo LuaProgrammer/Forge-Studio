@@ -1,14 +1,14 @@
 // @vitest-environment happy-dom
 // Linked Library copies (core/liblink.ts), library groups / order / files (io/library.ts).
 import { describe, expect, it } from 'vitest';
-import { Store } from '../src/core/model/store';
-import { createNode } from '../src/core/model/factory';
-import type { GroupNode, RectNode, VNode } from '../src/core/model/types';
-import { captureNodes, placeNodes } from '../src/core/placement';
-import { selectionBounds } from '../src/core/geometry/compute';
+import { Store } from '@forge/drawing/model/store';
+import { createNode } from '@forge/drawing/model/factory';
+import type { GroupNode, RectNode, VNode } from '@forge/drawing/model/types';
+import { captureNodes, placeNodes } from '@forge/drawing/placement';
+import { selectionBounds } from '@forge/drawing/geometry/compute';
 import { captureForItem, linkedCopies, placeLinked, refreshItem, staleCopies, unlink } from '../src/core/liblink';
 import { addGroup, addItem, groupsOf, importLibraryText, libraries, libraryFileText, removeGroup, reorderItem, updateItem } from '../src/io/library';
-import { exportSVG } from '../src/io/svg-export';
+import { exportSVG } from '@forge/drawing/io/svg-export';
 import { svgToDocument } from '../src/io/svg-import';
 
 function rectDoc(w: number, h: number, color: string) {

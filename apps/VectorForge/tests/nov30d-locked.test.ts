@@ -1,8 +1,8 @@
 // Nov 30 (d): locked layers take nothing new and give nothing up.
 import { describe, expect, it } from 'vitest';
-import { Store } from '../src/core/model/store';
-import { createNode } from '../src/core/model/factory';
-import { addLayer } from '../src/core/commands';
+import { Store } from '@forge/drawing/model/store';
+import { createNode } from '@forge/drawing/model/factory';
+import { addLayer } from '@forge/drawing/commands';
 
 const setup = () => {
   const s = new Store();

@@ -10,6 +10,15 @@ One repository for VectorForge, MotionForge and SurfacePaint (`apps/<name>/`), b
 - App names, file extensions, saved-data ids and settings keys stay as they are.
 - `apps/VectorForge` and `apps/MotionForge` carry identical copies of `desktop/shell`, `src/desktop`, `wasm-geometry` and
   `scripts/shared.mjs`. Change one, copy to the other, release both. They will move to `packages/`.
+- `packages/drawing` (imported as `@forge/drawing/…`; aliases in each app's tsconfig, plus vite.config / esbuild's tsconfig paths) is the one
+  copy of the drawing code: model (`model/types.ts`), geometry, paints, SVG export. It is VectorForge's old `src/core`. A change there
+  changes every app: check all, release the ones it reaches. It must compile under all three tsconfigs (VectorForge's is strict,
+  SurfacePaint's TypeScript is older: no `Uint8ClampedArray<ArrayBuffer>`). SurfacePaint's build swaps `harfbuzzjs` for `src/io/noshaping.ts`.
+- Between apps (`packages/drawing/src/exchange.ts`): an SVG with a `NodeBundle` in its metadata. An app's own original rides in
+  `node.data.<app>` together with how it left, and `keepChanges(original, was, now)` merges it back. MotionForge: `io/drawing-export.ts`
+  (layers → objects), `io/vforge-convert.ts` (objects → layers; `comeBack`, `L.vforge` = the VectorForge object a layer came from when it
+  had something MotionForge can't hold). SurfacePaint: `decals/drawing.ts`. `new Store(doc, true)` reads a document without tidying it.
+- `tests/e2e-exchange.mjs` pastes between all three running apps (see its first lines).
 - `npm run check` must pass before a push.
 
 ## Decided with the user (Dec 2026)

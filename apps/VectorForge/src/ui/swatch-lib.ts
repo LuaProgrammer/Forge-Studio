@@ -1,8 +1,8 @@
 // The swatch library shared by the Swatches panel, the swatch bar and "Make a swatch": the starting set (50 colors
 // ordered like a gradient, 10 gradients) and the pin rules (up to 10 pinned; None is always first and always pinned).
 import type { Editor } from '../core/editor';
-import { uid } from '../core/model/factory';
-import type { GradientStop, Paint, Swatch } from '../core/model/types';
+import { uid } from '@forge/drawing/model/factory';
+import type { GradientStop, Paint, Swatch } from '@forge/drawing/model/types';
 import { hslToRgb } from './colormath';
 import { PREFS, setPrefs } from './prefs';
 import { h } from './dom';

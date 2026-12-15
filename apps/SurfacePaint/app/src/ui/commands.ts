@@ -1,5 +1,6 @@
 import { BRAND } from '../brand';
 // Every user-facing action, shared by menus, toolbar buttons, shortcuts and drag-and-drop.
+import { DRAWING_ACCEPT, decalToSvg, drawingSvg, drawingText, isDrawingFile } from '../decals/drawing';
 import { renderSvg, svgColors } from '../decals/svgdecal';
 import { layerHooks } from '../paths/paths';
 import { anchorLayers, anchorsBelow, anchorLabel } from '../layers/anchors';
@@ -110,10 +111,12 @@ export function addFolder() { if (!M.model) return; forSelectedSets('new folder'
 /** Ctrl+E: merge the selected layers into one paint layer, or the active one down into the layer below. */
 export function mergeLayers() { if (!M.model) return; const msg = mergeSelection(); if (msg) toast(msg); else toast('Merged into one paint layer', 'ok'); }
 export function groupSelection() { if (multiLayers()) groupSelectionIntoFolder(); else groupIntoFolder(); }
+/** Copied layers are kept in the app: the clipboard only says so, or Ctrl+V would take an older drawing still on it. */
+const markCopied = () => { void navigator.clipboard?.writeText('SurfacePaint layers').catch(() => {}); };
 /** Copy the selected layers (Ctrl+C); paste them into this or another texture set (Ctrl+V). */
 /** Ctrl+X: copy the selected layers, then delete them (paste them anywhere with Ctrl+V). */
-export function cutSelected() { const n = copyLayers(); if (!n) return; deleteSelection(); toast(`Cut ${n} layer${n === 1 ? '' : 's'}. Press Ctrl+V to paste them.`); }
-export function copySelected() { const n = copyLayers(); if (n) toast(`Copied ${n} layer${n === 1 ? '' : 's'}. Select a texture set and press Ctrl+V to paste.`); }
+export function cutSelected() { const n = copyLayers(); if (!n) return; markCopied(); deleteSelection(); toast(`Cut ${n} layer${n === 1 ? '' : 's'}. Press Ctrl+V to paste them.`); }
+export function copySelected() { const n = copyLayers(); if (n) markCopied(); if (n) toast(`Copied ${n} layer${n === 1 ? '' : 's'}. Select a texture set and press Ctrl+V to paste.`); }
 export function copySetLayers(i: number) {
   const t = TS.sets[i]; if (!t) return;
   const ls = i === TS.cur ? S.layers : t.layers; const n = copyLayers([...ls].reverse(), t.name);
@@ -702,27 +705,48 @@ export function dropPictureAs(img: { url: string; rel?: string; name: string; em
     else toast('Drop it on the model (or the 2D view) to place it there.');
   } finally { DEC.once = null; }
 }
-/** An .svg as a vector decal: drawn crisp at 4096 px, kept as vector text with the decal so its colors can be swapped. */
+/** A drawing (.svg, .vforge, or objects copied in another app) as a decal: drawn crisp at 4096 px and kept as vectors, so
+ *  its colors can be swapped. One plain text becomes a text decal. */
 export async function importSvgDecal(f?: File) {
   if (!f) {
-    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.svg,image/svg+xml';
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = DRAWING_ACCEPT;
     inp.onchange = () => { const g = inp.files?.[0]; if (g) void importSvgDecal(g); }; inp.click(); return;
   }
-  try {
-    const text = await f.text(); const svg = { text, colors: {} as Record<string, string> };
-    const r = await renderSvg(svg); const name = f.name.replace(/\.[^.]+$/, '');
-    setDecalImage({ url: r.url, embedKey: r.embedKey, name, useAlpha: true });
-    const src = DEC.sel ? DEC.sel.src : DEC.def.src; src.svg = svg; commitDecalEdit(); bus.emit('layer-props');
-    toast(`SVG decal: ${name} (${svgColors(text).length} colors you can swap in its Properties)`, 'ok');
-  } catch (e) { toast('Could not read that SVG: ' + (e as Error).message, 'bad'); }
+  try { await setDrawingDecal(await drawingSvg(f), f.name.replace(/\.[^.]+$/, '')); }
+  catch (e) { toast('Could not read that drawing: ' + (e as Error).message, 'bad'); }
 }
-/** An .svg dropped on the model: placed there as a vector decal. */
+async function setDrawingDecal(text: string, name: string) {
+  const st = drawingText(text);
+  if (st) {
+    const d = DEC.sel, label = (st.text.split('\n')[0] || 'Text').slice(0, 24);
+    if (d) { decalEdit(d, 'decal text'); d.src = { ...d.src, kind: 'text', text: st }; d.name = label; commitDecalEdit(); }
+    else DEC.def.src = { ...DEC.def.src, kind: 'text', text: st };
+    syncLayerTextures(); bus.emit('decal-sel'); bus.emit('layer-props'); if (S.tool !== 'decal') setTool('decal');
+    toast(d ? `Text decal: ${label}` : `Text decal: ${label}. Click the model to place it.`, 'ok');
+    return;
+  }
+  const svg = { text, colors: {} as Record<string, string> }; const r = await renderSvg(svg); const placed = !!DEC.sel;
+  setDecalImage({ url: r.url, embedKey: r.embedKey, name, useAlpha: true });
+  const src = DEC.sel ? DEC.sel.src : DEC.def.src; src.svg = svg; commitDecalEdit(); bus.emit('layer-props');
+  if (placed) toast(`Vector decal: ${name} (${svgColors(text).length} colors you can swap in its Properties)`, 'ok');
+}
+/** A drawing dropped on the model: placed there as a vector decal. */
 export async function dropSvgDecal(f: File, x: number, y: number) {
   try {
-    const svg = { text: await f.text(), colors: {} as Record<string, string> }; const r = await renderSvg(svg);
+    const svg = { text: await drawingSvg(f), colors: {} as Record<string, string> }; const r = await renderSvg(svg);
     dropPictureAs({ url: r.url, embedKey: r.embedKey, name: f.name.replace(/\.[^.]+$/, ''), useAlpha: true }, 'decal', x, y);
     if (DEC.sel && DEC.sel.src.url === r.url) { DEC.sel.src.svg = svg; bus.emit('layer-props'); }
-  } catch (e) { toast('Could not read that SVG: ' + (e as Error).message, 'bad'); }
+  } catch (e) { toast('Could not read that drawing: ' + (e as Error).message, 'bad'); }
+}
+/** The decal on the clipboard, for VectorForge, MotionForge or any app that takes SVG. */
+export async function copyDecal(d: Decal) {
+  try { const { svg, note } = await decalToSvg(d); await navigator.clipboard.writeText(svg); toast(`Copied “${d.name}”: paste it in VectorForge, MotionForge or another project${note ? ' (' + note + ')' : ''}.`, 'ok'); }
+  catch (e) { toast('Could not copy the decal: ' + (e as Error).message, 'bad'); }
+}
+/** Ctrl+V with whatever the clipboard holds: objects or an SVG become a decal, else the copied layers are pasted. */
+export async function pasteAny(text: string) {
+  if (M.model && /<svg[\s>]/i.test(text)) { try { await setDrawingDecal(text.slice(text.search(/<(\?xml|svg)/i)), 'Pasted drawing'); } catch (e) { toast('Could not paste that drawing: ' + (e as Error).message, 'bad'); } return; }
+  pasteLayersHere(false);
 }
 /** Swap one of an SVG decal's colors (draws its picture again; one undo step). */
 export async function setSvgColor(d: Decal, from: string, to: string) {
@@ -732,10 +756,10 @@ export async function setSvgColor(d: Decal, from: string, to: string) {
   decalEdit(d, 'SVG color'); d.src = { ...d.src, url: r.url, embedKey: r.embedKey, svg }; commitDecalEdit(); bus.emit('decal-sel'); bus.emit('layer-props');
 }
 export function importDecalImage() {
-  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/webp,image/svg+xml,image/bmp';
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/webp,image/bmp,' + DRAWING_ACCEPT;
   inp.onchange = () => {
     const f = inp.files?.[0]; if (!f) return;
-    if (/\.svg$/i.test(f.name) || f.type === 'image/svg+xml') { void importSvgDecal(f); return; }
+    if (isDrawingFile(f)) { void importSvgDecal(f); return; }
     const key = randKey(); embedBlobs.set(key, f);
     setDecalImage({ url: URL.createObjectURL(f), embedKey: key, name: f.name.replace(/\.[^.]+$/, ''), useAlpha: !/\.jpe?g$/i.test(f.name) });
   };

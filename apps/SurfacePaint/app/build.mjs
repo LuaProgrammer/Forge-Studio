@@ -24,6 +24,8 @@ const thumbVer = createHash('sha1').update(THUMB_SRC.map((f) => readFileSync(f))
 const opts = {
   define: { __THUMB_VER__: JSON.stringify(thumbVer), __APP_VERSION__: JSON.stringify(JSON.parse(readFileSync('package.json', 'utf8')).version), __APP_BUILT__: JSON.stringify(new Date().toISOString()) },
   entryPoints: { app: 'src/main.ts', styles: 'src/styles.css' },
+  // text shaping (the shared drawing code) is VectorForge's: here text is drawn by the browser
+  alias: { harfbuzzjs: './src/io/noshaping.ts' },
   bundle: true, outdir: 'dist', format: 'esm', target: 'es2022', sourcemap: watch, minify: !watch,
   loader: { '.glsl': 'text' }, external: ['fonts/*'], legalComments: 'linked', logLevel: 'info'
 };

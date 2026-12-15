@@ -3,9 +3,9 @@ import { native } from './desktop';
 import { addFontFile } from './io/fonts';
 import './styles.css';
 import { App } from './ui/app';
-import { IMAGE_FILLS } from './core/renderer/paint';
-import { engine } from './core/geometry/boolean';
-import { createNode } from './core/model/factory';
+import { IMAGE_FILLS } from '@forge/drawing/renderer/paint';
+import { engine } from '@forge/drawing/geometry/boolean';
+import { createNode } from '@forge/drawing/model/factory';
 
 // VectorForge.exe keeps picture fills at up to 8192 px a side (a browser 2048), in up to an eighth of the computer's RAM.
 const ram = native()?.info.system.ram;

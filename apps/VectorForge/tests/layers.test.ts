@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
-import { Store } from '../src/core/model/store';
-import { addLayer, deleteLayers, deleteSelection, duplicate, duplicateLayers, duplicateSettings, setLocked } from '../src/core/commands';
-import { createNode } from '../src/core/model/factory';
-import { LAYER_COLORS, normalizeLayers } from '../src/core/model/layers';
+import { Store } from '@forge/drawing/model/store';
+import { addLayer, deleteLayers, deleteSelection, duplicate, duplicateLayers, duplicateSettings, setLocked } from '@forge/drawing/commands';
+import { createNode } from '@forge/drawing/model/factory';
+import { LAYER_COLORS, normalizeLayers } from '@forge/drawing/model/layers';
 
 const withArt = () => {
   const s = new Store();

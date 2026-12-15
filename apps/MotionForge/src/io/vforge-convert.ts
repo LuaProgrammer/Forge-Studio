@@ -1,5 +1,5 @@
 // A VectorForge drawing (.vforge) as MotionForge layers: groups, names, colors, fills, strokes, gradients, corners,
-// text, pictures and effects. Outlines, effects and special fills come from VectorForge's own code (src/vforge), so
+// text, pictures and effects. Outlines, effects and special fills come from VectorForge's own code (packages/drawing), so
 // shapes look the same, and effects stay live. What MotionForge has no equivalent for (custom corners, width
 // profiles, clones) is baked or simplified, and listed in `notes`.
 import { cornerStyleIndex } from '../core/geometry/corners';
@@ -8,19 +8,20 @@ import { addPaint, parseDash } from '../core/model/paints';
 import { newLayer, setStatic } from '../core/model/project';
 import { BLENDS, PD, layerPropNames } from '../core/model/schema';
 import { deep } from '../core/util';
-import { engine } from '../vforge/core/geometry/boolean';
-import { registerCorner } from '../vforge/core/geometry/corners';
-import { clearGeometryCache, inkGeometry, nodeGeometry, radialInstances, textBaseline, textLayout, worldBounds } from '../vforge/core/geometry/compute';
-import { fitRing } from '../vforge/core/geometry/fit';
-import { shownText } from '../vforge/core/geometry/richtext';
-import { widthOutline } from '../vforge/core/geometry/width';
-import { transformPath } from '../vforge/core/geometry/path';
-import { transformToMatrix } from '../vforge/core/math/matrix';
-import { Store } from '../vforge/core/model/store';
-import { isGradX } from '../vforge/core/paint/gradx';
-import { fxChangesGeometry } from '../vforge/core/paint/paintfx';
-import { paintColor } from '../vforge/core/renderer/paint';
-import type { PathData, Paint, VDocument, VNode } from '../vforge/core/model/types';
+import { keepChanges, same } from '@forge/drawing/exchange';
+import { engine } from '@forge/drawing/geometry/boolean';
+import { registerCorner } from '@forge/drawing/geometry/corners';
+import { clearGeometryCache, inkGeometry, nodeGeometry, radialInstances, textBaseline, textLayout, worldBounds } from '@forge/drawing/geometry/compute';
+import { fitRing } from '@forge/drawing/geometry/fit';
+import { shownText } from '@forge/drawing/geometry/richtext';
+import { widthOutline } from '@forge/drawing/geometry/width';
+import { transformPath } from '@forge/drawing/geometry/path';
+import { matrixToTransform, multiply, transformToMatrix } from '@forge/drawing/math/matrix';
+import { Store } from '@forge/drawing/model/store';
+import { isGradX } from '@forge/drawing/paint/gradx';
+import { fxChangesGeometry } from '@forge/drawing/paint/paintfx';
+import { paintColor } from '@forge/drawing/renderer/paint';
+import type { PathData, Paint, VDocument, VNode } from '@forge/drawing/model/types';
 
 export interface ImportedImage { layer: any; asset: string; data: string; name: string; w: number; h: number }
 export interface Converted {
@@ -60,7 +61,7 @@ export function convertVforge(doc: VDocument, fileName: string, o: ConvertOption
   clearGeometryCache();
   // The drawing's own corner profiles, so custom corners come out as drawn.
   for (const [id, c] of Object.entries(doc.customCorners ?? {})) registerCorner(id, c);
-  const store = new Store(doc);
+  const store = new Store(doc, true);
   const notes = new Set<string>();
   const images: ImportedImage[] = [];
   const fills: Converted['fills'] = [];
@@ -196,7 +197,7 @@ export function convertVforge(doc: VDocument, fileName: string, o: ConvertOption
   /** The outline a node has before its path effects (for text, its letters traced). */
   function outlineBefore(n: VNode): PathData | null {
     if (n.type === 'path' && !customCorners(n.d)) return n.d;
-    const without = new Store({ ...doc, nodes: { ...doc.nodes, [n.id]: { ...n, effects: undefined } as VNode } });
+    const without = new Store({ ...doc, nodes: { ...doc.nodes, [n.id]: { ...n, effects: undefined } as VNode } }, true);
     clearGeometryCache();
     const d = inkGeometry(without, n.id);
     clearGeometryCache();
@@ -292,6 +293,80 @@ export function convertVforge(doc: VDocument, fileName: string, o: ConvertOption
   /** One node and everything in it, as MotionForge layers (top first), the node's own layer first. */
   function convert(n: VNode, depth: number): any[] {
     if (depth > 40) return [];
+    const own = n.data?.motionforge as { layer?: any; node?: VNode; home?: string | null; matte?: string; over?: boolean } | undefined;
+    if (own?.matte && n.type === 'group' && n.children.length === 2 && (n.style.opacity ?? 1) === 1) return unmask(n, own.matte, !!own.over, depth);
+    const made = convertPlain(n, depth);
+    if (own?.layer && own.node && made[0]) comeBack(made[0], own.layer, own.node, own.home);
+    else if (made.length === 1 && n.type !== 'group' && n.type !== 'layer' && n.type !== 'clone' && vforgeOnly(n)) keepOriginal(made[0], n);
+    return made;
+  }
+  /** MotionForge's own layer again (keyframes, effects, settings), with what was changed while it was away. */
+  function comeBack(now: any, layer: any, node: VNode, home?: string | null) {
+    const marks = [images.length, fills.length], said = new Set(notes);
+    const was = convertPlain({ ...node, ...('children' in node ? { children: [] } : {}) } as VNode, 39)[0];
+    images.length = marks[0]; fills.length = marks[1];
+    notes.clear(); said.forEach((s) => notes.add(s));
+    if (!was) return;
+    const out: any = keepChanges(layer, was, now, ['id', 'parent', 'matte', 'matteMode', 'props', 'vforge']);
+    out.id = now.id; out.parent = now.parent; out.matte = now.matte ?? null;
+    out.props = deep(layer.props);
+    for (const k of new Set([...Object.keys(was.props), ...Object.keys(now.props)])) {
+      const a = was.props[k]?.v, b = now.props[k]?.v;
+      if (same(a, b)) continue;
+      if (b === undefined) delete out.props[k];
+      else out.props[k] = changeProp(out.props[k], k, a, b);
+    }
+    back.set(layer.id, now.id); origin.set(now, layer.id);
+    if (home !== undefined) homes.set(now, home);
+    const p = out.props.position?.v, p0 = layer.props.position?.v;
+    if (p && p0) moved.set(now, [p[0] - p0[0], p[1] - p0[1]]);
+    const i = images.findIndex((im) => im.layer === now);
+    // Particles and 3D models went as a picture; they are themselves again.
+    if (i >= 0 && out.type !== 'image') images.splice(i, 1);
+    for (const k of Object.keys(now)) delete now[k];
+    Object.assign(now, out);
+  }
+  /** A property changed elsewhere: an animated one moves as a whole, or takes the value on its keyframe. */
+  function changeProp(p: any, name: string, was: any, now: any) {
+    if (!p?.k?.length) return { ...(p ?? {}), v: deep(now) };
+    const each = (f: (v: any) => any) => { p.k.forEach((k: any) => { k.v = f(k.v); }); p.v = f(p.v); return p; };
+    if (name === 'position' || name === 'anchor') return each((v) => [round(v[0] + now[0] - was[0]), round(v[1] + now[1] - was[1])]);
+    if (name === 'rotation') return each((v) => round(v + now - was));
+    if (name === 'scale') return each((v) => v.map((x: number, i: number) => (was[i] ? round((x * now[i]) / was[i]) : now[i])));
+    const hit = p.k.find((k: any) => same(k.v, was)) ?? p.k[0];
+    hit.v = deep(now);
+    return p;
+  }
+  /** What a masked layer was sent as: the layer and its (hidden) mask side by side again. */
+  function unmask(g: VNode & { type: 'group' }, mode: string, over: boolean, depth: number): any[] {
+    const m = transformToMatrix(g.transform);
+    const [body, mask] = g.children.map((id) => doc.nodes[id]).map((k) => convert({ ...k, transform: matrixToTransform(multiply(m, transformToMatrix(k.transform)), k.transform.pivotX, k.transform.pivotY) } as VNode, depth + 1));
+    if (!body[0] || !mask[0]) return body;
+    mask[0].visible = false;
+    masks.push(mask[0]);
+    // `over`: it masks the mask inside, not the layer.
+    const cut = (over && body.find((l) => masks.includes(l))) || body.find((l) => !masks.includes(l)) || body[0];
+    cut.matte = mask[0].id; cut.matteMode = mode;
+    return [...mask, ...body];
+  }
+  /** Does the object have something MotionForge has no place for? Then the object itself stays with its layer. */
+  function vforgeOnly(n: VNode): boolean {
+    if (n.type === 'boolean' || n.type === 'offset' || n.type === 'radial') return true;
+    const x = n as any, st = n.style as any;
+    return ['slice', 'exportScales', 'persp', 'weave', 'spiral', 'shape', 'ot', 'axes', 'caps', 'kerning', 'wordSpacing', 'onPath', 'inShape', 'data'].some((k) => x[k] !== undefined)
+      || !!st.widthProfile || !!st.markerMid || !!st.markerAdjust || [x.cornerStyle, ...(x.cornerStyles ?? [])].some((c) => c?.startsWith?.('custom'))
+      || (n.type === 'path' && customCorners(n.d)) || (n.type === 'text' && effectsOn(n)) || /"(cmyk|ref)":/.test(JSON.stringify(st));
+  }
+  function keepOriginal(L: any, n: VNode) {
+    const nodes: VNode[] = [];
+    const take = (id: string) => { const c = doc.nodes[id]; if (!c) return; nodes.push(deep(c)); if ('children' in c) c.children.forEach(take); };
+    take(n.id);
+    // What it runs along or inside, for working out what changed later.
+    for (const id of [(n as any).onPath?.ref, (n as any).inShape?.ref, (n as any).source]) if (id && !nodes.some((c) => c.id === id)) take(id);
+    L.vforge = { node: deep(n), nodes, ...(doc.customCorners ? { extras: { customCorners: deep(doc.customCorners) } } : {}) };
+  }
+  /** The objects as they are, without what they remember. */
+  function convertPlain(n: VNode, depth: number): any[] {
     switch (n.type) {
       case 'layer': case 'group': {
         const g = base('null', n, { collapsed: n.expanded === false });
@@ -410,12 +485,48 @@ export function convertVforge(doc: VDocument, fileName: string, o: ConvertOption
   }
   /** Put a converted node's own layer (the first) into a group; its descendants already point at it. */
   function adopt(made: any[], parent: string) {
-    if (made[0]) made[0].parent = parent;
+    for (const m of made) if (!m.parent || m === made[0]) m.parent = parent;
     return made;
   }
 
+  /** Layers that came back: what they were called here, for what points at them. */
+  const back = new Map<string, string>(), origin = new Map<any, string>(), masks: any[] = [], homes = new Map<any, string | null>(), moved = new Map<any, number[]>();
   const roots = doc.root.map((id) => doc.nodes[id]).filter(Boolean);
   const layers = [...roots].reverse().flatMap((n) => convert(n, 0));
+  // A mask that was in another group goes back there; outside any, it moves as what it masks did.
+  for (const [M, home] of homes) {
+    const there = home && back.get(home);
+    if (home && !there) continue;
+    let top = layers.find((l) => l.id === M.parent);
+    while (top?.parent) top = layers.find((l) => l.id === top.parent);
+    M.parent = there || null;
+    const d = !home && top && moved.get(top), p = M.props.position;
+    if (d && p.k?.length) M.props.position = changeProp(p, 'position', [0, 0], d);
+    else if (d) M.props.position = { ...p, v: [round(p.v[0] + d[0]), round(p.v[1] + d[1])] };
+  }
+  // A mask is sent once for each layer it masks, and once more as itself when it shows: one layer again.
+  const bare = ({ id: _i, visible: _v, matte: _m, matteMode: _o, ...l }: any) => l;
+  for (const M of masks) {
+    const from = origin.get(M);
+    if (!from) continue;
+    const twin = layers.find((l) => l !== M && origin.get(l) === from && same(bare(l), bare(M)) && (!masks.includes(l) || layers.indexOf(l) < layers.indexOf(M)));
+    if (!twin) continue;
+    if (M.matte && !twin.matte) { twin.matte = M.matte; twin.matteMode = M.matteMode; }
+    for (const l of layers) if (l.matte === M.id) l.matte = twin.id;
+    back.set(from, twin.id);
+    layers.splice(layers.indexOf(M), 1);
+  }
+  for (const L of layers) {
+    const to = (id: string | undefined) => (id && back.get(id)) || id;
+    if (L.follow?.path) L.follow.path = to(L.follow.path);
+    if (L.pt?.layer) L.pt.layer = to(L.pt.layer);
+    for (const k in L.links ?? {}) L.links[k].layer = to(L.links[k].layer);
+    for (const e of L.pathFx ?? []) if (e.source) e.source = to(e.source);
+  }
+  // Every picture fill, animated ones too.
+  fills.length = 0;
+  for (const L of layers) for (const p of Object.values(L.props) as any[]) for (const v of [p.v, ...(p.k ?? []).map((k: any) => k.v)])
+    if (v?.type === 'vf' && v.vf?.type === 'image' && doc.assets[v.vf.asset]) fills.push({ paint: v, data: doc.assets[v.vf.asset], name: v.vf.name || 'Picture fill' });
   let bounds: Converted['bounds'] = null;
   for (const n of roots) {
     if (!n.visible) continue;

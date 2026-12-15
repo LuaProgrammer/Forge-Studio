@@ -3,12 +3,12 @@
 // outline (text as outlines, variable-width strokes as their shape) with a solid fill and stroke — a gradient gives
 // its middle color, a picture or pattern is left out. Layers, live effects and transparency don't carry over; Save
 // as VectorForge or SVG keeps everything.
-import type { Store } from '../core/model/store';
-import type { Paint, PathData, VNode } from '../core/model/types';
-import { hasFill, hasStroke, isContainer } from '../core/model/types';
-import { inkGeometry } from '../core/geometry/compute';
-import { flattenPath, transformPath } from '../core/geometry/path';
-import { widthOutline } from '../core/geometry/width';
+import type { Store } from '@forge/drawing/model/store';
+import type { Paint, PathData, VNode } from '@forge/drawing/model/types';
+import { hasFill, hasStroke, isContainer } from '@forge/drawing/model/types';
+import { inkGeometry } from '@forge/drawing/geometry/compute';
+import { flattenPath, transformPath } from '@forge/drawing/geometry/path';
+import { widthOutline } from '@forge/drawing/geometry/width';
 
 /** One thing to draw: its outline in page px, and how it is painted. */
 export interface FlatItem {

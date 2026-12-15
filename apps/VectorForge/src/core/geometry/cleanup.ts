@@ -8,9 +8,9 @@
 //   • nodes on straight lines: a node between two straight segments that carry on in the same direction;
 //   • slivers: closed subpaths that enclose (almost) no area, below a threshold in px².
 // Everything works on the path's own coordinates; nothing else about the path changes.
-import type { Anchor, PathData, SubPath } from '../model/types';
-import type { Vec } from '../math/matrix';
-import { flattenPath, polygonArea } from './path';
+import type { Anchor, PathData, SubPath } from '@forge/drawing/model/types';
+import type { Vec } from '@forge/drawing/math/matrix';
+import { flattenPath, polygonArea } from '@forge/drawing/geometry/path';
 
 export interface CleanupOptions {
   stray: boolean;

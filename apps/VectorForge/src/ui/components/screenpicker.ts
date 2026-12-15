@@ -5,7 +5,7 @@
 // color can come from anywhere — other apps, other monitors, the desktop — and nothing underneath sees a hover or a
 // click. In a Chromium browser, the browser's EyeDropper does the same job (one color at a time).
 import { BRAND } from '../../brand';
-import type { GradientStop } from '../../core/model/types';
+import type { GradientStop } from '@forge/drawing/model/types';
 import { fitGradient, MAX_STOPS } from '../../core/paint/gradops';
 import { native } from '../../desktop';
 import { toast } from '../dom';

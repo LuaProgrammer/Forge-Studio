@@ -1,11 +1,11 @@
-// VectorForge's effects on MotionForge layers, drawn by VectorForge's own code (src/vforge): the effects of one fill
+// VectorForge's effects on MotionForge layers, drawn by VectorForge's own code (packages/drawing): the effects of one fill
 // or stroke (Offset Path, Transform, Roughen, blur, shadow…), the path effects of a whole object (Power Stroke, Bend,
 // Roughen…) and its fills that MotionForge has no kind of its own for (patterns, pictures, mesh and special gradients).
 import { Assets } from '../core/model/project';
-import { runEffects, type PathEffect } from '../vforge/core/geometry/effects';
-import { fxBlur, fxChangesGeometry, fxGeometry, fxShadow, pathHash, type PaintFx } from '../vforge/core/paint/paintfx';
-import { paintOpacity, paintStyle } from '../vforge/core/renderer/paint';
-import type { PathData } from '../vforge/core/model/types';
+import { runEffects, type PathEffect } from '@forge/drawing/geometry/effects';
+import { fxBlur, fxChangesGeometry, fxGeometry, fxShadow, pathHash, type PaintFx } from '@forge/drawing/paint/paintfx';
+import { paintOpacity, paintStyle } from '@forge/drawing/renderer/paint';
+import type { PathData } from '@forge/drawing/model/types';
 
 /* A MotionForge outline is [{c, p: [[x, y, inDx, inDy, outDx, outDy], …]}]; VectorForge's has absolute handles. */
 export function toPathData(subs: any[]): PathData {
