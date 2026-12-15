@@ -1,0 +1,9 @@
+# Keep every text file LF in the repo and in checkouts, so Windows tools that rewrite line endings
+# don't leave the working copy looking modified (that blocks pulls).
+* text=auto eol=lf
+*.exe binary
+*.png binary
+*.ico binary
+*.wasm binary
+*.woff2 binary
+*.dll binary

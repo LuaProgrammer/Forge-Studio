@@ -1,0 +1,226 @@
+/* Dialogs, popups, floating bars, the color picker and hover cards. */
+/* dialogs */
+#modal{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;align-items:center;justify-content:center;z-index:2000}
+#modal.on{display:flex}
+.dlg{background:var(--panel);border:1px solid var(--border);box-shadow:0 14px 50px var(--shadow);border-radius:4px;min-width:340px;max-width:94vw;max-height:92vh;display:flex;flex-direction:column}
+.dlg .dt{padding:10px 16px;font-weight:600;border-bottom:1px solid var(--line)}
+.dlg .db{padding:14px 16px;overflow:auto}
+.dlg .df{display:flex;justify-content:flex-end;gap:8px;padding:10px 16px;border-top:1px solid var(--line)}
+.frow{display:grid;grid-template-columns:110px 1fr;align-items:center;gap:8px;margin-bottom:9px}
+.frow>label{color:var(--dim);text-align:right}
+.frow .pair{display:flex;gap:6px;align-items:center}
+.kbd{display:grid;grid-template-columns:1fr auto;gap:3px 24px;font-size:12px}
+.kbd b{font-weight:500;color:var(--dim);text-align:right}
+.kbd h4{grid-column:1/-1;margin-top:10px;color:var(--accent);font-weight:600}
+.progress{height:6px;background:var(--input);border-radius:3px;overflow:hidden;margin-top:10px}
+.progress i{display:block;height:100%;background:var(--accent);width:0}
+#doctabs{display:flex;min-width:0;overflow-x:auto;scrollbar-width:none;flex:1 1 auto}
+.dtab{display:flex;align-items:center;gap:8px;padding:0 6px 0 12px;border-right:1px solid var(--border);color:var(--dim);cursor:default;white-space:nowrap;max-width:220px;flex:none}
+.dtab span{overflow:hidden;text-overflow:ellipsis}
+.dtab:hover{color:var(--text)}
+.dtab.on{background:var(--panel);color:var(--text);box-shadow:0 -2px 0 var(--accent) inset}
+.dtab .x{width:16px;height:16px;border-radius:2px;display:grid;place-items:center;opacity:.55}
+.dtab .x:hover{background:var(--hover);opacity:1}
+.dtab.add{padding:0 10px;justify-content:center;cursor:pointer}
+.modeseg{display:flex;flex:none;gap:2px;margin:0 8px;padding:2px;background:var(--input);border:1px solid var(--border);border-radius:calc(var(--r) * 1.5)}
+.modeseg .mtab{height:28px;min-width:76px;justify-content:center;padding:0 16px;border:1px solid transparent;border-radius:var(--r);background:none;box-shadow:none;font:inherit;font-size:12px}
+.modeseg .mtab:hover:not(.on){background:var(--hover)}
+.modeseg .mtab.on{background:var(--on-fill);color:var(--on-text);border-color:var(--on-line);box-shadow:none}
+#tabs .hint{margin-left:0;padding:0 10px;flex:none}
+.linkbtn{width:20px;height:20px;display:grid;place-items:center;border-radius:3px;cursor:pointer;color:var(--dim);flex:none;opacity:.7}
+.linkbtn:hover{background:var(--hover);opacity:1}
+.linkbtn{border:1px solid transparent}
+.linkbtn.on{background:var(--on-fill);border-color:var(--on-line);color:var(--on-text);opacity:1}
+input.inp.num{cursor:ew-resize}
+input.inp.num:focus{cursor:text}
+/* Rich text box (ui/components/richtext.ts): the Text section and the see-through box on the canvas. */
+.rt-edit{min-height:44px;max-height:160px;width:100%;overflow:auto;white-space:pre-wrap;word-break:break-word;padding:4px 6px;background:var(--field);border:1px solid var(--border);border-radius:var(--r);line-height:1.35;outline:none;cursor:text;color:var(--text);user-select:text;-webkit-user-select:text}
+.rt-edit:focus{border-color:var(--accent)}
+.rt-edit:empty::before{content:attr(data-placeholder);color:var(--faint);pointer-events:none}
+.rt-edit ::selection{background:color-mix(in srgb,var(--accent) 45%,transparent)}
+::highlight(rt-sel){background-color:color-mix(in srgb,var(--accent) 45%,transparent)}
+/* Typing on the canvas: the box is see-through, the canvas shows the text; only the caret and selection are the box's. */
+#canvastext{position:absolute;left:0;top:0;transform-origin:0 0;z-index:12;min-height:0;max-height:none;overflow:visible;padding:0;margin:0;border:none;border-radius:0;background:transparent;word-break:normal;outline:1px dashed var(--accent);caret-color:var(--accent)}
+#canvastext,#canvastext *{color:transparent!important;text-decoration-color:transparent!important}
+#canvastext ::selection,#canvastext::selection{background:color-mix(in srgb,var(--accent) 40%,transparent)}
+.letter-chip{display:block;width:13px;height:13px;border-radius:3px;border:1px solid var(--line)}
+.cpop{position:fixed;z-index:1500;width:284px;background:var(--menu);border:1px solid var(--border);border-radius:6px;box-shadow:0 12px 34px var(--shadow);padding:10px;display:flex;flex-direction:column;gap:7px}
+.cprev{display:flex;align-items:center;gap:8px}
+.cpv{display:flex;width:84px;height:28px;border-radius:4px;overflow:hidden;border:1px solid var(--line);background:repeating-conic-gradient(#999 0 25%,#ddd 0 50%) 0 0/10px 10px}
+.cpv div{flex:1;cursor:default}
+.crow2{display:flex;align-items:center;gap:7px}
+.clab{width:12px;color:var(--dim);font-size:11px;text-align:center}
+.ctrack{position:relative;flex:1;height:14px;border-radius:7px;cursor:pointer;touch-action:none}
+.ctrack .cgrad{position:absolute;inset:0;border-radius:7px;box-shadow:0 0 0 1px rgba(0,0,0,.35) inset}
+.ctrack .cthumb{position:absolute;top:-2px;width:10px;height:18px;margin-left:-5px;border-radius:4px;border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.6);pointer-events:none}
+.crecent{display:flex;flex-wrap:wrap;gap:4px}
+.crecent .crs{width:18px;height:18px;border-radius:3px}
+.cswatches .crs{width:18px;height:18px;border-radius:3px;cursor:pointer;border:1px solid rgba(0,0,0,.35)}
+.cswatches .crs:hover{outline:1px solid var(--text)}
+.ptthumb{width:28px;height:28px;border:1px solid var(--line);border-radius:3px;background:center/contain no-repeat,repeating-conic-gradient(#999 0 25%,#ddd 0 50%) 0 0/8px 8px;flex:none}
+.cswatch.mini{width:18px;height:14px}
+.ibtn.sm{width:20px;height:18px}
+#status{gap:8px}
+#status>*{flex:none}
+#status #st-msg{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;text-align:right}
+#zoomin{flex:none;width:52px!important}
+.prow.mixed .pl{color:#e6a23c}
+.prow.mixed .pl::after{content:" ≠";font-weight:700}
+.inp.mixedinp::placeholder,.prow.mixed .inp::placeholder{color:#e6a23c;opacity:1}
+.multihead{padding:8px 10px;border-bottom:1px solid var(--border);background:var(--accent-soft)}
+.mixdot{color:#e6a23c;font-weight:700}
+.kd.some{color:#e6a23c}
+.pickbtn{width:22px;height:22px;border:1px solid var(--line)}
+.picktip{position:fixed;z-index:4000;pointer-events:none;background:var(--accent);color:#fff;padding:4px 10px;border-radius:10px;font-size:11px;box-shadow:0 3px 10px var(--shadow);white-space:nowrap}
+.picktip span{opacity:.75}
+body.picking #view,body.picking .trow.layer{cursor:copy!important}
+.klist{max-height:56vh;overflow:auto;border:1px solid var(--border);border-radius:4px;background:var(--input)}
+.kgroup{padding:8px 10px 4px;color:var(--accent);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.4px;position:sticky;top:0;background:var(--input)}
+.krow{display:flex;align-items:center;gap:8px;padding:3px 10px;border-top:1px solid var(--border)}
+.krow:hover{background:var(--panel-hi)}
+.krow.over .klabel{color:var(--accent)}
+.klabel{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kchips{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}
+.kchip{display:inline-flex;align-items:center;gap:4px;padding:1px 6px 1px 8px;border:1px solid var(--line);border-radius:4px;background:var(--panel);font:11px ui-monospace,Consolas,monospace;cursor:pointer;min-height:20px}
+.kchip:hover{border-color:var(--accent)}
+.kchip.add{padding:1px 7px;color:var(--dim)}
+.kchip.capturing{border-color:var(--accent);background:var(--accent-soft);color:var(--text)}
+.kx{display:grid;place-items:center;width:14px;height:14px;border-radius:2px;opacity:.5}
+.kx:hover{opacity:1;background:var(--hover)}
+.cpop{z-index:2600!important}
+#gradbar .unit{max-width:420px;white-space:normal;line-height:1.3}
+.chipgrp{display:inline-flex;align-items:center}
+.chip.split{border-radius:9px 0 0 9px;border-right-width:0}
+.chiparrow{height:17px;width:16px;display:grid;place-items:center;border:1px solid var(--line);border-radius:0 9px 9px 0;cursor:pointer;color:var(--dim)}
+.chip.on+.chiparrow{border-color:var(--on-line);background:var(--on-fill);color:var(--on-text)}
+.chiparrow:hover,.chiparrow.open{color:var(--text);background:var(--hover)}
+.spop{position:fixed;z-index:2400;width:292px;overflow:auto;background:var(--menu);border:1px solid var(--border);border-radius:6px;box-shadow:0 12px 34px var(--shadow);padding:8px 10px 6px;font-size:12px}
+.sphead{display:flex;align-items:center;gap:6px;padding:2px 0 6px;color:var(--text)}
+.sphead svg{color:var(--accent)}
+.spchk{display:flex;align-items:center;gap:7px;padding:3px 2px;cursor:pointer;border-radius:3px;color:var(--text);min-height:22px}
+.spchk:hover{background:var(--hover)}
+.spchk.ind{padding-left:22px;color:var(--text)}
+.spchk input{accent-color:var(--accent);margin:0}
+.spic{display:flex;color:var(--dim)}
+.spsep{height:1px;background:var(--line);margin:6px 0}
+.sprow{display:flex;align-items:center;gap:6px;padding:3px 2px}
+.splab{width:84px;flex:none;color:var(--dim)}
+.spfoot{text-align:center;padding:8px 0 3px}
+.spfoot a{color:var(--accent);cursor:pointer;text-decoration:underline}
+.tipline{margin:6px 0 2px 40px;padding:6px 8px;border-left:2px solid var(--accent);background:var(--accent-soft);border-radius:0 3px 3px 0;line-height:1.45;color:var(--text);font-size:11.5px}
+.spop .tipline{margin:6px 0 2px}
+.tipline b{color:var(--accent)}
+.fxhead{display:flex;align-items:center;gap:6px;margin:8px 0 2px;padding:3px 4px 3px 10px;background:var(--panel-hi);border-radius:3px;font-weight:600;color:var(--text)}
+.fxhead .ibtn{width:20px;height:18px}
+.modrow{display:flex;align-items:center;gap:5px;padding:3px 0 3px 40px;flex-wrap:wrap}
+.modtag{display:inline-flex;margin-left:4px;color:var(--accent);vertical-align:middle}
+.alignbar{display:flex;align-items:center;gap:1px;padding:5px 6px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--panel);z-index:3}
+.albtn{width:22px;height:22px;color:var(--dim)}
+.albtn:hover{color:var(--text);background:var(--hover)}
+.tipcard{position:fixed;z-index:3000;max-width:300px;min-width:200px;background:var(--menu);border:1px solid var(--border);border-radius:7px;box-shadow:0 12px 30px var(--shadow);padding:9px 12px 10px;font-size:12px;color:var(--text);pointer-events:none;line-height:1.45;animation:tipin .12s ease-out}
+@keyframes tipin{from{opacity:0;transform:translateY(2px)}to{opacity:1;transform:none}}
+.tiphead{display:flex;align-items:center;gap:7px;font-size:13px;margin-bottom:4px}
+.tipic{display:flex;width:22px;height:22px;border-radius:4px;background:var(--accent);color:#fff;place-items:center;justify-content:center;align-items:center}
+.tipkey{font-size:11px;color:var(--dim)}
+kbd{display:inline-block;padding:0 5px;border:1px solid var(--line);border-bottom-width:2px;border-radius:3px;background:var(--input);font:600 10.5px system-ui;color:var(--text);line-height:15px}
+.tipd{color:var(--text);opacity:.92}
+.tipb{margin:6px 0 0;padding-left:16px;color:var(--text);opacity:.88}
+.tipb li{margin:2px 0}
+.tipu{margin-top:8px;padding-top:7px;border-top:1px solid var(--line)}
+.tipu b{color:#3ddc97;margin-right:3px}
+.ta{color:var(--accent);font-weight:600}.tr{color:#ff4f7a;font-weight:600}.tg{color:#3ddc97;font-weight:600}
+.sheetplay{display:flex;align-items:center;gap:6px}
+.swrow{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.swlab{font-size:10.5px;color:var(--dim);margin:6px 0 3px;display:flex;align-items:center;gap:6px}
+.swadd{width:18px;height:18px;border:1px dashed var(--dim);border-radius:3px;display:grid;place-items:center;cursor:pointer;color:var(--dim);font-size:13px;line-height:1}
+.swadd:hover{color:var(--text);border-color:var(--text)}
+.dlg .dt{display:flex;align-items:center;gap:12px;cursor:move;user-select:none}
+.dlg .dt-x{margin-left:auto;width:22px;height:22px;display:grid;place-items:center;border-radius:3px;color:var(--dim)}
+.dlg .dt-x:hover{background:var(--hover);color:var(--text)}
+
+/* Snapping options (VectorForge's list). */
+.snap-pop{display:flex;flex-direction:column;gap:1px}
+.snap-row{display:flex;align-items:center;gap:7px;padding:3px 4px;border-radius:3px;color:var(--text);cursor:pointer;min-height:21px}
+.snap-row:hover{background:var(--hover)}
+.snap-ic{display:inline-flex;color:var(--dim);flex:none}
+.snap-row.master{padding-bottom:6px;border-bottom:1px solid var(--line);margin-bottom:2px}
+.snap-row.master .snap-ic{color:var(--accent)}
+.snap-head{margin:6px 4px 1px;color:var(--dim);font-size:10.5px;text-transform:uppercase;letter-spacing:.05em}
+.snap-line{display:flex;align-items:center;gap:6px}
+.snap-line .snap-row{flex:1}
+.snap-sub{padding-left:28px;gap:8px}
+.snap-tol{flex:1;padding-left:4px;color:var(--dim)}
+.snap-hint{margin:6px 4px 0;color:var(--dim);font-size:11px}
+
+/* The Corners window (VectorForge's): the style choices in a row. */
+.cd-styles { display: flex; gap: 4px; }
+.cd-styles .cb-act { width: 32px; height: 28px; }
+
+/* 3D model handles (Properties › 3D model › Turn with handles): VectorForge's turning rings over the canvas and its
+   View Selector in the corner. The rings' canvas lets the pointer through; the canvas asks it whether a press is its. */
+#viewport > .m3-gizmo { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 2; }
+#viewport > .m3-axes { position: absolute; right: 22px; top: 10px; z-index: 3; }
+.axisgizmo { width: 96px; height: 96px; cursor: pointer; touch-action: none; user-select: none; }
+.axisgizmo .ag-bg { fill: rgba(255, 255, 255, 0); transition: fill .12s; }
+.axisgizmo .ag-bg.on, .axisgizmo:hover .ag-bg { fill: rgba(255, 255, 255, .07); }
+.axisgizmo .ag-ball.hot circle { stroke: #fff; stroke-width: 2; }
+.axisgizmo .ag-lab { font: 700 10px/1 var(--font, sans-serif); fill: #111; pointer-events: none; }
+.axisgizmo .ag-lab.neg { fill: #fff; }
+
+/* The color pop-up's picker (components/color-picker.ts): VectorForge's color picker. */
+.cs-solid { display: flex; flex-direction: column; gap: 8px; }
+.cs-sv { position: relative; height: 150px; border-radius: 4px; cursor: crosshair; touch-action: none; background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, var(--hue, red)); box-shadow: inset 0 0 0 1px rgba(0,0,0,.35); }
+.cs-knob { position: absolute; width: 12px; height: 12px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.5), 0 1px 3px rgba(0,0,0,.5); transform: translate(-50%, -50%); pointer-events: none; transition: width .1s, height .1s; }
+.cs-sv.drag .cs-knob, .cs-bar.drag .cs-knob { width: 15px; height: 15px; }
+.cs-bars { display: flex; flex-direction: column; gap: 9px; padding: 2px 6px; }
+.cs-bar { position: relative; height: 12px; border-radius: 6px; cursor: ew-resize; touch-action: none; box-shadow: inset 0 0 0 1px rgba(0,0,0,.3); }
+.cs-bar .cs-knob { top: 50%; width: 14px; height: 14px; }
+.cs-hue { background: linear-gradient(90deg, #f00, #ff0 17%, #0f0 33%, #0ff 50%, #00f 67%, #f0f 83%, #f00); }
+.cs-alpha { background: repeating-conic-gradient(#808080 0 25%, #c8c8c8 0 50%) 0 0 / 8px 8px; }
+.cs-alpha > b { position: absolute; inset: 0; border-radius: 6px; background: linear-gradient(90deg, transparent, var(--c, #000)); }
+.cs-lv { background: linear-gradient(90deg, #000, #fff); }
+.cs-shape { position: relative; height: 150px; }
+.cs-shape.tall { height: 196px; }
+.cs-shape > canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; touch-action: none; border-radius: 4px; }
+.cs-shape[hidden], .cs-sv[hidden], .cs-sliders[hidden], .cs-bar[hidden] { display: none; }
+.cs-sliders { display: flex; flex-direction: column; gap: 10px; padding: 4px 6px 2px 0; }
+.cs-slider { display: grid; grid-template-columns: 14px minmax(0, 1fr); align-items: center; gap: 6px; }
+.cs-slider > span { color: var(--dim); font-size: 11px; text-align: center; }
+.cs-chbar { height: 14px; border-radius: 7px; }
+.cs-fmt-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.cs-fields { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr)); gap: 3px; }
+.cs-fields[data-n="1"] { --n: 1; }
+.cs-fields[data-n="4"] { --n: 4; }
+.cs-chl { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.cs-chl > span { color: var(--dim); font-size: 10px; flex: none; }
+.cs-fields .cs-ch, .cs-a { width: 100% !important; min-width: 0; padding: 0 2px !important; text-align: center; font-size: 11px; }
+.cs-a.nb { width: 50px !important; flex: none; padding: 0 !important; }
+.cs-fields .nb { flex: 1 1 0; width: auto !important; min-width: 0; }
+.cs-fields .nb-in, .cs-a .nb-in { padding: 0 2px !important; text-align: center; font-size: 11px; }
+.modal .nb.numf, .frow .nb.numf { flex: 0 1 auto; width: 84px; min-width: 64px; }
+.cs-fields .cs-hex { width: 100%; font-family: ui-monospace, Consolas, monospace; font-size: 11px; text-transform: uppercase; }
+.cpop .cs-fmt { width: 112px; flex: none; }
+
+/* The Export window: the sheet that will be written (left) and the options (right) */
+.dlg.xp-dlg .db{padding:0;overflow:hidden}
+.xp{display:grid;grid-template-columns:minmax(0,1fr) 330px;height:min(620px,72vh)}
+.xp-view{display:flex;flex-direction:column;min-width:0;background:var(--paste);border-right:1px solid var(--line)}
+.xp-info{flex:none;padding:8px 12px;color:var(--dim);font-size:11px;min-height:16px;text-align:center}
+.xp-stage{position:relative;flex:1;min-height:0}
+.xp-canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.xp-empty{position:absolute;inset:0;display:grid;place-items:center;padding:30px;text-align:center;color:var(--dim);line-height:1.5;pointer-events:none}
+.xp-pages{flex:none;display:flex;gap:4px;align-items:center;justify-content:center;min-height:26px;padding:0 8px 6px}
+.xp-pages:empty{display:none}
+.xp-opts{overflow:auto;padding:4px 14px 12px}
+.xp-sec{padding:8px 0 10px;border-bottom:1px solid var(--line)}
+.xp-sec:last-child{border-bottom:0}
+.xp-sec h4{margin:0 0 8px;font-size:11px;font-weight:600;color:var(--dim);text-transform:uppercase;letter-spacing:.05em}
+.xp-row{display:grid;grid-template-columns:78px 1fr;align-items:center;gap:8px;margin-bottom:7px}
+.xp-row>label{color:var(--dim)}
+.xp-ctl{display:flex;gap:6px;align-items:center;min-width:0}
+.xp-note{margin-top:4px;line-height:1.4}
+.xp-sec .chkl{display:flex;margin:5px 0}
+.xp-inl{display:flex;align-items:center;justify-content:space-between;gap:8px}
+/* The sheet panel's one Export button */
+.xp-bar{padding:10px 12px;border-top:1px solid var(--border);background:var(--panel)}
+.xp-open{width:100%;height:36px;font-size:14px;display:flex;align-items:center;justify-content:center;gap:8px}

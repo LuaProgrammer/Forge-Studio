@@ -1,0 +1,11 @@
+node_modules/
+dist/
+wasm-engine/target/
+*.log
+.DS_Store
+__pycache__/
+.tmp/
+tests/__screens__/
+desktop/target/
+desktop/app/gen/
+wasm-geometry/target/
