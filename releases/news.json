@@ -1,5 +1,16 @@
 [
   {
+    "tag": "",
+    "date": "2026-12-16",
+    "notes": {
+      "VectorForge": [
+        "Several objects selected: Properties shows what they share and edits apply to them.",
+        "Right-click an object in the Layers panel for the canvas object menu.",
+        "Object to Path on a clone now keeps the new path selected."
+      ]
+    }
+  },
+  {
     "tag": "v2026.12.16-3",
     "date": "2026-12-16",
     "notes": {
