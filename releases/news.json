@@ -1,6 +1,6 @@
 [
   {
-    "tag": "v2026.12.16",
+    "tag": "",
     "date": "2026-12-16",
     "notes": {
       "ForgeStudio": [
@@ -23,12 +23,6 @@
         "The color picker is the same in all three apps: a square, triangle, ring, wheel or sliders, with colors written as HSV, HSL, HEX, RGB or CMYK.",
         "Tells you when a new version is out."
       ]
-    },
-    "versions": {
-      "VectorForge": "0.12.0",
-      "MotionForge": "0.15.0",
-      "SurfacePaint": "0.7.0",
-      "ForgeStudio": "0.1.0"
     }
   }
 ]

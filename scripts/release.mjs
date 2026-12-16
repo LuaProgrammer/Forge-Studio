@@ -22,7 +22,7 @@ const APPS = {
   ForgeStudio: { dir: '', version: 'hub/package.json', take: ['ForgeStudio.exe', 'WebView2Loader.dll'] },
 };
 
-function pack() {
+function pack(keep = false) {
   rmSync(out, { recursive: true, force: true }); mkdirSync(out, { recursive: true });
   const news = json('releases/news.json'), versions = {}, apps = {};
   for (const [id, a] of Object.entries(APPS)) versions[id] = json(join(a.dir, a.version)).version;
@@ -40,7 +40,8 @@ function pack() {
     console.log(`${id} ${versions[id]}  ${files.length} files  ${(apps[id].size / 1048576).toFixed(1)} MB`);
   }
   rmSync(join(out, 'tmp'), { recursive: true });
-  writeFileSync(join(root, 'releases/news.json'), JSON.stringify(news, null, 2) + '\n');
+  // A trial run leaves the list alone: an entry with a tag counts as released.
+  if (keep) writeFileSync(join(root, 'releases/news.json'), JSON.stringify(news, null, 2) + '\n');
   const latest = JSON.stringify({ tag: news[0].tag, date: news[0].date, apps, news: news.slice(0, 20) }, null, 1) + '\n';
   writeFileSync(join(out, 'latest.json'), latest);
   return { news, latest };
@@ -50,7 +51,7 @@ function publish() {
   if (git('status', '--porcelain', '--untracked-files=no').trim()) throw new Error('Commit your changes first');
   if (git('rev-parse', 'HEAD').trim() !== git('rev-parse', 'origin/main').trim()) throw new Error('Push main first');
   if (json('releases/news.json')[0].tag) throw new Error('Nothing new to release: put a new entry (with an empty tag) at the top of releases/news.json');
-  const { news, latest } = pack(), n = news[0], title = (id) => (id === 'ForgeStudio' ? 'Forge Studio' : id);
+  const { news, latest } = pack(true), n = news[0], title = (id) => (id === 'ForgeStudio' ? 'Forge Studio' : id);
   const body = ['**New here?** Download `ForgeStudio.zip`, unpack it into a folder of its own and start `ForgeStudio.exe`: it installs the apps and keeps them up to date.', 'Each app can also be downloaded by itself below. To update one by hand, unpack it over the old folder.', '',
     ...Object.entries(n.notes).flatMap(([id, l]) => [`### ${title(id)} ${n.versions[id]}`, ...l.map((x) => `* ${x}`), ''])].join('\n');
   // (gh keeps it a draft until every file is there, so nobody meets half a release.)
