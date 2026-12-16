@@ -49,6 +49,7 @@ function pack() {
 function publish() {
   if (git('status', '--porcelain', '--untracked-files=no').trim()) throw new Error('Commit your changes first');
   if (git('rev-parse', 'HEAD').trim() !== git('rev-parse', 'origin/main').trim()) throw new Error('Push main first');
+  if (json('releases/news.json')[0].tag) throw new Error('Nothing new to release: put a new entry (with an empty tag) at the top of releases/news.json');
   const { news, latest } = pack(), n = news[0], title = (id) => (id === 'ForgeStudio' ? 'Forge Studio' : id);
   const body = ['**New here?** Download `ForgeStudio.zip`, unpack it into a folder of its own and start `ForgeStudio.exe`: it installs the apps and keeps them up to date.', 'Each app can also be downloaded by itself below. To update one by hand, unpack it over the old folder.', '',
     ...Object.entries(n.notes).flatMap(([id, l]) => [`### ${title(id)} ${n.versions[id]}`, ...l.map((x) => `* ${x}`), ''])].join('\n');

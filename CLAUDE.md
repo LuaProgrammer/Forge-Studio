@@ -43,7 +43,8 @@ One repository for VectorForge, MotionForge and SurfacePaint (`apps/<name>/`), b
   `desktop/shell`. It has its own version (`hub/package.json`). `cargo test -p forge-studio --no-default-features` in `hub/desktop`.
   With `--serve`, `FORGE_ROOT`, `FORGE_DATA` and `FORGE_FEED` (a web address with `latest.json` and `<tag>/<files>`) it runs without Windows.
 - Releasing for download: raise versions, build and commit the exes, write what changed (for users, plain words) as a new first entry in
-  `releases/news.json` with an empty `tag`, push, then `node scripts/release.mjs publish`. It makes the zips, the GitHub release, and commits
+  `releases/news.json` with an empty `tag`, push, then ask the user to press *Run workflow* on the repository's Actions › Release page
+  (cloud sessions may not create releases; on a computer with `gh` signed in, `node scripts/release.mjs publish` does the same). It makes the zips, the GitHub release, and commits
   `latest.json`, which the launcher and every app's update button (`packages/controls/src/updates.ts`) read. A zip holds only the program's own
   files (`APPS` in release.mjs); an update removes files listed in the old `forge.json` that the new one lacks and touches nothing else.
 - `npm run check` must pass before a push.

@@ -1,0 +1,18 @@
+# Puts what is on main up for download: Actions › Release › Run workflow. It never runs by itself.
+# The programs are already built and committed; this packs them, makes the release and updates latest.json.
+name: Release
+on: workflow_dispatch
+permissions:
+  contents: write
+concurrency: release
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node scripts/release.mjs publish
+        env:
+          GH_TOKEN: ${{ github.token }}

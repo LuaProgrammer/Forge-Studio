@@ -77,8 +77,10 @@ npm run setup     # once: what each app needs
 npm run check     # types, tests, and that the shared parts are still the same
 npm run build     # the web apps
 npm run exe       # the Windows exes (VectorForge, MotionForge, the launcher)
-node scripts/release.mjs publish    # put what is committed up for download (write releases/news.json first)
 ```
+
+To put what is on `main` up for download: write what is new at the top of `releases/news.json`, push, then press *Run workflow* on the
+repository's [Release](https://github.com/LuaProgrammer/Forge-Studio/actions/workflows/release.yml) page.
 
 Add an app's name for only that one: `npm run check -- MotionForge`. History from before the move is in each app's folder
 (`git log -- apps/VectorForge`); downloaded materials SurfacePaint no longer ships were left out of it.
