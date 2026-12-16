@@ -1,6 +1,6 @@
 [
   {
-    "tag": "",
+    "tag": "v2026.12.16-3",
     "date": "2026-12-16",
     "notes": {
       "ForgeStudio": [
@@ -19,6 +19,12 @@
         "Panels dock wherever you like: left, right, top or bottom. The compass in the middle of the window offers all four sides.",
         "Finds a new version as soon as it is released (it could take five minutes to show up)."
       ]
+    },
+    "versions": {
+      "VectorForge": "0.15.0",
+      "MotionForge": "0.18.0",
+      "SurfacePaint": "0.10.0",
+      "ForgeStudio": "0.2.1"
     }
   },
   {
