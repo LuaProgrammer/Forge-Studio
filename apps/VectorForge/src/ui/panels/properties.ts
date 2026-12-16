@@ -53,36 +53,53 @@ export class PropertiesPanel extends Panel {
   onRunAction: (id: string) => void = () => {};
   constructor(ed: Editor) { super(ed, 'properties'); this.rebuild(); }
 
+  /** The selected objects of the same kind as `n`, `n` first: a property edited in a section is written to all of them. */
+  private same(n: VNode): string[] {
+    const ids = this.nodes.filter((x) => x.type === n.type).map((x) => x.id);
+    return ids.length ? ids : [n.id];
+  }
+
   private get nodes(): VNode[] { return this.ids.map((id) => this.ed.store.get(id)!).filter(Boolean); }
 
   build() {
     const nodes = this.nodes;
     if (!nodes.length) { this.documentPanel(); return; }
     const n = nodes[0];
-    this.sub(nodes.length === 1 ? `Transform · ${n.name}` : `Transform · ${nodes.length} objects`, ...transformBlock(this, this.ed));
-    if (nodes.length === 1) {
-      if (n.type === 'star') this.starSection(n);
-      if (liveShape(n)) this.shapeSection(n.id);
-      if (n.type === 'text') this.textSection(n);
-      if (n.type === 'boolean') this.booleanSection(n.op);
-      if (n.type === 'radial') this.radialSection(n);
-      if (n.type === 'image') this.imageSection(n);
-      if (n.type === 'offset') this.offsetSection(n);
-      if (n.type === 'ellipse') this.ellipseSection(n);
-      if (n.type === 'group' && n.clip) this.sub(n.clip === 'clip' ? 'Clip group' : 'Mask group', this.hint(`The top object ${n.clip === 'clip' ? 'clips' : 'masks'} the others. Double-click to edit inside.`), this.row(this.btn(n.clip === 'clip' ? 'Release Clip' : 'Release Mask', () => releaseClip(this.ed.store, n.clip!))));
+    const many = nodes.length > 1;
+    this.sub(!many ? `Transform · ${n.name}` : `Transform · ${nodes.length} objects`, ...transformBlock(this, this.ed));
+    // Several objects: what they share is shown once (the first selected object's values, written to all), and whatever only some
+    // of them have (a star's points, a clone's toggles, a text's font) gets its own section from the first object of that kind.
+    const lead = (t: VNode['type']) => nodes.find((x) => x.type === t);
+    const kinds = [...new Set(nodes.map((x) => x.type))];
+    for (const t of kinds) {
+      const k = lead(t)!;
+      if (t === 'star') this.starSection(k as StarNode);
+      if (t === 'text') this.textSection(k as TextNode);
+      if (t === 'boolean' && !many) this.booleanSection((k as Extract<VNode, { type: 'boolean' }>).op);
+      if (t === 'radial') this.radialSection(k as RadialNode);
+      if (t === 'image') this.imageSection(k as ImageNode);
+      if (t === 'offset') this.offsetSection(k as Extract<VNode, { type: 'offset' }>);
+      if (t === 'ellipse') this.ellipseSection(k as Extract<VNode, { type: 'ellipse' }>);
+      if (t === 'group' && (k as GroupNode).clip) { const g = k as GroupNode; this.sub(g.clip === 'clip' ? 'Clip group' : 'Mask group', this.hint(`The top object ${g.clip === 'clip' ? 'clips' : 'masks'} the others. Double-click to edit inside.`), this.row(this.btn(g.clip === 'clip' ? 'Release Clip' : 'Release Mask', () => releaseClip(this.ed.store, g.clip!)))); }
     }
-    const menu = nodes.length === 1 ? radialMenuOf(this.ed.store, n.id) : null;
+    const shapes = nodes.filter((x) => liveShape(x)).map((x) => x.id);
+    if (shapes.length) this.shapeSection(shapes);
+    const menu = radialMenuOf(this.ed.store, n.id);
     if (menu) this.radialMenuSection(menu);
-    if (nodes.length === 1 && n.type === 'group' && !n.clip) {
-      if (n.libLink) this.libLinkSection(n);
-      if (n.radialMenu) { /* the Radial menu section above */ }
-      else if (n.blend) this.blendSection(n);
-      else if (n.intertwine) this.intertwineSection(n);
+    for (const g of nodes) {
+      if (g.type !== 'group' || g.clip) continue;
+      if (g.libLink) this.libLinkSection(g);
+      if (g.radialMenu) { /* the Radial menu section above */ }
+      else if (g.blend) this.blendSection(g);
+      else if (g.intertwine) this.intertwineSection(g);
+      if (!many) break;
     }
-    if (nodes.length === 1 && n.type === 'clone') this.cloneSection(n);
-    if (nodes.length === 1 && n.persp) this.perspSection(n);
-    this.appearanceSection(nodes.length === 1 && n.type === 'rect' ? n : null, nodes.length === 1 && n.type === 'clone' ? n : null);
-    if (nodes.length >= 2) this.booleanSection(null);
+    const clones = nodes.filter((x): x is CloneNode => x.type === 'clone');
+    if (clones.length) this.cloneSection(clones[0], clones);
+    const persp = nodes.find((x) => x.persp);
+    if (persp) this.perspSection(persp);
+    this.appearanceSection(lead('rect') as RectNode | undefined ?? null, clones[0] ?? null);
+    if (many) this.booleanSection(null);
     else if (['path', 'rect', 'ellipse', 'star', 'boolean', 'offset', 'group', 'text'].includes(n.type)) {
       // One object: the operations that work on one (Break Apart, Split Path, Stroke to Path).
       const one = INKSCAPE_OPS.filter(([ic]) => ic === 'breakApart' || ic === 'splitPath' || ic === 'strokeToPath');
@@ -153,12 +170,12 @@ export class PropertiesPanel extends Panel {
   /** Ellipse arc (Inkscape): start and end angles, slice / arc / chord, make whole. Also the diamonds in the Node tool. */
   private ellipseSection(n: Extract<VNode, { type: 'ellipse' }>) {
     const s = this.ed.store, cur = () => s.get(n.id) as Extract<VNode, { type: 'ellipse' }>;
-    const set = (p: Partial<Extract<VNode, { type: 'ellipse' }>>, f: boolean) => { s.update(n.id, { start: cur().start ?? 0, end: cur().end ?? 0, ...p } as Partial<VNode>); if (f) this.commit('Arc'); };
+    const set = (p: Partial<Extract<VNode, { type: 'ellipse' }>>, f: boolean) => { for (const id of this.same(n)) { const e = s.get(id) as Extract<VNode, { type: 'ellipse' }>; s.update(id, { start: e.start ?? 0, end: e.end ?? 0, ...p } as Partial<VNode>); } if (f) this.commit('Arc'); };
     const seg = h('div', { class: 'seg' }, ...([['slice', 'Slice (pie)'], ['arc', 'Open arc'], ['chord', 'Chord']] as const).map(([k, t]) =>
       h('button', { class: `btn small${(cur().arc ?? 'slice') === k ? ' active' : ''}`, title: t, onclick: () => set({ arc: k }, true) }, t.split(' ')[0])));
     this.sub('Arc',
       this.row(this.num('Start', () => cur().start ?? 0, (v, f) => set({ start: ((v % 360) + 360) % 360 }, f), { suffix: '°' }), this.num('End', () => cur().end ?? 0, (v, f) => set({ end: ((v % 360) + 360) % 360 }, f), { suffix: '°' })),
-      this.row(seg, this.btn('Whole', () => { s.update(n.id, { start: undefined, end: undefined } as Partial<VNode>); this.commit('Whole ellipse'); }, '', 'Make it a whole ellipse again')),
+      this.row(seg, this.btn('Whole', () => { for (const id of this.same(n)) s.update(id, { start: undefined, end: undefined } as Partial<VNode>); this.commit('Whole ellipse'); }, '', 'Make it a whole ellipse again')),
       this.hint('In the Node tool (N), drag the diamonds: inside the ellipse makes a chord, outside a slice. Ctrl: 15° steps.'));
   }
 
@@ -167,7 +184,7 @@ export class PropertiesPanel extends Panel {
     const s = this.ed.store, cur = () => s.get(n.id) as Extract<VNode, { type: 'offset' }>;
     const src = n.source ? s.get(n.source) : null;
     this.sub(n.source ? 'Linked offset' : 'Dynamic offset',
-      this.num('Distance', () => cur().distance, (v, f) => { s.update(n.id, { distance: v } as Partial<VNode>); if (f) this.commit('Offset'); }, { step: 0.5, suffix: 'px', title: 'Offset distance (negative shrinks) — or drag the diamond on the canvas' }),
+      this.num('Distance', () => cur().distance, (v, f) => { for (const id of this.same(n)) s.update(id, { distance: v } as Partial<VNode>); if (f) this.commit('Offset'); }, { step: 0.5, suffix: 'px', title: 'Offset distance (negative shrinks) — or drag the diamond on the canvas' }),
       n.source ? this.hint(src ? `Follows “${src.name}”: edit that object and this one updates.` : 'Its source was deleted; it keeps the last outline.') : null,
       this.row(this.btn('Object to Path', () => bakeSelection(s), '', 'Make it a plain, editable path'), n.source && src ? this.btn('Select source', () => s.setSelection([src.id])) : null));
   }
@@ -191,7 +208,7 @@ export class PropertiesPanel extends Panel {
       keepCornerInDoc(s, v);
       const cs = [0, 1, 2, 3].map((k) => rectCorner(cur(), k)) as NonNullable<RectNode['cornerStyles']>;
       cs[i] = v;
-      s.update(n.id, { cornerStyles: cs } as Partial<VNode>); this.commit('Corner style'); this.schedule();
+      for (const id of this.same(n)) s.update(id, { cornerStyles: cs } as Partial<VNode>); this.commit('Corner style'); this.schedule();
     };
     const btn = (i: number) => {
       const st = rectCorner(cur(), i);
@@ -209,9 +226,9 @@ export class PropertiesPanel extends Panel {
   }
 
   /** A live basic shape (Shapes tool): which shape, and its settings. */
-  private shapeSection(id: string) {
-    const ed = this.ed, ids = () => [id];
-    this.sub(`Shape · ${shapeDef(liveShape(ed.store.get(id))!.kind)?.name ?? 'Shape'}`,
+  private shapeSection(all: string[]) {
+    const ed = this.ed, ids = () => all.filter((i) => ed.store.get(i));
+    this.sub(`Shape · ${shapeDef(liveShape(ed.store.get(all[0]))!.kind)?.name ?? 'Shape'}`,
       this.row(shapePicker(ed, ids, () => this.schedule())),
       ...shapeFields(this, ed, ids, false),
       this.hint('Resizing rebuilds the shape at its new size. Editing its nodes makes it a plain path.'));
@@ -220,7 +237,7 @@ export class PropertiesPanel extends Panel {
   private starSection(n: StarNode) {
     const s = this.ed.store;
     const cur = () => s.get<StarNode>(n.id)!;
-    const set = (p: Partial<StarNode>, f: boolean, label = 'Shape') => { s.update(n.id, p as Partial<VNode>); if (f) this.commit(label); };
+    const set = (p: Partial<StarNode>, f: boolean, label = 'Shape') => { for (const id of this.same(n)) s.update(id, p as Partial<VNode>); if (f) this.commit(label); };
     this.sub(n.star ? 'Star' : 'Polygon',
       this.row(this.check('Star', () => cur().star, (v) => { set({ star: v, name: v ? 'Star' : 'Polygon' } as Partial<StarNode>, true); this.schedule(); })),
       this.slider(n.star ? 'Points' : 'Sides', () => cur().points, (v, f) => set({ points: Math.max(3, Math.round(v)) }, f), 3, 32, 1, '', { integer: true }),
@@ -234,7 +251,8 @@ export class PropertiesPanel extends Panel {
   private textSection(n: TextNode) {
     const s = this.ed.store;
     const get = () => s.get<TextNode>(n.id)!;
-    const set = (p: Partial<TextNode>, f: boolean) => { s.update(n.id, p as Partial<VNode>); if (f) this.commit('Text'); };
+    // The words, the letters' own colors and the shape it sits in belong to this text alone; the rest goes to every selected text.
+    const set = (p: Partial<TextNode>, f: boolean) => { const own = 'text' in p || 'runs' in p || 'inShape' in p || 'style' in p; for (const id of own ? [n.id] : this.same(n)) s.update(id, p as Partial<VNode>); if (f) this.commit('Text'); };
     // Rich text box (SurfacePaint's): select letters to give them their own color, bold, italic or underline.
     const rich = new RichText({
       cls: 'text-content', key: n.id,
@@ -306,7 +324,7 @@ export class PropertiesPanel extends Panel {
   private imageSection(n: ImageNode) {
     const s = this.ed.store;
     this.sub('Image',
-      this.check('Pixelated (nearest neighbor)', () => !s.get<ImageNode>(n.id)!.smoothing, (v) => { s.update(n.id, { smoothing: !v } as Partial<VNode>); this.commit('Image smoothing'); }),
+      this.check('Pixelated (nearest neighbor)', () => !s.get<ImageNode>(n.id)!.smoothing, (v) => { for (const id of this.same(n)) s.update(id, { smoothing: !v } as Partial<VNode>); this.commit('Image smoothing'); }),
       this.row(this.btn('Original size', () => {
         const img = this.ed.renderer.image(n.asset);
         if (img) { s.update(n.id, { w: img.naturalWidth, h: img.naturalHeight, transform: { scaleX: 1, scaleY: 1, pivotX: img.naturalWidth / 2, pivotY: img.naturalHeight / 2 } } as Partial<VNode>); this.commit('Original size'); }
@@ -722,7 +740,7 @@ export class PropertiesPanel extends Panel {
   }
 
   /** A clone (Inkscape's Alt+D): its original, the properties it keeps for itself, and the clone commands. */
-  private cloneSection(c: CloneNode) {
+  private cloneSection(c: CloneNode, all: CloneNode[] = [c]) {
     const s = this.ed.store, o = s.get(c.ref);
     const own = c.own ?? [];
     const names = CLONE_PROPS.filter((d) => own.includes(d.key)).map((d) => d.label.toLowerCase());
@@ -732,8 +750,8 @@ export class PropertiesPanel extends Panel {
         this.btn('Select Original', () => selectOriginal(s), '', 'Select the object this clone replicates (Shift+D)'),
         this.btn('Unlink Clone', () => unlinkSelection(s), '', 'Make it a plain copy, keeping how it looks (Alt+Shift+D)')),
       this.row(
-        this.btn('Own all', () => { setAllCloneOwn(s, c.id, true); this.commit('Clone: own all properties'); this.schedule(); }, '', 'Exclude every property from the replication'),
-        this.btn('Replicate all', () => { setAllCloneOwn(s, c.id, false); this.commit('Clone: replicate all properties'); this.schedule(); }, '', 'Follow the original for every property again')),
+        this.btn('Own all', () => { for (const k of all) setAllCloneOwn(s, k.id, true); this.commit('Clone: own all properties'); this.schedule(); }, '', 'Exclude every property from the replication'),
+        this.btn('Replicate all', () => { for (const k of all) setAllCloneOwn(s, k.id, false); this.commit('Clone: replicate all properties'); this.schedule(); }, '', 'Follow the original for every property again')),
     );
   }
 
@@ -756,13 +774,13 @@ export class PropertiesPanel extends Panel {
     const s = this.ed.store, cur = () => s.get<RectNode>(n.id)!;
     const names = ['Top left', 'Top right', 'Bottom right', 'Bottom left'], rot = [0, 90, 180, 270];
     const keys = ['radiusTL', 'radiusTR', 'radiusBR', 'radiusBL'] as const;
-    const put = (r: RectNode['radius'], f: boolean) => { s.update(n.id, { radius: r } as Partial<VNode>); if (f) this.commit('Corner radius'); };
+    const put = (r: RectNode['radius'], f: boolean) => { for (const id of this.same(n)) s.update(id, { radius: r } as Partial<VNode>); if (f) this.commit('Corner radius'); };
     const one = (i: number) => this.num('', () => cur().radius[i], (v, f) => { const r = [...cur().radius] as RectNode['radius']; r[i] = Math.max(0, v); put(r, f); }, { min: 0, title: `${names[i]} corner radius`, icon: 'cornerTL', iconRotate: rot[i], prop: keys[i] });
     const all = this.num('', () => { const r = cur().radius; return r.every((x) => x === r[0]) ? r[0] : Math.max(...r); }, (v, f) => { const x = Math.max(0, v); put([x, x, x, x], f); }, { min: 0, title: 'Corner radius (all corners)', icon: 'roundrect', prop: 'radius' });
     return [
       h('div', { class: 'plabel' }, 'Corner radius'),
       h('div', { class: 'corner-radii' }, all, h('div', { class: 'corner-four' }, one(0), one(1), one(3), one(2))),
-      this.cornerStyleSelect(() => { const c = [0, 1, 2, 3].map((i) => rectCorner(cur(), i)); return c.every((x) => x === c[0]) ? c[0] : 'mixed'; }, (v) => { s.update(n.id, { cornerStyle: v, cornerStyles: undefined } as Partial<VNode>); this.commit('Corner style'); this.schedule(); }),
+      this.cornerStyleSelect(() => { const c = [0, 1, 2, 3].map((i) => rectCorner(cur(), i)); return c.every((x) => x === c[0]) ? c[0] : 'mixed'; }, (v) => { for (const id of this.same(n)) s.update(id, { cornerStyle: v, cornerStyles: undefined } as Partial<VNode>); this.commit('Corner style'); this.schedule(); }),
       this.cornerButtons(n),
     ];
   }

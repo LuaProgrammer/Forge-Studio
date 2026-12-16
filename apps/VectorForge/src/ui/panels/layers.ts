@@ -80,6 +80,8 @@ export class LayersPanel {
   private thumbs = new Map<string, { key: string; url: string }>();
   /** Runs an app command (set by the app). */
   onKey: (id: string) => void = () => {};
+  /** Right-click on an object's row: the app shows the canvas menu and returns true. */
+  onObjectMenu?: (x: number, y: number) => boolean;
   private pending: { id: string; el: HTMLElement }[] = [];
   private thumbQueued = false;
 
@@ -642,6 +644,8 @@ export class LayersPanel {
   /** Right-click: on a row, what applies to it; anywhere, the footer's commands. */
   private menu(n: VNode | null, x: number, y: number) {
     const s = this.s;
+    // An object: the same menu as on the canvas (the row is selected by now). Layers keep their own menu below.
+    if (n && n.type !== 'layer' && !s.inLockedLayer(n.id) && this.onObjectMenu?.(x, y)) return;
     const items: CtxItem[] = [];
     if (n) {
       const isLayer = n.type === 'layer', inert = s.inLockedLayer(n.id);

@@ -326,7 +326,7 @@ export class App {
     this.find = findPanel(ed);
     this.panels = {
       properties: { title: 'Properties', icon: 'properties', el: props.el },
-      layers: { title: 'Layers', icon: 'layers', el: (() => { const lp = new LayersPanel(ed); lp.onKey = (id) => this.keys.run(id); return lp.el; })() },
+      layers: { title: 'Layers', icon: 'layers', el: (() => { const lp = new LayersPanel(ed); lp.onKey = (id) => this.keys.run(id); lp.onObjectMenu = (x, y) => this.layerObjectMenu(x, y); return lp.el; })() },
       fillstroke: { title: 'Fill and Stroke', icon: 'color', el: this.fillStroke.el },
       transformalign: { title: 'Align and Distribute', icon: 'align', el: this.xfAlign.el },
       transform: { title: 'Transform', icon: 'transform', el: new TransformPanel(ed).el },
@@ -820,18 +820,18 @@ export class App {
     const hit = ed.hit(world);
     if (hit && !s.selection.includes(hit)) s.setSelection([hit]);
     if (!hit && s.selection.length && !(selectionBounds(s) && this.inside(world))) s.setSelection([]);
-    const ids = cmd.topLevelSelection(s), n = ids.length === 1 ? s.get(ids[0]) : null;
+    const ids = cmd.topLevelSelection(s);
     const zoom: CtxItem = { label: 'Zoom', icon: 'zoomT', sub: ['view.zoomIn', 'view.zoomOut', 'view.zoom100', 'view.zoomSelection', 'view.zoomDrawing', 'view.zoomPage'] };
-    // Layers for Move to Layer (layers are never nested), top layer first.
-    const layers: CtxItem[] = [];
-    for (const id of [...s.doc.root].reverse()) {
-      const L = s.get(id);
-      if (L?.type !== 'layer') continue;
-      layers.push({ label: L.name, icon: 'layers', swatch: L.tag, disabled: L.locked || ids.every((i) => s.get(i)?.parent === id), run: () => { for (const i of cmd.byPaintOrder(s, ids)) s.move(i, id); s.activeLayer = id; s.commit('Move to layer'); } });
-    }
-    const clipped = n && n.type === 'group' && n.clip;
-    // The panels that edit what's under the pointer (Inkscape keeps these as loose items; here they're one submenu).
-    const panels: CtxItem = { label: 'Panels', icon: 'properties', sub: [
+    const items: CtxItem[] = !ids.length ? [
+      'edit.undo', 'edit.redo', null, 'edit.paste', 'edit.pasteInPlace', null, 'select.all', 'select.allLayers', null, zoom,
+      { label: 'View', icon: 'outline', sub: ['view.outline', 'view.pixelGrid', 'view.showGrid', 'view.rulers', 'view.guides', 'view.snapping'] }, null,
+      this.panelsItem(ids),
+    ] : this.objectItems(ids);
+    contextMenu(x, y, items, this.keys, this.menuIcons());
+  }
+  /** The panels that edit what's under the pointer (Inkscape keeps these as loose items; here they're one submenu). */
+  private panelsItem(ids: string[]): CtxItem {
+    return { label: 'Panels', icon: 'properties', sub: [
       { label: 'Layers and Objects…', icon: 'layers', run: () => this.openPanel('layers') },
       ...(ids.length ? [
         { label: 'Object Properties…', icon: 'properties' as const, run: () => this.openPanel('properties') },
@@ -840,11 +840,20 @@ export class App {
       ] : []),
       'file.docProps',
     ] };
-    const items: CtxItem[] = !ids.length ? [
-      'edit.undo', 'edit.redo', null, 'edit.paste', 'edit.pasteInPlace', null, 'select.all', 'select.allLayers', null, zoom,
-      { label: 'View', icon: 'outline', sub: ['view.outline', 'view.pixelGrid', 'view.showGrid', 'view.rulers', 'view.guides', 'view.snapping'] }, null,
-      panels,
-    ] : [
+  }
+
+  /** What the right-click menu offers for the selected objects: the canvas shows it, and so does a row in the Layers panel. */
+  private objectItems(ids: string[]): CtxItem[] {
+    const s = this.store, n = ids.length === 1 ? s.get(ids[0]) : null;
+    // Layers for Move to Layer (layers are never nested), top layer first.
+    const layers: CtxItem[] = [];
+    for (const id of [...s.doc.root].reverse()) {
+      const L = s.get(id);
+      if (L?.type !== 'layer') continue;
+      layers.push({ label: L.name, icon: 'layers', swatch: L.tag, disabled: L.locked || ids.every((i) => s.get(i)?.parent === id), run: () => { for (const i of cmd.byPaintOrder(s, ids)) s.move(i, id); s.activeLayer = id; s.commit('Move to layer'); } });
+    }
+    const clipped = n && n.type === 'group' && n.clip;
+    return [
       // Grouped like the menu bar: the clipboard, then selecting, structure, visibility, the arrange family, and the
       // panels and saving at the end; every list of related commands is a submenu (Order, Select Same, Panels…).
       { head: ids.length === 1 && n ? `${n.name}` : `${ids.length} objects` },
@@ -865,9 +874,19 @@ export class App {
       { label: 'Pattern', icon: 'pattern', sub: ['object.toPattern', 'object.patternToObjects'] },
       { label: 'Intertwine', icon: 'intertwine', sub: ['object.intertwineMake', 'object.intertwineEdit', 'object.intertwineRelease'] },
       { label: 'Save As', icon: 'library', sub: [this.makeSwatchMenu(n ? n.id : ids[0]), 'object.saveToLibrary', 'object.toSymbol', 'object.toMarker'] },
-      panels,
+      this.panelsItem(ids),
     ];
+  }
+
+
+  /** Right-click on an object's row in the Layers panel: the canvas menu for the selected objects (a clone also gets Unlink Clone on top). */
+  private layerObjectMenu(x: number, y: number): boolean {
+    const s = this.store, ids = cmd.topLevelSelection(s);
+    if (!ids.length) return false;
+    const items = this.objectItems(ids);
+    if (ids.some((id) => s.get(id)?.type === 'clone')) items.splice(1, 0, 'edit.unlinkClone', null);
     contextMenu(x, y, items, this.keys, this.menuIcons());
+    return true;
   }
   private inside(w: Vec) { const b = selectionBounds(this.store); return !!b && w.x >= b.x && w.x <= b.x + b.w && w.y >= b.y && w.y <= b.y + b.h; }
 

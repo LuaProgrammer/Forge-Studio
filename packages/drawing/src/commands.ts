@@ -375,7 +375,15 @@ export function bakeNode(store: Store, id: string, shapeOnly = false): boolean {
       for (const c of [...n.children]) any = bakeNode(store, c) || any;
       return any;
     }
-    case 'clone': { const c = unlinkClone(store, id); return c ? (bakeNode(store, c), true) : false; }
+    case 'clone': {
+      // Unlinks it (a plain copy of the original, in its place), keeps that copy selected, and bakes it too.
+      const sel = [...store.selection];
+      const c = unlinkClone(store, id);
+      if (!c) return false;
+      store.setSelection(sel.map((x) => (x === id ? c : x)), false);
+      bakeNode(store, c);
+      return true;
+    }
     case 'text': {
       // Inkscape's Object to Path on text: the letters' outlines (straight, in a box, inside a shape or along a path).
       // Letters colored on their own (rich text) become one path per color, in a group.

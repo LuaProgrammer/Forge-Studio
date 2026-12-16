@@ -139,6 +139,8 @@ The mouse works the Inkscape way too: arrows nudge by 2 px (Shift ×10, Alt one 
 
 More Inkscape habits: **right-click** the canvas for Inkscape's object menu (Cut, Copy, Paste, Duplicate, Delete, Layers and Objects…, Object Properties…, Fill and Stroke…, Select Same, Move to Layer, Group, Set Clip / Mask, Hide, Lock, plus Arrange, Align, Transform and Path), also while dragging an object. **Rubber-band selection** takes only objects fully inside the box; **Alt+drag** draws a red touch-path that selects everything it crosses. The selection box stays upright (Inkscape) even for turned objects. **Guides**: drag from the rulers, drag one back onto a ruler or off the canvas to delete it, right-click it for Remove / Lock; the ruler corner locks them all. View › Rulers (`Ctrl+R`), Grid (`#`) and an **isometric grid**. **Ctrl+Alt+D** duplicates and repeats the last transform.
 
+**Several objects selected**: Properties shows what they share once (the first one you selected sets the values, and edits go to all of them), plus a section for whatever only some of them have: a clone's toggles and *Unlink Clone*, a star's points, a rectangle's corners, a text's font, an ellipse's arc, an offset's distance. Edits go to every object of that kind. **Right-click an object in the Layers panel** for the same menu as on the canvas (a clone also gets *Unlink Clone* at the top). **Object to Path on a clone** unlinks it and leaves a plain path, still selected.
+
 ## Tools (Illustrator's set)
 
 | Group | Tools |

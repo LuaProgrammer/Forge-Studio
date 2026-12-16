@@ -110,6 +110,8 @@ not create releases: don't look for a way around it. The last message says which
 - Never read `latest.json` from raw.githubusercontent.com first: GitHub serves copies up to five minutes old there, and neither `no-cache` nor `?t=` helps.
   The launcher reads the newest release's own `latest.json`, the apps GitHub's API (that one allows web pages).
 
+- VectorForge Properties (`apps/VectorForge/src/ui/panels/properties.ts`): with several objects selected, each kind present gets its section from the first object of that kind, and `same(n)` writes an edit to all selected objects of that kind (text words, runs and in-shape stay with the first). The Layers panel's right-click on an object row calls `onObjectMenu` (app.ts `layerObjectMenu`, built from `objectItems`, the same list as the canvas).
+
 ## Decided with the user (Dec 2026)
 
 Separate programs plus a small launcher. Shared controls come from VectorForge (dropdown, number box, slider, color picker, rich
