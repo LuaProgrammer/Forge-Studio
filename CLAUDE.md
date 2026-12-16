@@ -2,12 +2,55 @@
 
 One repository for VectorForge, MotionForge and SurfacePaint (`apps/<name>/`), becoming a suite. `README.md` has the plan and its state.
 
-- Each app follows its own rules skill (vectorforge-rules, motionforge-rules, surfacepaint-rules) and its own README;
-  SurfacePaint also has `apps/SurfacePaint/CLAUDE.md`: read it before working there. Paths in those are relative to the app's folder.
-  Where they name the app's old repository, this one is meant.
-- Commit straight to `main`, author `Claude <noreply@anthropic.com>`. Each app keeps its own version number; raise it when that app
-  changes, and rebuild what it ships in the same commit. A change to the suite's own files alone raises nothing.
-- App names, file extensions, saved-data ids and settings keys stay as they are.
+## Start here
+
+- Each app follows its own rules skill (vectorforge-rules, motionforge-rules, surfacepaint-rules) and its own README: read both before working on
+  it. `apps/SurfacePaint/CLAUDE.md` too for SurfacePaint. Paths in those are relative to the app's folder.
+- The apps' three old repositories are backups: never commit there. Everything happens here, straight on `main`, author
+  `Claude <noreply@anthropic.com>`, no other branches. `git pull` first: pressing *Run workflow* makes commits too.
+- On the user's PC: `D:\Forge-Studio` is their copy of this repository, `D:\Forge Studio Apps` is where the launcher installs the apps they work in.
+  They only get a change by pulling (the copy) or through a release (the installed apps).
+- Where the work stands and what comes next: "Where this is going" in `README.md`. Keep it up to date.
+
+## Rules for every change
+
+- **Shared parts first.** Before building or changing a control, panel, picker, gradient, drag, or anything that draws, look in `packages/controls`
+  and `packages/drawing`. Change it there, never in a copy inside one app; then check all three apps and release every one the change reaches. An app
+  only holds what really differs, plugged in through options.
+- App names, file extensions, saved-data ids and settings keys stay as they are, so old files and settings keep opening.
+- US spelling, plain words, and a `title` on every control, in everything people read.
+- Never ship downloaded textures or third-party models. The repository is public.
+- Each app has its own version number. Raise it when that app changes (a fix: the last number; new features: the middle one) and rebuild what it
+  ships in the same commit. A change to `packages/` raises every app it reaches; a change to notes, tests or scripts raises nothing.
+- Update the README (what the user can do) and this file (what the next chat must know) in the same commit.
+- Ask before a choice that is the user's (how something looks or works, a default, anything that removes a feature); otherwise decide and say so.
+- Say plainly what could not be tested. Nothing here runs on Windows, so the user's PC is the last test.
+
+## Before a push
+
+1. `npm run check`: types, unit tests and the shared copies. It must say *All good*.
+2. The end-to-end tests of what changed (below), and look at the pictures they keep (`SHOTS=`), in every app the change reaches.
+3. `npm run exe` if VectorForge, MotionForge, the launcher or `packages/` changed (needs mingw-w64, rust-src and `~/.cargo/bin` on the PATH);
+   SurfacePaint: `npm run build` in `app/`, then `git checkout -- dist/vendor`, never its exe. Search the results for the new version numbers.
+4. `git status`: no `ui_state.json`, `settings.json`, `Projects/` or test leftovers of SurfacePaint's. Commit, push, check `origin/main` is at it.
+
+**Releasing for download** (how the user's installed apps get it): put a new first entry in `releases/news.json` (empty `tag`, today's `date`, `notes` per app in
+plain words for users; `ForgeStudio` is the launcher), push, then ask the user to open
+[Actions › Release](https://github.com/LuaProgrammer/Forge-Studio/actions/workflows/release.yml) and press **Run workflow** (not *Re-run jobs*: that
+repeats the old commit). While the first entry has an empty `tag` it isn't released yet: add to it instead of making another. Cloud sessions may
+not create releases: don't look for a way around it. The last message says which versions are waiting and that this button is what sends them out.
+
+## Running the end-to-end tests
+
+- Servers: `npx vite preview --port 4198` in `apps/VectorForge` and `--port 4199` in `apps/MotionForge` (build first, with `npx vite build`), and SurfacePaint's on
+  7420: `cargo build --release -p spserver` in `apps/SurfacePaint/desktop`, then `SURFACEPAINT_ROOT=$PWD desktop/target/release/spserver` in `apps/SurfacePaint`.
+  Then `CHROME=/path/to/chrome node tests/e2e-<controls|drag|color|gradient|exchange|hub>.mjs`; each file's first lines say more.
+- They are slow on software 3D (controls: about 8 minutes). Run one at a time, and stop leftover Chrome and server processes first: a test that hangs or finds
+  nothing is usually one of those, or SurfacePaint's `ui_state.json` from the last run (delete it).
+- A shared part that moves into `packages/` gets such a test, with a real mouse, in all three apps.
+
+## Where things are
+
 - `apps/VectorForge` and `apps/MotionForge` carry identical copies of `desktop/shell`, `src/desktop`, `wasm-geometry` and
   `scripts/shared.mjs`. Change one, copy to the other, release both. They will move to `packages/`.
 - `packages/drawing` (imported as `@forge/drawing/…`; aliases in each app's tsconfig, plus vite.config / esbuild's tsconfig paths) is the one
@@ -54,11 +97,9 @@ One repository for VectorForge, MotionForge and SurfacePaint (`apps/<name>/`), b
   `desktop/app/src/hub.rs` (one job `hub`, `do=` state, recents, feed, install, progress, start, pull, restart) on VectorForge's copy of
   `desktop/shell`. It has its own version (`hub/package.json`). `cargo test -p forge-studio --no-default-features` in `hub/desktop`.
   With `--serve`, `FORGE_ROOT`, `FORGE_DATA` and `FORGE_FEED` (a web address with `latest.json` and `<tag>/<files>`) it runs without Windows.
-- Releasing for download: raise versions, build and commit the exes, write what changed (for users, plain words) as a new first entry in
-  `releases/news.json` with an empty `tag`, push, then ask the user to press *Run workflow* on the repository's Actions › Release page
-  (cloud sessions may not create releases; on a computer with `gh` signed in, `node scripts/release.mjs publish` does the same). It makes the zips, the GitHub release, and commits
-  `latest.json`, which the launcher and every app's update button (`packages/controls/src/updates.ts`) read. A zip holds only the program's own
-  files (`APPS` in release.mjs); an update removes files listed in the old `forge.json` that the new one lacks and touches nothing else.
+- `scripts/release.mjs` (`pack` tries it, `publish` is what the button runs; on a computer with `gh` signed in it can be run by hand) makes the zips, the GitHub
+  release, and commits `latest.json`, which the launcher and every app's update button (`packages/controls/src/updates.ts`) read. A zip holds only the
+  program's own files (`APPS` in release.mjs); an update removes files listed in the old `forge.json` that the new one lacks and touches nothing else.
 - The launcher installs into `Forge Studio Apps` beside a Git copy (`root()` in hub.rs), never into the copy; `bring_along` carries SurfacePaint's
   things (`THINGS`) to a new folder on its first install there, `remove` deletes only what `forge.json` lists. An app's page shows
   `latest.json`'s `apps.<id>.versions` (newest first; one without `file` is there to read only). They come from `releases/news.json` and
@@ -66,7 +107,6 @@ One repository for VectorForge, MotionForge and SurfacePaint (`apps/<name>/`), b
   Test: `tests/e2e-hub.mjs` (packs what is committed and runs install, go back, uninstall, reinstall).
 - Never read `latest.json` from raw.githubusercontent.com first: GitHub serves copies up to five minutes old there, and neither `no-cache` nor `?t=` helps.
   The launcher reads the newest release's own `latest.json`, the apps GitHub's API (that one allows web pages).
-- `npm run check` must pass before a push.
 
 ## Decided with the user (Dec 2026)
 

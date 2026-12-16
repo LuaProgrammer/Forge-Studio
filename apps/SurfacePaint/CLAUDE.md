@@ -5,11 +5,14 @@ local Rust server. It has four workspaces: **Texture Painting**, **UV Editing**,
 
 ## How to work here
 
+- The suite's `CLAUDE.md` at the top of the repository comes first: shared parts, checks, releases. This file is about SurfacePaint's own code.
+  Controls, docking, dragging, the color picker and the gradient editor are in `packages/controls`, not here.
 - Commit straight to `main` and push, with author `Claude <noreply@anthropic.com>`. One commit per request batch, with the
   version raised in `app/package.json` and the top two entries of `app/package-lock.json` (a fix: the last number, new
   features: the middle one); it shows in the status bar and Help › About.
 - Test before committing, and update `README.md` every time.
-- No server changes: the Windows exe can't be rebuilt in the cloud, so everything is front-end only.
+- No server changes (`desktop/`, `server/`): the Windows exe isn't rebuilt in the cloud, so everything is front-end only. If one can't be avoided, say that
+  the exe must be rebuilt on Windows.
 - US spelling in everything people read (UI text, comments, README): color, gray, center, favorite… Saved keys and
   ids keep whatever they were (a layer tag id is still `'grey'`), and the importer still recognizes British file names.
 - Design rules: keep the UI as close to Substance as possible. Use only the provided models and materials, never
@@ -22,7 +25,7 @@ cd app && npx tsc --noEmit -p . && npm run build
 git -C .. checkout app/dist/vendor
 ```
 
-Run the server from `desktop/target/release/spserver` (build it with `cargo build --release -p spserver` in
+Run the server from `desktop/target/release/spserver` with `SURFACEPAINT_ROOT` set to this folder (build it with `cargo build --release -p spserver` in
 `desktop/` if it is missing; that Linux binary is only for testing) on port 7420, and test with Playwright through
 `window.__sp` (Material Lab: `__sp.MATLAB`, test hooks in `MATLAB.mlTest`: `nodes(doc)`, `pixels(doc, n, o)`).
 
