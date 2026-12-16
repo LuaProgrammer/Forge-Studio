@@ -1,6 +1,6 @@
 [
   {
-    "tag": "",
+    "tag": "v2026.12.16-2",
     "date": "2026-12-16",
     "notes": {
       "VectorForge": [
@@ -12,6 +12,12 @@
       "SurfacePaint": [
         "A small update to try out updating. Nothing else has changed."
       ]
+    },
+    "versions": {
+      "VectorForge": "0.14.1",
+      "MotionForge": "0.17.1",
+      "SurfacePaint": "0.9.1",
+      "ForgeStudio": "0.2.0"
     }
   },
   {
