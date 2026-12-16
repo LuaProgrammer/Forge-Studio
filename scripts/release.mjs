@@ -3,7 +3,7 @@
 //   node scripts/release.mjs pack [folder]     only make the files (default: release/)
 //   node scripts/release.mjs publish           pack, create the release, then commit and push latest.json
 // Write what is new in releases/news.json first (newest on top, "tag" left empty: it is filled in here). The exes must be
-// built and committed (npm run exe). GitHub is reached with `gh api`, so `gh` must be signed in.
+// built and committed (npm run exe). `gh` must be signed in.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -53,11 +53,9 @@ function publish() {
   const { news, latest } = pack(), n = news[0], title = (id) => (id === 'ForgeStudio' ? 'Forge Studio' : id);
   const body = ['**New here?** Download `ForgeStudio.zip`, unpack it into a folder of its own and start `ForgeStudio.exe`: it installs the apps and keeps them up to date.', 'Each app can also be downloaded by itself below. To update one by hand, unpack it over the old folder.', '',
     ...Object.entries(n.notes).flatMap(([id, l]) => [`### ${title(id)} ${n.versions[id]}`, ...l.map((x) => `* ${x}`), ''])].join('\n');
-  const gh = (...a) => JSON.parse(execFileSync('gh', ['api', ...a], { maxBuffer: 1 << 26 }).toString() || '{}');
-  // A draft until every file is there, so nobody meets half a release.
-  const rel = gh(`repos/${REPO}/releases`, '-f', `tag_name=${n.tag}`, '-f', 'target_commitish=main', '-f', `name=Forge Studio ${n.date}`, '-f', `body=${body}`, '-F', 'draft=true');
-  for (const f of readdirSync(out)) { gh('-X', 'POST', `https://uploads.github.com/repos/${REPO}/releases/${rel.id}/assets?name=${f}`, '-H', 'Content-Type: application/octet-stream', '--input', join(out, f)); console.log(`uploaded ${f}`); }
-  gh('-X', 'PATCH', `repos/${REPO}/releases/${rel.id}`, '-F', 'draft=false');
+  // (gh keeps it a draft until every file is there, so nobody meets half a release.)
+  writeFileSync(join(out, '..', '.release-notes.md'), body);
+  try { execFileSync('gh', ['release', 'create', n.tag, ...readdirSync(out).map((f) => join(out, f)), '--repo', REPO, '--target', 'main', '--title', `Forge Studio ${n.date}`, '--notes-file', join(out, '..', '.release-notes.md')], { stdio: 'inherit' }); } finally { rmSync(join(out, '..', '.release-notes.md')); }
   writeFileSync(join(root, 'latest.json'), latest);
   git('add', 'latest.json', 'releases/news.json');
   git('-c', 'user.name=Claude', '-c', 'user.email=noreply@anthropic.com', 'commit', '-q', '-m', `Release ${n.tag}`);
