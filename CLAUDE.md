@@ -64,6 +64,8 @@ One repository for VectorForge, MotionForge and SurfacePaint (`apps/<name>/`), b
   `latest.json`'s `apps.<id>.versions` (newest first; one without `file` is there to read only). They come from `releases/news.json` and
   `releases/history.json` (versions from before the first release; one with a `commit` is packed from it into the release `earlier-versions`).
   Test: `tests/e2e-hub.mjs` (packs what is committed and runs install, go back, uninstall, reinstall).
+- Never read `latest.json` from raw.githubusercontent.com first: GitHub serves copies up to five minutes old there, and neither `no-cache` nor `?t=` helps.
+  The launcher reads the newest release's own `latest.json`, the apps GitHub's API (that one allows web pages).
 - `npm run check` must pass before a push.
 
 ## Decided with the user (Dec 2026)

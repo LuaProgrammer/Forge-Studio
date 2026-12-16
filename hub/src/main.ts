@@ -164,9 +164,12 @@ const folderMenu = (e: MouseEvent) => menu(e, [
 // ───────────── doing things ─────────────
 const fail = (e: unknown) => { problem = e instanceof Error ? e.message : String(e); draw(); };
 async function refresh() { try { [state, recents] = await Promise.all([hub<State>('state'), hub<Recent[]>('recents')]); draw(); } catch (e) { if (state) fail(e); else page.textContent = String(e); } }
-async function look() {
-  feed = null; offline = ''; draw();
-  try { feed = await hub<Feed>('feed'); } catch (e) { offline = (e as Error).message; }
+let looked = 0;
+/** Read the list of versions. `quiet`: by itself, so what is shown stays until there is an answer. */
+async function look(quiet = false) {
+  looked = Date.now();
+  if (!quiet) { feed = null; offline = ''; draw(); }
+  try { feed = await hub<Feed>('feed'); offline = ''; } catch (e) { if (!quiet) offline = (e as Error).message; }
   await refresh();
 }
 async function move(to: string) { if (state!.apps.some((a) => a.installed)) { from = state!.root; await keep('hub.from', from); } root = to; await keep('hub.root', to); await refresh(); }
@@ -214,5 +217,5 @@ async function listen() {
   }
 }
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && shown && !document.querySelector('.menu')) { if (asking) asking = null; else shown = ''; draw(); } });
-addEventListener('focus', () => { if (!watching) void refresh(); });
+addEventListener('focus', () => { if (!watching) void (Date.now() - looked > 60_000 ? look(true) : refresh()); });
 void (async () => { await refresh(); await look(); asked(boot.files ?? []); if (Object.values(going).length) void watch(); void listen(); })();

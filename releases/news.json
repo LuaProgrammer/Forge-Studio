@@ -1,5 +1,24 @@
 [
   {
+    "tag": "",
+    "date": "2026-12-16",
+    "notes": {
+      "ForgeStudio": [
+        "Finds a new version as soon as it is released (it could take five minutes to show up).",
+        "Looks for new versions again by itself when you come back to the window."
+      ],
+      "VectorForge": [
+        "Finds a new version as soon as it is released (it could take five minutes to show up)."
+      ],
+      "MotionForge": [
+        "Finds a new version as soon as it is released (it could take five minutes to show up)."
+      ],
+      "SurfacePaint": [
+        "Finds a new version as soon as it is released (it could take five minutes to show up)."
+      ]
+    }
+  },
+  {
     "tag": "v2026.12.16-2",
     "date": "2026-12-16",
     "notes": {

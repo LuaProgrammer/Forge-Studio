@@ -19,6 +19,8 @@ use std::process::Command;
 use std::time::Duration;
 
 const REPO: &str = "https://github.com/LuaProgrammer/Forge-Studio";
+/// The list of versions in the repository: only when the one with the release can't be read. GitHub hands out copies of it
+/// that are up to five minutes old, whatever is asked for.
 const FEED: &str = "https://raw.githubusercontent.com/LuaProgrammer/Forge-Studio/main/latest.json";
 const APPS: [&str; 3] = ["VectorForge", "MotionForge", "SurfacePaint"];
 const SELF: &str = "ForgeStudio";
@@ -38,7 +40,7 @@ pub fn job(q: &Query, _: Vec<u8>) -> Res<Vec<u8>> {
     let v = match arg("do").as_str() {
         "state" => state(&root),
         "recents" => recents(&root),
-        "feed" => serde_json::from_str(&text_at(&feed_url()).map_err(|e| if e.starts_with("It isn't there") { "Nothing has been released yet".into() } else { e })?).map_err(|_| "The list of versions could not be read")?,
+        "feed" => serde_json::from_str(&feed_text().map_err(|e| if e.starts_with("It isn't there") { "Nothing has been released yet".into() } else { e })?).map_err(|_| "The list of versions could not be read")?,
         "install" => install(root, PathBuf::from(arg("from")), arg("id"), arg("version"))?,
         "uninstall" => uninstall(&root, &arg("id"))?,
         "progress" => Value::Object(GOING.lock().clone().unwrap_or_default().into_iter().collect()),
@@ -156,7 +158,10 @@ fn restart() -> Res<Value> { Command::new(std::env::current_exe().map_err(txt)?)
 // ───────────── the web ─────────────
 /// Another place for versions and downloads: only for tests.
 fn base() -> Option<String> { std::env::var("FORGE_FEED").ok() }
-fn feed_url() -> String { base().map_or(FEED.into(), |b| format!("{b}/latest.json")) }
+/// The list of versions, as it came with the newest release.
+fn feed_text() -> Res<String> {
+    match base() { Some(b) => text_at(&format!("{b}/latest.json")), None => text_at(&format!("{REPO}/releases/latest/download/latest.json")).or_else(|_| text_at(FEED)) }
+}
 fn release(tag: &str, file: &str) -> Res<String> {
     let plain = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || ".-_".contains(c)) && !s.contains("..");
     if !plain(tag) || !plain(file) { return Err("Not a version".into()); }
@@ -186,7 +191,7 @@ fn install(root: PathBuf, from: PathBuf, id: String, version: String) -> Res<Val
 }
 /// Download a version (the newest when `version` is empty) and put it in place.
 fn bring(root: &Path, from: &Path, id: &str, version: &str) -> Res<String> {
-    let feed: Value = serde_json::from_str(&text_at(&feed_url())?).map_err(|_| "The list of versions could not be read")?;
+    let feed: Value = serde_json::from_str(&feed_text()?).map_err(|_| "The list of versions could not be read")?;
     let app = &feed["apps"][id];
     let newest = app["version"].as_str().unwrap_or_default();
     let version = if version.is_empty() { newest } else { version };

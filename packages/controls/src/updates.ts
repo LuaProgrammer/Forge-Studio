@@ -4,7 +4,18 @@
 // link it registers), which closes the loop: it downloads, checks and replaces the program.
 import { h } from './dom';
 
-const FEED = 'https://raw.githubusercontent.com/LuaProgrammer/Forge-Studio/main/latest.json';
+// The list, through GitHub's API (as it is now; it answers an address 60 times an hour), else the plain file, which GitHub hands
+// out as a copy up to five minutes old.
+const FEEDS: [string, RequestInit][] = [
+  ['https://api.github.com/repos/LuaProgrammer/Forge-Studio/contents/latest.json', { cache: 'no-cache', headers: { Accept: 'application/vnd.github.raw+json' } }],
+  ['https://raw.githubusercontent.com/LuaProgrammer/Forge-Studio/main/latest.json', { cache: 'no-cache' }],
+];
+async function readFeed(): Promise<Feed> {
+  for (const [url, how] of FEEDS) {
+    try { const r = await fetch(url, how); if (r.ok) { const f = await r.json() as Feed; if (f.apps) return f; } } catch { /* the next one */ }
+  }
+  throw new Error('offline');
+}
 const PAGE = 'https://github.com/LuaProgrammer/Forge-Studio/releases/latest';
 
 export interface UpdatePrefs { updateCheck?: boolean; updateSkip?: string }
@@ -59,9 +70,7 @@ export function updateNotice(o: UpdateOptions): { el: HTMLElement; check: (asked
   const check = async (asked = false) => {
     if (!asked && o.get().updateCheck === false) return;
     try {
-      const r = await fetch(FEED, { cache: 'no-cache' });
-      if (!r.ok) throw new Error(String(r.status));
-      feed = await r.json() as Feed;
+      feed = await readFeed();
     } catch { if (asked) o.toast('The list of versions could not be reached. Is this computer online?'); return; }
     const v = feed.apps?.[o.app]?.version ?? '0', has = newerVersion(v, o.version);
     btn.hidden = !has || (!asked && o.get().updateSkip === v);
