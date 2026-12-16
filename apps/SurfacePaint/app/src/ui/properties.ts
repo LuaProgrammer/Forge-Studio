@@ -31,7 +31,7 @@ import { M } from '../core/model';
 import { bus, h, hexToRgb, rgbToHex, randKey } from '../util';
 import { panelSearch, filterPanel } from './panelsearch';
 import { paletteStrip } from './palettes';
-import { textRow, slider, colorRow, selectRow, toggleRow, seg, section, iconBtn, btn, note, tips, keyRows, emptyState, refreshWidgets, dial, sub, soloable, showMenu, helpTip, showMenuBeside, iconDropdown } from './widgets';
+import { sortSections, textRow, slider, colorRow, selectRow, toggleRow, seg, section, iconBtn, btn, note, tips, keyRows, emptyState, refreshWidgets, dial, sub, soloable, showMenu, helpTip, showMenuBeside, iconDropdown } from './widgets';
 import { ASSET_MIME } from '../layers/layerspanel';
 import { icon } from './icons';
 import { toast } from './toast';
@@ -132,7 +132,7 @@ function renderToolPanel() {
   else if (S.tool === 'select') parts.push(section('Select', selectSection(), { id: 'tool' }), paintMaterialSection());
   else { preview.hidden = false; parts.push(...paintToolColumn()); }
   title.textContent = 'Tool properties – ' + name;
-  root.append(...(parts.filter(Boolean) as HTMLElement[]));
+  root.append(...(parts.filter(Boolean) as HTMLElement[])); sortSections(root);
   filterPanel(root, toolSearch.q());
   root.scrollTop = scroll;
   if (!preview.hidden) drawPreviews();
@@ -165,7 +165,7 @@ function renderLayerPanel() {
   const nSel = selectedLayers().length; const twins = L ? linkedInOtherSets(L).length : 0;
   if (L && (nSel > 1 || twins) && ctx !== 'none') parts.unshift(h('div.multibar', {}, h('b', { text: nSel > 1 ? `${nSel} layers selected` : 'Linked layer' }),
     h('span', { text: [nSel > 1 ? `Changes here reach every selected layer: blend, opacity and visibility on all of them, ${L.type === 'fill' ? 'fill settings on the fill layers' : L.type === 'folder' ? 'folder settings on the folders' : 'paint settings on the paint layers'}.` : '', twins ? 'The same layer in other texture sets changes with it.' : ''].filter(Boolean).join(' ') })));
-  lroot.append(...(parts.filter(Boolean) as HTMLElement[]));
+  lroot.append(...(parts.filter(Boolean) as HTMLElement[])); sortSections(lroot);
   filterPanel(lroot, layerSearch.q());
   lroot.scrollTop = scroll;
 }
@@ -201,7 +201,7 @@ function paintToolColumn(): HTMLElement[] {
   for (const g of groups) if (g.els[0]) g.els[0].dataset.toolgroup = g.k;
   const jump = (k: ToolTab) => {
     const el = tabs.parentElement?.querySelector<HTMLElement>(`[data-toolgroup="${k}"]`); if (!el) return;
-    if (el.classList.contains('collapsed')) el.querySelector<HTMLElement>('.sec-h')?.click();
+    if (el.classList.contains('closed')) el.querySelector<HTMLElement>('.vsec-h')?.click();
     const sc = el.closest('.dock-body') as HTMLElement | null; const top = tabs.offsetHeight + 2;
     if (sc) {
       // a quick glide (about a sixth of a second, easing out) rather than the browser's slow smooth scroll

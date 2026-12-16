@@ -1,4 +1,6 @@
 // Panel widgets in the Substance style: label | slider track | value box, collapsible sections, modals, menus.
+import { PREFS, keepPrefs } from '../core/prefs';
+import { applyOrder, foldSection, setSectionMemory } from '@forge/controls/sections';
 import { menuKey } from './shortcuts';
 import { h, clamp, esc, isHex, normHex } from '../util';
 import { Slider } from '@forge/controls/slider';
@@ -38,7 +40,7 @@ function resetBtn(label: string, run: () => void) {
 /** What a slider's end is remembered under when typing moves it, for this session: panel, section and label. */
 function rangeKey(el: HTMLElement, label: string) {
   if (!el.isConnected) return '';
-  const sec = el.closest('.sec, details, [data-toolgroup]'); const t = sec?.querySelector('.sec-h span, summary')?.textContent?.trim() || (sec as HTMLElement | null)?.dataset?.toolgroup || '';
+  const sec = el.closest('.sec, details, [data-toolgroup]'); const t = sec?.querySelector('.vsec-t, summary')?.textContent?.trim() || (sec as HTMLElement | null)?.dataset?.toolgroup || '';
   const pane = el.closest('[data-panel], .dock-panel, .modal') as HTMLElement | null; const pn = pane?.dataset?.panel || pane?.querySelector('.dp-title, .modal-title, h2')?.textContent?.trim() || '';
   return pn + '|' + t + '|' + label;
 }
@@ -206,20 +208,15 @@ export function seg(options: { v: any; l: string; title?: string; icon?: string 
   return el;
 }
 
-const collapsed = (() => { try { return new Set<string>(JSON.parse(localStorage.getItem('sp.collapsed') || '[]')); } catch { return new Set<string>(); } })();
+// the section cards every app has (@forge/controls/sections); folds and order are kept in the preferences, in one list for
+// the whole app (section ids are unique), and what was folded before 0.7 stays folded
+setSectionMemory(() => PREFS, keepPrefs);
+if (!PREFS.folds) try { const f: Record<string, boolean> = {}; for (const id of JSON.parse(localStorage.getItem('sp.collapsed') || '[]') as string[]) f[id.replace(/^!/, '')] = id[0] === '!'; keepPrefs({ folds: { sp: f } }); } catch { /* */ }
 export function section(title: string, body: (HTMLElement | null | false)[], o: { id?: string; right?: HTMLElement; startCollapsed?: boolean } = {}) {
-  const id = o.id || title;
-  const isC = collapsed.has(id) || (o.startCollapsed && !collapsed.has('!' + id));
-  const head = h('button.sec-h', { type: 'button', 'aria-expanded': String(!isC), html: icon('chevronDown', 12) + `<span>${esc(title)}</span>` });
-  const bd = h('div.sec-b', {}, ...body.filter(Boolean));
-  const sec = h('section.sec' + (isC ? '.collapsed' : ''), {}, h('div.sec-hrow', {}, head, o.right || ''), bd);
-  head.addEventListener('click', () => {
-    const c = sec.classList.toggle('collapsed'); head.setAttribute('aria-expanded', String(!c));
-    collapsed.delete(id); collapsed.delete('!' + id); if (c) collapsed.add(id); else if (o.startCollapsed) collapsed.add('!' + id);
-    try { localStorage.setItem('sp.collapsed', JSON.stringify([...collapsed])); } catch { /* */ }
-  });
-  return sec;
+  return foldSection({ key: 'sp', sk: o.id || title, title, body, open: !o.startCollapsed, actions: o.right ? [o.right] : [], cls: 'sec' });
 }
+/** Sections of this list can be dragged into another order: put them in the one that was chosen. */
+export function sortSections(box: HTMLElement) { box.dataset.sorts = ''; applyOrder(box, 'sp'); }
 
 export function iconBtn(name: string, title: string, onclick: (e: MouseEvent) => void, cls = '') {
   return h('button.ib' + (cls ? '.' + cls.trim().split(/[\s.]+/).join('.') : ''), { type: 'button', title, 'aria-label': title, html: icon(name), onclick });

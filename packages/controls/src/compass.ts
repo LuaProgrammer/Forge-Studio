@@ -1,6 +1,7 @@
 // The snap compass shown while a panel is dragged: hover an option and let go to dock that way (SurfacePaint's idea).
 // Left and right panels only offer left / right, top and bottom panels only top / bottom; the center floats the panel.
 import { h } from './dom';
+import { reach } from './dragflow';
 
 export type CompassDir = 'l' | 'r' | 't' | 'b' | 'c';
 const TITLES: Record<CompassDir, string> = { l: 'Dock left', r: 'Dock right', t: 'Dock top', b: 'Dock bottom', c: 'Float' };
@@ -12,7 +13,7 @@ export class Compass {
   static readonly SIZE = 34;
 
   /** How close to its middle the pointer has to come for it to show (px). */
-  static readonly NEAR = 120;
+  static get NEAR() { return reach(90, 190); }
   private mid = { x: 0, y: 0 };
 
   /** Set the compass up in the middle of `rect` (the work area); it shows once the pointer comes close (`near`). */
@@ -34,7 +35,7 @@ export class Compass {
     let hit: CompassDir | null = null;
     if (this.el?.classList.contains('away')) return null;
     for (const b of this.el?.querySelectorAll<HTMLElement>('.dc-b') ?? []) {
-      const r = b.getBoundingClientRect(), on = x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+      const r = b.getBoundingClientRect(), m = reach(0, 5), on = !hit && x >= r.left - m && x <= r.right + m && y >= r.top - m && y <= r.bottom + m;
       b.classList.toggle('on', on);
       if (on) hit = b.dataset.dir as CompassDir;
     }

@@ -26,7 +26,7 @@ export function filterPanel(root: HTMLElement, q: string) {
   for (const c of [...root.children] as HTMLElement[]) {
     if (c.matches(KEEP)) continue;
     if (c.matches('section.sec')) {
-      const head = c.querySelector(':scope > .sec-hrow') as HTMLElement | null; const body = c.querySelector(':scope > .sec-b') as HTMLElement | null;
+      const head = c.querySelector(':scope > .vsec-h') as HTMLElement | null; const body = c.querySelector(':scope > .vsec-b') as HTMLElement | null;
       if (head && txt(head).includes(q)) { c.classList.add('ps-open'); any = true; continue; }
       let hit = false;
       if (body) for (const r of [...body.children] as HTMLElement[]) { const m = txt(r).includes(q); r.classList.toggle('ps-hide', !m); hit ||= m; }

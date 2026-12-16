@@ -23,7 +23,7 @@ import { type TextStyle, defaultText, charStyles } from '../decals/decals';
 import { type Spline, type SNode, svgSplines, traceLoops } from './splines';
 import { parseSvg, viewBoxOf, parseTransform, shapeToD, SAMPLE_SVG, prettySvg } from './svgdoc';
 import { type MPoly, type Ring, type Poly, elementSplines, splinePts, fillArea, polysToD, union, inter, diff, xor, planarRegions, inPoly, strokeArea, dashes, offsetArea, simplifyPts, smoothPathD, roughPts, roundCorners, cornerInfo, maxRadius, mpArea, type Brush, BRUSHES, brushStroke, svgMotif } from './svgops';
-import { DragCard, DropSlot, dragSession, restRect, rowAt } from '@forge/controls/dragflow';
+import { DragCard, DropSlot, dragSession, restRect, rowAt, reach } from '@forge/controls/dragflow';
 
 export const SVG_EDITABLE = new Set(['svg', 'splsvg']);
 /** The node's SVG document text (an older SVG to Spline node only had path data: wrapped into a document). */
@@ -922,7 +922,7 @@ export function openSvgEditor(o: SvgEditorOpts) {
     const size = (depth: number) => ({ height: row.offsetHeight || 36, margin: `0 4px 0 ${4 + depth * 16}px` });
     const light = (el: HTMLElement | null) => { if (el === lit) return; lit?.classList.remove('drop-in'); el?.classList.add('drop-in'); lit = el; };
     const look = (x: number, y: number): Aim | null => {
-      const all = rows(), lr = (list.closest('.sve-pb') ?? list).getBoundingClientRect(); if (!all.length || x < lr.left - 60 || x > lr.right + 60 || y < lr.top - 60 || y > lr.bottom + 60) return null;
+      const all = rows(), lr = (list.closest('.sve-pb') ?? list).getBoundingClientRect(); if (!all.length || x < lr.left - reach(30, 120) || x > lr.right + reach(30, 120) || y < lr.top - reach(30, 120) || y > lr.bottom + reach(30, 120)) return null;
       const over = rowAt(all, y) ?? (y < restRect(all[0]).top ? all[0] : all[all.length - 1]); const el = of(over), r = restRect(over), f = (y - r.top) / r.height, d = depthOf(over); const grp = el.tagName.toLowerCase() === 'g' && !isRich(el);
       if (grp && f > 0.28 && f < 0.72) return { el, where: 'into', ref: over.nextElementSibling, depth: d + 1, light: over, room: !folded.has(el) };
       return f < 0.5 ? { el, where: 'above', ref: over, depth: d, light: null, room: true } : { el, where: 'below', ref: past(over), depth: d, light: null, room: true };

@@ -28,8 +28,8 @@ export const closeUVEditing = () => guard('close', () => UI.closeUVEditor('apply
 /** The UV Editing workspace's dock panels (they live only in its own layout). */
 export function uvPanelDefs() {
   return [
-    { id: 'uvtools', title: 'UV tools', icon: 'uv', el: PANELS.toolsEl, app: 'uv' as const },
-    { id: 'uvinfo', title: 'UV status', icon: 'uv', el: PANELS.infoEl, app: 'uv' as const },
+    { id: 'uvtools', title: 'UV tools', icon: 'uv', el: PANELS.toolsEl, apps: ['uv' as const] },
+    { id: 'uvinfo', title: 'UV status', icon: 'uv', el: PANELS.infoEl, apps: ['uv' as const] },
   ];
 }
 /** UV Editing's entry in the 2D background menu: show the painted texture under the UVs or not. */

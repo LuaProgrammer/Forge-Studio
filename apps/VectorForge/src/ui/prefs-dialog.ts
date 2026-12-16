@@ -23,6 +23,7 @@ import { pickFolder } from '../io/files';
 import { CHECKS_DARK, CHECKS_LIGHT } from './page-backdrop';
 import { duplicateSettings } from '@forge/drawing/commands';
 import { clearCaches, visibleCaches } from '../io/cache';
+import { DROP_SNAP_DEFAULT } from '@forge/controls/dragflow';
 
 /** Edit › Preferences. */
 type Tab = 'interface' | 'keyboard' | 'editing' | 'files' | 'cache';
@@ -175,6 +176,8 @@ function interfacePane(): HTMLElement[] {
     rowSlider('Tool controls bar size', 0.8, 1.6, 0.05, () => PREFS.barSizes?.control ?? 1, (v) => { setPrefs({ barSizes: { ...PREFS.barSizes, control: v } }); window.dispatchEvent(new Event('vf-bar-sizes')); }, { scale: 100, suffix: '%' }),
     rowSlider('Status bar height', 18, 40, 1, () => PREFS.statusHeight ?? STATUS_HEIGHT, (v) => { setPrefs({ statusHeight: v }); applyStatusHeight(); }, { suffix: ' px', decimals: 0 }, STATUS_HEIGHT),
     rowSlider('Interface scale', 0.8, 1.5, 0.05, () => PREFS.uiScale ?? 1, (v) => { setPrefs({ uiScale: v }); applyUIScale(); }, { scale: 100, suffix: '%' }),
+    rowSlider('Drop snapping', 0, 100, 5, () => PREFS.dropSnap ?? DROP_SNAP_DEFAULT, (v) => setPrefs({ dropSnap: v }), { suffix: '%', decimals: 0 }, DROP_SNAP_DEFAULT),
+    h('p', { class: 'hint' }, 'How strongly dragged panels, tools and layers snap into place: higher, and places catch them from farther away and hold on longer.'),
     h('label', { class: 'check' }, pb, h('span', {}, 'Canvas around the artboard matches the interface brightness')),
     ...highlightPane(),
     ...checkerPane(),

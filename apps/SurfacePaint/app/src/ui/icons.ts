@@ -1,4 +1,5 @@
 // 24-unit glyph icons, fill only (fill = currentColor, no strokes). Holes use fill-rule="evenodd";
+import { setIcons } from '@forge/controls/host';
 // a softer second tone uses opacity. Some shapes are built by small helpers so their geometry stays exact.
 const f = (n: number) => +n.toFixed(2);
 /** Rounded rectangle as path data (clockwise). */
@@ -290,7 +291,14 @@ const P: Record<string, string> = {
   svCorner: P_('M3 21V11A8 8 0 0 1 11 3h10v3H11a5 5 0 0 0-5 5v10Z') + P_(ci(9.2, 9.2, 2), SOFT),
   svShape: P_(rr(2.5, 9, 11, 11, 1.4), SOFT) + P_(ci(15, 9, 6.5)),
   svImage: P_(rr(2.5, 3.5, 19, 17, 2.2), SOFT) + P_(pg(4.5, 18.5, 10, 10.5, 13.4, 15, 15.6, 12.4, 19.5, 18.5) + ci(16.4, 7.8, 1.9)),
+  caret: P_('M8.3 5.2 10.2 3.3 18.9 12l-8.7 8.7-1.9-1.9L15.1 12Z'),
+  chevrons: P_('M3.3 5.2 5.2 3.3 13.9 12l-8.7 8.7-1.9-1.9L10.1 12Z') + P_('M10.3 5.2 12.2 3.3 20.9 12l-8.7 8.7-1.9-1.9L17.1 12Z', SOFT),
+  more: P_(ci(5, 12, 2.1) + ci(12, 12, 2.1) + ci(19, 12, 2.1)),
+  workspace: P_(rr(2.5, 3.5, 4.5, 17, 1.2) + rr(17, 3.5, 4.5, 17, 1.2)) + P_(rr(8.5, 3.5, 7, 17, 1.2), SOFT),
+  layers: P_('M12 11.2l9.4 4.7L12 20.6 2.6 15.9Z', SOFT) + P_('M12 3.2l9.4 4.7L12 12.6 2.6 7.9Z'),
+  sliders: P_(rr(3, 5.6, 18, 2, 1) + rr(3, 11, 18, 2, 1) + rr(3, 16.4, 18, 2, 1), SOFT) + P_(ci(8, 6.6, 2.7) + ci(15.6, 12, 2.7) + ci(10, 17.4, 2.7)),
 };
+setIcons((name) => (P as Record<string, string>)[name]);
 export function icon(name: string, size = 16) {
   return `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true">${P[name] || ''}</svg>`;
 }

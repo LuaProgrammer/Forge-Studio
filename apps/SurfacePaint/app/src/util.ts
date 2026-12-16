@@ -18,6 +18,14 @@ export function rgbToHex(r: number, g: number, b: number) {
 export const isHex = (s: string) => /^#?[0-9a-f]{6}$/i.test(s.trim());
 export const normHex = (s: string) => '#' + s.trim().replace('#', '').toLowerCase();
 
+let down = false;
+if (typeof window !== 'undefined') { const set = (v: boolean) => (e: PointerEvent) => { if (e.isPrimary) down = v; }; window.addEventListener('pointerdown', set(true), true); for (const k of ['pointerup', 'pointercancel'] as const) window.addEventListener(k, set(false), true); }
+/** Run `fn` after `ms` without another change; a drag counts as one change however long it pauses. Returns what stops it. */
+export function settled(ms: number, fn: () => void): () => void {
+  let t = window.setTimeout(function go() { if (down) t = window.setTimeout(go, 120); else fn(); }, ms);
+  return () => clearTimeout(t);
+}
+
 /** Build a DOM element: h('div.cls#id', {attrs}, children) */
 export function h<K extends keyof HTMLElementTagNameMap>(sel: K | string, attrs: Record<string, any> = {}, ...kids: any[]): HTMLElement {
   const m = sel.match(/^([a-z0-9]+)?((?:[.#][\w-]+)*)$/i);

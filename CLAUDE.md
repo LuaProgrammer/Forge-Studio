@@ -25,7 +25,14 @@ One repository for VectorForge, MotionForge and SurfacePaint (`apps/<name>/`), b
   `DropSlot` (the lit room: `take` the dragged element away, `put` it elsewhere, `quiet` when something else is the target, `grow` for docked
   panels), `sortDrag` (a plain list), `nativeCard` (drags the browser runs). Judge places by `restRect` / `placeAt` / `rowAt`, never by where things
   are mid-slide; when the pointer is in the open room (`slot.has`) keep the target. What is lit is what you get. A slot's extra class is
-  `slot-<cls>` (SurfacePaint has global `.row`, `.panel`, `.grow`). No insertion lines. Test: `tests/e2e-drag.mjs` (`SHOTS=` keeps pictures).
+  `slot-<cls>` (SurfacePaint has global `.row`, `.panel`, `.grow`). No insertion lines.
+  `reach(weak, strong)` = a distance that follows the Drop snapping setting (0–100 %, `dropSnapFrom`): use it for every "close enough";
+  `nearby` finds the nearest place within it. Test: `tests/e2e-drag.mjs` (`SHOTS=` keeps pictures).
+- The frame is shared as well: `workspace.ts` (`PanelHost`: docks, panel strip, floats, windows, workspaces; what differs per app is in `WorkspaceOptions`:
+  `byAxis`, `comeHome`, `park` for MotionForge, `allow` + `reload()` for SurfacePaint's modes), `toolbox.ts` (`ToolPanel`; VectorForge and
+  SurfacePaint), `barmove.ts` (`movableBar`, `toolsZone`, `stripZone`, `barZone`), `sections.ts` (`foldSection`, `applyOrder`, `setSectionMemory`).
+  Each app has a thin adapter (`ui/workspace.ts`, `ui/dock.ts`, `ui/toolbox.ts`, `ui/sortsections.ts`). Styles: `workspace.css`, `frame.css`, `sections.css`,
+  imported before the app's own. They expect `.app > .bar-dock.top / .main / .bar-dock.bottom` and `.main > .center`.
 - Between apps (`packages/drawing/src/exchange.ts`): an SVG with a `NodeBundle` in its metadata. An app's own original rides in
   `node.data.<app>` together with how it left, and `keepChanges(original, was, now)` merges it back. MotionForge: `io/drawing-export.ts`
   (layers → objects), `io/vforge-convert.ts` (objects → layers; `comeBack`, `L.vforge` = the VectorForge object a layer came from when it

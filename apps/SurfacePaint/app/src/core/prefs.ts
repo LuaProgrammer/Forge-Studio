@@ -1,4 +1,5 @@
 // User preferences (Edit › Preferences), kept in this browser.
+import { DROP_SNAP_DEFAULT, dropSnapFrom } from '@forge/controls/dragflow';
 import { bus } from '../util';
 
 export const PREFS = {
@@ -19,8 +20,14 @@ export const PREFS = {
   customThemes: [] as import('../ui/theme').Theme[],
   /** Corner radius of the interface in px (3: as designed, 0: square), menu borders, and UI scale (ui/appearance.ts). */
   uiRadius: 3, menuBorders: false, uiScale: 1,
+  /** How hard dragged panels, tools and layers snap into place, in percent. */
+  dropSnap: DROP_SNAP_DEFAULT,
   /** Height of the tool bar under the menus, in pixels. */
-  topbarH: 40,
+  topbarH: 34, frameV: 1,
+  /** Tools panel: its buttons (each may hold several tools), tools taken off it, where All Tools was left. */
+  toolLayout: undefined as string[][] | undefined, toolHidden: undefined as string[] | undefined, allToolsPos: undefined as { x: number; y: number } | undefined,
+  /** Panel sections: their order and which are folded, per panel. */
+  sectionOrder: undefined as Record<string, string[]> | undefined, folds: undefined as Record<string, Record<string, boolean>> | undefined,
   /** Tool properties: which tab under the brush preview is open ('all' shows everything in one column). */
   toolTab: 'all' as string,
   /** The view layout last chosen (2D / 3D, 3D only, 2D only) and which side the 3D view is on: kept between sessions. */
@@ -58,14 +65,22 @@ export const PREFS = {
 export type Prefs = typeof PREFS;
 const DEFAULTS = { ...PREFS };
 export const PREFS_DEFAULT: Readonly<Prefs> = DEFAULTS;
-try { Object.assign(PREFS, JSON.parse(localStorage.getItem('sp.prefs') || '{}')); } catch { /* */ }
+try {
+  const was = JSON.parse(localStorage.getItem('sp.prefs') || '{}');
+  // the tool bar became lower in 0.7: a height nobody chose follows
+  if (!was.frameV && was.topbarH === 40) delete was.topbarH;
+  Object.assign(PREFS, was);
+} catch { /* */ }
 // the built-in box, cube and cylinder thumbnail models were removed: those choices become the sphere
 for (const k of ['matModel', 'smartModel', 'genModel', 'filterModel'] as const) if (PREFS[k] !== 'mascot' && (typeof PREFS[k] !== 'string' || !/^(custom|sample|project):/.test(PREFS[k]))) PREFS[k] = 'sphere';
 // the old sample heads (Meet Mat, then the built-in head chosen by its file) became the preview mascot
 for (const k of ['matModel', 'smartModel', 'genModel', 'filterModel'] as const) if (/Sample Projects\/(Meet Mat|Mascot Head)\.sfp/.test(PREFS[k])) PREFS[k] = 'mascot';
+/** Remember something nothing has to redraw for (folds, the order of things). */
+export function keepPrefs(p: Partial<Prefs>) { Object.assign(PREFS, p); try { localStorage.setItem('sp.prefs', JSON.stringify(PREFS)); } catch { /* */ } }
 export function setPrefs(p: Partial<Prefs>) {
   Object.assign(PREFS, p);
   try { localStorage.setItem('sp.prefs', JSON.stringify(PREFS)); } catch { /* */ }
   bus.emit('prefs');
 }
 export function resetPrefs() { setPrefs({ ...DEFAULTS }); }
+dropSnapFrom(() => PREFS.dropSnap);

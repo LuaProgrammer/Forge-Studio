@@ -68,7 +68,7 @@ export class StartPage {
     const place = () => { r = fit(r); Object.assign(panel.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` }); };
     const save = () => setPrefs({ homePanel: { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.w), h: Math.round(r.h) } });
     requestAnimationFrame(() => { r = PREFS.homePanel ? { ...PREFS.homePanel } : centered(); place(); });
-    const onResize = () => { if (!stage.isConnected) { window.removeEventListener('resize', onResize); return; } place(); };
+    const onResize = () => { if (!stage.isConnected) { window.removeEventListener('resize', onResize); return; } if (r!) place(); };
     window.addEventListener('resize', onResize);
     const drag = (e: PointerEvent, el: HTMLElement, dir: string) => {
       if (e.button !== 0) return;

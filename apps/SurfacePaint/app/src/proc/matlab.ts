@@ -15,7 +15,7 @@ import { LightRig, studioEnv, loadEnv, cachedEnv, applyTone, LIGHT_DEFAULTS, typ
 import { S, type Bg2D } from '../core/state';
 import { bgSwatches } from '../ui/bg2d';
 import { previewGeometry, previewTiling, ensurePreviewModel, previewModelsOnly, sameModel } from '../library/previewmodels';
-import { h, bus, esc } from '../util';
+import { h, bus, esc, settled } from '../util';
 import { icon } from '../ui/icons';
 import { toast } from '../ui/toast';
 import { gradientEditor } from '../ui/gradient';
@@ -39,7 +39,7 @@ import { thumbKey, thumbUrl } from '../library/thumbcache';
 import { compileFormula, FORMULA_DEF, FORMULA_HELP, FORMULA_PRESETS } from './formula';
 import { createGraphView } from './graphui';
 import { createNodeLibrary } from './nodelib';
-import { setDockApp } from '../ui/dock';
+import { foldPanel, setDockApp, type PanelDef } from '../ui/dock';
 import { compileGraph, outKind } from './graph';
 import { procToGraph } from './proc2graph';
 import { type Nav2D, pxPerUnit, toUV, applyCam, zoomAt, panBy, rotStart, rotMove, frameNav, snapLine, drawLine } from '../viewport/nav2d';
@@ -90,11 +90,11 @@ export const matLabActive = () => ML.active;
 export const matLabState = () => ML;
 
 // ---------------------------------------------------------------- undo
-const undoS: string[] = [], redoS: string[] = []; let undoOpen = 0;
+const undoS: string[] = [], redoS: string[] = []; let undoOpen: (() => void) | null = null;
 function touch() {
   if (!ML.doc) return;
   if (!undoOpen) { undoS.push(JSON.stringify(ML.doc)); if (undoS.length > 100) undoS.shift(); redoS.length = 0; }
-  clearTimeout(undoOpen); undoOpen = window.setTimeout(() => (undoOpen = 0), 600);
+  undoOpen?.(); undoOpen = settled(600, () => { undoOpen = null; });
 }
 function undo() { if (!undoS.length || !ML.doc) return; redoS.push(JSON.stringify(ML.doc)); ML.doc = JSON.parse(undoS.pop()!); keepSel(); keepNode(); changed(true); }
 function redo() { if (!redoS.length || !ML.doc) return; undoS.push(JSON.stringify(ML.doc)); ML.doc = JSON.parse(redoS.pop()!); keepSel(); keepNode(); changed(true); }
@@ -342,14 +342,15 @@ function xformShown(): Record<string, any> | null {
   if (ML.graphOf == null || ML.view === '3d' || ML.gsel == null || !ML.nodeMaps) return null;
   const n = curGraph()?.nodes.find((x) => x.id === ML.gsel); return n && n.type === 'transform' && !n.mute ? n.p : null;
 }
-let splitEl: HTMLElement, ringEl: HTMLElement, overlay: HTMLElement, side: HTMLElement, el3d: HTMLElement, el2d: HTMLElement, top: HTMLElement, layersEl: HTMLElement, propsEl: HTMLElement, xEl: HTMLElement, xpane: HTMLElement, statEl: HTMLElement, tabsEl: HTMLElement;
+let splitEl: HTMLElement, ringEl: HTMLElement, overlay: HTMLElement, el3d: HTMLElement, el2d: HTMLElement, top: HTMLElement, layersEl: HTMLElement, propsEl: HTMLElement, xEl: HTMLElement, statEl: HTMLElement, tabsEl: HTMLElement;
 /** Build the workspace's elements (once): the overlay in the viewport and the column on the right. */
-export function mountMatLab(viewport: HTMLElement, main: HTMLElement, before: HTMLElement) {
+export function mountMatLab(viewport: HTMLElement) {
   top = h('div.ml-top'); statEl = h('div.ml-stat');
   el3d = h('div.ml-3d', { 'aria-label': '3D preview: right drag (or Alt + left) turns the camera, left drag turns the light, the wheel zooms' });
   tabsEl = h('div.ml-tabs');
   splitEl = h('div.ml-split', { hidden: true, title: 'Drag: left of the line is without the selected layer' }); ringEl = h('div.ml-ring', { hidden: true });
   el2d = h('div.ml-2d', { 'aria-label': 'The tile: wheel zooms, right or middle drag moves it (left drag too, unless you are painting), Alt + left drag turns it, F frames it' }, splitEl, ringEl, tabsEl);
+  new ResizeObserver(() => el2d.style.setProperty('--tabs-h', tabsEl.offsetHeight + 'px')).observe(tabsEl);
   el2d.append(bgRow = bgSwatches(() => mlBg, setMlBg, { compact: true }));
   // Transformation 2D's frame over its result (the selected node's)
   xgiz = createXformGizmo({ el: el2d, nav: () => ML.nav, params: xformShown, begin: touch, apply: () => { changed(false); refreshWidgets(); } });
@@ -369,24 +370,12 @@ export function mountMatLab(viewport: HTMLElement, main: HTMLElement, before: HT
   const div3 = h('div.ml-div'), gdiv = h('div.ml-gdiv'), pv = h('div.ml-pv', {}, el3d, div3, el2d);
   overlay = h('div.ml-view', { hidden: true }, top, h('div.ml-area', {}, pv, gdiv, gview.el), statEl);
   viewport.append(overlay);
-  layersEl = h('div.ml-layers'); propsEl = h('div.ml-props'); xEl = h('div.ml-props');
-  side = h('aside.ml-side', { hidden: true, 'aria-label': 'Material Lab layers and properties' },
-    h('section.ml-pane.ml-lpane', {}, h('div.ml-ph', {}, h('span', { text: 'LAYERS' }), h('div.grow'),
-      iconBtn('plus', 'Add a layer', (e) => addMenu(e.currentTarget as HTMLElement)),
-      iconBtn('duplicate', 'Duplicate the layer (Ctrl+D)', () => duplicate()), iconBtn('trash', 'Delete the layer (Delete)', () => removeSel())), layersEl),
-    h('section.ml-pane.ml-ppane', {}, h('div.ml-ph', {}, h('span', { text: 'PROPERTIES' })), propsEl),
-    xpane = h('section.ml-pane.ml-xpane', { hidden: true }, h('div.ml-ph', {}, h('span', { text: 'PARAMETERS' }), h('span.dim', { text: 'use the gear-arrow button next to a setting' })), xEl));
-  main.insertBefore(side, before);
-  // every section can be resized by dragging its edge (kept per layout)
-  const lpane = side.querySelector('.ml-lpane') as HTMLElement, ppane = side.querySelector('.ml-ppane') as HTMLElement;
-  const sdiv = h('div.ml-sdiv'), pdiv = h('div.ml-pdiv'); side.prepend(sdiv); lpane.after(pdiv);
+  // every section of the previews can be resized by dragging its edge (kept per layout); the panels beside them are docked
   const mode = () => (isGraphDoc() ? 'graph' : overlay.dataset.graph ? 'glayer' : 'lab');
   const resized = () => { window.dispatchEvent(new Event('resize')); requestRender(); };
   splits = [
     splitter(div3, { pair: () => (ML.swap ? [el2d, el3d] : [el3d, el2d]), dir: () => 'h', key: () => `sp.ml.split.${mode()}${ML.swap ? '.swap' : ''}`, moved: resized }),
     splitter(gdiv, { pair: () => (isGraphDoc() ? [gview.el, pv] : [pv, gview.el]), dir: () => (isGraphDoc() ? 'v' : 'h'), key: () => `sp.ml.gsplit.${mode()}`, moved: resized }),
-    splitter(sdiv, { pair: () => [side.previousElementSibling as HTMLElement, side], dir: () => 'h', key: () => `sp.ml.side.${isGraphDoc() ? 'graph' : 'lab'}`, px: { which: 'b', min: 240, max: () => Math.max(260, innerWidth * 0.6) }, moved: resized }),
-    splitter(pdiv, { pair: () => [lpane, ppane], dir: () => 'v', key: () => 'sp.ml.layersH', px: { which: 'a', min: 60, max: () => Math.max(80, side.clientHeight - 140) } }),
   ];
   wireViews();
   setMaterialOpener(openMaterialFile);
@@ -773,8 +762,7 @@ export function canContinue(k: Kind) { return (ML.doc && kindOf(ML.doc) === k) |
 export function draftKind(): Kind | null { return canContinue('stack') ? 'stack' : canContinue('graph') ? 'graph' : null; }
 /** Mark the workspace on the page: Material Graph or Material Lab. */
 function markMode() {
-  const g = isGraphDoc(); setDockApp(g ? 'graph' : 'main'); overlay.dataset.mode = g ? 'graph' : 'lab'; side.dataset.mode = g ? 'graph' : 'lab'; document.body.classList.toggle('mg-on', g);
-  side.setAttribute('aria-label', g ? 'Material Graph properties' : 'Material Lab layers and properties');
+  const g = isGraphDoc(); setDockApp(g ? 'graph' : 'lab'); overlay.dataset.mode = g ? 'graph' : 'lab'; document.body.classList.toggle('mg-on', g);
   if (g) { const L = ML.doc!.layers.find((x) => x.type === 'graph') || (() => { const x = newLayer('graph', { name: 'Graph' }); x.p.graph = newGraph(); ML.doc!.layers.push(x); return x; })(); openGraph(L); }
 }
 
@@ -976,7 +964,7 @@ function pickerPanel(title: string, anchor: HTMLElement | null, cards: { id: str
   search.addEventListener('input', fill); search.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') (grid.querySelector('.ml-card') as HTMLElement | null)?.click(); });
   const pane = h('div.ml-picker' + (o.wide ? '.wide' : ''), { role: 'dialog', 'aria-label': title }, h('div.ml-pk-head', {}, h('b', { text: title }), search, iconBtn('close', 'Close', close)), grid);
   document.body.append(pane);
-  const r = (anchor || side).getBoundingClientRect();
+  const r = (anchor || propsEl).getBoundingClientRect();
   const place = () => { pane.style.top = Math.max(8, Math.min(innerHeight - pane.offsetHeight - 8, r.top)) + 'px'; pane.style.left = Math.max(8, r.left - pane.offsetWidth - 10) + 'px'; };
   const away = (e: Event) => { if (!pane.contains(e.target as Node)) close(); };
   const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
@@ -1211,12 +1199,15 @@ async function exposeDialog(x: Exposed, spec: PSpec, obj: Record<string, any>) {
   if (ex) { if (!e.group) delete ex.group; if (!e.desc) delete ex.desc; }
   changed(); renderSettings(); renderPropsSoon(); saveDraft(); if (!ML.dirty) { ML.dirty = true; bus.emit('project'); }
 }
+let hadParams = false;
 /** The Parameters panel: the settings exposed as parameters, in one place (only there when there are some). */
 function renderSettings() {
-  const d = ML.doc; if (!xpane) return;
+  const d = ML.doc; if (!xEl) return;
   if (d?.exposed) { const keep = d.exposed.filter((x) => resolveX(d, x)); if (keep.length !== d.exposed.length) { d.exposed = keep; if (!keep.length) delete d.exposed; } }
   const list = d?.exposed || [];
-  xpane.hidden = !list.length; if (!d || !list.length) { xEl.replaceChildren(); return; }
+  // folded to its title while there are none; it opens with the first one
+  if (!!list.length !== hadParams) { hadParams = !!list.length; foldPanel('mlparams', !hadParams); }
+  if (!d || !list.length) { xEl.replaceChildren(h('p.note.dim', { text: 'No parameters yet. Point at a setting and use its gear-arrow button to show it here.' })); return; }
   const kids: HTMLElement[] = []; let last: string | null = null;
   const rs = list.map((x) => ({ x, r: resolveX(d, x)! })); const gname = (q: { x: Exposed; r: { owner: string } }) => (q.x.group && q.x.group.trim()) || q.r.owner + (q.x.gen ? ' · generator' : '');
   const order = [...new Set(rs.map(gname))];   // parameters with the same group sit together, in the order the groups were first used
@@ -1571,7 +1562,7 @@ export async function openMatLab(doc?: MatDoc | null, savedName: string | null =
   }
   ML.graphOf = null; ML.gsel = null; delete overlay.dataset.graph;
   if (!ML.doc!.layers.some((x) => x.uid === ML.sel)) ML.sel = ML.doc!.layers[ML.doc!.layers.length - 1]?.uid ?? null;
-  ML.active = true; nodeCache.on = true; document.body.classList.add('ml-on'); overlay.hidden = false; side.hidden = false;
+  ML.active = true; nodeCache.on = true; document.body.classList.add('ml-on'); overlay.hidden = false;
   document.querySelector('.ss-back')?.remove();
   renderTop(); renderLayers(); renderProps(); markMode(); layoutViews(); saveDraft(); rebuild();
   // the view selector (axis gizmo) turns the preview's camera while Material Lab is open
@@ -1585,7 +1576,7 @@ export async function openMatLab(doc?: MatDoc | null, savedName: string | null =
 }
 export function exitMatLab() {
   picking = null; ML.graphOf = null; ML.gsel = null; ML.gedit = null; dropNodeMaps(); if (overlay) delete overlay.dataset.graph; document.body.classList.remove('mg-on'); setDockApp('main');
-  ML.active = false; nodeCache.on = false; document.body.classList.remove('ml-on'); overlay.hidden = true; side.hidden = true;
+  ML.active = false; nodeCache.on = false; document.body.classList.remove('ml-on'); overlay.hidden = true;
   setGizmoDriver(null);
   document.querySelector('.ml-picker')?.remove();
   unloadGpu();
@@ -1827,7 +1818,15 @@ const testPixels = (d: MatDoc, n = 128, o: Parameters<typeof buildStack>[2] = {}
 export const mlTest = { graph: GRAPH, procToGraph, gview: () => gview, exportNames: () => exportPlan(), openGraph: (L: MLayer) => openGraph(L), nodes: testNodes, pixels: testPixels, ring3: () => (ring3 ? { on: ring3.ring.visible, r: ring3.ring.scale.x, inScene: !!ring3.ring.parent } : null), pack: async () => (await packMaterial(ML.doc!, await previewPng())).blob, openBlob: (b: Blob) => openProjectBlob(b, null), state: () => ML, probe: async (u: string) => { const m = await import('../core/textures'); const t = m.getTex(u); return { has: !!t, err: m.texError(u), w: (t?.image as any)?.width }; }, insert, imageLayer, newLayer, changed: () => changed(true), renderTop, setEnv, setShape };
 
 /** The Nodes tab of the dock (only in Material Graph's layout): the node library. */
-export function nodesPanelDef() {
+/** The panels of Material Lab and Material Graph. */
+export function matLabPanelDefs(): PanelDef[] {
   const lib = createNodeLibrary((key) => { if (ML.active && isGraphDoc()) gview.addKey(key); });
-  return { id: 'nodes', title: 'Nodes', icon: 'nodes', el: lib.el, app: 'graph' as const };
+  layersEl = h('div.ml-layers'); propsEl = h('div.ml-props'); xEl = h('div.ml-props');
+  return [
+    { id: 'mllayers', title: 'Layers', icon: 'layers', apps: ['lab'], el: h('div.ml-pane.ml-lpane', {}, h('div.ml-ph', {},
+      iconBtn('plus', 'Add a layer', (e) => addMenu(e.currentTarget as HTMLElement)), iconBtn('duplicate', 'Duplicate the layer (Ctrl+D)', () => duplicate()), iconBtn('trash', 'Delete the layer (Delete)', () => removeSel())), layersEl) },
+    { id: 'mlprops', title: 'Properties', icon: 'sliders', apps: ['lab', 'graph'], el: h('div.ml-pane.ml-ppane', {}, propsEl) },
+    { id: 'mlparams', title: 'Parameters', icon: 'settings', apps: ['lab', 'graph'], el: h('div.ml-pane.ml-xpane', {}, xEl) },
+    { id: 'nodes', title: 'Nodes', icon: 'nodes', apps: ['graph'], el: lib.el },
+  ];
 }

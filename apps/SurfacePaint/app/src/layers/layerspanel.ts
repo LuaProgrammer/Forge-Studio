@@ -17,7 +17,7 @@ import { clickSelect, isSelected, multiLayers, selectedLayers, soloLayer, setSel
 import { multiSets, selectedSets } from './sets';
 import { hiddenParts } from './geomask';
 import { textCanvas, defaultText } from '../decals/decals';
-import { DragCard, DropSlot, dragSession, restRect, rowAt } from '@forge/controls/dragflow';
+import { DragCard, DropSlot, dragSession, restRect, rowAt, reach } from '@forge/controls/dragflow';
 import { assetDragged } from '../library/assetdrag';
 
 let list: HTMLElement; let chSel: HTMLSelectElement;
@@ -161,7 +161,7 @@ function beside(L: Layer, row: HTMLElement, above: boolean): Aim {
 }
 /** A dragged layer. The list shows the top of the stack first, so above a row is the next index up. */
 function aimLayer(x: number, y: number): Aim | null {
-  const box = list.getBoundingClientRect(); if (x < box.left - 60 || x > box.right + 60 || y < box.top - 60 || y > box.bottom + 60) return null;
+  const box = list.getBoundingClientRect(); const far = reach(30, 120); if (x < box.left - far || x > box.right + far || y < box.top - far || y > box.bottom + far) return null;
   const rows = rowsIn(); if (!rows.length) return { at: { list: S.layers, index: S.layers.length }, ref: null, depth: 0, room: true, light: null };
   const row = rowAt(rows, y);
   if (!row) return y < restRect(rows[0]).top ? { at: { list: S.layers, index: S.layers.length }, ref: rows[0], depth: 0, room: true, light: null } : { at: { list: S.layers, index: 0 }, ref: rows[rows.length - 1].nextElementSibling, depth: 0, room: true, light: null };
@@ -228,7 +228,7 @@ function dragEffect(e: PointerEvent, L: Layer, fx: MaskEffect) {
   let aim: { layer: Layer; to: number; ref: Element | null; light: HTMLElement | null; room: boolean; depth: number } | null = null;
   const own = () => rowsIn('.erow[data-effect]').find((r) => +r.dataset.effect! === fx.id && +r.dataset.layer! === L.id);
   const look = (x: number, y: number): typeof aim => {
-    const box = list.getBoundingClientRect(); if (x < box.left - 60 || x > box.right + 60) return null;
+    const box = list.getBoundingClientRect(); const far = reach(30, 120); if (x < box.left - far || x > box.right + far) return null;
     const row = rowAt(rowsIn(), y); const T = row && findLayer(layerIdOf(row))?.L; if (!row || !T) return null;
     const fxs = T.mask?.effects ?? []; const depth = depthOf(row);
     if (row.dataset.effect) {

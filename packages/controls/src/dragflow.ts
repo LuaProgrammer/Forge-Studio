@@ -11,6 +11,19 @@
 // while they slide, so nothing flickers back and forth under the pointer.
 import { h } from './dom';
 
+/** How hard things snap into place (0…1, a setting in every app): how far a place reaches and how firmly it holds on. */
+export const DROP_SNAP_DEFAULT = 60;
+let snapPercent: () => number | undefined = () => undefined;
+/** Where the app keeps the setting (percent; undefined: the default). */
+export function dropSnapFrom(get: () => number | undefined) { snapPercent = get; }
+/** A distance (or share) that grows with the setting: `weak` at 0 %, `strong` at 100 %. */
+export const reach = (weak: number, strong: number) => weak + (strong - weak) * Math.max(0, Math.min(1, (snapPercent() ?? DROP_SNAP_DEFAULT) / 100));
+/** The nearest point within `far` px where `look` finds something. */
+export function nearby<T>(x: number, y: number, far: number, look: (x: number, y: number) => T | null): T | null {
+  for (let r = 8; r <= far; r += 9) for (let i = 0; i < 12; i++) { const a = (i * Math.PI) / 6, got = look(x + Math.cos(a) * r, y + Math.sin(a) * r); if (got) return got; }
+  return null;
+}
+
 const MS = 170, EASE = 'cubic-bezier(.2, .8, .2, 1)';
 const calm = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -72,7 +85,12 @@ export class DropSlot {
   has(x: number, y: number) {
     if (!this.open) return false;
     const r = this.el.getBoundingClientRect();
-    return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return true;
+    // It holds on a little past its sides: not toward its neighbors (the next place starts there), only across.
+    const n = (this.el.previousElementSibling ?? this.el.nextElementSibling)?.getBoundingClientRect(), m = reach(0, 26);
+    if (!n?.width) return false;
+    const inRow = Math.min(n.bottom, r.bottom) - Math.max(n.top, r.top) > 2;
+    return inRow ? x >= r.left && x <= r.right && y >= r.top - m && y <= r.bottom + m : y >= r.top && y <= r.bottom && x >= r.left - m && x <= r.right + m;
   }
   private beside(...boxes: (Element | null)[]) {
     const out = new Set<HTMLElement>();

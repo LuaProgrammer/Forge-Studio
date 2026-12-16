@@ -358,6 +358,7 @@ settings and shortcuts are never touched.
 Properties, Easing, Library and Sprite sheet dock left or right; the Timeline docks above or below the canvas. Panels can be
 grouped as tabs, stacked in up to three columns, collapsed to a column of icons, or floated. Animate and Sheet each
 remember their own arrangement. Window › Reset panel layout puts everything back. The tool column stays where it is.
+*Preferences › Interface › Drop snapping* sets how hard dragged panels, tools and layers are pulled into place (0: only right on the spot).
 
 ## Preferences
 

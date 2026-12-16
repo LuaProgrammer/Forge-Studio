@@ -21,6 +21,7 @@ import { icon } from './icons';
 import { exportNotes } from '../io/exportcheck';
 import { toast } from './toast';
 import { confirmAsideDiscard } from './wstabs';
+import { DROP_SNAP_DEFAULT } from '@forge/controls/dragflow';
 
 // "Don't save" for this project a moment ago (e.g. File › Open, then the file turns out to be a material that opens
 // in Material Lab, which closes the project): not asked again
@@ -486,7 +487,8 @@ export async function preferencesDialog() {
     slider({ label: 'UI scale', min: 0.9, max: 1.5, step: 0.05, def: 1, get: () => PREFS.uiScale || 1, set: (v) => setPrefs({ uiScale: Math.round(v * 20) / 20 }), fmt: (v) => Math.round(v * 100) + ' %',
       title: 'The size of the whole interface: text, buttons and panels (for high-resolution or small screens)' }),
     sub('Layout'),
-    slider({ label: 'Tool bar height', min: 30, max: 64, step: 1, def: 40, get: () => PREFS.topbarH ?? 40, set: (v) => setPrefs({ topbarH: Math.round(v) }), fmt: (v) => Math.round(v) + ' px', title: 'The bar under the menus with the tool settings (Size, Flow…): its buttons and text grow with it' }),
+    slider({ label: 'Drop snapping', min: 0, max: 100, step: 5, def: DROP_SNAP_DEFAULT, get: () => PREFS.dropSnap ?? DROP_SNAP_DEFAULT, set: (v) => setPrefs({ dropSnap: Math.round(v) }), fmt: (v) => Math.round(v) + ' %', title: 'How strongly dragged panels, tools and layers snap into place: higher, and places catch them from farther away and hold on longer' }),
+    slider({ label: 'Tool bar height', min: 30, max: 64, step: 1, def: 34, get: () => PREFS.topbarH ?? 34, set: (v) => setPrefs({ topbarH: Math.round(v) }), fmt: (v) => Math.round(v) + ' px', title: 'The bar under the menus with the tool settings (Size, Flow…): its buttons and text grow with it' }),
     toggleRow('Start screen at start', () => PREFS.startScreen !== false, (v) => setPrefs({ startScreen: v }), `Recent projects and the sample projects in the empty viewport when ${BRAND.name} starts. Off: the New project window opens instead.`),
    ] }, { id: 'editing', name: 'Editing', icon: 'brush', rows: () => [
     sub('History'),

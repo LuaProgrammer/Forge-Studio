@@ -9,7 +9,7 @@ import { BRAND } from '../brand';
 // 2D | 3D viewports in the middle, Texture Set List / Layers / Texture Set Settings on the right,
 // and an icon bar on the far right that opens the Shelf, Display settings, History and Log.
 import './colorpicker';   // the app's own color picker for every color swatch
-import { mountMatLab, nodesPanelDef, openMatLab, openMaterialGraph, matLabActive, matLabTitle, saveFile as saveMaterialFile } from '../proc/matlab';
+import { mountMatLab, matLabPanelDefs, openMatLab, openMaterialGraph, matLabActive, matLabTitle, saveFile as saveMaterialFile } from '../proc/matlab';
 import { maskView, setMaskView, showDropPart, hideDropPart } from '../viewport/viewport';
 import { displayUrl } from '../painting/procbrush';
 import { procGear, procTypeThumb } from '../painting/procpanel';
@@ -39,7 +39,7 @@ import { autosaveTime } from '../io/project';
 import { exportSingle, MAPS } from '../io/export';
 import { openMeshFiles, MESH_EXT, meshFromFiles } from '../io/meshio';
 import { addHighPoly } from '../baking/bake';
-import { PREFS, setPrefs } from '../core/prefs';
+import { PREFS, setPrefs, keepPrefs } from '../core/prefs';
 import { GZ, setGizmoMode, setGizmoSpace, toggleGizmo, mirrorDecal, resetDecalTransform } from '../decals/decalgizmo';
 import { openProjectBlob } from '../io/project';
 import { bus, h, esc, clamp, fmtAgo, randKey } from '../util';
@@ -52,7 +52,10 @@ import { mountStencilOverlay, mountScreenStencil } from '../painting/painttools'
 import { attachToolCard } from './toolcards';
 import { mountTextureSet, mountDisplay, mountTexSetList, mountHistory, mountLog } from './settingspanels';
 import { mountBake } from '../baking/bakemode';
-import { initDock, togglePanel, showPanel, closePanel, panelList, WORKSPACES, applyWorkspace, saveWorkspace, deleteWorkspace, savedWorkspaces, currentWorkspace } from './dock';
+import { initDock, togglePanel, showPanel, closePanel, panelList, applyWorkspace, resetWorkspace, saveWorkspaceAs, manageWorkspaces, workspaceNames, currentWorkspace, type Layout } from './dock';
+import { barZone, movableBar, placeBar, stripZone, toolsZone } from '@forge/controls/barmove';
+import { ToolPanel } from '@forge/controls/toolbox';
+import type { ToolsSlot } from '@forge/controls/workspace';
 import { mountShelf, findAsset } from '../library/shelf';
 import { startScreen, startScreenWindow } from './startscreen';
 import { allThemes, themeSwatch } from './theme';
@@ -71,7 +74,6 @@ import { decalKey } from '../decals/decaltool';
 import { toast } from './toast';
 import * as C from './commands';
 import { hiddenParts, setParts, setAllParts, invertParts } from '../layers/geomask';
-import { sortDrag } from '@forge/controls/dragflow';
 
 const TOOLS: { id: ToolId; icon: string; label: string; keys: string }[] = [
   { id: 'brush', icon: 'brush', label: 'Paint', keys: '1 or B' }, { id: 'eraser', icon: 'eraser', label: 'Eraser', keys: '2 or E' },
@@ -88,7 +90,7 @@ const TOOLS: { id: ToolId; icon: string; label: string; keys: string }[] = [
 let appRoot: HTMLElement;
 export function buildApp(root: HTMLElement) {
   // safety net: if any part of the frame (not a scrolling list) gets scrolled anyway, put it straight back
-  const FRAME = 'html, body, #app, .main, .center, .viewport, .darea, .dgroup, .dbody, .dhead, .panel';
+  const FRAME = 'html, body, #app, .main, .center, .viewport, .dock, .dock-col, .dock-groups, .dock-group, .dock-body.fill, .panel';
   document.addEventListener('scroll', (e) => {
     const t = (e.target === document ? document.scrollingElement : e.target) as HTMLElement | null;
     if (t && t.matches?.(FRAME) && (t.scrollTop || t.scrollLeft)) { t.scrollTop = 0; t.scrollLeft = 0; }
@@ -106,7 +108,6 @@ export function buildApp(root: HTMLElement) {
   const layerPropsTitle = h('span', { text: 'Properties' });
   const layerPropsBody = h('div.dock-body.props');
   const layerPropsPanel = h('div.pcol', {}, layerSearch.el, layerPropsBody);
-  const toolstrip = h('nav.toolstrip', { 'aria-label': 'Tools' });
   const tslBody = h('div.tsl');
   const layersTitle = h('span', { text: 'Layers' });
   const layersBody = h('div.pane.layers-pane');
@@ -147,36 +148,49 @@ export function buildApp(root: HTMLElement) {
   // with nothing open, the start screen is all there is: no workspace's panels behind it (body.home)
   const updEmpty = () => { const was = empty.hidden; empty.hidden = !!M.model; document.body.classList.toggle('home', !empty.hidden && !matLabActive()); if (was && !empty.hidden) (empty.firstElementChild as any)?.reload?.(); };
   bus.on('project', updEmpty); bus.on('model', updEmpty); updEmpty();
-  const areas = { left: h('div.darea.dcol.left'), left2: h('div.darea.dcol.left2'), right2: h('div.darea.dcol.right2'), right: h('div.darea.dcol.right'), bottom: h('div.darea.drow.bottom') };
-  const splits = { left: h('div.splitter.v'), left2: h('div.splitter.v'), right2: h('div.splitter.v.sp-r2'), right: h('div.splitter.v.sp-r'), bottom: h('div.splitter.h') };
-  const center = h('div.center', {}, viewport, splits.bottom, areas.bottom);
-  const iconbar = h('nav.iconbar', { 'aria-label': 'Panels' });
-
+  // the frame around the viewport, as in the other apps: docks, the panel strip, the Tools panel and the tool bar, all movable
+  const host = initDock([
+    { id: 'properties', title: 'Tool properties', icon: 'tool', el: propsPanel, titleEl: propsTitle },
+    { id: 'layerprops', title: 'Properties', icon: 'sliders', el: layerPropsPanel, titleEl: layerPropsTitle },
+    { id: 'texsetlist', title: 'Texture sets', icon: 'texset', el: tslBody, apps: ['main', 'uv'] },
+    { id: 'layers', title: 'Layers', icon: 'layers', el: layersPanel, titleEl: layersTitle },
+    { id: 'texset', title: 'Set settings', icon: 'settings', el: tssBody },
+    { id: 'shelf', title: 'Assets', icon: 'shelf', el: shelf, apps: ['main', 'lab', 'graph'] },
+    ...matLabPanelDefs(),
+    { id: 'display', title: 'Display', icon: 'display', el: flyPanes.display, apps: ['main', 'uv'] },
+    { id: 'history', title: 'History', icon: 'history', el: flyPanes.history },
+    { id: 'log', title: 'Log', icon: 'log', el: flyPanes.log, apps: ['main', 'uv'] },
+    ...(() => { try { return uvPanelDefs(); } catch (e) { console.error(e); return []; } })(),
+  ]);
+  const center = h('div.center', {}, host.top, viewport, host.bottom);
+  const tools = buildTools();
+  tools.onColumns = (n) => host.set({ toolsColumns: n });
+  const row = () => ({ main, left: host.left, strip: stripWrap });
+  const toolsWrap = movableBar('tools', tools.el, (at, pos, slot) => host.set(at === 'float' ? { toolsAt: 'float', toolsPos: pos } : { toolsAt: (slot ?? 0) <= 1 ? 'left' : 'right', toolsSlot: (slot ?? 0) as ToolsSlot }), (x, y) => toolsZone(row(), x, y));
+  const stripWrap = movableBar('strip', host.strip, (at, pos, slot) => host.setStrip(at === 'float' ? { stripAt: 'float', stripPos: pos } : { stripAt: 'dock', stripSlot: (slot ?? 2) as ToolsSlot }), (x, y) => stripZone(row(), x, y));
+  const barsTop = h('div.bar-dock.top'), barsBottom = h('div.bar-dock.bottom');
+  const controlWrap: HTMLElement = movableBar('control', toolprops, (at, pos) => host.set({ controlAt: at === 'bottom' || at === 'float' ? at : 'top', controlPos: pos }), (_x, y) => barZone(main, { top: barsTop, bottom: barsBottom }, controlWrap, y));
   const status = h('footer.status');
-  const main = h('div.main', {}, toolstrip, bakeWs, areas.left, splits.left, areas.left2, splits.left2, center, splits.right2, areas.right2, splits.right, areas.right, iconbar);
-  root.append(menubar, toolprops, main, status);
-  mountMatLab(viewport, main, splits.right2);
+  const main = h('div.main', {}, bakeWs, toolsWrap, host.left, center, stripWrap, host.right);
+  root.classList.add('app');
+  root.append(menubar, barsTop, main, barsBottom, status, host.layer);
+  const applyLayout = (l: Layout) => {
+    const ts = l.toolsSlot ?? 0, ss = l.stripSlot ?? 2;
+    placeBar(toolsWrap, l.toolsAt === 'float' ? 'float' : 'left', l.toolsPos); toolsWrap.dataset.slot = String(ts); toolsWrap.dataset.at = l.toolsAt === 'float' ? 'float' : ts <= 1 ? 'left' : 'right';
+    placeBar(stripWrap, l.stripAt === 'float' ? 'float' : 'left', l.stripPos); stripWrap.dataset.slot = String(ss); stripWrap.dataset.at = l.stripAt === 'float' ? 'float' : ss <= 1 ? 'left' : 'right';
+    stripWrap.hidden = !l.strip.length;
+    const at = l.controlAt ?? 'top'; placeBar(controlWrap, at, l.controlPos); (at === 'bottom' ? barsBottom : barsTop).append(controlWrap);
+    tools.setColumns(l.toolsColumns ?? 1);
+  };
+  host.onLayout = applyLayout; applyLayout(host.layout);
+  mountMatLab(viewport);
 
-  buildMenubar(menubar); buildToolstrip(toolstrip); buildToolprops(toolprops);
+  buildMenubar(menubar, host.switcher()); buildToolprops(toolprops);
   mountProperties(propsTitle, propsPreview, propsBody, layerPropsTitle, layerPropsBody); mountStencilOverlay(); mountScreenStencil();
   mountTexSetList(tslBody); mountLayers(layersBody); mountTextureSet(tssBody);
   mountDisplay(flyPanes.display); mountHistory(flyPanes.history); mountLog(flyPanes.log);
   mountBake(bk);
   mountShelf(shelf);
-  buildIconbar(iconbar);
-  initDock({ areas, splits, bar: iconbar, center: viewport, root: main }, [
-    { id: 'properties', title: 'Tool properties', icon: 'tool', el: propsPanel, titleEl: propsTitle },
-    { id: 'layerprops', title: 'Properties', icon: 'paintLayer', el: layerPropsPanel, titleEl: layerPropsTitle },
-    { id: 'texsetlist', title: 'Texture set list', icon: 'texset', el: tslBody },
-    { id: 'layers', title: 'Layers', icon: 'paintLayer', el: layersPanel, titleEl: layersTitle },
-    { id: 'texset', title: 'Texture set settings', icon: 'settings', el: tssBody },
-    { id: 'shelf', title: 'Assets', icon: 'shelf', el: shelf },
-    nodesPanelDef(),
-    { id: 'display', title: 'Display settings', icon: 'display', el: flyPanes.display },
-    { id: 'history', title: 'History', icon: 'history', el: flyPanes.history },
-    { id: 'log', title: 'Log', icon: 'log', el: flyPanes.log },
-    ...(() => { try { return uvPanelDefs(); } catch (e) { console.error(e); return []; } })(),
-  ]);
   bus.on('fly', (f: string) => togglePanel(f));
   bus.on('toggle-shelf', () => togglePanel('shelf'));
 
@@ -184,7 +198,7 @@ export function buildApp(root: HTMLElement) {
   const applyMode = () => {
     const bake = S.mode === 'bake';
     root.classList.toggle('bake-mode', bake);
-    toolstrip.hidden = bake; bakeWs.hidden = !bake; bakeOverlay.hidden = !bake;
+    bakeWs.hidden = !bake; bakeOverlay.hidden = !bake;
     // like Substance, baking shows the 3D view only; painting gets the previous layout back
     if (bake && S.disp.viewMode !== '3d') { viewBeforeBake = S.disp.viewMode; setViewMode('3d', false); }
     else if (!bake && viewBeforeBake) { setViewMode(viewBeforeBake); viewBeforeBake = null; }
@@ -197,7 +211,7 @@ export function buildApp(root: HTMLElement) {
 
   setupDrops(viewport, dropzone); setupShortcuts(canvas);
   buildStatus(status); renderHint(hint);
-  bus.on('tool', () => { renderHint(hint); buildToolprops(toolprops); toolstrip.querySelectorAll('[data-tool]').forEach((b) => b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.tool === S.tool))); });
+  bus.on('tool', () => { renderHint(hint); buildToolprops(toolprops); tools.onTool(S.tool); });
   bus.on('set-tool', (t: ToolId) => C.setTool(t));
   bus.on('brush', () => { buildToolprops(toolprops); if (snapShown !== S.snap.on) { snapShown = S.snap.on; buildVpBars(vpBars); } });
   // symmetry: only the toolbar's buttons change (a moving plane does not need the bar rebuilt)
@@ -243,7 +257,7 @@ let hoverEl: Element | null = null;
 document.addEventListener('pointermove', (e) => { hoverEl = e.target as Element; }, { passive: true, capture: true });
 /** The pointer is over the viewport (where F1–F4 switch the views). */
 const overViewport = () => !!hoverEl?.closest?.('.viewport');
-const overLayers = () => !!hoverEl?.closest?.('.dgroup, .dfloat, .dflyout')?.querySelector('.layers') && !!hoverEl?.closest('.dbody');
+const overLayers = () => !!hoverEl?.closest?.('.dock-body.fill')?.querySelector('.layers');
 const VIEW_MODES: { v: '3d' | 'split' | '2d'; l: string; key: string; icon: string }[] = [
   { v: 'split', l: '2D / 3D', key: 'F1', icon: 'split' }, { v: '2d', l: '2D only', key: 'F2', icon: 'square' }, { v: '3d', l: '3D only', key: 'F3', icon: 'cube' },
 ];
@@ -282,7 +296,7 @@ function cameraMenu(): MenuItem[] {
     { label: 'Reset camera', disabled: !M.model, run: resetCameraAngle },
   ];
 }
-function buildMenubar(bar: HTMLElement) {
+function buildMenubar(bar: HTMLElement, switcher: HTMLElement) {
   const menus: Record<string, () => MenuItem[]> = {
     File: () => [
       { label: 'New…', key: 'Ctrl N', run: newProjectDialog },
@@ -336,13 +350,12 @@ function buildMenubar(bar: HTMLElement) {
       { sep: true },
       { label: 'Theme', sub: () => allThemes().map((t) => ({ label: t.name, checked: (PREFS.theme || 'default') === t.id, swatch: themeSwatch(t).panel, run: () => setPrefs({ theme: t.id }) })) },
       { label: 'Workspace', sub: () => [
-        ...Object.keys(WORKSPACES).map((n) => ({ label: n, checked: currentWorkspace() === n, run: () => applyWorkspace(n) })),
-        ...(Object.keys(savedWorkspaces()).length ? [{ sep: true } as MenuItem, ...Object.keys(savedWorkspaces()).map((n) => ({ label: n, checked: currentWorkspace() === n, run: () => applyWorkspace(n) }))] : []),
+        ...workspaceNames().map((n) => ({ label: n, checked: currentWorkspace() === n, run: () => applyWorkspace(n) })),
         { sep: true },
-        { label: 'Save current layout as…', run: async () => { const n = await C.askText('Save workspace', 'Name', currentWorkspace() in WORKSPACES ? 'My layout' : currentWorkspace(), 'Save'); if (n) { saveWorkspace(n.trim()); toast('Saved workspace ' + n.trim(), 'ok'); } } },
-        { label: 'Delete a saved workspace', disabled: !Object.keys(savedWorkspaces()).length, sub: () => Object.keys(savedWorkspaces()).map((n) => ({ label: n, run: () => { deleteWorkspace(n); toast('Deleted workspace ' + n); } })) },
+        { label: 'New workspace…', run: () => saveWorkspaceAs() },
+        { label: 'Manage workspaces…', run: () => manageWorkspaces() },
       ] },
-      { label: 'Reset to Substance default', run: () => applyWorkspace('Substance default') },
+      { label: `Reset ${currentWorkspace()}`, run: () => resetWorkspace() },
     ],
     Viewport: () => [
       { head: '3D view' },
@@ -381,7 +394,7 @@ function buildMenubar(bar: HTMLElement) {
     b.addEventListener('pointerenter', () => { if (document.querySelector('.mb-btn.open') && !b.classList.contains('open')) open(); });
     nav.appendChild(b);
   }
-  bar.append(nav, workspaceTabs(), h('div.grow'), h('div.doc-name', { hidden: true }));
+  bar.append(nav, workspaceTabs(), h('div.grow'), h('div.doc-name', { hidden: true }), switcher);
   paletteSources(() => menus, (tab) => { try { if (tab) localStorage.setItem('sp.prefs.tab', tab); } catch { /* */ } void preferencesDialog(); });
   const docName = bar.querySelector('.doc-name') as HTMLElement;
   const upd = () => {
@@ -395,43 +408,26 @@ function buildMenubar(bar: HTMLElement) {
   setInterval(upd, 2000); upd();
 }
 
-const TOOL_ORDER = 'sp.tools.order';
-/** The tools in the order you dragged them into; tools that are new since then come after the one they follow by default. */
-function orderedTools(): typeof TOOLS {
-  let saved: string[] = []; try { saved = JSON.parse(localStorage.getItem(TOOL_ORDER) || '[]'); } catch { /* */ }
-  const out = saved.map((id) => TOOLS.find((t) => t.id === id)).filter(Boolean) as typeof TOOLS;
-  TOOLS.forEach((t, i) => { if (out.includes(t)) return; const prev = i ? out.indexOf(TOOLS[i - 1]) : -1; out.splice(prev + 1, 0, t); });
-  return out;
-}
-function buildToolstrip(el: HTMLElement) {
-  const buttons = () => [...el.querySelectorAll<HTMLElement>(':scope > .tool[data-tool]')];
-  const place = () => { const first = el.querySelector(':scope > .sep'); for (const t of orderedTools()) { const b = el.querySelector(`:scope > .tool[data-tool="${t.id}"]`); if (b) el.insertBefore(b, first); } };
-  for (const t of orderedTools()) {
-    const b = h('button.tool', { type: 'button', 'data-tool': t.id, title: `${t.label} (${t.keys})`, 'aria-label': t.label, 'aria-pressed': String(S.tool === t.id), html: icon(t.icon, 18) });
-    b.addEventListener('click', () => C.setTool(t.id)); el.appendChild(b);
-    // drag a tool up or down the strip; the others make room
-    b.addEventListener('pointerdown', (e) => sortDrag(e, {
-      el: b, items: buttons(), narrow: true, card: { title: t.label, icon: h('span', { html: icon(t.icon, 16) }) },
-      drop: (to) => { const ids = buttons().map((x) => x.dataset.tool!).filter((x) => x !== t.id); ids.splice(to, 0, t.id); try { localStorage.setItem(TOOL_ORDER, JSON.stringify(ids)); } catch { /* */ } place(); },
-    }));
-    b.addEventListener('contextmenu', (e) => {
-      e.preventDefault(); const ids = buttons().map((x) => x.dataset.tool!); const i = ids.indexOf(t.id);
-      const go = (d: number) => { ids.splice(i, 1); ids.splice(i + d, 0, t.id); try { localStorage.setItem(TOOL_ORDER, JSON.stringify(ids)); } catch { /* */ } place(); };
-      showMenu([{ head: t.label }, { label: 'Move up', disabled: i <= 0, run: () => go(-1) }, { label: 'Move down', disabled: i >= ids.length - 1, run: () => go(1) }, { sep: true },
-        { label: 'Reset the order', disabled: !localStorage.getItem(TOOL_ORDER), run: () => { localStorage.removeItem(TOOL_ORDER); place(); } }], e.clientX, e.clientY);
-    });
-    attachToolCard(b, t.id, t.label, t.keys, t.icon);
-  }
-  el.appendChild(h('div.sep'));
-  el.append(iconBtn('sym', 'Symmetry (L)', () => C.toggleSymmetry(), 'tool'));
-  el.appendChild(h('div.sep'));
-  el.append(iconBtn('undo', 'Undo (Ctrl Z)', () => C.undo(), 'tool'), iconBtn('redo', 'Redo (Ctrl Shift Z)', () => C.redo(), 'tool'));
-  el.appendChild(h('div.grow'));
-  el.append(iconBtn('bake', 'Baking mode (Ctrl B)', () => C.enterBake(), 'tool'));
-  try { el.append(uvToolStrip()); } catch (e) { console.error(e); }   // UV Editing's tools (shown only there)
-  const sym = el.querySelector('[title^="Symmetry"]') as HTMLElement;
+/** The Tools panel: the suite's (columns, buttons that hold several tools, All Tools), with symmetry, undo and baking under
+ *  the tools, and UV Editing's own tools in their place while that is open. */
+function buildTools() {
+  const TOOL = Object.fromEntries(TOOLS.map((t) => [t.id, t])) as Record<ToolId, (typeof TOOLS)[number]>;
+  // the order you gave the old tool strip is kept
+  if (!PREFS.toolLayout) try { const o = JSON.parse(localStorage.getItem('sp.tools.order') || 'null') as string[] | null; if (o?.length) setPrefs({ toolLayout: o.map((id) => [id]) }); } catch { /* */ }
+  const sym = iconBtn('sym', 'Symmetry (L)', () => C.toggleSymmetry(), 'tool');
+  const foot = h('div.tx-foot', {}, sym, iconBtn('undo', 'Undo (Ctrl Z)', () => C.undo(), 'tool'), iconBtn('redo', 'Redo (Ctrl Shift Z)', () => C.redo(), 'tool'), iconBtn('bake', 'Baking mode (Ctrl B)', () => C.enterBake(), 'tool'));
   const upd = () => sym.setAttribute('aria-pressed', String(symActive()));
   bus.on('brush', upd); bus.on('sym', upd); upd();
+  const box = new ToolPanel<ToolId>({
+    tools: Object.fromEntries(TOOLS.map((t) => [t.id, { name: t.label.split(':')[0], icon: t.icon }])) as Record<ToolId, { name: string; icon: string }>,
+    groups: TOOLS.map((t) => [t.id]),
+    current: () => S.tool as ToolId, pick: (id) => C.setTool(id), get: () => PREFS, set: (p, quiet) => (quiet ? keepPrefs(p) : setPrefs(p)),
+    keys: (id) => TOOL[id].keys, dress: (b, id) => { const t = TOOL[id]; b.setAttribute('aria-label', t.label); attachToolCard(b, id, t.label, t.keys, t.icon); },
+    foot: [foot], freeDrag: true,
+    menu: (x, y, items) => showMenu(items.map((i) => (!i ? { sep: true } : 'head' in i ? { head: i.head } : { label: i.label, checked: i.check, icon: i.icon, run: i.run })), x, y),
+  });
+  try { box.el.append(uvToolStrip()); } catch (e) { console.error(e); }
+  return box;
 }
 
 function snapMenu() {
@@ -544,7 +540,7 @@ function toolbarRight(el: HTMLElement) {
     h('button.tp-mode', { type: 'button', title: M.model ? 'Baking mode: bake mesh maps (Ctrl+B)' : 'Baking mode (open a model first)', 'aria-pressed': String(S.mode === 'bake'), disabled: !M.model, html: icon('bake', 16), onclick: () => C.enterBake() }));
   const camBtn = h('button.tp-dd', { type: 'button', title: 'Camera presets: saved views of the model (kept in the project)', 'aria-haspopup': 'menu', html: icon('camera', 16) + icon('chevronDown', 12) });
   camBtn.addEventListener('click', () => showMenuBeside(cameraMenu(), camBtn));
-  el.append(modes, vmBtn, iconBtn('frame', 'Frame the model (F)', () => { frameModel(); frame2D(); }), camBtn);
+  el.append(modes, vmBtn, iconBtn('frame', 'Frame the model (F)', () => { frameModel(); frame2D(); }), camBtn, iconBtn('export', 'Export textures (Ctrl Shift E)', () => exportDialog()));
 }
 
 // ---------------------------------------------------------------- viewport header bars (one per view)
@@ -701,10 +697,6 @@ function placeVpBars(el: HTMLElement) {
 }
 
 // ---------------------------------------------------------------- far-right icon bar
-function buildIconbar(el: HTMLElement) {
-  el.append(h('div.grow'),
-    h('button.ib', { type: 'button', title: 'Export textures (Ctrl Shift E)', 'aria-label': 'Export textures', html: icon('export', 18), onclick: () => exportDialog() }));
-}
 
 function renderHint(el: HTMLElement) {
   const hints: Record<ToolId, string> = {

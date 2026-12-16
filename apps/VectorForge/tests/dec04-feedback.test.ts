@@ -4,7 +4,7 @@ import { held, modCombo, setBindingSource, toolKey } from '../src/core/bindings'
 import { colorsOnly, defaultStyle, solid } from '@forge/drawing/model/factory';
 import { NumberBox } from '@forge/controls/numbox';
 import { Slider } from '@forge/controls/slider';
-import { placeOnStrip } from '../src/ui/stripflow';
+import { placeOnStrip } from '@forge/controls/stripflow';
 
 describe('modifier keys', () => {
   it('picks inside groups with Alt by default and follows a rebinding', () => {

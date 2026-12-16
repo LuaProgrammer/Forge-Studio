@@ -37,7 +37,7 @@ import { timelineSettingsMenu } from './settings-menu';
 import { toggleRec } from '../comp-actions';
 import { UI } from '../ui';
 import { View } from '../../view/viewport';
-import { DragCard, DropSlot, dragSession, restRect, rowAt } from '@forge/controls/dragflow';
+import { DragCard, DropSlot, dragSession, restRect, rowAt, reach } from '@forge/controls/dragflow';
 
 
 /** A button's tip with its shortcut. */
@@ -171,7 +171,7 @@ export const Timeline = {
     };
     const look = (x: number, y: number): Aim | null => {
       const box = host.getBoundingClientRect(), rows = rest();
-      if (x < box.left - 60 || x > box.right + 400 || !rows.length) return null;
+      if (x < box.left - reach(30, 120) || x > box.right + 400 || !rows.length) return null;
       const row = rowAt(rows, y) ?? (y < box.top + ROW ? rows[0] : rows[rows.length - 1]), T = layerOf(row), r = restRect(row), u = (y - r.top) / r.height, d = depthOf(T);
       if (row.dataset.prop) return { id: T.id, mode: 'after', ref: past(T), depth: d, light: null, room: true };
       if (u < 0.28) return { id: T.id, mode: 'before', ref: row, depth: d, light: null, room: true };

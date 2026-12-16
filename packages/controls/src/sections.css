@@ -1,0 +1,29 @@
+/* Section cards (sections.ts): a header band over its settings, folded by a click, moved by its grip. */
+:root {
+  --sec-card: color-mix(in srgb, var(--panel) 96%, var(--text-hi));
+  --sec-head: color-mix(in srgb, var(--panel) 89%, var(--text-hi));
+  --sec-head-hover: color-mix(in srgb, var(--panel) 83%, var(--text-hi));
+  --sec-edge: color-mix(in srgb, var(--panel) 78%, #000);
+}
+.sec-grip { flex: none; display: grid; place-items: center; width: 16px; height: 16px; margin-left: auto; color: var(--faint); opacity: .45; cursor: grab; border-radius: 3px; }
+.sec-grip:hover { opacity: 1; color: var(--text-hi); background: var(--hover); }
+.vsec { margin: 4px 4px 0; background: var(--sec-card); border: 1px solid var(--sec-edge); border-radius: 4px; overflow: clip; display: flex; flex-direction: column; flex: none; }
+.vsec:last-child { margin-bottom: 4px; }
+.vsec-h {
+  display: flex; align-items: center; gap: 6px; width: 100%; box-sizing: border-box; height: 24px; min-height: 24px; padding: 0 4px 0 6px;
+  background: var(--sec-head); color: var(--text-hi); font-size: 12px; font-weight: 600; text-align: left; letter-spacing: .01em;
+  border: 0; border-radius: 0; cursor: pointer; user-select: none; outline: none;
+}
+.vsec-h:hover { background: var(--sec-head-hover); }
+.vsec-h:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
+.vsec-arrow { flex: none; width: 9px; height: 9px; color: var(--muted); transition: transform .12s ease; transform: rotate(90deg); }
+.vsec.closed .vsec-arrow { transform: rotate(0deg); }
+.vsec-h:hover .vsec-arrow { color: var(--text-hi); }
+.vsec-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vsec-h > svg:not(.vsec-arrow) { flex: none; color: var(--muted); }
+.vsec-h .sec-grip { margin-left: 2px; opacity: 0; }
+.vsec-h:hover .sec-grip, .sec-grip:focus-visible { opacity: .55; }
+.vsec-h .sec-grip:hover { opacity: 1; }
+.vsec:not(.closed) > .vsec-h { border-bottom: 1px solid var(--sec-edge); }
+.vsec-b { display: flex; flex-direction: column; gap: 6px; padding: 8px; }
+.vsec.closed > .vsec-b { display: none; }

@@ -153,7 +153,7 @@ export function themeSwatch(t: Theme) {
 const TOPBAR_BASE = 34;
 /** The tool bar's height from Preferences: the bar and everything on it (buttons, menus, sliders, text) grow together. */
 export function applyTopbarHeight() {
-  const hpx = Math.round(Math.max(30, Math.min(64, +PREFS.topbarH || 40)));
+  const hpx = Math.round(Math.max(30, Math.min(64, +PREFS.topbarH || 34)));
   const st = document.documentElement.style; st.setProperty('--topbar-h', hpx + 'px'); st.setProperty('--tb-z', (hpx / TOPBAR_BASE).toFixed(3));
 }
 applyTopbarHeight();

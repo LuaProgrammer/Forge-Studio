@@ -46,7 +46,7 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
 - Material Graph UI: click selects (2D view shows the node, `ML.gsel`, `nodePreview`), double-click edits
   (Properties, `ML.gedit`); multi-select, frames (`GraphDoc.frames`), look presets (`LOOKS`, the gear; `sock` sets the connector size via `--gx-sock`) in
   `graphui.ts`; the Nodes tab and Shift+A quick search in `proc/nodelib.ts`. The dock switches to Material Graph's
-  own layout (`setDockApp('graph')`, panels with `app: 'graph'` live only there; stored as `sp.dock.graph`).
+  own layout (`setDockApp('graph')`, panels whose `apps` include `'graph'`).
 - Graph editing: only `.gx-sock` circles start wires (`backWire` from a free input; quick search filtered by
   `NodeCard.ins/out`), `wireAt`/`insertOnWire` put nodes into links (double-click a wire, drops, dragging a lone card),
   right-click a circle disconnects. Views and selections are kept by `host.key()` (doc serial + graph uid), so undo
@@ -306,3 +306,15 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
 ## Open items
 
 - None right now. Possible later: smudge, blur and projection in the 2D view, the path tool in UV space; in UV Editing a texel density brush, pack into a region, island list, several UV channels, cut/weld islands directly; sub-graph parameters chosen per setting (now every inner setting shows), exposing them as material Parameters, linked (shared) sub-graph instances.
+
+## The suite's frame (Dec 2026, 0.7)
+
+This replaces what earlier sections here say about the dock, the tool strip, the side bar and `.sec` styles.
+
+- `ui/dock.ts` = `BUILTINS` (workspaces per mode: `main`, `uv`, `lab`, `graph`), storage (`sp.frame`, one `WorkspacePrefs` per mode) and the small API the app uses, over `PanelHost` (packages/controls `workspace.ts`). A panel says which modes it is in with `apps` (default `['main']`); `setDockApp(mode)` swaps builtins, storage and panels and calls `host.reload()`. Every panel is `fill` (scrolls by itself). Old named layouts (`sp.workspaces`) are brought over once by `fromBefore()`.
+- `ui/app.ts` `buildApp`: `initDock` → `.center` (docks above and below the viewport) → `movableBar`s (tools, strip, control = `.toolprops`) → `applyLayout(host.layout)`. `buildTools()` = the shared `ToolPanel` (`PREFS.toolLayout/toolHidden/allToolsPos`, `freeDrag`) with symmetry, undo, redo and baking under it; UV Editing's `.uv-strip` sits in the same `.toolbox`.
+- Viewport size changes: one `ResizeObserver` in `initDock` emits `viewrects`; nothing else has to when panels move.
+- Material Lab's and Graph's side panes are panels: `matLabPanelDefs()` (`mllayers`, `mlprops`, `mlparams`, `nodes`). Parameters folds to its title while there are none (`foldPanel`).
+- `section()` (widgets.ts) is the shared `foldSection` with the class `sec` added: head `.vsec-h`, body `.vsec-b`, folded `.closed`. Folds and order: `PREFS.folds.sp`, `PREFS.sectionOrder.sp` (one list, ids are unique). `sortSections(box)` after filling a list makes its sections draggable. `keepPrefs` = `setPrefs` without the `prefs` event.
+- The SVG editor still has its own `ui/minidock.ts` (`.dgroup/.dhead/.dtab`).
+- `.empty` is a global class here: shared parts that use it need a rule in styles.css (`.dock.empty`).

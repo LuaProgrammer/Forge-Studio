@@ -1,0 +1,163 @@
+/* The docking (workspace.ts): docks, panel strip, floating windows, compass, panel menus. Imported after controls.css and
+   before each app's own styles; colors come from the app's variables (--win, --panel, --head, --line, --hover, --muted…). */
+/* Plain buttons, wherever the app has not said so already. */
+:where(.menu-item, .dock-tab, .dock-menu, .dock-fold, .dock-tabs-nav, .qs-btn, .qs-arrow, .ws-switch, .fly-item, .tool-btn, .tx-cols, .tx-all, .tx-tool) { margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; }
+/* A panel that fills the dock and scrolls by itself. */
+.dock-body.fill { display: flex; flex-direction: column; overflow: hidden; }
+.dock-body.fill > * { flex: 1; min-height: 0; }
+.menu-item { position: relative; display: flex; width: 100%; align-items: center; gap: 8px; padding: 3px 14px 3px 8px; text-align: left; }
+.menu-item > span { flex: 1; padding-right: 22px; white-space: nowrap; }
+.menu-item:hover .mi-ic { color: #fff; }
+.menu-item:hover { background: var(--accent); color: #fff; }
+.menu-item:hover kbd { color: rgba(255,255,255,.85); }
+.menu-item.disabled { opacity: .45; cursor: default; }
+.menu-item.disabled:hover { background: transparent; color: inherit; }
+.menu-item.disabled:hover .mi-ic { color: inherit; }
+.menu-item.disabled:hover kbd { color: inherit; }
+.menu-item.checkable.checked::before { content: '✓'; position: absolute; left: 10px; }
+.ctx-menu .menu-item.checkable.checked::before { left: 9px; }
+.menu-item.has-sub .menu-pop.sub { top: -5px; left: 100%; }
+.menu-item.has-sub:hover > .menu-pop.sub { display: block; }
+.menu-sep { height: 1px; margin: 4px 0; background: var(--ctl-line); }
+.dock { position: relative; flex: none; display: flex; flex-direction: column; background: var(--win); min-height: 0; }
+.dock.right { border-left: 1px solid var(--ctl-line); }
+.dock.left { border-right: 1px solid var(--ctl-line); }
+.dock.empty { width: 0; border: 0; }
+body.panel-dragging .dock.empty.near, .dock.empty.near { width: 26px; border: 1px dashed var(--ctl-line-2); }
+.dock-resize { position: absolute; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 5; }
+.dock.right .dock-resize { left: -3px; }
+.dock.left .dock-resize { right: -3px; }
+.dock.empty .dock-resize { display: none; }
+.dock-groups { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.dock-gap { flex: none; height: 0; transition: height .08s; }
+.dock-group { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-bottom: 1px solid var(--ctl-line); }
+.dock-group.collapsed { flex: none; }
+.dock-group > header, .fp-head { display: flex; align-items: flex-end; height: 24px; background: var(--head); border-bottom: 1px solid var(--ctl-line); flex: none; }
+.dock-group.collapsed > header { border-bottom: 0; }
+.dock-tabs { flex: 1; display: flex; align-items: flex-end; min-width: 0; overflow-x: auto; overflow-y: hidden; height: 100%; scrollbar-width: none; overscroll-behavior: contain; scroll-behavior: smooth; }
+.dock-tabs::-webkit-scrollbar { display: none; }
+.dock-tab { position: relative; height: 23px; padding: 0 10px; color: var(--muted); border-right: 1px solid var(--ctl-line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; min-width: 34px; transition: background .12s, color .12s, opacity .15s; }
+.dock-tab:hover { color: var(--text); }
+.dock-tab.active { background: var(--panel); color: var(--text-hi); height: 24px; }
+.dock-menu { width: 20px; height: 20px; display: grid; place-items: center; color: var(--muted); border-radius: var(--r); }
+.dock-menu:hover { color: var(--text-hi); background: var(--hover); }
+.dock-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; }
+.dock-split { height: 4px; flex: none; cursor: row-resize; background: var(--win); }
+.dock-split:hover { background: var(--accent); }
+.qstrip { flex: none; width: 36px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 0; background: var(--win); border-left: 1px solid var(--ctl-line); overflow-y: auto; scrollbar-width: none; }
+.dcompass.away { display: none; }
+.qs-btn { width: 30px; height: 28px; display: grid; place-items: center; border-radius: var(--r); color: var(--muted); }
+.qs-btn:hover { background: var(--hover); color: var(--text-hi); }
+.qs-btn.on { background: var(--panel); color: var(--text-hi); box-shadow: inset 2px 0 0 var(--accent); }
+.float-layer { position: fixed; inset: 0; z-index: 60; pointer-events: none; }
+.float-layer > * { pointer-events: auto; }
+.float-panel, .pop-panel { position: absolute; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--ctl-line-2); box-shadow: 0 10px 28px var(--shadow); min-height: 0; }
+.float-panel .fp-head { cursor: move; }
+.float-panel.collapsed .dock-body { display: none; }
+.pop-panel { width: 262px; max-height: 70vh; overflow: hidden; }
+.dock-group, .pop-panel, .float-panel, .qs-grp { isolation: isolate; }
+@keyframes vf-blink { 0%, 50%, 100% { box-shadow: inset 0 0 0 0 transparent; } 25%, 75% { box-shadow: inset 0 0 0 2px var(--accent), 0 0 0 2px var(--accent-soft); } }
+.vf-blink { animation: vf-blink .7s ease-in-out; }
+.float-panel.vf-blink, .pop-panel.vf-blink { animation-name: vf-blink-float; }
+@keyframes vf-blink-float { 0%, 50%, 100% { outline: 2px solid transparent; } 25%, 75% { outline: 2px solid var(--accent); } }
+.pop-panel .dock-body { max-height: calc(70vh - 26px); }
+.fp-edge { position: absolute; z-index: 5; }
+.fp-n, .fp-s { left: 6px; right: 6px; height: 6px; cursor: ns-resize; }
+.fp-n { top: -3px; }
+.fp-s { bottom: -3px; }
+.fp-e, .fp-w { top: 6px; bottom: 6px; width: 6px; cursor: ew-resize; }
+.fp-e { right: -3px; }
+.fp-w { left: -3px; }
+.fp-ne, .fp-nw, .fp-se, .fp-sw { width: 10px; height: 10px; }
+.fp-ne { top: -3px; right: -3px; cursor: nesw-resize; }
+.fp-sw { bottom: -3px; left: -3px; cursor: nesw-resize; }
+.fp-nw { top: -3px; left: -3px; cursor: nwse-resize; }
+.fp-se { bottom: -3px; right: -3px; cursor: nwse-resize; }
+body.panel-dragging .drop-hot { transition: background .14s, box-shadow .14s; }
+.ctx-menu { position: fixed; z-index: 120; min-width: 190px; padding: 4px 0; background: var(--panel); border: 1px solid var(--ctl-line); box-shadow: 0 8px 22px var(--shadow); display: flex; flex-direction: column; }
+.ctx-menu .menu-item { padding: 4px 14px 4px 24px; }
+.dock.top { border-bottom: 1px solid var(--ctl-line); }
+.dock.bottom { border-top: 1px solid var(--ctl-line); }
+.dock.top.empty, .dock.bottom.empty { height: 0; border: 0; }
+body.panel-dragging .dock.top.empty:not(.near), body.panel-dragging .dock.bottom.empty:not(.near) { width: auto; }
+body.panel-dragging .dock.top.empty.near, body.panel-dragging .dock.bottom.empty.near, .dock.top.empty.near, .dock.bottom.empty.near { height: 22px; width: auto; border: 1px dashed var(--ctl-line-2); }
+.dock.top .dock-resize, .dock.bottom .dock-resize { left: 0; right: 0; top: auto; bottom: auto; width: auto; height: 6px; cursor: row-resize; }
+.dock.top .dock-resize { bottom: -3px; }
+.dock.bottom .dock-resize { top: -3px; }
+.dock.top .dock-groups, .dock.bottom .dock-groups { flex-direction: row; }
+.dock.top .dock-gap, .dock.bottom .dock-gap { height: auto; width: 0; transition: width .08s; }
+.dock.top .dock-group, .dock.bottom .dock-group { min-width: 0; border-bottom: 0; border-right: 1px solid var(--ctl-line); }
+.dock.top .dock-group.collapsed, .dock.bottom .dock-group.collapsed { flex: 0 0 140px; }
+.dock.top .dock-split, .dock.bottom .dock-split { height: auto; width: 4px; cursor: col-resize; }
+.dock-edge-hint { position: fixed; z-index: 97; pointer-events: none; background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); border-radius: var(--r); transition: left .14s ease-out, top .14s ease-out, width .14s ease-out, height .14s ease-out; animation: dg-in .14s ease-out; }
+.main > .dock.left { order: 10; }
+.main > .dock.right { order: 40; }
+.dcompass { position: fixed; z-index: 1150; width: 0; height: 0; pointer-events: none; }
+.dc-b { position: absolute; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 5px; background: rgba(28, 28, 28, .94); border: 1px solid var(--ctl-line-2); box-shadow: 0 3px 10px rgba(0,0,0,.5); display: grid; place-items: center; }
+.dc-b[data-dir="l"] { transform: translateX(-40px); }
+.dc-b[data-dir="r"] { transform: translateX(40px); }
+.dc-b[data-dir="t"] { transform: translateY(-40px); }
+.dc-b[data-dir="b"] { transform: translateY(40px); }
+.dc-b.on { background: var(--accent); border-color: var(--accent-hi); }
+.dc-pane { width: 20px; height: 20px; border-radius: 3px; position: relative; display: block; background: rgba(207,207,207,.28); overflow: hidden; }
+.dc-pane::after { content: ''; position: absolute; background: #cfcfcf; }
+.dc-pane.c::after { inset: 4px; border-radius: 1px; }
+.dc-pane.t::after { left: 0; right: 0; top: 0; height: 45%; }
+.dc-pane.b::after { left: 0; right: 0; bottom: 0; height: 45%; }
+.dc-pane.l::after { top: 0; bottom: 0; left: 0; width: 45%; }
+.dc-pane.r::after { top: 0; bottom: 0; right: 0; width: 45%; }
+.dc-b.on .dc-pane { background: rgba(255,255,255,.35); }
+.dc-b.on .dc-pane::after { background: #fff; }
+.bar-wrap.strip .qstrip { border-left: 0; flex: 1; min-height: 0; }
+.qstrip { position: relative; padding: 0; gap: 0; align-items: stretch; overflow: visible; }
+.qs-head { display: flex; justify-content: flex-end; padding: 1px 3px; border-bottom: 1px solid var(--ctl-line); flex: none; }
+.qstrip.on-left .qs-head { justify-content: flex-start; }
+.qs-arrow { width: 22px; height: 16px; display: grid; place-items: center; color: var(--muted); border-radius: var(--r); }
+.qs-arrow:hover { color: var(--text-hi); background: var(--hover); }
+.qs-arrow.flip svg { transform: scaleX(-1); }
+.qs-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; }
+.qs-grp { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 0; }
+.qstrip[data-mode="names"] .qs-grp { align-items: stretch; padding: 4px 3px; }
+.qstrip[data-mode="names"] .qs-btn { width: auto; display: flex; align-items: center; justify-content: flex-start; gap: 8px; padding: 0 6px; }
+.qs-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
+.qstrip[data-mode="expanded"] .qs-grp { align-items: stretch; padding: 0; flex: 1 1 0; min-height: 150px; background: var(--panel); }
+.qstrip[data-mode="expanded"] .qs-grp + .qs-grp { border-top: 1px solid var(--ctl-line); }
+.qstrip[data-mode="expanded"] .qs-grp > header { display: flex; align-items: stretch; background: var(--win); border-bottom: 1px solid var(--ctl-line); flex: none; }
+.qstrip[data-mode="expanded"] .qs-grp > header .dock-tabs { flex: 1; min-width: 0; }
+.qstrip[data-mode="expanded"] .qs-grp > .dock-body { flex: 1; min-height: 0; overflow: auto; }
+.qs-rz { position: absolute; top: 0; bottom: 0; left: -3px; width: 6px; cursor: col-resize; z-index: 3; }
+.qstrip.on-left .qs-rz { left: auto; right: -3px; }
+.qs-rz:hover { background: var(--accent-soft); }
+.main > .dock.left, .main > .dock.right { flex-direction: row; }
+.dock-col { position: relative; display: flex; flex-direction: column; min-height: 0; flex: none; background: var(--win); }
+.dock.left .dock-col + .dock-col { border-left: 1px solid var(--ctl-line); }
+.dock.right .dock-col + .dock-col, .dock.right .dock-newcol + .dock-col { border-left: 1px solid var(--ctl-line); }
+.dock-colhead { height: 14px; flex: none; display: flex; align-items: center; justify-content: flex-end; padding: 0 3px; background: var(--win); border-bottom: 1px solid var(--ctl-line); }
+.dock.left .dock-colhead { justify-content: flex-start; }
+.dock.left .dock-col.iconic .dock-colhead, .dock.right .dock-col.iconic .dock-colhead { justify-content: center; }
+.dock-fold { width: 18px; height: 12px; display: grid; place-items: center; color: var(--muted); border-radius: 2px; }
+.dock-fold:hover { color: var(--text-hi); background: var(--hover); }
+.dock-fold.flip svg { transform: scaleX(-1); }
+.dock-col.iconic { width: 36px; }
+.dock-col.iconic .qs-body { overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; }
+.dock-col.iconic .qs-grp { display: flex; flex-direction: column; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--ctl-line); }
+.dock-col.iconic .qs-btn { width: 30px; height: 30px; display: grid; place-items: center; border-radius: var(--r); color: var(--text); }
+.dock-col.iconic .qs-btn:hover, .dock-col.iconic .qs-btn.on { background: var(--hover); color: var(--text-hi); }
+.dock-newcol { display: none; flex: none; width: 0; }
+body.panel-dragging .dock.near .dock-newcol { display: block; position: absolute; top: 2px; bottom: 2px; width: 22px; z-index: 6; border: 1px dashed var(--ctl-line-2); border-radius: var(--r); background: color-mix(in srgb, var(--win) 80%, transparent); }
+body.panel-dragging .dock.right.near > .dock-newcol { left: 2px; }
+body.panel-dragging .dock.left.near > .dock-newcol { right: 2px; }
+body.panel-dragging .dock-newcol.drop-hot { width: 44px; background: var(--accent-soft); border-color: var(--accent); }
+.dock.empty .dock-col { width: 0; }
+body.panel-dragging .dock.empty.near .dock-col { width: 26px; }
+.home-panel > .fp-head { cursor: move; height: 32px; align-items: center; padding: 0 4px 0 2px; }
+.home-panel > .fp-head .dock-tab { height: 32px; display: flex; align-items: center; padding: 0 14px; font-weight: 600; }
+.dock-tabs-nav { display: none; position: sticky; z-index: 2; flex: none; align-self: stretch; width: 18px; padding: 0; border: 0; background: var(--head); color: var(--text); box-shadow: 0 0 8px var(--shadow); }
+.dock-tabs-nav.prev { left: 0; }
+.dock-tabs-nav.prev svg { transform: rotate(180deg); }
+.dock-tabs-nav.next { right: 0; margin-left: auto; }
+.dock-tabs.overflow > .dock-tabs-nav { display: grid; place-items: center; }
+.dock-tabs.overflow > .dock-tabs-nav.off { opacity: .3; pointer-events: none; box-shadow: none; }
+.dock-tabs-nav:hover { color: var(--text-hi); background: var(--hover); }
+.dock-tabs > .drop-slot { align-self: stretch; height: auto !important; }
+body.panel-dragging .dock-newcol { transition: width .16s cubic-bezier(.2, .8, .2, 1), background .14s; }

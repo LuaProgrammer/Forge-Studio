@@ -13,6 +13,9 @@ const errs=[];let bad=0;const check=(n,ok,x='')=>{if(!ok)bad++;console.log((ok?'
 const open=async(u,n)=>{const p=await b.newPage();await p.setViewport({width:1400,height:850});p.on('pageerror',e=>errs.push(n+': '+e.message.slice(0,200)));await p.goto(u,{waitUntil:'domcontentloaded'});return p};
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const key=async(p,k,m='Control')=>{await p.bringToFront();await p.keyboard.down(m);await p.keyboard.press(k);await p.keyboard.up(m);await wait(900)};
+// copied only once the clipboard holds something else (software 3D can keep SurfacePaint busy for a while)
+const clip=p=>p.evaluate(()=>navigator.clipboard.readText().catch(()=>''));
+const copy=async p=>{await p.bringToFront();const was=await clip(p);await key(p,'c');for(let i=0;i<240&&await clip(p)===was;i++)await wait(500);await wait(300)};
 const vf=await open('http://localhost:4198/','vf');await vf.waitForFunction(()=>window.vectorforge);await wait(1500);
 const mf=await open('http://localhost:4199/','mf');await mf.waitForFunction(()=>window.MF?.CMDS);
 // --- VF drawing → MF
@@ -43,7 +46,7 @@ await sp.evaluate(async()=>{const b=await(await fetch('/lib/Presets/Sample%20Pro
 console.log('sample size',await sp.evaluate(()=>window._sz),await sp.evaluate(()=>Object.keys(__sp.Proj).join(' ')));
 await sp.evaluate(async()=>{const b=await(await fetch('/lib/Presets/Sample%20Projects/Suzanne.sfp')).blob();await __sp.Proj.openProjectBlob(b,null)});await wait(3000);
 await vf.evaluate(()=>{const a=window.vectorforge;a.store.setSelection([Object.values(a.store.doc.nodes).find(n=>n.name==='Chamfer rect').id])});await key(vf,'c');
-await sp.bringToFront();await sp.evaluate(()=>{__sp.C.setTool('decal');document.activeElement?.blur?.()});await wait(500);await key(sp,'v');await sp.waitForFunction(()=>__sp.DEC.def.src.svg,{timeout:30000}).catch(()=>0);await wait(800);
+await sp.bringToFront();await sp.evaluate(()=>{__sp.C.setTool('decal');document.activeElement?.blur?.()});await wait(500);await key(sp,'v');await sp.waitForFunction(()=>__sp.DEC.def.src.svg,{timeout:240000}).catch(()=>0);await wait(800);
 let D=await sp.evaluate(()=>{const s=__sp.DEC.sel?.src||__sp.DEC.def.src;return{kind:s.kind,svg:s.svg?.text.length,url:!!s.url,bundle:/vectorforge-clip/.test(s.svg?.text||''),tool:__sp.S.tool,toast:[...document.querySelectorAll('.toast')].map(x=>x.textContent).slice(-1)}});
 check('VF → SP: pasted as a vector decal that keeps its objects',D.kind==='image'&&D.url&&D.bundle,JSON.stringify(D));
 // place it, swap a color, copy, paste to VF
@@ -51,12 +54,12 @@ await sp.mouse.click(500,400);await sp.waitForFunction(()=>__sp.DEC.sel,{timeout
 const pl=await sp.evaluate(async()=>{const d=__sp.DEC.sel;if(!d)return null;const c=[...d.src.svg.text.matchAll(/stop-color="(#\w+)"/g)].map(m=>m[1].toLowerCase())[0];await __sp.C.setSvgColor(d,c,'#00ff88');document.activeElement?.blur?.();return{name:d.name,c}});
 check('SP: the pasted drawing is placed on the model',!!pl,JSON.stringify(pl));
 
-if(pl){await key(sp,'c');await wait(1500);await vf.evaluate(()=>{const a=window.vectorforge;a.store.setSelection([]);window._n=new Set(Object.keys(a.store.doc.nodes));document.activeElement?.blur?.()});await key(vf,'v');
+if(pl){await copy(sp);await vf.evaluate(()=>{const a=window.vectorforge;a.store.setSelection([]);window._n=new Set(Object.keys(a.store.doc.nodes));document.activeElement?.blur?.()});await key(vf,'v');
 V=await vf.evaluate(()=>Object.values(window.vectorforge.store.doc.nodes).filter(n=>!window._n.has(n.id)).map(n=>({n:n.name,t:n.type,stops:n.style.fill.stops?.map(s=>s.color),strokes:n.style.strokes?.length,cs:n.cornerStyle})));
 check('SP → VF: the same object with the swapped color',V.length===1&&V[0].t==='rect'&&V[0].stops.includes('#00ff88')&&V[0].strokes===1,JSON.stringify(V));}
 // text decal → VF and back
 await sp.evaluate(()=>{const{DEC}=__sp;const d=DEC.sel;d.src={kind:'text',text:{text:'FORGE',font:'Arial',bold:true,italic:false,color:'#ffcc00',outline:.4,outlineColor:'#102030',spacing:.5,lineHeight:1.1,align:'center',arc:0,shadow:{on:true,color:'#000000',dist:.4,angle:45,blur:.3,opacity:.6}}};d.name='FORGE';document.activeElement?.blur?.()});
-await key(sp,'c');await wait(800);await vf.evaluate(()=>{const a=window.vectorforge;a.store.setSelection([]);window._n=new Set(Object.keys(a.store.doc.nodes))});await key(vf,'v');
+await copy(sp);await vf.evaluate(()=>{const a=window.vectorforge;a.store.setSelection([]);window._n=new Set(Object.keys(a.store.doc.nodes))});await key(vf,'v');
 const T=await vf.evaluate(()=>{const a=window.vectorforge;const n=Object.values(a.store.doc.nodes).find(n=>!window._n.has(n.id));if(!n)return null;const r={t:n.type,text:n.text,stroke:n.style.strokeWidth,po:n.style.paintOrder,fx:n.style.strokeFx?.map(f=>f.kind)};a.store.update(n.id,{text:'STUDIO'});a.store.commit('t');a.store.setSelection([n.id]);return r});
 check('SP → VF: a text decal is text with its outline and shadow',T?.t==='text'&&T.text==='FORGE'&&T.stroke>5&&T.po==='stroke'&&T.fx?.[0]==='shadow',JSON.stringify(T));
 await key(vf,'c');await key(sp,'v');await sp.waitForFunction(()=>__sp.DEC.sel?.src.text?.text==='STUDIO',{timeout:30000}).catch(()=>0);

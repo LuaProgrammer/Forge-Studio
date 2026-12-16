@@ -3,10 +3,13 @@
 // then give it a row in ui/prefs/; setPrefs() saves it and tells whoever listens with onPrefs().
 import type { VideoFormat } from '../io/video';
 import { store } from '../core/util';
+import { DROP_SNAP_DEFAULT, dropSnapFrom } from '@forge/controls/dragflow';
 import type { Theme } from '../ui/theme';
 
 const DEFAULTS = {
   theme: 'motion-dark', customThemes: [] as Theme[], uiBrightness: 0, uiRadius: 3, uiScale: 1, pasteboardMatchesUI: true,
+  /** How hard dragged panels, tools and layers snap into place, in percent. */
+  dropSnap: DROP_SNAP_DEFAULT,
   prefsTab: 'interface',
   /** Show the Home page when the app starts (the tabs from last time stay open behind it). */
   startScreen: true,
@@ -44,6 +47,8 @@ function load(): Prefs {
   return { ...DEFAULTS, ...saved, themesV2: true };
 }
 export const Prefs: Prefs = load();
+
+dropSnapFrom(() => Prefs.dropSnap);
 
 const listeners = new Set<() => void>();
 export function onPrefs(fn: () => void) { listeners.add(fn); return () => listeners.delete(fn); }

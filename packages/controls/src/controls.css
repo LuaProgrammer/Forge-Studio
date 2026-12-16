@@ -104,7 +104,7 @@ input.num:not(:focus) { cursor: ew-resize; }
 .drag-ghost small { color: var(--muted, var(--dim)); font-size: 11px; }
 .drag-ghost small:empty { display: none; }
 /* The room that opens where it will land */
-.drop-slot { box-sizing: border-box; flex: none; min-width: 0; min-height: 0; pointer-events: none; border-radius: var(--r, 4px); background: color-mix(in srgb, var(--accent) 24%, transparent); box-shadow: inset 0 0 0 1px var(--accent); transition: background .14s, box-shadow .14s; animation: slot-in .17s ease-out; }
+.drop-slot { box-sizing: border-box; flex: none; min-width: 0; min-height: 0; pointer-events: none; border-radius: var(--r, 4px); background: color-mix(in srgb, var(--accent) 36%, transparent); box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 12px color-mix(in srgb, var(--accent) 45%, transparent); transition: background .14s, box-shadow .14s; animation: slot-in .17s ease-out; }
 .drop-slot.slot-quiet { background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent); }
 .drop-slot.slot-grow { overflow: hidden; align-self: stretch; animation: none; }
 .drop-slot.slot-going { background: color-mix(in srgb, var(--accent) 10%, transparent); box-shadow: none; }

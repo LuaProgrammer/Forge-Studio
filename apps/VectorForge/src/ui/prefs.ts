@@ -3,6 +3,7 @@ import { setBindingSource } from '../core/bindings';
 import type { Theme } from './theme';
 import type { WorkspacePrefs } from './workspace';
 import type { SnapSettings } from '../core/snapping/snapper';
+import { dropSnapFrom } from '@forge/controls/dragflow';
 
 export interface Prefs {
   theme: string;
@@ -105,6 +106,8 @@ export interface Prefs {
   duplicatePlace?: 'top' | 'above';
   /** Interface scale (0.8…1.5), SurfacePaint-style. */
   uiScale?: number;
+  /** How hard dragged panels, tools and rows snap into place, in percent (default 60). */
+  dropSnap?: number;
   /** Status bar height in px (18…40; default 25). */
   statusHeight?: number;
   /** Command palette: most recently run commands first. */
@@ -251,6 +254,7 @@ export const doubleClickMs = () => Math.max(100, Math.min(500, PREFS.doubleClick
 const listeners = new Set<(changed: Partial<Prefs>) => void>();
 export function onPrefs(fn: (changed: Partial<Prefs>) => void) { listeners.add(fn); return () => listeners.delete(fn); }
 /** Change preferences. `quiet` stores them without telling listeners (for bookkeeping nobody else shows). */
+dropSnapFrom(() => PREFS.dropSnap);
 export function setPrefs(p: Partial<Prefs>, quiet = false) {
   Object.assign(PREFS, p);
   try { localStorage.setItem(KEY, JSON.stringify(PREFS)); } catch { /* private mode */ }

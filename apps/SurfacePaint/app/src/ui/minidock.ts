@@ -5,7 +5,7 @@
 // panel's button docks it back. Column widths drag at their inner edge. The layout is saved under `key`.
 import { h } from '../util';
 import { icon } from './icons';
-import { DragCard, DropSlot, dragSession, placeAt } from '@forge/controls/dragflow';
+import { DragCard, DropSlot, dragSession, placeAt, reach } from '@forge/controls/dragflow';
 
 export interface MiniPanel { id: string; title: string; icon: string; el: HTMLElement }
 type Grp = { tabs: string[]; active: string; size: number };
@@ -88,7 +88,7 @@ export function createMiniDock(o: { left: HTMLElement; right: HTMLElement; float
         const head = g.querySelector<HTMLElement>('.dhead')!; const fl = g.classList.contains('dfloat'); const side = g.dataset.side as Side, gi = +(g.dataset.gi ?? 0);
         const grp = fl ? L.floats[+g.dataset.fi!] : L[side].groups[gi]; if (alone(grp)) return null;
         const f = (y - r.top) / r.height; const inHead = y <= head.getBoundingClientRect().bottom;
-        if (inHead || fl || (f >= 0.28 && f <= 0.72)) {
+        if (inHead || fl || (f >= reach(0.2, 0.4) && f <= 1 - reach(0.2, 0.4))) {
           const list = [...head.querySelectorAll<HTMLElement>(':scope > .dtab:not(.drag-away)')]; const k = inHead ? placeAt(list, x, 0, 'x') : list.length;
           let ref: Element | null = list[k] ?? head.querySelector(':scope > .grow'); if (ref === tabs.el) ref = ref.nextElementSibling;
           return { kind: 'tabs', fi: fl ? +g.dataset.fi! : null, side, gi, at: k, box: head, ref, light: inHead ? null : g };
@@ -98,8 +98,8 @@ export function createMiniDock(o: { left: HTMLElement; right: HTMLElement; float
       for (const side of ['left', 'right'] as Side[]) { const c = o[side]; if (c.hidden) continue; const r = c.getBoundingClientRect(); if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return split(side, placeAt([...c.querySelectorAll<HTMLElement>(':scope > .dgroup')], x, y, 'y')); }
       // an empty column: its edge of the window
       const win = o.left.parentElement!.getBoundingClientRect();
-      if (L.left.groups.length === 0 && x < win.left + 60) return { kind: 'split', side: 'left', gi: 0 };
-      if (L.right.groups.length === 0 && x > win.right - 60) return { kind: 'split', side: 'right', gi: 0 };
+      if (L.left.groups.length === 0 && x < win.left + reach(30, 130)) return { kind: 'split', side: 'left', gi: 0 };
+      if (L.right.groups.length === 0 && x > win.right - reach(30, 130)) return { kind: 'split', side: 'right', gi: 0 };
       return { kind: 'float', x: x - 60, y: y - 12 };
     };
     const split = (side: Side, gi: number) => { const own = L[side].groups.findIndex(alone); if (own >= 0 && (gi === own || gi === own + 1)) return null; return { kind: 'split', side, gi, box: o[side], ref: o[side].querySelectorAll(':scope > .dgroup')[gi] ?? null }; };

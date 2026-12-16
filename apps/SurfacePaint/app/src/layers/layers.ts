@@ -9,7 +9,7 @@ import { matConst, matFill, matCopy } from '../gl/shaders';
 import { M } from '../core/model';
 import { getTex, syncTextures } from '../core/textures';
 import { pushHistory, structEntry } from '../core/history';
-import { bus, hexToRgb, uid } from '../util';
+import { bus, hexToRgb, settled, uid } from '../util';
 import type { LibMaterial } from '../io/api';
 import { api } from '../io/api';
 
@@ -321,11 +321,11 @@ function syncMirror(p: NonNullable<typeof pending>) {
 /** Called every frame: carries a slider drag on the active layer over to the other selected layers live. */
 export function syncMultiEdit() { if (pending) syncMirror(pending); }
 
-let pending: { L: Layer; before: Snap; label: string; timer: any; mirror: Mirror | null } | null = null;
+let pending: { L: Layer; before: Snap; label: string; timer: (() => void) | null; mirror: Mirror | null } | null = null;
 export function commitParamEdit() {
   if (!pending) return;
   syncMirror(pending);
-  const { L, before, label, mirror } = pending; clearTimeout(pending.timer); pending = null;
+  const { L, before, label, mirror } = pending; pending.timer?.(); pending = null;
   const after = snap(L);
   const others = (mirror?.others || []).map((o) => ({ ...o, after: snap(o.L) })).filter((o) => o.after.json !== o.before.json || o.after.mat !== o.before.mat);
   if (after.json === before.json && after.mat === before.mat && after.mask === before.mask && sameList(after.effects, before.effects) && !others.length) return;
@@ -346,10 +346,10 @@ export function editLayer(L: Layer, label = 'edit layer') {
   if (pending && pending.L !== L) commitParamEdit();
   if (!pending) {
     const others = multiHooks.targets(L).filter((o) => o.L !== L).map((o) => ({ ...o, before: snap(o.L) }));
-    pending = { L, before: snap(L), label, timer: 0, mirror: others.length ? { last: JSON.parse(JSON.stringify(snapObj(L))), lastMat: L.type === 'fill' ? L.mat : null, others } : null };
+    pending = { L, before: snap(L), label, timer: null, mirror: others.length ? { last: JSON.parse(JSON.stringify(snapObj(L))), lastMat: L.type === 'fill' ? L.mat : null, others } : null };
   }
-  clearTimeout(pending.timer);
-  pending.timer = setTimeout(commitParamEdit, 700);
+  pending.timer?.();
+  pending.timer = settled(700, commitParamEdit);
   S.dirty = true;
 }
 /** One-shot structural change on a layer (mask added, effect removed…) as a single undo step. */

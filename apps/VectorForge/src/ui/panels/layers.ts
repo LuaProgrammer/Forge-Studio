@@ -29,7 +29,7 @@ import { openList, type ListItem } from '@forge/controls/listpop';
 import { clearMeasures, lenText, measureMenu, measureState, removeMeasure, setMeasureGuides } from '../../core/measures';
 import type { Measure } from '@forge/drawing/model/types';
 import { askText } from '../dialogs';
-import { DragCard, DropSlot, dragSession, placeAt, restRect, rowAt } from '@forge/controls/dragflow';
+import { DragCard, DropSlot, dragSession, placeAt, restRect, rowAt, reach } from '@forge/controls/dragflow';
 
 const TYPE_NAMES: Record<VNode['type'], string> = { layer: 'Layer', group: 'Group', path: 'Path', rect: 'Rectangle', ellipse: 'Ellipse', star: 'Star', image: 'Image', text: 'Text', boolean: 'Compound Shape', radial: 'Radial Array', offset: 'Offset', clone: 'Clone' };
 const BLENDS: BlendMode[] = ['normal', 'darken', 'multiply', 'color-burn', 'lighten', 'screen', 'color-dodge', 'overlay', 'soft-light', 'hard-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity'];
@@ -559,7 +559,7 @@ export class LayersPanel {
     const s = this.s, over = (el: HTMLElement) => { const r = el.getBoundingClientRect(); return x >= r.left - 3 && x <= r.right + 3 && y >= r.top - 3 && y <= r.bottom + 3; };
     for (const b of [this.addBtn, this.delBtn]) if (over(b)) return { btn: b };
     const box = this.el.getBoundingClientRect(), lr = this.list.getBoundingClientRect();
-    if (x < box.left - 60 || x > box.right + 60 || y < box.top - 60 || y > box.bottom + 60) return null;
+    const far = reach(30, 120); if (x < box.left - far || x > box.right + far || y < box.top - far || y > box.bottom + far) return null;
     const node = (r: HTMLElement) => s.get(r.dataset.id!)!;
     /** The element after a row and everything inside it. */
     const past = (r: HTMLElement) => { let i = rows.indexOf(r) + 1; while (i < rows.length && s.isAncestor(r.dataset.id!, rows[i].dataset.id!)) i++; return rows[i] ?? rows[rows.length - 1].nextElementSibling; };

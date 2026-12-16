@@ -58,7 +58,7 @@ import { SwatchBar } from './swatchbar';
 import { isGradient, makeSwatch, MAX_PINS } from './swatch-lib';
 import { StatusBar } from './statusbar';
 import { CommandBar } from './commandbar';
-import { movableBar, placeBar, type BarPlace, type BarZone } from './barmove';
+import { barZone, movableBar, placeBar, stripZone, toolsZone, type BarPlace } from '@forge/controls/barmove';
 import { StartPage } from './startscreen';
 import { listRecents, loadRecent, noteRecent, removeRecent, type RecentDoc } from '../io/recents';
 import { cutPath, division, flatten, fracture, pathfinder, splitPath, strokeToPath } from '../core/pathfinder';
@@ -743,7 +743,7 @@ export class App {
     const center = h('div', { class: 'center' }, this.host.top, this.docs.el, this.home.el, this.canvas.el, this.host.bottom);
     this.toolsWrap = movableBar('tools', this.toolbox.el,
       (at, pos, slot) => this.host.setTools(at === 'float' ? { toolsAt: 'float', toolsPos: pos } : { toolsAt: (slot ?? 0) <= 1 ? 'left' : 'right', toolsSlot: (slot ?? 0) as ToolsSlot }),
-      (x, y) => this.toolsZone(x, y));
+      (x, y) => toolsZone(this.mainRow, x, y));
     this.commandBar = new CommandBar(this.keys, this.menuIcons());
     this.commandBar.onHide = () => this.host.setFlag('commandBar', false);
     // The snapping magnet and its options sit on the Commands bar; the tool controls bar keeps them only while the
@@ -753,15 +753,15 @@ export class App {
     this.commandBar.onChange = () => this.control.schedule();
     this.commandBar.render();
     this.control.schedule();
-    this.controlWrap = movableBar('control', this.control.el, (at, pos, slot) => this.dropBar('control', at, pos, slot), (x, y) => this.barZone('control', x, y));
-    this.commandsWrap = movableBar('commands', this.commandBar.el, (at, pos, slot) => this.dropBar('commands', at, pos, slot), (x, y) => this.barZone('commands', x, y));
+    this.controlWrap = movableBar('control', this.control.el, (at, pos, slot) => this.dropBar('control', at, pos, slot), (_x, y) => barZone(this.mainRow.main, { top: this.barsTop, bottom: this.barsBottom }, this.barWrap('control'), y));
+    this.commandsWrap = movableBar('commands', this.commandBar.el, (at, pos, slot) => this.dropBar('commands', at, pos, slot), (_x, y) => barZone(this.mainRow.main, { top: this.barsTop, bottom: this.barsBottom }, this.barWrap('commands'), y));
     this.barsTop = h('div', { class: 'bar-dock top' });
     this.barsBottom = h('div', { class: 'bar-dock bottom' });
     this.swatchBar = new SwatchBar(ed);
-    this.swatchWrap = movableBar('swatch', this.swatchBar.el, (at, pos, slot) => this.dropBar('swatch', at, pos, slot), (x, y) => this.barZone('swatch', x, y));
+    this.swatchWrap = movableBar('swatch', this.swatchBar.el, (at, pos, slot) => this.dropBar('swatch', at, pos, slot), (_x, y) => barZone(this.mainRow.main, { top: this.barsTop, bottom: this.barsBottom }, this.barWrap('swatch'), y));
     this.stripWrap = movableBar('strip', this.host.strip,
       (at, pos, slot) => this.host.setStrip(at === 'float' ? { stripAt: 'float', stripPos: pos } : { stripAt: 'dock', stripSlot: (slot ?? 2) as ToolsSlot }),
-      (x, y) => this.stripZone(x, y));
+      (x, y) => stripZone(this.mainRow, x, y));
     const menuRow = h('div', { class: 'menubar-row' }, homeBtn, menubar.el, h('div', { class: 'spacer' }), this.host.switcher());
     this.root.append(this.appEl = h('div', { class: 'app' },
       menuRow,
@@ -894,57 +894,12 @@ export class App {
     return dd.el;
   }
 
-  /**
-   * Where a dragged Tools panel would dock: the nearest gap in the main row — either window edge, between a dock and
-   * the canvas, or between the panel strip and the right dock — or floating when no gap is near.
-   */
-  private toolsZone(x: number, y: number): BarZone {
-    const main = this.appEl.querySelector('.main') as HTMLElement, m = main.getBoundingClientRect();
-    if (y < m.top - 20 || y > m.bottom + 20) return { at: 'float' };
-    const shown = (el: HTMLElement) => el.offsetWidth > 0 && getComputedStyle(el).display !== 'none';
-    const center = main.querySelector(':scope > .center') as HTMLElement;
-    const gaps: number[] = [
-      m.left,
-      shown(this.host.left) ? this.host.left.getBoundingClientRect().right : m.left,
-      center.getBoundingClientRect().right,
-      shown(this.stripWrap) && this.host.layout.stripAt !== 'float' ? this.stripWrap.getBoundingClientRect().right : center.getBoundingClientRect().right,
-      m.right,
-    ];
-    let best = -1, d = 64;
-    gaps.forEach((gx, i) => { const dd = Math.abs(x - gx); if (dd < d) { d = dd; best = i; } });
-    if (best < 0) return { at: 'float' };
-    return { at: best <= 1 ? 'left' : 'right', slot: best, room: { box: main, order: [5, 15, 25, 35, 45][best] } };
-  }
-
-  /** Where a dragged panel strip would dock: either window edge, beside the left dock, or between the canvas and the right dock. */
-  private stripZone(x: number, y: number): BarZone {
-    const main = this.appEl.querySelector('.main') as HTMLElement, m = main.getBoundingClientRect();
-    if (y < m.top - 20 || y > m.bottom + 20) return { at: 'float' };
-    const shown = (el: HTMLElement) => el.offsetWidth > 0 && getComputedStyle(el).display !== 'none';
-    const center = (main.querySelector(':scope > .center') as HTMLElement).getBoundingClientRect();
-    const gaps: [number, ToolsSlot][] = [[m.left, 0], [shown(this.host.left) ? this.host.left.getBoundingClientRect().right : m.left, 1], [center.right, 2], [m.right, 4]];
-    let best: [number, ToolsSlot] | null = null, d = 64;
-    for (const g of gaps) { const dd = Math.abs(x - g[0]); if (dd < d) { d = dd; best = g; } }
-    if (!best) return { at: 'float' };
-    return { at: best[1] <= 1 ? 'left' : 'right', slot: best[1], room: { box: main, order: [6, 16, 30, 30, 46][best[1]] } };
-  }
+  private get mainRow() { return { main: this.appEl.querySelector('.main') as HTMLElement, left: this.host.left, strip: this.stripWrap }; }
 
   /** The top and bottom bars, in their order. */
   private barOrder(): BarKey[] { const o = (this.host.layout.barsOrder ?? []).filter((k) => ['commands', 'control', 'swatch'].includes(k)); for (const k of ['commands', 'control', 'swatch'] as BarKey[]) if (!o.includes(k)) o.push(k); return o; }
   private barAt(k: BarKey, l = this.host.layout) { return k === 'commands' ? l.commandsAt ?? 'top' : k === 'control' ? l.controlAt ?? 'top' : l.swatchAt ?? 'bottom'; }
   private barWrap(k: BarKey) { return k === 'commands' ? this.commandsWrap : k === 'control' ? this.controlWrap : this.swatchWrap; }
-
-  /** A bar dragged near the top or bottom of the work area: which dock, and its place among the bars there. */
-  private barZone(kind: BarKey, x: number, y: number): BarZone {
-    void x;
-    const m = (this.appEl.querySelector('.main') as HTMLElement).getBoundingClientRect();
-    const at = y < m.top + 70 ? 'top' : y > m.bottom - 70 ? 'bottom' : null;
-    if (!at) return { at: 'float' };
-    const dock = at === 'top' ? this.barsTop : this.barsBottom;
-    const wraps = [...dock.children].filter((w): w is HTMLElement => w !== this.barWrap(kind) && !(w as HTMLElement).hidden && !w.classList.contains('floating') && !w.classList.contains('drop-slot')) as HTMLElement[];
-    const slot = wraps.filter((w) => { const r = w.getBoundingClientRect(); return r.top + r.height / 2 < y; }).length;
-    return { at, slot, room: { box: dock, ref: wraps[slot] ?? null } };
-  }
 
   /** Put a top/bottom bar where it was dropped (slot = its place among the bars docked there). */
   private dropBar(kind: BarKey, at: BarPlace, pos: { x: number; y: number }, slot?: number) {

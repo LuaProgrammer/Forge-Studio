@@ -17,7 +17,7 @@ import { Tip } from './components/tips';
 import { contextMenu } from './ctxmenu';
 import { icon, shapeIcon } from './icons';
 import { TOOL_TIPS } from './tool-tips';
-import { DragCard, DropSlot, dragSession, placeAt, restRect } from '@forge/controls/dragflow';
+import { DragCard, DropSlot, dragSession, placeAt, restRect, reach } from '@forge/controls/dragflow';
 
 type Columns = 1 | 2 | 3;
 const COLUMN_NAMES: Record<Columns, string> = { 1: 'Collapsed (1 column)', 2: 'Expanded (2 columns)', 3: 'Extended (3 columns)' };
@@ -149,7 +149,8 @@ function target(x: number, y: number): Drop {
   const el = document.elementFromPoint(x, y) as HTMLElement | null;
   if (el?.closest('.tx-drawer, .tx-all')) return { kind: 'remove' };
   const gr = grid!.getBoundingClientRect();
-  if (x < gr.left - 24 || x > gr.right + 24 || y < gr.top - 12 || y > gr.bottom + 24) return null;
+  const far = reach(14, 90);
+  if (x < gr.left - far || x > gr.right + far || y < gr.top - far || y > gr.bottom + far) return null;
   // The button being dragged is out of the way; the others are judged by where they rest, not where they slide.
   const all = [...grid!.querySelectorAll<HTMLElement>('.tool-btn')], btns = all.filter((b) => !b.classList.contains('drag-away'));
   const on = btns.find((b) => { const r = restRect(b); return (columns() === 1 || (x >= r.left && x <= r.right)) && y >= r.top && y <= r.bottom; });

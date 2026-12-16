@@ -2,30 +2,14 @@
 /* dock */
 /* properties */
 /* Sections: VectorForge's cards (ui/sortsections.ts): a band with an arrow, the title, small controls and a grip. */
-:root {
-  --sec-card: color-mix(in srgb, var(--panel) 96%, var(--text-hi));
-  --sec-head: color-mix(in srgb, var(--panel) 89%, var(--text-hi));
-  --sec-head-hover: color-mix(in srgb, var(--panel) 83%, var(--text-hi));
-  --sec-edge: color-mix(in srgb, var(--panel) 78%, #000);
-}
-.vsec { margin: 4px 4px 0; background: var(--sec-card); border: 1px solid var(--sec-edge); border-radius: 4px; overflow: clip; display: flex; flex-direction: column; flex: none; }
-.vsec:last-child { margin-bottom: 4px; }
 .vsec-h { display: flex; align-items: center; gap: 6px; width: 100%; box-sizing: border-box; height: 24px; min-height: 24px; padding: 0 4px 0 6px; background: var(--sec-head); color: var(--text-hi); font-size: 12px; font-weight: 600; text-align: left; letter-spacing: .01em; border: 0; cursor: pointer; user-select: none; outline: none; }
-.vsec-h:hover { background: var(--sec-head-hover); }
-.vsec-h:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
-.vsec-arrow { flex: none; width: 9px; height: 9px; color: var(--muted); transition: transform .12s ease; transform: rotate(90deg); }
-.vsec.closed .vsec-arrow { transform: rotate(0deg); }
-.vsec-h:hover .vsec-arrow { color: var(--text-hi); }
 .vsec-t { flex: 1 0 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vsec-h .act { font-weight: 400; display: flex !important; gap: 4px; align-items: center; justify-content: flex-end; flex: 0 1 auto; min-width: 0; }
 .vsec-h .act .dd { height: 19px; width: 92px; flex: 0 1 auto; min-width: 0; font-size: 11px; }
 .vsec-h .act .btn { height: 19px; line-height: 17px; padding-top: 0; padding-bottom: 0; }
 .sec-grip { flex: none; display: grid; place-items: center; width: 16px; height: 16px; margin-left: 2px; color: var(--faint); opacity: 0; cursor: grab; border-radius: 3px; }
-.vsec-h:hover .sec-grip, .sec-grip:focus-visible { opacity: .55; }
 .vsec-h .sec-grip:hover { opacity: 1; color: var(--text-hi); background: var(--hover); }
-.vsec:not(.closed) > .vsec-h { border-bottom: 1px solid var(--sec-edge); }
-.vsec-b { padding: 6px 8px 8px; }
-.vsec.closed > .vsec-b { display: none; }
+.vsec-b { display: block; padding: 6px 8px 8px; }
 .prefs-pane .vsec, .prefs-sec .vsec { margin: 0; }
 .prefs-pane .vsec-b, .prefs-sec .vsec-b { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px; }
 /* The property picked in the timeline stays lit; its section flashes once. */

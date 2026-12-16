@@ -8,6 +8,7 @@ import { Prefs, savePrefs, setPrefs } from '../../state/prefs';
 import { View } from '../../view/viewport';
 import { buildMenus } from '../../app/menus';
 import { pickColor } from '../components/color-popup';
+import { DROP_SNAP_DEFAULT } from '@forge/controls/dragflow';
 import { icon } from '../icons';
 import { allThemes, themeSwatch, type Theme } from '../theme';
 import { UI } from '../ui';
@@ -59,6 +60,8 @@ export function interfacePane(): HTMLElement[] {
     sliderRow('Brightness', -1, 1, 0.01, () => Prefs.uiBrightness, (v) => setPrefs({ uiBrightness: Math.abs(v) < 0.02 ? 0 : v }), { scale: 100, def: 0 }),
     sliderRow('Corner radius', 0, 8, 0.5, () => Prefs.uiRadius, (v) => setPrefs({ uiRadius: v }), { suffix: ' px', decimals: 1, def: 3 }),
     sliderRow('Interface scale', 0.8, 1.5, 0.05, () => Prefs.uiScale, (v) => { setPrefs({ uiScale: v }); applyUIScale(); }, { scale: 100, suffix: '%', def: 1 }),
+    sliderRow('Drop snapping', 0, 100, 5, () => Prefs.dropSnap, (v) => setPrefs({ dropSnap: v }), { suffix: '%', decimals: 0, def: DROP_SNAP_DEFAULT }),
+    hint('How strongly dragged panels, tools and layers snap into place: higher, and places catch them from farther away and hold on longer.'),
     check('Canvas around the composition matches the interface brightness', () => Prefs.pasteboardMatchesUI, (v) => setPrefs({ pasteboardMatchesUI: v })),
     heading('Checkerboard'),
     row('Color', checker, h('span', { class: 'unit' }, 'behind a transparent composition (preview only)')),

@@ -53,6 +53,7 @@ if (run('vf')) {
   await p.waitForFunction(() => window.vectorforge); await wait(1500);
   const doc = JSON.parse(readFileSync(join(root, 'apps/MotionForge/tests/fixtures/sample.vforge'), 'utf8'));
   await ev((d) => { const a = window.vectorforge; a.docs.switchTo(a.docs.index); a.store.load(d); const r = Object.values(a.store.doc.nodes).find((n) => n.name === 'Chamfer rect'); a.store.setSelection([r.id]); document.activeElement?.blur(); }, doc); await wait(600);
+  await p.waitForFunction(() => document.querySelector('.qstrip .qs-btn')?.offsetParent, { timeout: 20000 }); await wait(400);
   const L = () => ev(() => { const l = window.vectorforge.host.layout; return { right: l.right.groups.map((g) => g.tabs.join('+')).join(' / '), strip: l.strip.join(), floats: l.floats.map((f) => f.tabs.join('+')).join(), bars: (l.barsOrder ?? []).join(), tools: l.toolsSlot }; });
   const s0 = (await L()).strip.split(',');
   let m = await drag(await at('.qstrip .qs-btn', 0), [() => at('.qstrip .qs-btn', 1, 0.5, 0.9)], lit);
@@ -61,6 +62,7 @@ if (run('vf')) {
   m = await drag(await at('.qstrip .qs-btn', 0), [() => at('.dock.right .dock-tab', 1, 0.2)], lit); check('vf tabs: room among the tabs', m.slot && !m.overlap, m.card); check('vf tabs: lands there', (await L()).right.split('+')[1] === id, (await L()).right);
   m = await drag(await at('.dock.right .dock-tab', 0), [() => at('.dock.right .dock-group', 0, 0.5, 0.88)], lit, () => crawl(p, 'vf dock: the room holds still at its edge')); check('vf dock: panels part', m.slot && m.h > 50 && m.h < 200, JSON.stringify(m)); check('vf dock: a group of its own below', / \/ properties$/.test((await L()).right), (await L()).right);
   await drag(await at('.dock.right .dock-tab', 0, 0.5, 0.5, 'Properties'), [() => at('.dock.right .dock-group', 0, 0.5, 0.5)]); check('vf dock: the middle joins it', !/\//.test((await L()).right), (await L()).right);
+  await wait(700);   // (the tabs glide until the active one shows)
   await drag(await at('.dock.right .dock-tab', 0, 0.5, 0.5, 'Properties'), [[600, 500]]); check('vf float: dropped on the canvas it floats', (await L()).floats === 'properties');
   await drag(await at('.float-panel .dock-tab', 0), [() => at('.dock.right .dock-tab', 0, 0.1)]); check('vf float: and goes back to the front', (await L()).right.startsWith('properties+') && !(await L()).floats, (await L()).right);
   const before = JSON.stringify(await L()); await p.mouse.move(...await at('.qstrip .qs-btn', 0)); await p.mouse.down(); await p.mouse.move(700, 500, { steps: 6 }); await wait(200); await p.keyboard.press('Escape'); await wait(300); await p.mouse.up(); await wait(200); check('vf Esc calls it off', JSON.stringify(await L()) === before);
@@ -119,11 +121,14 @@ if (run('sp')) {
   const { p, at, drag, clean, ev } = await open('http://127.0.0.1:7420/', 'sp');
   for (let i = 0; i < 60 && !await ev(() => !!window.__sp?.library?.index); i++) { await ev(() => [...document.querySelectorAll('.modal-back button')].find((x) => x.textContent.trim() === 'Discard it')?.click()); await wait(1000); }
   await ev(async () => { const f = await (await fetch('/lib/Presets/Sample%20Projects/Suzanne.sfp')).blob(); await __sp.Proj.openProjectBlob(f, null); }); await wait(5000);
-  await ev(() => { localStorage.removeItem('sp.tools.order'); __sp.setPrefs({ theme: 'default' }); __sp.Dock.applyWorkspace('Substance default'); }); await wait(800);
-  const tools = () => ev(() => [...document.querySelectorAll('.toolstrip > .tool[data-tool]')].map((x) => x.dataset.tool).join());
-  const t0 = (await tools()).split(','), was = await ev(() => __sp.S.tool); let m = await drag(await at('.toolstrip > .tool', 0), [() => at('.toolstrip > .tool', 2, 0.5, 0.9)], lit); check('sp tools: reordered, the tool in hand unchanged', m.slot && !m.overlap && (await tools()).split(',')[3] === t0[0] && await ev(() => __sp.S.tool) === was, JSON.stringify(m) + ' ' + await tools());
-  await p.mouse.click(...await at('.toolstrip > .tool', 0)); await wait(300); check('sp tools: a click still picks', await ev(() => __sp.S.tool) === t0[1]);
-  await p.mouse.click(...await at('.toolstrip > .tool', 0), { button: 'right' }); await wait(300); await ev(() => [...document.querySelectorAll('.menu button, .menu [role=menuitem], .menu .mi')].find((x) => /Reset the order/.test(x.textContent))?.click()); await wait(200); check('sp tools: order reset', await tools() === t0.join(), await tools());
+  await ev(() => { __sp.setPrefs({ theme: 'default', toolLayout: undefined, sectionOrder: undefined }); __sp.Dock.applyWorkspace('Substance default'); __sp.Dock.resetWorkspace(); }); await wait(800);
+  const tools = () => ev(() => [...document.querySelectorAll('.tb-grid .tool-btn')].map((x) => x.dataset.tool).join());
+  const t0 = (await tools()).split(','), was = await ev(() => __sp.S.tool); let m = await drag(await at('.tb-grid .tool-btn', 0), [() => at('.tb-grid .tool-btn', 2, 0.5, 0.95)], lit); check('sp tools: reordered, the tool in hand unchanged', m.slot && !m.overlap && (await tools()).split(',')[3] === t0[0] && await ev(() => __sp.S.tool) === was, JSON.stringify(m) + ' ' + await tools());
+  await p.mouse.click(...await at('.tb-grid .tool-btn', 0)); await wait(300); check('sp tools: a click still picks', await ev(() => __sp.S.tool) === t0[1]);
+  m = await drag(await at('.tb-grid .tool-btn', 0), [() => at('.tb-grid .tool-btn', 4, 0.5, 0.5)], lit); check('sp tools: one on another shares its button', m.quiet && await ev(() => !!document.querySelector('.tool-btn.has-more')), JSON.stringify(m));
+  await p.mouse.click(...await at('.tx-cols'), { button: 'right' }); await wait(300); await ev(() => [...document.querySelectorAll('.menu button')].find((x) => /Reset Tools Panel/.test(x.textContent))?.click()); await wait(200); check('sp tools: reset', await tools() === t0.join(), await tools());
+  // (room for every row: near the end of a list that scrolls, it would scroll along)
+  await ev(() => { __sp.Dock.applyWorkspace('Compact'); __sp.Dock.resetWorkspace(); __sp.Dock.showPanel('shelf'); }); await wait(700);
   const ly = () => ev(() => { const f = (l) => [...l].reverse().map((x) => x.name + (x.mask ? '[' + x.mask.effects.map((e) => e.type).join('+') + ']' : '') + (x.type === 'folder' && x.open ? '{' + f(x.children) + '}' : '')).join('|'); return f(__sp.S.layers); });
   const nm = (text, fy = 0.5) => at('.lrow', 0, 0.35, fy, text);
   m = await drag(await nm('Paint here'), [() => nm('Base material', 0.85)], lit); check('sp layers: to the bottom', m.slot && !m.overlap && (await ly()).endsWith('|Paint here'), await ly());
@@ -133,10 +138,25 @@ if (run('sp')) {
   await ev(() => { const f = __sp.S.layers.find((x) => x.type === 'folder'), g = f.children.find((x) => x.name === 'Grime'); __sp.C.select(g, 'mask'); __sp.C.addEffect('levels', undefined, g); }); await wait(700);
   const e0 = await ly(); m = await drag(await at('.erow[data-effect] .ename', 0), [() => at('.erow[data-effect]', 0, 0.5, 0.9)], lit); check('sp effects: reordered', m.slot && /Grime\[levels\+generator\]/.test(await ly()), `${e0} → ${await ly()}`);
   await ev(() => { const el = document.querySelector('.card[data-id^="proc"], .card'); el?.scrollIntoView({ block: 'nearest' }); }); await ev(() => { __sp.S.layers.find((x) => x.type === 'folder').open = false; __sp.bus.emit('layers'); }); await wait(500); m = await drag(await at('.card', 2), [() => nm('Base material', 0.1), () => nm('Base material', 0.05), () => nm('Base material', 0.1)], lit); check('sp assets: a material lands where the room was', (await ly()).split('|').at(-1) === 'Base material' && (await ly()).split('|').length === 4, `${JSON.stringify(m)} ${await ly()}`);
-  const tabs = () => ev(() => [...document.querySelectorAll('.darea .dgroup')].filter((x) => x.offsetParent).map((g) => [...g.querySelectorAll('.dtab')].map((t) => t.textContent.trim().toLowerCase()).join('+')).join(' / '));
-  const g0 = await tabs(); m = await drag(await at('.dtab', 0, 0.3, 0.5, 'Texture set settings'), [() => at('.darea.right .dgroup', 1, 0.5, 0.9)], lit, () => crawl(p, 'sp dock: the room holds still at its edge')); check('sp dock: panels part', m.slot && m.h > 50 && m.h < 200 && / \/ texture set settings \/ /i.test(await tabs()), `${JSON.stringify(m)} ${await tabs()}`);
-  m = await drag(await at('.dtab', 0, 0.3, 0.5, 'Texture set settings'), [() => at('.darea.right .dgroup', 1, 0.5, 0.5)], lit); check('sp dock: joins again', await tabs() === g0, `${m.card} ${await tabs()}`);
-  const bar = () => ev(() => [...document.querySelectorAll('.iconbar .ib.dock')].map((x) => x.getAttribute('aria-label')).join()); const b0 = (await bar()).split(','); m = await drag(await at('.iconbar .ib.dock', 0), [() => at('.iconbar .ib.dock', 1, 0.5, 0.9)], lit); check('sp side bar: reordered', m.slot && (await bar()).split(',')[0] === b0[1], await bar());
+  await ev(() => { __sp.Dock.closePanel('shelf'); __sp.Dock.applyWorkspace('Substance default'); }); await wait(700);
+  const tabs = () => ev(() => [...document.querySelectorAll('.dock .dock-group')].filter((x) => x.offsetParent).map((g) => [...g.querySelectorAll('.dock-tab')].map((t) => t.textContent.trim().toLowerCase()).join('+')).join(' / '));
+  const g0 = await tabs(); m = await drag(await at('.dock-tab', 0, 0.3, 0.5, 'Set settings'), [() => at('.dock.right .dock-group', 1, 0.5, 0.9)], lit, () => crawl(p, 'sp dock: the room holds still at its edge')); check('sp dock: panels part', m.slot && m.h > 50 && m.h < 260 && / \/ set settings \/ /i.test(await tabs()), `${JSON.stringify(m)} ${await tabs()}`);
+  m = await drag(await at('.dock-tab', 0, 0.3, 0.5, 'Set settings'), [() => at('.dock.right .dock-group', 1, 0.5, 0.5)], lit); check('sp dock: joins again', await tabs() === g0, `${m.card} ${await tabs()}`);
+  const bar = () => ev(() => __sp.Dock.host.layout.strip.join()); const b0 = (await bar()).split(','); m = await drag(await at('.qstrip .qs-btn', 0), [() => at('.qstrip .qs-btn', 1, 0.5, 0.9)], lit); check('sp strip: reordered', m.slot && (await bar()).split(',')[0] === b0[1], await bar());
+  m = await drag(await at('.bar-wrap.control .bar-grip'), [[700, 500], async () => ev(() => { const r = document.querySelector('.main').getBoundingClientRect(); return [700, r.bottom - 12]; })], lit); check('sp tool bar: docks below', m.slot && await ev(() => !!document.querySelector('.bar-dock.bottom .bar-wrap.control')), JSON.stringify(m));
+  m = await drag(await at('.bar-wrap.tools .bar-grip'), [[700, 500], async () => ev(() => [innerWidth - 8, 500])], lit); check('sp Tools panel: docks right', m.slot && await ev(() => document.querySelector('.bar-wrap.tools').dataset.slot === '4'), JSON.stringify(m)); await ev(() => __sp.Dock.resetWorkspace()); await wait(500);
+  const secs = () => ev(() => [...document.querySelectorAll('.dock.right [data-sorts] .vsec-t')].filter((x) => x.offsetParent).map((x) => x.textContent).join()); await ev(() => { __sp.S.ch; __sp.C.setTool('brush'); }); await wait(500);
+  const c0 = (await secs()).split(','), k = await ev(() => [...document.querySelectorAll('.dock.right [data-sorts]')].filter((x) => x.offsetParent).map((x) => x.querySelectorAll(':scope > .vsec').length)); void k;
+  await ev(() => { const s = [...document.querySelectorAll('.dock.right [data-sorts]')].pop(); s.querySelectorAll(':scope > .vsec:not(.closed) > .vsec-h').forEach((h) => h.click()); s.scrollTop = 0; }); await wait(300);
+  const last = async (sel, i, fy = 0.5) => ev((sel, i, fy) => { const s = [...document.querySelectorAll('.dock.right [data-sorts]')].pop(), e = s.querySelectorAll(sel)[i]?.getBoundingClientRect(); return e && [e.x + e.width / 2, e.y + e.height * fy]; }, sel, i, fy);
+  m = await drag(await last('.sec-grip', 1), [() => last(':scope > .vsec', 0, 0.1)], lit); check('sp sections', m.slot && await secs() !== c0.join(), `${c0} → ${await secs()}`);
+  // Drop snapping: a tab let go a little short of the dock still docks; with the setting at 0 it floats
+  for (const [v, want] of [[60, true], [0, false]]) {
+    await ev((v) => { __sp.setPrefs({ dropSnap: v, sectionOrder: undefined }); __sp.Dock.resetWorkspace(); }, v); await wait(600);
+    const r = await ev(() => { const d = document.querySelector('.dock.left').getBoundingClientRect(); return [d.right + 34, d.top + 400]; });
+    await drag(await at('.dock-tab', 0, 0.3, 0.5, 'Set settings'), [[750, 600], r]); check(`sp snapping at ${v}`, await ev(() => __sp.Dock.host.where('texset') === 'dock') === want, await tabs());
+  }
+  await ev(() => { __sp.setPrefs({ dropSnap: 60 }); __sp.Dock.resetWorkspace(); }); await wait(500);
   // Material Lab
   await ev(() => { __sp.S.dirty = false; __sp.MATLAB.openMatLab(); }); await wait(4000);
   await clean(); await ev(() => { __sp.S.dirty = false; }); await p.close();
