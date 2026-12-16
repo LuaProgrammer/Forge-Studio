@@ -1,5 +1,20 @@
 [
   {
+    "tag": "",
+    "date": "2026-12-16",
+    "notes": {
+      "VectorForge": [
+        "A small update to try out updating. Nothing else has changed."
+      ],
+      "MotionForge": [
+        "A small update to try out updating. Nothing else has changed."
+      ],
+      "SurfacePaint": [
+        "A small update to try out updating. Nothing else has changed."
+      ]
+    }
+  },
+  {
     "tag": "v2026.12.16",
     "date": "2026-12-16",
     "notes": {
