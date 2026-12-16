@@ -1,0 +1,218 @@
+{
+ "VectorForge": [
+  {
+   "version": "0.13.0",
+   "date": "2026-12-16",
+   "tag": "earlier-versions",
+   "file": "VectorForge-0.13.0.zip",
+   "size": 5811350,
+   "sha256": "1227d4fc3a50e283bc184f1364dbd180128bd0489e82e2fca1bce86cb6d1dda4"
+  },
+  {
+   "version": "0.12.1",
+   "date": "2026-12-16",
+   "tag": "earlier-versions",
+   "file": "VectorForge-0.12.1.zip",
+   "size": 5811275,
+   "sha256": "34523b9b790a2aeaba3ef2a1504729d6b21d00e4a44f9c5d03a8ab31440ae9c4"
+  },
+  {
+   "version": "0.12.0",
+   "date": "2026-12-16",
+   "tag": "earlier-versions",
+   "file": "VectorForge-0.12.0.zip",
+   "size": 5785421,
+   "sha256": "670030cea9d73207d5b541ac01b472fe6c68d7ea5926d9cdf701b092d6a919d6"
+  },
+  {
+   "version": "0.11.0",
+   "date": "2026-12-15",
+   "tag": "earlier-versions",
+   "file": "VectorForge-0.11.0.zip",
+   "size": 5784383,
+   "sha256": "72e045fcc8bff71818cca0e11df344a8299e8cfb226e8e1e8fc9547b4333fe93"
+  },
+  {
+   "version": "0.10.1",
+   "date": "2026-12-15",
+   "tag": "earlier-versions",
+   "file": "VectorForge-0.10.1.zip",
+   "size": 5779798,
+   "sha256": "501c2e3cadf39765bb2c2031bfe47cea8fa09ffd183eacdbe1a150b0f75b7064"
+  },
+  {
+   "version": "0.10.0",
+   "date": "2026-12-15",
+   "tag": "earlier-versions",
+   "file": "VectorForge-0.10.0.zip",
+   "size": 5778258,
+   "sha256": "ca4b23aa0e7429a021fbe4d931edc4742ea38d2a744b147ffe5a7ded85bdfaee"
+  },
+  {
+   "version": "0.9.0",
+   "date": "2026-12-15",
+   "tag": "earlier-versions",
+   "file": "VectorForge-0.9.0.zip",
+   "size": 5771866,
+   "sha256": "0b75c834f1ce99c46ce2024acaf63eed737129d33903efa0597c24539306ca3a"
+  },
+  {
+   "version": "0.14.0",
+   "date": "2026-12-16",
+   "tag": "v2026.12.16",
+   "file": "VectorForge.zip",
+   "size": 5815580,
+   "sha256": "4d29e8a1fd9c1129d7661e6e590b051f4072b8f469d8fd73423e994cf4fef93b"
+  }
+ ],
+ "MotionForge": [
+  {
+   "version": "0.16.0",
+   "date": "2026-12-16",
+   "tag": "earlier-versions",
+   "file": "MotionForge-0.16.0.zip",
+   "size": 5509663,
+   "sha256": "ca3a5ee604ffdf51520f50ca7566cdd3502b2d94d02168157793a12d538ae75d"
+  },
+  {
+   "version": "0.15.1",
+   "date": "2026-12-16",
+   "tag": "earlier-versions",
+   "file": "MotionForge-0.15.1.zip",
+   "size": 5508697,
+   "sha256": "aa14e1b0941f367d4e4a18e8df07cb65a973ee103c4766f60abd3df83d35917e"
+  },
+  {
+   "version": "0.15.0",
+   "date": "2026-12-16",
+   "tag": "earlier-versions",
+   "file": "MotionForge-0.15.0.zip",
+   "size": 5481721,
+   "sha256": "6175678952d2b5190761e49f9835b7bcf22f259993e48c2d68bcf29e6af591a8"
+  },
+  {
+   "version": "0.14.0",
+   "date": "2026-12-15",
+   "tag": "earlier-versions",
+   "file": "MotionForge-0.14.0.zip",
+   "size": 5480712,
+   "sha256": "3fc088605dc43ef0f819ca330c144a8f7d199b21754c53c8665fb242bb1203d5"
+  },
+  {
+   "version": "0.13.1",
+   "date": "2026-12-15",
+   "tag": "earlier-versions",
+   "file": "MotionForge-0.13.1.zip",
+   "size": 5474426,
+   "sha256": "a3ef1beb9efd22916889995b05bb608cf9622c868802601d91ebe1519a316a1a"
+  },
+  {
+   "version": "0.13.0",
+   "date": "2026-12-15",
+   "tag": "earlier-versions",
+   "file": "MotionForge-0.13.0.zip",
+   "size": 5474169,
+   "sha256": "065e1f098a71ad38edb8732a5050f92d3606add0f74ea288da4cf4aaf225bf7b"
+  },
+  {
+   "version": "0.12.0",
+   "date": "2026-12-15",
+   "tag": "earlier-versions",
+   "file": "MotionForge-0.12.0.zip",
+   "size": 5251963,
+   "sha256": "6761e757a152da3745f0d5129ff40c70fe613e6f7f44833994e86d4da18baaa1"
+  },
+  {
+   "version": "0.17.0",
+   "date": "2026-12-16",
+   "tag": "v2026.12.16",
+   "file": "MotionForge.zip",
+   "size": 5515856,
+   "sha256": "c3d3f7dabde998ceea85c1fea6c00633296accd29fbed4ffd93bdb88aeb89971"
+  }
+ ],
+ "SurfacePaint": [
+  {
+   "version": "0.8.0",
+   "date": "2026-12-16",
+   "tag": "earlier-versions",
+   "file": "SurfacePaint-0.8.0.zip",
+   "size": 19706642,
+   "sha256": "1244a3ede9fa5a2ddefb01d6dbce681a6ea9f0eaa1d531a38dceb7b7d85cc282"
+  },
+  {
+   "version": "0.7.1",
+   "date": "2026-12-16",
+   "tag": "earlier-versions",
+   "file": "SurfacePaint-0.7.1.zip",
+   "size": 19701201,
+   "sha256": "c351f0a29aab18e9bb34b88e14c8d9ed5c22bebddfbc93f25d1a16746e60a845"
+  },
+  {
+   "version": "0.7.0",
+   "date": "2026-12-16",
+   "tag": "earlier-versions",
+   "file": "SurfacePaint-0.7.0.zip",
+   "size": 19699676,
+   "sha256": "1c95cdd23f0244aa4fd551e0f1ab23fe492a649c0d0b3760cb679132b6010718"
+  },
+  {
+   "version": "0.6.0",
+   "date": "2026-12-15",
+   "tag": "earlier-versions",
+   "file": "SurfacePaint-0.6.0.zip",
+   "size": 19680349,
+   "sha256": "5d6f07dc4b1d106a5680028d692488434cac663dea1dd663a329b410471897a9"
+  },
+  {
+   "version": "0.5.0",
+   "date": "2026-12-15",
+   "tag": "earlier-versions",
+   "file": "SurfacePaint-0.5.0.zip",
+   "size": 19673991,
+   "sha256": "7cc742390c0a282d5225a0afd3674f870346784ce14eb91073b031af9a2230d5"
+  },
+  {
+   "version": "0.4.0",
+   "date": "2026-12-15",
+   "tag": "earlier-versions",
+   "file": "SurfacePaint-0.4.0.zip",
+   "size": 19663759,
+   "sha256": "4057b81a9a992c1e4e53cd6a2f554ae927bc0922029ac9a44a283647ef64b408"
+  },
+  {
+   "version": "0.3.0",
+   "date": "2026-12-15",
+   "tag": "earlier-versions",
+   "file": "SurfacePaint-0.3.0.zip",
+   "size": 19585483,
+   "sha256": "7c22ed7990ca319cb97ae65d08e4b0d7744ddf7a2051359ac6c25a09ff50e940"
+  },
+  {
+   "version": "0.2.0",
+   "date": "2026-12-15",
+   "tag": "earlier-versions",
+   "file": "SurfacePaint-0.2.0.zip",
+   "size": 19585293,
+   "sha256": "4527a8fc333134648c7434e2a539baedbd8613d62fe20ecf14282f02074eef13"
+  },
+  {
+   "version": "0.9.0",
+   "date": "2026-12-16",
+   "tag": "v2026.12.16",
+   "file": "SurfacePaint.zip",
+   "size": 19710397,
+   "sha256": "e431826060dba487a353719de37731280c981251b75341d54dbc28a1dc5912b6"
+  }
+ ],
+ "ForgeStudio": [
+  {
+   "version": "0.2.0",
+   "date": "2026-12-16",
+   "tag": "v2026.12.16",
+   "file": "ForgeStudio.zip",
+   "size": 3551629,
+   "sha256": "8eb951769a6af9b65f80eb5181bcc820425f7d4a77e7b818fde4102efad578a6"
+  }
+ ]
+}
