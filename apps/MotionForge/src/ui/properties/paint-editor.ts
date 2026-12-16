@@ -7,16 +7,15 @@
 // Switching kinds keeps the colors (stops become color points and back), and each kind remembers its last paint
 // while the panel is open, so trying another kind and coming back loses nothing.
 import { setValue } from '../../anim/keyframes';
-import { css, hex2rgba, lerpColor, rgba2hex } from '../../core/color';
+import { css, hex2rgba, rgba2hex } from '../../core/color';
 import { commit } from '../../core/history';
 import { evalProp } from '../../core/model/motion';
 import { evalLayer } from '../../core/model/interp';
 import { Assets } from '../../core/model/project';
 import { PD } from '../../core/model/schema';
 import { deep, h } from '../../core/util';
-import { GRADIENT_PRESETS, presetStops } from '../../render/paint';
 import { gradPoints, rawBounds } from '../../render/geometry';
-import { S } from '../../state/app-state';
+import { S, selLayers } from '../../state/app-state';
 import { GRADIENT_KINDS, POINT_KINDS, kindOf } from '@forge/drawing/paint/gradx';
 import { convertGradient, stopsOf } from '@forge/drawing/paint/gradconvert';
 import { createMesh, meshColorAt } from '@forge/drawing/paint/mesh';
@@ -24,7 +23,7 @@ import { PATTERN_PRESETS, presetPattern } from '@forge/drawing/paint/patterns';
 import { paintPreview } from '@forge/drawing/renderer/paint';
 import { pickColor } from '../components/color-popup';
 import { dd } from '../components/dropdown-field';
-import { gradientBar } from '../components/gradient-bar';
+import { gradientStops } from '../components/gradient-stops';
 import { numInput } from '../components/number-input';
 import { toast } from '../components/toast';
 import { icon } from '../icons';
@@ -59,9 +58,9 @@ function asVf(p: any, b: any): any {
   if (p.type === 'vf' && p.vf.type !== 'pattern' && p.vf.type !== 'image') return deep(p.vf);
   const stops = vfStops(stopsFor(p));
   if (!NATIVE_TYPES.includes(p.type)) return { type: 'linear', x1: b.x, y1: b.y + b.h / 2, x2: b.x + b.w, y2: b.y + b.h / 2, stops };
-  const { p0, p1 } = gradPoints(p, b);
-  if (p.type === 'radial') return { type: 'radial', cx: p0[0], cy: p0[1], fx: p0[0], fy: p0[1], r: Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) || 50, stops };
-  return { type: 'linear', x1: p0[0], y1: p0[1], x2: p1[0], y2: p1[1], stops, ...(p.type === 'angular' ? { kind: 'conic' } : {}) };
+  const { p0, p1 } = gradPoints(p, b), smooth = p.smooth ? { smooth: p.smooth } : {};
+  if (p.type === 'radial') return { type: 'radial', cx: p0[0], cy: p0[1], fx: p0[0], fy: p0[1], r: Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) || 50, stops, ...smooth };
+  return { type: 'linear', x1: p0[0], y1: p0[1], x2: p1[0], y2: p1[1], stops, ...smooth, ...(p.type === 'angular' ? { kind: 'conic' } : {}) };
 }
 /** A VectorForge paint wrapped as a MotionForge one; its first color stays the paint's color (for Color mode). */
 export function wrapVf(vf: any, base: any) {
@@ -74,6 +73,7 @@ export function toGradKind(cur: any, kind: string, b: any) {
   if (NATIVE[kind]) {
     const n = deep(cur), stops = stopsFor(cur);
     delete n.vf; n.type = NATIVE[kind]; n.stops = stops; n.color = stops[0][1].slice();
+    if (cur.vf?.smooth) n.smooth = cur.vf.smooth;
     if (n.angle == null) n.angle = 90;
     return n;
   }
@@ -86,12 +86,6 @@ const newPicture = (id: string) => ({ type: 'image', asset: id, name: Assets[id]
 /* ---------- small parts ---------- */
 /** Mark a box so a rebuilt body can give the focus back to its new copy. */
 const keyed = <T extends HTMLElement>(el: T, key: string) => { el.dataset.pe = key; return el; };
-/** The preset whose stops these are (same colors at the same places), if any. */
-function presetOf(stops: any[]) {
-  const same = (a: any[], b: any[]) => a.length === b.length && a.every((x, i) => Math.abs(x[0] - b[i][0]) < 0.005 && x[1].every((c: number, j: number) => Math.abs(c - b[i][1][j]) < (j === 3 ? 0.01 : 1.5)));
-  const s = [...stops].sort((a, b) => a[0] - b[0]);
-  return Object.keys(GRADIENT_PRESETS).find((k) => same(s, presetStops(k)));
-}
 const swatch = (c: number[], title: string, onPick: () => void) => { const s = h('div', { class: 'cswatch', title }, h('i', { style: `background:${css(c)}` })); s.onclick = onPick; return s; };
 const line = (...kids: any[]) => h('div', { style: 'display:flex;gap:6px;align-items:center;margin:4px 0;flex-wrap:wrap' }, kids.flat().filter(Boolean));
 const lab = (t: string) => h('span', { class: 'unit' }, t);
@@ -102,8 +96,10 @@ const lab = (t: string) => h('span', { class: 'unit' }, t);
  */
 export function paintEditor(props: any, Ls: any[], name: string) {
   const L = Ls[0];
-  const cur = () => deep(evalProp(L, name, S.t));
-  const live = (v: any) => { for (const l of Ls) setValue(l, name, deep(v)); UI.live(); };
+  // (By id: undo puts new layer objects in the place of these, and the large gradient window outlives a rebuild.)
+  const same = (l: any) => selLayers().find((x: any) => x.id === l.id) ?? l;
+  const cur = () => deep(evalProp(same(L), name, S.t));
+  const live = (v: any) => { for (const l of Ls.map(same)) setValue(l, name, deep(v)); UI.live(); };
   const done = () => commit(PD[name].label);
   const head = h('div', { class: 'pv pe-modes' });
   const body = h('div', { class: 'pe-body', style: 'padding-left:40px' });
@@ -163,14 +159,12 @@ export function paintEditor(props: any, Ls: any[], name: string) {
     body.append(line(lab('Type'), kinds));
     if (v.type !== 'vf') nativeGradient(v); else specialGradient(v);
   };
-  // The box shows the preset the stops are now (or its prompt when they are no preset), so picking one, or stepping
-  // through them with the wheel or ↑ ↓, always shows where you are.
-  const presets = (stops: any[], apply: (stops: any[]) => void) => keyed(dd([['__mixed', 'Gradient presets…'], ...Object.keys(GRADIENT_PRESETS).map((k) => [k, k])], presetOf(stops) ?? '__mixed', (k) => { if (GRADIENT_PRESETS[k]) apply(presetStops(k)); }, { style: 'margin:2px 0 6px' }), 'presets');
+  /** Is the gradient being edited still there (its layer picked, its paint a gradient)? The large window asks. */
+  const there = () => selLayers().some((l: any) => l.id === L.id) && paintMode(cur()) === 'gradient';
+  const onlyHard = new Set(['hardstop', 'duotone']);
 
-  // MotionForge's own kinds: stops with positions and opacities, an angle, presets, reverse.
+  // MotionForge's own kinds: an angle and the stops.
   const nativeGradient = (v: any) => {
-    body.append(presets(v.stops, (stops) => { const n = cur(); n.stops = stops; n.color = stops[0][1].slice(); set(n); }));
-    body.append(gradientBar({ stops: () => cur().stops, live: (s) => { const n = cur(); n.stops = s.map((x) => [x[0], x[1].slice()]); live(n); }, done: () => { done(); rebuild(); } }));
     if (v.type !== 'radial') {
       const ang = numInput({ value: Math.round(v.angle), width: 50, title: 'Angle', live: (a) => { const n = cur(); setGradAngle(n, a); live(n); }, onChange: (a) => { const n = cur(); setGradAngle(n, a); set(n); } });
       const dirs = [0, 90, 180, 270, 45, 135], at = ((Math.round(v.angle) % 360) + 360) % 360;
@@ -178,18 +172,11 @@ export function paintEditor(props: any, Ls: any[], name: string) {
       ang.style.flex = 'none'; Object.assign(quick.style, { flex: '1 1 0', width: '0', minWidth: '0' });
       body.append(h('div', { style: 'display:flex;gap:6px;align-items:center;margin-bottom:4px' }, lab(v.type === 'linear' ? 'Angle' : 'Rotate'), ang, lab('°'), quick));
     }
-    v.stops.forEach((s: any, i: number) => {
-      const sw = swatch(s[1], 'Stop color', () => pickColor(cur().stops[i][1], (c) => { const n = cur(); n.stops[i][1] = c; live(n); (sw.firstChild as HTMLElement).style.background = css(c); }, () => { done(); rebuild(); }));
-      sw.style.width = '26px';
-      const pos = numInput({ value: Math.round(s[0] * 100), min: 0, max: 100, width: 46, dec: 0, live: (p) => { const n = cur(); n.stops[i][0] = p / 100; live(n); }, onChange: (p) => { const n = cur(); n.stops[i][0] = p / 100; set(n); } });
-      const al = numInput({ value: Math.round(s[1][3] * 100), min: 0, max: 100, width: 42, dec: 0, live: (a) => { const n = cur(); n.stops[i][1][3] = a / 100; live(n); }, onChange: (a) => { const n = cur(); n.stops[i][1][3] = a / 100; set(n); } });
-      const del = h('div', { class: 'ibtn', style: 'width:20px;height:20px', title: 'Remove stop', html: icon('x', 11) });
-      del.onclick = () => { const n = cur(); if (n.stops.length <= 2) return toast('A gradient needs at least 2 stops'); n.stops.splice(i, 1); set(n); };
-      body.append(h('div', { class: 'stoprow' }, sw, lab('at'), pos, lab('%  α'), al, del));
-    });
-    body.append(h('div', { style: 'display:flex;gap:6px;margin-top:4px' },
-      h('button', { class: 'btn sm', onclick: () => { const n = cur(); const s = [...n.stops].sort((a, b) => a[0] - b[0]); const a = s[s.length - 2], b = s[s.length - 1]; n.stops.push([(a[0] + b[0]) / 2, lerpColor(a[1], b[1], 0.5)]); set(n); } }, '+ Stop'),
-      h('button', { class: 'btn sm', onclick: () => { const n = cur(); n.stops = n.stops.map((s: any) => [1 - s[0], s[1]]); set(n); } }, 'Reverse')));
+    body.append(gradientStops({
+      title: PD[name].label,
+      stops: () => (there() && cur().type !== 'vf' ? cur().stops : null), set: (s, f) => { const n = cur(); n.stops = s; n.color = s[0][1].slice(); live(n); if (f) done(); },
+      smooth: () => cur().smooth ?? 0, setSmooth: (x, f) => { const n = cur(); if (x > 0) n.smooth = x; else delete n.smooth; live(n); if (f) done(); },
+    }));
     body.append(h('div', { class: 'unit', style: 'margin-top:4px;line-height:1.4' }, 'Keyframed gradients blend smoothly when the stop count matches.'));
   };
 
@@ -230,10 +217,14 @@ export function paintEditor(props: any, Ls: any[], name: string) {
     if (!pointKind) {
       // The stops of the base gradient, or of the chosen stacked layer.
       const lay = kind === 'stacked' && stackLayer ? stackLayer - 1 : -1;
-      const getStops = () => mfStops(lay >= 0 ? cur().vf.layers[lay].stops : cur().vf.stops);
-      const putStops = (s: any[], finished: boolean) => { const st = vfStops(s); if (lay >= 0) { const layers = deep(cur().vf.layers); layers[lay].stops = st; putVf({ layers }, finished); } else putVf({ stops: st }, finished); };
-      body.append(presets(getStops(), (stops) => putStops(stops, true)));
-      body.append(gradientBar({ stops: getStops, live: (s) => putStops(s, false), done: () => { done(); rebuild(); } }));
+      const at = () => { const q = cur().vf; return lay >= 0 ? q?.layers?.[lay] : q; };
+      const put = (patch: any, finished: boolean) => { const n = cur(), layers = lay >= 0 ? deep(n.vf.layers) : null; if (layers) Object.assign(layers[lay], patch); const q = wrapVf({ ...n.vf, ...(layers ? { layers } : patch) }, n); q.angle = n.angle; live(q); if (finished) done(); };
+      body.append(gradientStops({
+        title: PD[name].label,
+        stops: () => (there() && cur().type === 'vf' && at()?.stops ? mfStops(at().stops) as any : null), set: (s, f) => put({ stops: vfStops(s) }, f),
+        smooth: () => (onlyHard.has(kind) ? null : at()?.smooth ?? 0), setSmooth: (x, f) => put({ smooth: x > 0 ? x : undefined }, f),
+        ...(onlyHard.has(kind) ? { css: (stops: any[]) => { const q = cur().vf; return paintPreview({ type: 'linear', x1: 0, y1: 0, x2: 1, y2: 0, stops, kind: q.kind, mid: q.mid, sharp: q.sharp } as any); } } : {}),
+      }));
       if (TURNS.has(kind)) {
         // Turn the line around its middle.
         const g = lay >= 0 ? vf.layers[lay] : vf, mx = (g.x1 + g.x2) / 2, my = (g.y1 + g.y2) / 2, len = Math.hypot(g.x2 - g.x1, g.y2 - g.y1) / 2 || 50;

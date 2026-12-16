@@ -23,9 +23,9 @@ export function gradientKey(p: Paint): string {
   if (p.type === 'mesh') return `mesh|${JSON.stringify([p.rows, p.cols, p.colors, p.alphas])}`;
   if (p.type === 'linear') {
     const own = p.pts ? p.pts.map((q) => [q.color, q.alpha]) : p.stops.map((s) => [s.offset, s.color, s.alpha]);
-    return `linear|${kindOf(p) ?? 'linear'}|${JSON.stringify(own)}|${p.layers ? JSON.stringify(p.layers.map((L) => L.stops)) : ''}`;
+    return `linear|${kindOf(p) ?? 'linear'}|${p.smooth || ''}|${JSON.stringify(own)}|${p.layers ? JSON.stringify(p.layers.map((L) => [L.stops, L.smooth])) : ''}`;
   }
-  if (p.type === 'radial') return `radial|${JSON.stringify(p.stops.map((s) => [s.offset, s.color, s.alpha]))}`;
+  if (p.type === 'radial') return `radial|${p.smooth || ''}|${JSON.stringify(p.stops.map((s) => [s.offset, s.color, s.alpha]))}`;
   return '';
 }
 

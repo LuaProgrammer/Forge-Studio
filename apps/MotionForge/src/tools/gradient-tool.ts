@@ -2,6 +2,7 @@
 // gradient; drag the end handles, the stops (squares on a rail beside the line) or the line itself; double-click the
 // line for a new stop, a stop for its color; drag a stop away or press Delete to remove it; the arrow keys nudge it.
 // Shift+drag rubber-bands several handles and Shift+click adds one: they move together. Ends and stops snap.
+import { easeAt } from '@forge/drawing/paint/gradops';
 import { bar, ControlBar, type BarGroups } from '../ui/control-bar';
 import { setValue } from '../anim/keyframes';
 import { css, lerpColor } from '../core/color';
@@ -30,10 +31,10 @@ const r3 = (v: number) => Math.round(v * 1000) / 1000;
 const isGrad = (p: any) => !!p && TYPES.some((t) => t[0] === p.type);
 const ordered = (stops: any[]) => stops.map((st, i) => ({ st, i })).sort((a, b) => a.st[0] - b.st[0]);
 /** The color of the gradient at t. */
-function colorAt(stops: any[], t: number) {
+function colorAt(stops: any[], t: number, smooth = 0) {
   const s = ordered(stops).map((o) => o.st);
   if (t <= s[0][0]) return s[0][1].slice();
-  for (let i = 0; i < s.length - 1; i++) if (t <= s[i + 1][0]) return lerpColor(s[i][1], s[i + 1][1], (t - s[i][0]) / Math.max(1e-6, s[i + 1][0] - s[i][0]));
+  for (let i = 0; i < s.length - 1; i++) if (t <= s[i + 1][0]) return lerpColor(s[i][1], s[i + 1][1], easeAt((t - s[i][0]) / Math.max(1e-6, s[i + 1][0] - s[i][0]), smooth));
   return s[s.length - 1][1].slice();
 }
 
@@ -269,7 +270,7 @@ export const GradientTool = {
     }
     if (h0.part === 'line') {
       const pt = deep(G.paint);
-      pt.stops.push([r3(h0.t!), colorAt(pt.stops, h0.t!)]);
+      pt.stops.push([r3(h0.t!), colorAt(pt.stops, h0.t!, pt.smooth)]);
       if (!pt.p0) { pt.p0 = G.g.p0; pt.p1 = G.g.p1; }
       this.stop = pt.stops.length - 1; this.picked = new Set(['s' + this.stop]);
       this.write(L, G.which, pt); commit('Add gradient stop'); Props.build(); this.refreshBar();

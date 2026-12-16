@@ -3,6 +3,7 @@
 @import '@forge/controls/frame.css';
 @import '@forge/controls/sections.css';
 @import '@forge/controls/colorpicker.css';
+@import '@forge/controls/gradient.css';
 /* SurfacePaint: a quiet, dense, Substance-style workbench. Neutral grays so colors are judged fairly;
    one blue for selection and focus; warm amber only for emissive and warnings. */
 @font-face { font-family: 'Source Sans 3'; font-weight: 400; font-display: swap; src: url('fonts/source-sans-3-latin-400-normal.woff2') format('woff2'); }
@@ -1537,26 +1538,6 @@ body.ml-on .bar-wrap.tools, body.ml-on .bar-wrap.control, body.ml-on .vp-empty, 
 .ml-genpick small { color: var(--faint); font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ml-chev { color: var(--muted); }
 /* the gradient editor (like Inkscape's): a big bar, arrows under it at each color, the selected color's swatch beside its position */
-.gd { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 6px; outline: none; }
-.gd-bar { position: relative; height: 30px; border-radius: 4px; border: 1px solid #0d0d0d; cursor: copy;
-  background-color: #777; background-image: linear-gradient(45deg, #888 25%, transparent 25%, transparent 75%, #888 75%), linear-gradient(45deg, #888 25%, transparent 25%, transparent 75%, #888 75%); background-size: 12px 12px; background-position: 0 0, 6px 6px; }
-.gd-fill { position: absolute; inset: 0; border-radius: 3px; }
-.gd-marks { position: relative; height: 18px; margin: -4px 7px 0; }
-.gd-mk { position: absolute; top: 0; width: 14px; height: 18px; margin-left: -7px; cursor: ew-resize; touch-action: none; }
-.gd-mk::before { content: ''; position: absolute; left: 3px; top: 0; border: 4px solid transparent; border-bottom: 5px solid #bdbdbd; border-top: 0; }
-.gd-mk i { position: absolute; left: 1px; top: 5px; width: 12px; height: 12px; border: 1px solid #bdbdbd; border-radius: 2px; box-sizing: border-box; }
-.gd-mk.on::before { border-bottom-color: var(--accent-hi); }
-.gd-mk.on i { border: 2px solid var(--accent-hi); box-shadow: 0 0 0 1px #000; }
-.gd-mk:hover i { border-color: #fff; }
-.gd-mk.gone { opacity: .3; }
-.gd-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 6px; background: var(--field); border-radius: 4px; }
-.gd-row .sl.color { display: flex; gap: 6px; min-height: 0; }
-.gd-row .sl.color > .sl-lab { display: none; }
-.gd-row .cr-hex { width: 74px; }
-.gd-row > .sl.slr { min-width: 0; }
-.gd-tools { display: flex; align-items: center; gap: 4px; }
-.gd-tools .grow { flex: 1; }
-.gd-hint { font-size: 11px; color: var(--faint); }
 .ml-picker { position: fixed; z-index: 950; width: 460px; max-height: 520px; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line-2); border-radius: 6px; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
 .ml-pk-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
 .ml-search { flex: 1; background: var(--field); border: 1px solid var(--line-2); border-radius: var(--r); padding: 3px 6px; color: var(--text-hi); }
@@ -1751,21 +1732,7 @@ body.ml-on .bar-wrap.tools, body.ml-on .bar-wrap.control, body.ml-on .vp-empty, 
 .nq-it .nl-pic svg { width: 12px; height: 12px; }
 
 /* ---------------------------------------------------------------- the Gradient Editor window (ui/gradient.ts) */
-.gd-barw { display: flex; flex-direction: column; }
-.gd-bar.big { height: 44px; }
-.gw { position: fixed; z-index: 65; width: 420px; max-height: calc(100vh - 40px); display: flex; flex-direction: column; background: var(--panel); border: 1px solid #0b0b0b; border-radius: 6px; box-shadow: 0 18px 50px rgba(0,0,0,.55); outline: none; }
-.gw-h { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 6px 0 10px; background: var(--head); border-bottom: 1px solid var(--line); border-radius: 6px 6px 0 0; cursor: move; user-select: none; font-size: 12px; }
-.gw-h b { color: var(--text-hi); font-weight: 600; }
-.gw-h > span { color: var(--accent-hi); display: grid; }
-.gw-body { padding: 10px 12px 12px; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
-.gw-tools { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-.gw-sub { margin-top: 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
-.gw-pos { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; }
 /* the color picker, in place (not a popup) */
-.cpk.gw-cpk { position: static; box-shadow: none; border: 1px solid #141414; width: auto; }
-.gw-pick { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; }
-.gw-pick .btn.on { background: var(--amber); color: #1d1405; }
-.gw-status { font-size: 11px; color: var(--muted); min-height: 14px; }
 /* picking a gradient off the screen: what the line has passed over so far */
 .gpk-panel { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; align-items: center; pointer-events: none; }
 .gpk-panel .scrpick-tip { position: static; transform: none; }
@@ -2389,7 +2356,7 @@ span.sve-fold { visibility: hidden; }
 .sv-mode { gap: 4px; margin-bottom: 6px; } .sv-mode .btn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 
 /* pop-ups opened from inside a dialog (SVG editor, Save to Library) sit above it */
-body:has(.modal-back) .pk-pop, body:has(.modal-back) .gw, body:has(.modal-back) .cpk, body:has(.modal-back) .menu { z-index: 1200; }
+body:has(.modal-back) .pk-pop, body:has(.modal-back) .cpk, body:has(.modal-back) .menu { z-index: 1200; }
 .sve-pad { position: absolute; left: 50%; top: 90px; transform: translateX(-50%); z-index: 50; width: 392px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; background: #2b2b2b; border: 1px solid #111; border-radius: 6px; box-shadow: 0 16px 40px rgba(0,0,0,.6); }
 .sve-padh { display: flex; align-items: center; gap: 8px; }
 .sve-padcv { border-radius: 4px; cursor: crosshair; touch-action: none; }

@@ -10,10 +10,11 @@
 //   by distance; `spread` the blend's falloff), diffusion (soft glows of `r` that melt into each other) and aurora
 //   (glowing curtains: points stretched sideways and waved, on the first stop as the night sky).
 import type { GradientStop, Paint } from '../model/types';
+import { easedStops } from './gradops';
 
 export type GradKind = 'linear' | 'reflected' | 'repeating' | 'hardstop' | 'duotone' | 'grainy' | 'diamond' | 'conic' | 'stacked' | 'freeform' | 'diffusion' | 'aurora';
 export interface GradPoint { x: number; y: number; color: string; alpha: number; /** Reach (diffusion, aurora), local units. */ r?: number }
-export interface GradLayer { x1: number; y1: number; x2: number; y2: number; stops: GradientStop[]; opacity?: number }
+export interface GradLayer { x1: number; y1: number; x2: number; y2: number; stops: GradientStop[]; opacity?: number; /** Smoothness, 0…1. */ smooth?: number }
 export type LinearPaint = Extract<Paint, { type: 'linear' }>;
 
 /** Every kind the fill editor offers, in its order (radial and mesh are paints of their own). */
@@ -107,7 +108,7 @@ export function sampler(p: LinearPaint): (x: number, y: number, px: number, py: 
     const mid = clamp01(p.mid ?? 0.5), w = Math.max(0.002, 1 - clamp01(p.sharp ?? 0.3)), T = lineT(p, 'linear', p);
     return (x, y) => { const t = T(x, y), k = clamp01((t - mid) / w + 0.5); return at(tab, k * k * (3 - 2 * k), out); };
   }
-  const tab = lut(p.stops, kind === 'hardstop'), T = lineT(p, kind === 'grainy' || kind === 'hardstop' || kind === 'stacked' ? 'linear' : kind, p);
+  const tab = lut(kind === 'hardstop' ? p.stops : easedStops(p.stops, p.smooth), kind === 'hardstop'), T = lineT(p, kind === 'grainy' || kind === 'hardstop' || kind === 'stacked' ? 'linear' : kind, p);
   if (kind === 'grainy') {
     const g = clamp01(p.grain ?? 0.18), seed = p.seed ?? 7;
     return (x, y, px, py) => {
@@ -119,7 +120,7 @@ export function sampler(p: LinearPaint): (x: number, y: number, px: number, py: 
     };
   }
   if (kind === 'stacked') {
-    const extra = (p.layers ?? []).map((L) => ({ tab: lut(L.stops), T: lineT(L, 'linear', p), op: L.opacity ?? 1 }));
+    const extra = (p.layers ?? []).map((L) => ({ tab: lut(easedStops(L.stops, L.smooth)), T: lineT(L, 'linear', p), op: L.opacity ?? 1 }));
     const tmp: [number, number, number, number] = [0, 0, 0, 0];
     return (x, y) => {
       at(tab, T(x, y), out);
@@ -230,6 +231,7 @@ export function gradxCanvas(p: LinearPaint, box: { x: number; y: number; w: numb
 
 /** CSS for chips and color boxes (close enough to tell the kinds apart). */
 export function gradxCss(p: LinearPaint): string {
+  if (p.smooth && p.kind !== 'hardstop') p = { ...p, stops: easedStops(p.stops, p.smooth) };
   const rgba = (c: string, a: number) => { const [r, g, b] = hex3(c); return `rgba(${r},${g},${b},${a})`; };
   const st = (s: GradientStop[], hard = false) => sorted(s).map((x, i, all) => (hard && i ? `${rgba(all[i - 1].color, all[i - 1].alpha)} ${Math.round(x.offset * 100)}%, ` : '') + `${rgba(x.color, x.alpha)} ${Math.round(x.offset * 100)}%`).join(',');
   switch (p.kind) {
@@ -264,7 +266,7 @@ export function toKind(g: Extract<Paint, { type: 'linear' | 'radial' }>, kind: G
   const stops = g.stops.length ? g.stops : [{ offset: 0, color: '#000000', alpha: 1 }, { offset: 1, color: '#ffffff', alpha: 1 }];
   const cx = b.x + b.w / 2, cy = b.y + b.h / 2, R = Math.max(b.w, b.h) / 2 || 50;
   const keep = g.type === 'linear' ? g : null;
-  const base: LinearPaint = { type: 'linear', x1: b.x, y1: cy, x2: b.x + b.w, y2: cy, stops, ...(g.opacity !== undefined ? { opacity: g.opacity } : {}) };
+  const base: LinearPaint = { type: 'linear', x1: b.x, y1: cy, x2: b.x + b.w, y2: cy, stops, ...(g.opacity !== undefined ? { opacity: g.opacity } : {}), ...(g.smooth ? { smooth: g.smooth } : {}) };
   // A line kind coming from another line kind keeps its line.
   const line = keep && !POINT_KINDS.has(keep.kind ?? 'linear') ? { x1: keep.x1, y1: keep.y1, x2: keep.x2, y2: keep.y2 } : null;
   const centered = { x1: cx, y1: cy, x2: cx + R, y2: cy };

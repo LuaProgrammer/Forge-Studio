@@ -4,6 +4,7 @@
 // outline effects, clip groups, group opacity as transparency groups, pictures as images — and text as outlines.
 // What PDF can't draw the same way (pattern and mesh paints, blurs, masks, halftones, gradient strokes, styled or
 // path text) goes in as a picture of that object alone at high resolution, so the page always looks like the canvas.
+import { easedStops } from '@forge/drawing/paint/gradops';
 import { isIntertwine, raisedCopies } from '@forge/drawing/weave';
 import { isGradX } from '@forge/drawing/paint/gradx';
 import type { Editor } from '../core/editor';
@@ -253,7 +254,7 @@ function paintFill(c: Ctx, P: Page, dd: PathData, p: Paint, evenOdd: boolean, ca
   }
   if (p.type !== 'linear' && p.type !== 'radial') return;
   // Stops: one exponential function per pair, stitched (alpha < 1 stops went in as pictures already).
-  const stops = [...p.stops].sort((a, b) => a.offset - b.offset);
+  const stops = [...easedStops(p.stops, p.smooth)].sort((a, b) => a.offset - b.offset);
   const ext = [stops[0], ...stops, stops[stops.length - 1]];
   const fns = ext.slice(0, -1).map((a, i) => { const b = ext[i + 1]; const A = hex2(a.color), B = hex2(b.color); return `<< /FunctionType 2 /Domain [0 1] /C0 [${A.map(n).join(' ')}] /C1 [${B.map(n).join(' ')}] /N 1 >>`; });
   const bounds = ext.slice(1, -1).map((x) => n(Math.max(0, Math.min(1, x.offset))));

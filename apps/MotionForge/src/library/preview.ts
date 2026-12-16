@@ -1,5 +1,6 @@
 // The little pictures and animations of library items. Graphics are drawn from their own layers; animations, effects and
 // styles are shown on a sample shape (text animations on sample text), which does what the item would do to a layer.
+import { easedPairs } from '../render/paint';
 import { cubicEase } from '../core/easing';
 import { css } from '../core/color';
 import { P, newLayer, newProject, setProject } from '../core/model/project';
@@ -87,7 +88,7 @@ export const plays = (it: LibItem) => it.kind === 'anim' || it.kind === 'fx' || 
 export function drawPreview(c: HTMLCanvasElement, it: LibItem, t: number | null, ink = '#ddd', accent = '#f2b134') {
   const x = cx(c), W = c.width, H = c.height;
   x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, W, H);
-  if (it.kind === 'color') { const p = it.paint; if (p.type === 'solid') x.fillStyle = css(p.color); else { const g = x.createLinearGradient(0, 0, W, 0); for (const [o, q] of p.stops) g.addColorStop(Math.min(1, Math.max(0, o)), css(q)); x.fillStyle = g; } x.fillRect(0, 0, W, H); return true; }
+  if (it.kind === 'color') { const p = it.paint; if (p.type === 'solid') x.fillStyle = css(p.color); else { const g = x.createLinearGradient(0, 0, W, 0); for (const [o, q] of easedPairs(p.stops, p.smooth)) g.addColorStop(Math.min(1, Math.max(0, o)), css(q)); x.fillStyle = g; } x.fillRect(0, 0, W, H); return true; }
   if (it.kind === 'ease') {
     const u = t == null ? null : Math.min(1, (t % 1.7) / 1.2), pad = W * 0.16, X = (v) => pad + v * (W - 2 * pad - W * 0.1), ys = Array.from({ length: 61 }, (_, i) => (it.ease === 'hold' ? +(i === 60) : cubicEase(it.ease, i / 60))), lo = Math.min(0, ...ys), hi = Math.max(1, ...ys), Y = (v) => H - pad - ((v - lo) / (hi - lo)) * (H - 2 * pad);
     x.strokeStyle = ink; x.lineWidth = W / 28; x.lineJoin = x.lineCap = 'round'; x.beginPath(); ys.forEach((v, i) => (i ? x.lineTo(X(i / 60), Y(v)) : x.moveTo(X(0), Y(v)))); x.stroke();

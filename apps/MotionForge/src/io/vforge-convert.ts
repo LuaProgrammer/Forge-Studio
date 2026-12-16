@@ -106,7 +106,7 @@ export function convertVforge(doc: VDocument, fileName: string, o: ConvertOption
     p0 = [round(p0[0] - off[0]), round(p0[1] - off[1])];
     p1 = [round(p1[0] - off[0]), round(p1[1] - off[1])];
     const angle = Math.round((Math.atan2(p1[0] - p0[0], -(p1[1] - p0[1])) * 180) / Math.PI);
-    return { type, color: (stops[0][1] as number[]).slice(), stops, angle: (angle + 360) % 360, p0, p1, ...(focus ? { f: focus } : {}) };
+    return { type, color: (stops[0][1] as number[]).slice(), stops, angle: (angle + 360) % 360, p0, p1, ...(focus ? { f: focus } : {}), ...(p.smooth ? { smooth: p.smooth } : {}) };
   }
 
   /** Every fill, stroke and stroke setting of a node's style onto a layer. `off`: where the layer's origin is. */

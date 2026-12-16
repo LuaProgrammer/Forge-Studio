@@ -208,7 +208,8 @@ Drawing and node editing work as in VectorForge.
 * **Nodes**: Shift+C / S / Y / A make nodes sharp, smooth, symmetric or auto; Shift+L / U make segments straight or
   curved; Shift+J / B join and break; Alt+J / B join with a segment or delete one; Insert adds nodes.
 * **Paint**: several fills and strokes per layer (each animatable), stroke position, caps, joins, miter limit and dashes,
-  and a gradient bar for the stops.
+  and the suite's gradient editor for the stops: the bar, presets, **Pick** (a gradient off the screen), **Smoothness**
+  (it can be keyframed) and a large window with the whole color picker.
 * **Corners** (VectorForge's live corners): rectangles, polygons, stars and paths show a round handle inside each corner
   with Select or the Node tool. Drag one for all of them; click handles first to change only those. **Ctrl+click** goes
   through round, inverted and chamfer; **double-click** opens the Corners window (style and exact radius). Each corner

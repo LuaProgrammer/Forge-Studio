@@ -23,7 +23,7 @@ export function colorAtPoint(p: Paint, x: number, y: number, b: Box): { color: s
   if (p.type === 'linear') { const c = sampler(p)(x, y, 0, 0); return { color: hex(c[0], c[1], c[2]), alpha: c[3] / 255 }; }
   if (p.type === 'radial') {
     const t = Math.hypot(x - p.cx, y - p.cy) / (p.r || 1);
-    const lin: LinearPaint = { type: 'linear', x1: 0, y1: 0, x2: 1, y2: 0, stops: p.stops };
+    const lin: LinearPaint = { type: 'linear', x1: 0, y1: 0, x2: 1, y2: 0, stops: p.stops, smooth: p.smooth };
     const c = sampler(lin)(Math.max(0, Math.min(1, t)), 0, 0, 0);
     return { color: hex(c[0], c[1], c[2]), alpha: c[3] / 255 };
   }
@@ -40,7 +40,7 @@ export function convertGradient(p: Paint, kind: GradKind | 'radial' | 'mesh', b:
     return op !== undefined ? { ...m, opacity: op } : m;
   }
   const stops = stopsOf(p);
-  if (kind === 'radial') return { type: 'radial', cx: b.x + b.w / 2, cy: b.y + b.h / 2, fx: b.x + b.w / 2, fy: b.y + b.h / 2, r: Math.max(b.w, b.h) / 2, stops, ...(op !== undefined ? { opacity: op } : {}) };
+  if (kind === 'radial') return { type: 'radial', cx: b.x + b.w / 2, cy: b.y + b.h / 2, fx: b.x + b.w / 2, fy: b.y + b.h / 2, r: Math.max(b.w, b.h) / 2, stops, ...(op !== undefined ? { opacity: op } : {}), ...('smooth' in p && p.smooth ? { smooth: p.smooth } : {}) };
   const src: Extract<Paint, { type: 'linear' | 'radial' }> = p.type === 'linear' || p.type === 'radial' ? (p.type === 'linear' && isPointKind(p) && !['freeform', 'diffusion', 'aurora'].includes(kind) ? { ...p, stops, kind: undefined, pts: undefined } : p) : { type: 'linear', x1: b.x, y1: b.y + b.h / 2, x2: b.x + b.w, y2: b.y + b.h / 2, stops };
   return toKind(src, kind, b);
 }

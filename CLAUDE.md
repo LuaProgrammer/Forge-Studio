@@ -38,6 +38,13 @@ One repository for VectorForge, MotionForge and SurfacePaint (`apps/<name>/`), b
   `alpha: false` when its colors have no opacity. VectorForge: `SolidPicker` in `components/colorselector/solid.ts` (its gradient, pattern and picture
   modes are around it); MotionForge: `components/color-popup.ts`; SurfacePaint: `colorPanel` in `ui/colorpicker.ts`. Test: `tests/e2e-color.mjs`.
   (Files in packages/controls import packages/drawing by relative path: esbuild doesn't see the alias from there.)
+- The gradient editor is shared: `gradient.ts` (`StopsEditor` in a panel, `openGradientWindow` the large window; both read and write through `StopsOptions`,
+  editors of one gradient stay in step, `syncGradients`, `draggingStop`) and `gradient.css` (`.cg-*`). An app plugs in `setGradientApp` (color box or
+  `pickColor`, `pickGradient`, eyedropper, presets of its own). What changes stops is `packages/drawing/src/paint/gradops.ts`; smoothness is `smooth` (0…1) on
+  a linear / radial paint or a stacked layer, and whatever draws stops draws `easedStops(stops, smooth)` (MotionForge: `easedPairs`, same curve; SurfacePaint:
+  `<key>Smooth`, its engine's own). The kinds of gradient and their settings stay each app's: VectorForge `colorselector/gradient.ts`, MotionForge
+  `paint-editor.ts` + `components/gradient-stops.ts`, SurfacePaint `ui/gradient.ts` (`GradOptions.at` finds the gradient again after undo swaps the document).
+  The class for a picked mark or row is `picked`: SurfacePaint has a global `.sel`. Test: `tests/e2e-gradient.mjs`.
 - Between apps (`packages/drawing/src/exchange.ts`): an SVG with a `NodeBundle` in its metadata. An app's own original rides in
   `node.data.<app>` together with how it left, and `keepChanges(original, was, now)` merges it back. MotionForge: `io/drawing-export.ts`
   (layers → objects), `io/vforge-convert.ts` (objects → layers; `comeBack`, `L.vforge` = the VectorForge object a layer came from when it

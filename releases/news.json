@@ -13,15 +13,18 @@
         "Five workspaces, with separate arrangements for painting, UV Editing, Material Lab and Material Graph.",
         "A long drag on a slider is always one undo step.",
         "The color picker is the same in all three apps: a square, triangle, ring, wheel or sliders, with colors written as HSV, HSL, HEX, RGB or CMYK.",
+        "One gradient editor in all three apps: the stop bar, presets, picking a gradient off the screen, a smoothness slider, and a large window with the whole color picker.",
         "Tells you when a new version is out."
       ],
       "VectorForge": [
         "Dragged panels, tools and layers snap into place from further away. Preferences › Interface › Drop snapping sets how far.",
+        "Gradients have a Smoothness slider (the colors ease into and out of each stop) and can be edited in a large window.",
         "Its color picker is now in all three apps.",
         "Tells you when a new version is out."
       ],
       "MotionForge": [
         "Dragged panels, tools and layers snap into place from further away. Preferences › Interface › Drop snapping sets how far.",
+        "One gradient editor in all three apps: the stop bar, presets, picking a gradient off the screen, a smoothness slider, and a large window with the whole color picker. Smoothness can be keyframed, too.",
         "The color picker is the same in all three apps: a square, triangle, ring, wheel or sliders, with colors written as HSV, HSL, HEX, RGB or CMYK.",
         "Tells you when a new version is out."
       ]

@@ -15,6 +15,7 @@ import '@forge/controls/controls.css';
 import '@forge/controls/workspace.css';
 import '@forge/controls/sections.css';
 import '@forge/controls/colorpicker.css';
+import '@forge/controls/gradient.css';
 import './styles/components.css';
 import './styles/layout.css';
 import './styles/shell.css';

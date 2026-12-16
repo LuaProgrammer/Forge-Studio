@@ -28,7 +28,7 @@ import { RichText } from '../components/richtext';
 import { LetterStyle } from '../text-style';
 import { textToShapesDialog } from '../../tools/text-shapes';
 import { ColorPop } from '../components/color-popup';
-import { gradDragging } from '../components/gradient-bar';
+import { draggingStop } from '../components/gradient-stops';
 import { paintFxRows, pathFxSection } from './vf-effects';
 import { paintEditor } from './paint-editor';
 import { animateWhole, followPath, followTarget, pathCandidates, stopFollowing } from '../../anim/follow-path';
@@ -495,7 +495,7 @@ export const Props = {
     const ed = paintEditor(this, Ls, name);
     const row = h('div', { class: 'prow' }, this.kd(Ls, name), h('div', { class: 'pl' }, PD[name].label), ed.head);
     let lastSig = JSON.stringify(evalProp(L, name, S.t));
-    this.updaters.push(() => { row.classList.toggle('mixed', this.mixedOf(Ls, name)); const v = evalProp(L, name, S.t), sg = JSON.stringify(v); if (sg !== lastSig && !numScrubbing && !gradDragging && !ColorPop.el) { lastSig = sg; if (!ed.body.contains(document.activeElement) && !ed.head.contains(document.activeElement)) ed.rebuild(); } });
+    this.updaters.push(() => { row.classList.toggle('mixed', this.mixedOf(Ls, name)); const v = evalProp(L, name, S.t), sg = JSON.stringify(v); if (sg !== lastSig && !numScrubbing && !draggingStop() && !ColorPop.el) { lastSig = sg; if (!ed.body.contains(document.activeElement) && !ed.head.contains(document.activeElement)) ed.rebuild(); } });
     return [row, ed.body];
   },
 };

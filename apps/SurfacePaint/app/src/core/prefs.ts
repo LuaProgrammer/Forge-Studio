@@ -44,6 +44,7 @@ export const PREFS = {
   colorMode: 'hsv' as string,
   /** The color picker: its shape (square, triangle, ring, wheel, sliders) and how it writes colors. */
   colorPicker: 'square' as string, colorFormat: '' as string,
+  gradientPresets: [] as any[], gradPickStops: 8,
   /** Depth arrows on a selected planar decal in Surface mode (off: the Depth slider and the gizmo's Z handle set it). */
   decDepthArrows: false,
   /** Lazy mouse: the circle around the brush (the string's reach) while painting, its color and strength. */

@@ -1,14 +1,26 @@
-import { css, hex2rgba } from '../core/color';
+import { easeAt } from '@forge/drawing/paint/gradops';
+import { css, hex2rgba, lerpColor } from '../core/color';
 import { clamp, cx, mkCanvas } from '../core/util';
 import { gradPoints } from './geometry';
 import { vfStyle } from './vf-fx';
 
+/** The stops a gradient of this smoothness (0…1) is drawn with: eased into and out of each one (as easedStops in @forge/drawing). */
+export function easedPairs(stops, smooth = 0) {
+  if (!(smooth > 0)) return stops;
+  const out = [];
+  stops.forEach((q, i) => {
+    const p = stops[i - 1];
+    if (p && q[0] - p[0] > 1e-4) for (let k = 1; k < 12; k++) out.push([p[0] + (q[0] - p[0]) * k / 12, lerpColor(p[1], q[1], easeAt(k / 12, smooth))]);
+    out.push(q);
+  });
+  return out;
+}
 
 export function makePaint(ctx, paint, b) {
   if (!paint || paint.type === 'none') return null;
   if (paint.type === 'solid') return css(paint.color);
   if (paint.type === 'vf') return vfStyle(ctx, paint, b);
-  const stops = [...paint.stops].sort((a, b) => a[0] - b[0]);
+  const stops = easedPairs([...paint.stops].sort((a, b) => a[0] - b[0]), paint.smooth);
   const { p0, p1 } = gradPoints(paint, b), vx = p1[0] - p0[0], vy = p1[1] - p0[1], r = Math.max(0.5, Math.hypot(vx, vy)), ang = Math.atan2(vy, vx);
   let g;
   if (paint.type === 'linear') g = ctx.createLinearGradient(p0[0], p0[1], p1[0], p1[1]);

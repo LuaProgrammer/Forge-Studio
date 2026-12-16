@@ -83,8 +83,8 @@ export function lerpPaint(a: Paint, b: Paint, t: number): Paint {
   if (a.type === 'solid' && b.type === 'solid') return { type: 'solid', color: lerpColor(a.color, b.color, t), alpha: lerp(a.alpha, b.alpha, t) };
   if (a.type === 'none' && b.type === 'solid') return { ...b, alpha: b.alpha * t };
   if (a.type === 'solid' && b.type === 'none') return { ...a, alpha: a.alpha * (1 - t) };
-  if (a.type === 'linear' && b.type === 'linear' && a.stops.length === b.stops.length) return { type: 'linear', x1: lerp(a.x1, b.x1, t), y1: lerp(a.y1, b.y1, t), x2: lerp(a.x2, b.x2, t), y2: lerp(a.y2, b.y2, t), stops: lerpStops(a.stops, b.stops, t) };
-  if (a.type === 'radial' && b.type === 'radial' && a.stops.length === b.stops.length) return { type: 'radial', cx: lerp(a.cx, b.cx, t), cy: lerp(a.cy, b.cy, t), r: lerp(a.r, b.r, t), fx: lerp(a.fx, b.fx, t), fy: lerp(a.fy, b.fy, t), stops: lerpStops(a.stops, b.stops, t) };
+  if (a.type === 'linear' && b.type === 'linear' && a.stops.length === b.stops.length) return { type: 'linear', x1: lerp(a.x1, b.x1, t), y1: lerp(a.y1, b.y1, t), x2: lerp(a.x2, b.x2, t), y2: lerp(a.y2, b.y2, t), stops: lerpStops(a.stops, b.stops, t), ...(a.smooth || b.smooth ? { smooth: lerp(a.smooth ?? 0, b.smooth ?? 0, t) } : {}) };
+  if (a.type === 'radial' && b.type === 'radial' && a.stops.length === b.stops.length) return { type: 'radial', cx: lerp(a.cx, b.cx, t), cy: lerp(a.cy, b.cy, t), r: lerp(a.r, b.r, t), fx: lerp(a.fx, b.fx, t), fy: lerp(a.fy, b.fy, t), stops: lerpStops(a.stops, b.stops, t), ...(a.smooth || b.smooth ? { smooth: lerp(a.smooth ?? 0, b.smooth ?? 0, t) } : {}) };
   return JSON.parse(JSON.stringify(t < 0.5 ? a : b));
 }
 function lerpStyle(a: Style, b: Style, t: number): Style {

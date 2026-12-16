@@ -13,7 +13,7 @@ import { boxDraggerSvg, type BoxPt } from '../ui/boxdrag';
 import { bgSwatches, BG2D_LIST } from '../ui/bg2d';
 import type { Bg2D } from '../core/state';
 import { codeWindow } from '../ui/codewin';
-import { gradientEditor, type Stops } from '../ui/gradient';
+import { closeGradientWindow, gradientEditor, type Stops } from '../ui/gradient';
 import { slider, colorRow, selectRow } from '../ui/widgets';
 import { attachToolCard, TOOL_INFO } from '../ui/toolcards';
 import { icon } from '../ui/icons';
@@ -191,6 +191,7 @@ export function openSvgEditor(o: SvgEditorOpts) {
   /** After a change. */
   function done() { syncBrushes(); refreshWrap(); renderPanels(); renderTop(); draw(); }
   function restore(from: string[], to: string[]) {
+    closeGradientWindow();
     if (!from.length) return; const keep = sel.map(pathOf); to.push(serialize()); load(from.pop()!, true);
     sel = keep.map(byPath).filter((x): x is Element => !!x); done(); renderCtx();
   }

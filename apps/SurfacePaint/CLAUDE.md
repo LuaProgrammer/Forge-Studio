@@ -68,9 +68,12 @@ Run the server from `desktop/target/release/spserver` (build it with `cargo buil
 - F2: switches views only with the pointer over a viewport (`overViewport` in app.ts; `.ml-3d/.ml-2d:hover` in matlab.ts); elsewhere it renames the selected layer, or the selected node over the graph (`renameSelected` in graphui.ts).
 - Resizable sections: `ui/splitter.ts` (`splitter(bar, {pair, dir, key, px})`, sizes in `sp.ml.*`), applied in
   `layoutViews`.
-- Gradients (whole app): `ui/gradient.ts` (inline editor, Gradient Editor window, Pick gradient via the server's
-  `/api/screen-color` during a press-drag on a cover after the button: `dragPickGradient`, `fitGradient`; the press must start in the window since the server's hook only sees presses, not releases); smoothness is `<key>Smooth` beside the stops, the engine's
-  `gradmap(a, stops, smooth)`. The color picker's body is `colorPanel` in `ui/colorpicker.ts`, also for in-place use.
+- Gradients (whole app): `ui/gradient.ts` puts the suite's editor (`@forge/controls/gradient`) on lists of `[position, '#rrggbb']`: `gradientEditor`
+  inline, `openGradientWindow`; Pick gradient via the server's `/api/screen-color` during a press-drag on a cover after the button
+  (`dragPickGradient`; the press must start in the window since the server's hook only sees presses, not releases); smoothness is
+  `<key>Smooth` beside the stops, the engine's `gradmap(a, stops, smooth)`. Material Lab passes `at: follow(obj)`: undo swaps the
+  document, so the open window finds its gradient again by path. The color picker's body is `colorPanel` in `ui/colorpicker.ts`, also
+  for in-place use.
 - Start screen (`ui/startscreen.ts`): workspaces down the left (`WORKSPACES`), content on the right. With nothing open, `body.home` (set in app.ts `updEmpty`) makes it cover the window (only the menu and status bars show) and the title is blank.
 - Material Lab and Material Graph are separate sessions in matlab.ts: `kindOf(doc)` ('stack' | 'graph'), drafts per kind (`DRAFTS`, `loadDraft(k)`), the other kind's material parked in memory with its undo (`park`/`unpark`, `parked`); `openMatLab(doc?, …, kind?)`, `continueMaterialGraph`, `canContinue(k)`; `confirmMaterialDiscard(k)` titles prompts with `KIND_NAME`.
 - Themes: `ui/theme.ts` `THEMES` (hue/sat/lift/accent, `light`); `applyTheme` rewrites the stylesheet's neutral grays (and, for light themes, dark tints and see-through whites) from the values read once; rules whose selector has `theme-light` are skipped (write light-theme fixes there). `PREFS.theme`; picker in Preferences (`themePicker` in dialogs.ts, with the custom-theme editor) and Window › Theme. Custom themes: `PREFS.customThemes` (`Theme.custom`), `allThemes()`/`themeOf`. An accent also repaints the design's blue family (`isBlue`: hue 195–235°, saturation > 0.35) through `recolor` in `applyTheme`; canvas drawings use `accentColor()`.

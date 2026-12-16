@@ -16,7 +16,7 @@ async function app(tag, url, ready, open, color, inWindow) {
   const errs = []; p.on('pageerror', (e) => errs.push((e.stack || e.message).slice(0, 400)));
   await p.goto(url, { waitUntil: 'domcontentloaded' });
   for (let i = 0; i < 90 && !await p.evaluate(ready); i++) { await p.evaluate(() => [...document.querySelectorAll('.modal-back button')].find((x) => x.textContent.trim() === 'Discard it')?.click()); await wait(1000); }
-  await wait(1500); await p.evaluate(open); await wait(1200);
+  await wait(tag === 'vf' ? 4000 : 1500); await p.evaluate(open); await wait(1200);
   const shot = async (n) => { if (process.env.SHOTS) await p.screenshot({ path: join(process.env.SHOTS, `color-${tag}-${n}.png`) }); };
   // the picker that is open on top
   const box = (sel, i = 0) => p.evaluate((sel, i) => { const all = [...document.querySelectorAll('.cs-solid')].filter((x) => x.getClientRects().length), e = all[all.length - 1]?.querySelectorAll(sel)[i]; const r = e?.getBoundingClientRect(); return r?.width ? { x: r.x, y: r.y, w: r.width, h: r.height } : null; }, sel, i);

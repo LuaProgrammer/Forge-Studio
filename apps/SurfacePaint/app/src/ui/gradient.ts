@@ -1,203 +1,67 @@
-import { BRAND } from '../brand';
-// Gradients, for the whole app: the inline editor (a bar with an arrow under each color, like Inkscape's), the
-// Gradient Editor window (like Substance Designer's: the bar, Desaturate / Invert positions / Invert colors,
-// smoothness, the picked key's position and color with the full color picker, and Pick gradient), and picking a
-// gradient off the screen: draw a line over anything, in SurfacePaint or outside it, and the colors under it
-// become the gradient. A gradient is a list of [position 0–1, '#rrggbb'] (any order); its smoothness, when the
-// feature has one, sits beside it as `<key>Smooth`. Every editor of the same gradient stays in step.
+// Gradients, for the whole app: the suite's editor (@forge/controls/gradient: the bar, tools, smoothness, presets, a row per
+// stop and the large window) on SurfacePaint's gradients, and picking one off the screen: draw a line over anything, in
+// SurfacePaint or outside it, and the colors under it become the gradient. A gradient is a list of [position 0–1,
+// '#rrggbb'] (any order), changed in place; its smoothness, when the feature has one, sits beside it as `<key>Smooth`.
+import { closeGradientWindow, openGradientWindow as openWindow, setGradientApp, stopsCss, StopsEditor, type StopsOptions } from '@forge/controls/gradient';
+import { fitGradient, MAX_STOPS, stopColorAt } from '@forge/drawing/paint/gradops';
+import type { GradientStop } from '@forge/drawing/model/types';
 import { h } from '../util';
-import { icon } from './icons';
 import { toast } from './toast';
-import { iconBtn, btn, slider, colorRow } from './widgets';
-import { colorPanel } from './colorpicker';
+import { openColorPicker, pickScreenColor } from './colorpicker';
+import { PREFS, setPrefs } from '../core/prefs';
 import { api } from '../io/api';
 
 export type Stops = [number, string][];
 export interface GradHooks { touch(): void; changed(): void }
-export const MAX_STOPS = 16;
+export { closeGradientWindow, MAX_STOPS };
 
-// ---------------------------------------------------------------- color helpers
-const hexRgb = (x: string) => { const n = parseInt(x.replace('#', ''), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
-const rgbHex = (c: number[]) => '#' + c.map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
-const sorted = (s: Stops) => s.slice().sort((a, b) => a[0] - b[0]);
+const toStops = (s: Stops): GradientStop[] => s.map(([offset, color]) => ({ offset, color, alpha: 1 }));
 /** The color of a gradient at `t`. */
-export function gradAt(stops: Stops, t: number): string {
-  const s = sorted(stops);
-  if (t <= s[0][0]) return s[0][1]; if (t >= s[s.length - 1][0]) return s[s.length - 1][1];
-  for (let i = 1; i < s.length; i++) if (t <= s[i][0]) { const a = hexRgb(s[i - 1][1]), b = hexRgb(s[i][1]); const f = (t - s[i - 1][0]) / Math.max(1e-6, s[i][0] - s[i - 1][0]); return rgbHex(a.map((v, j) => v + (b[j] - v) * f)); }
-  return s[s.length - 1][1];
-}
-/** CSS for a gradient (smoothness is shown with extra steps between the keys). */
-export function gradientCss(stops: Stops, smooth = 0): string {
-  const s = sorted(stops); const parts: string[] = [];
-  for (let i = 0; i < s.length; i++) {
-    parts.push(`${s[i][1]} ${(s[i][0] * 100).toFixed(2)}%`);
-    if (smooth > 0 && i < s.length - 1) for (let k = 1; k < 6; k++) {
-      const u = k / 6; const w = u + (u * u * (3 - 2 * u) - u) * smooth; const a = hexRgb(s[i][1]), b = hexRgb(s[i + 1][1]);
-      parts.push(`${rgbHex(a.map((v, j) => v + (b[j] - v) * w))} ${((s[i][0] + (s[i + 1][0] - s[i][0]) * u) * 100).toFixed(2)}%`);
-    }
-  }
-  return `linear-gradient(90deg, ${parts.join(', ')})`;
-}
+export const gradAt = (stops: Stops, t: number): string => stopColorAt(toStops(stops), t).color;
+/** CSS for a gradient. */
+export const gradientCss = (stops: Stops, smooth = 0): string => stopsCss(toStops(stops), smooth);
 
-// ---------------------------------------------------------------- keeping every editor of a gradient in step
-const watchers = new Map<Stops, Set<() => void>>();
-function watch(stops: Stops, redraw: () => void) { let w = watchers.get(stops); if (!w) { w = new Set(); watchers.set(stops, w); } w.add(redraw); }
-function notify(stops: Stops, except?: () => void) { const w = watchers.get(stops); if (w) for (const f of [...w]) if (f !== except) f(); }
-const selOf = new WeakMap<Stops, number>();
-/** The picked key of a gradient (shared by its editors). */
-const getSel = (s: Stops) => Math.max(0, Math.min(selOf.get(s) ?? 0, s.length - 1));
+setGradientApp({
+  memory: () => ({ presets: PREFS.gradientPresets, pickStops: PREFS.gradPickStops }),
+  remember: (m) => setPrefs({ ...(m.presets ? { gradientPresets: m.presets } : {}), ...(m.pickStops ? { gradPickStops: m.pickStops } : {}) }),
+  pickColor: (anchor, o) => {
+    const input = h('input', { type: 'color' }) as HTMLInputElement; input.value = o.get().color;
+    input.addEventListener('input', () => o.set({ color: input.value, alpha: 1 }, false));
+    input.addEventListener('change', () => o.set({ color: input.value, alpha: 1 }, true));
+    openColorPicker(input, anchor);
+  },
+  pickGradient: (n) => dragPickGradient(n), eyedropper: (live) => pickScreenColor(live),
+  say: (t) => toast(t),
+});
 
-/** The bar with its arrows: double-click to add a key, click an arrow to pick it, drag it along to move it, down
- *  off the bar to remove it. Used by the inline editor and the window. */
-function bar(obj: Record<string, any>, k: string, H: GradHooks, onPick: () => void, big = false) {
-  const stops: Stops = obj[k];
-  const fill = h('div.gd-fill'); const b = h('div.gd-bar' + (big ? '.big' : ''), { title: 'Double-click to add a color here' }, fill); const marks = h('div.gd-marks');
-  const el = h('div.gd-barw', {}, b, marks);
-  const paint = () => {
-    if (!el.isConnected && el.parentElement) return;
-    fill.style.background = gradientCss(stops, obj[k + 'Smooth'] || 0); const sel = getSel(stops);
-    marks.replaceChildren(...stops.map(([t, c], i) => {
-      const m = h('div.gd-mk' + (i === sel ? '.on' : ''), { title: `${c} at ${t.toFixed(3)} · drag to move, down to remove` }, h('i')); (m.firstChild as HTMLElement).style.background = c; m.style.left = t * 100 + '%';
-      m.addEventListener('pointerdown', (e) => grab(e, i)); return m;
-    }));
-  };
-  const grab = (e: PointerEvent, i: number) => {
-    e.preventDefault(); e.stopPropagation(); selOf.set(stops, i); notify(stops); onPick();
-    const mk = marks.children[i] as HTMLElement; mk.setPointerCapture(e.pointerId); const r = marks.getBoundingClientRect(); let moved = false, gone = false;
-    const mv = (ev: PointerEvent) => {
-      if (!moved) { moved = true; H.touch(); }
-      let t = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)); if (ev.shiftKey) t = Math.round(t * 20) / 20;
-      gone = stops.length > 2 && ev.clientY - r.bottom > 30; mk.classList.toggle('gone', gone);
-      stops[i][0] = +t.toFixed(4); mk.style.left = t * 100 + '%'; fill.style.background = gradientCss(stops, obj[k + 'Smooth'] || 0); H.changed(); notify(stops, paint);
-    };
-    const up = () => { mk.removeEventListener('pointermove', mv); mk.removeEventListener('pointerup', up); if (gone) removeKey(obj, k, H, i); else { paint(); notify(stops, paint); } };
-    mk.addEventListener('pointermove', mv); mk.addEventListener('pointerup', up);
-  };
-  b.addEventListener('dblclick', (e) => {
-    if (stops.length >= MAX_STOPS) { toast(`A gradient holds ${MAX_STOPS} colors at most`); return; }
-    const r = b.getBoundingClientRect(); const t = +Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)).toFixed(4);
-    H.touch(); stops.push([t, gradAt(stops, t)]); selOf.set(stops, stops.length - 1); H.changed(); notify(stops); onPick();
-  });
-  watch(stops, paint); paint();
-  return { el, paint };
+export interface GradOptions {
+  title?: string; smooth?: boolean;
+  /** The object the gradient is in now, where undo puts new ones in place (null: gone, and the window closes). */
+  at?(): Record<string, any> | null;
 }
-function removeKey(obj: Record<string, any>, k: string, H: GradHooks, i: number) {
-  const stops: Stops = obj[k]; if (stops.length <= 2) { toast('A gradient needs two colors at least'); notify(stops); return; }
-  H.touch(); stops.splice(i, 1); selOf.set(stops, Math.max(0, Math.min(i, stops.length - 1))); H.changed(); notify(stops);
-}
-/** Whole-gradient changes, shared by both editors. */
-const ops = {
-  reverse: (s: Stops) => { for (const sp of s) sp[0] = +(1 - sp[0]).toFixed(4); },
-  invertColours: (s: Stops) => { for (const sp of s) sp[1] = rgbHex(hexRgb(sp[1]).map((v) => 255 - v)); },
-  desaturate: (s: Stops) => { for (const sp of s) { const [r, g, b] = hexRgb(sp[1]); const l = 0.2126 * r + 0.7152 * g + 0.0722 * b; sp[1] = rgbHex([l, l, l]); } },
-  even: (s: Stops) => { const o = s.map((sp) => sp).sort((a, b) => a[0] - b[0]); o.forEach((sp, j) => (sp[0] = +(j / Math.max(1, o.length - 1)).toFixed(4))); },
-};
-function apply(obj: Record<string, any>, k: string, H: GradHooks, f: (s: Stops) => void) { H.touch(); f(obj[k]); H.changed(); notify(obj[k]); }
-
-// ---------------------------------------------------------------- the inline editor
-/** A gradient in a settings panel: the bar, the picked color's swatch beside its position, and *Edit gradient…*
- *  for the full window. `obj[k]` is the gradient (made black to white when missing). */
-export function gradientEditor(obj: Record<string, any>, k: string, H: GradHooks, o: { title?: string; smooth?: boolean } = {}): HTMLElement {
+const selOf = new WeakMap<object, Record<string, number>>();
+function options(obj: Record<string, any>, k: string, H: GradHooks, o: GradOptions): StopsOptions {
   if (!Array.isArray(obj[k]) || obj[k].length < 2) obj[k] = [[0, '#000000'], [1, '#ffffff']];
-  const stops: Stops = obj[k];
-  const row = h('div.gd-row'); const hint = h('span.gd-hint');
-  const box = h('div.gd', { tabindex: 0, 'aria-label': 'Gradient: arrows mark the colors; Delete removes the picked one' });
-  const drawRow = () => {
-    if (!box.isConnected && box.parentElement) return;
-    const sp = stops[getSel(stops)]; if (!sp) return;
-    hint.textContent = `${stops.length} colors · double-click the bar to add`;
-    row.replaceChildren(colorRow('', () => sp[1], (v) => { H.touch(); sp[1] = v; H.changed(); notify(stops, drawRow); }, { title: 'This color' }),
-      slider({ label: 'Position', compact: true, min: 0, max: 1, step: 0.001, get: () => sp[0], set: (v: number) => { H.touch(); sp[0] = v; H.changed(); notify(stops, drawRow); } }),
-      iconBtn('trash', stops.length > 2 ? 'Remove this color (Delete)' : 'A gradient needs two colors at least', () => removeKey(obj, k, H, getSel(stops))));
+  const at = () => (o.at ? o.at() : obj), list = (): Stops | null => { const v = at()?.[k]; return Array.isArray(v) && v.length > 1 ? v : null; };
+  return {
+    title: o.title, alpha: false, get: () => { const s = list(); return s && toStops(s); },
+    begin: () => H.touch(),
+    set: (n) => { const s = list(); if (s) { s.splice(0, s.length, ...n.map((x) => [x.offset, x.color] as [number, string])); H.changed(); } },
+    sel: { get: () => { const a = at(); return (a && selOf.get(a)?.[k]) ?? 0; }, set: (i) => { const a = at(); if (a) selOf.set(a, { ...selOf.get(a), [k]: i }); } },
+    ...(o.smooth ? { smooth: { get: () => at()?.[k + 'Smooth'] || 0, set: (v: number) => { const a = at(); if (a) { a[k + 'Smooth'] = v; H.changed(); } } } } : {}),
   };
-  const B = bar(obj, k, H, () => box.focus({ preventScroll: true }));
-  box.addEventListener('keydown', (e) => {
-    if (e.target !== box) return; const i = getSel(stops);
-    if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); e.stopPropagation(); removeKey(obj, k, H, i); }
-    else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); H.touch(); stops[i][0] = +Math.max(0, Math.min(1, stops[i][0] + (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 0.05 : 0.01))).toFixed(4); H.changed(); notify(stops); }
-  });
-  watch(stops, drawRow); drawRow();
-  const tools = h('div.gd-tools', {}, hint, h('div.grow'),
-    btn('Reverse', () => apply(obj, k, H, ops.reverse), 'small ghost', 'Flip the gradient end to end'),
-    btn('Even', () => apply(obj, k, H, ops.even), 'small ghost', 'Space the colors out evenly'),
-    btn('Edit gradient…', () => openGradientWindow(obj, k, H, { title: o.title, smooth: o.smooth }), 'small', 'The Gradient Editor: every key, the full color picker, smoothness, and Pick gradient (draw a line over anything on the screen)'));
-  box.append(B.el, row, tools);
-  return box;
 }
-
-// ---------------------------------------------------------------- the Gradient Editor window
-let win: { el: HTMLElement; close: () => void; stops: Stops } | null = null;
-/** The Gradient Editor (like Designer's): a window over the app, moved by its title, that edits this gradient. */
-export function openGradientWindow(obj: Record<string, any>, k: string, H: GradHooks, o: { title?: string; smooth?: boolean } = {}) {
-  win?.close();
-  if (!Array.isArray(obj[k]) || obj[k].length < 2) obj[k] = [[0, '#000000'], [1, '#ffffff']];
-  const stops: Stops = obj[k];
-  const keyIn = h('input', { type: 'color' }) as HTMLInputElement;   // the color panel edits this; it goes to the picked key
-  const P = colorPanel(keyIn, { cls: '.gw-cpk' });
-  let picking = false;
-  keyIn.addEventListener('input', () => { const sp = stops[getSel(stops)]; if (!sp || sp[1] === keyIn.value) return; H.touch(); sp[1] = keyIn.value; H.changed(); notify(stops, drawKey); });
-  const pos = h('div.gw-pos');
-  const drawKey = () => {
-    const i = getSel(stops); const sp = stops[i]; if (!sp) return;
-    if (keyIn.value !== sp[1]) { keyIn.value = sp[1]; P.sync(); }
-    pos.replaceChildren(slider({ label: `Key ${i + 1} of ${stops.length} · position`, min: 0, max: 1, step: 0.001, get: () => sp[0], set: (v: number) => { H.touch(); sp[0] = v; H.changed(); notify(stops, drawKey); } }),
-      iconBtn('trash', 'Remove this key (Delete)', () => removeKey(obj, k, H, getSel(stops))));
-  };
-  const B = bar(obj, k, H, () => drawKey(), true);
-  watch(stops, drawKey);
-  const nKeys = (() => { try { return +(localStorage.getItem('sp.grad.precision') || 0.5); } catch { return 0.5; } })();
-  let precision = nKeys;
-  const status = h('span.gw-status');
-  const pickBtn = btn('Pick gradient', async () => {
-    if (picking) return; picking = true; pickBtn.classList.add('on'); pickBtn.textContent = 'Grabbing colors…';
-    try { got(await dragPickGradient(2 + Math.round(precision * (MAX_STOPS - 2)), (msg) => (status.textContent = msg))); }
-    finally { picking = false; pickBtn.classList.remove('on'); pickBtn.textContent = 'Pick gradient'; }
-  }, 'small primary', `Click, then press and drag over the colors you want (you can drag out of ${BRAND.name}, over anything on the screen) and let go: what you dragged over becomes the gradient. Right-click or Esc cancels.`);
-  const got = (g: Stops | null) => { if (g) { H.touch(); stops.splice(0, stops.length, ...g); selOf.set(stops, 0); H.changed(); notify(stops); status.textContent = `Picked ${g.length} colors`; } };
-  const smooth = o.smooth ? [h('div.gw-sub', { text: 'Gradient smoothness' }), slider({ label: 'Smoothness', min: 0, max: 1, step: 0.01, get: () => obj[k + 'Smooth'] || 0, set: (v: number) => { H.touch(); obj[k + 'Smooth'] = v; H.changed(); notify(stops); }, title: '0: straight lines between the keys; 1: eased into and out of each key' })] : [];
-  const title = h('div.gw-h', {}, h('span', { html: icon('palette', 14) }), h('b', { text: 'Gradient Editor' + (o.title ? ' · ' + o.title : '') }), h('div.grow'), iconBtn('close', 'Close (Esc)', () => close()));
-  const el = h('div.gw', { role: 'dialog', 'aria-label': 'Gradient Editor', tabindex: -1 }, title,
-    h('div.gw-body', {},
-      B.el,
-      h('div.gw-tools', {},
-        btn('Desaturate', () => apply(obj, k, H, ops.desaturate), 'small ghost', 'Every key to its gray'),
-        btn('Invert positions', () => apply(obj, k, H, ops.reverse), 'small ghost', 'Flip the gradient end to end'),
-        btn('Invert colors', () => apply(obj, k, H, ops.invertColours), 'small ghost', 'Every key to its opposite color'),
-        btn('Even', () => apply(obj, k, H, ops.even), 'small ghost', 'Space the keys out evenly'), h('div.grow'),
-        btn('Reset', () => apply(obj, k, H, (s) => s.splice(0, s.length, [0, '#000000'], [1, '#ffffff'])), 'small ghost', 'Black to white')),
-      ...smooth,
-      h('div.gw-sub', { text: 'Gradient key' }), pos, P.el,
-      h('div.gw-sub', { text: 'Gradient eyedropper' }),
-      h('div.gw-pick', {}, slider({ label: 'Precision', min: 0, max: 1, step: 0.01, get: () => precision, set: (v: number) => { precision = v; try { localStorage.setItem('sp.grad.precision', String(v)); } catch { /* */ } }, title: 'How many keys the picked gradient gets: low keeps the main colors, high follows every change (2 to 16)' }), pickBtn),
-      status));
-  document.body.append(el);
-  el.style.left = Math.max(8, innerWidth / 2 - el.offsetWidth / 2) + 'px'; el.style.top = Math.max(40, innerHeight / 2 - el.offsetHeight / 2) + 'px';
-  // moved by its title bar
-  title.addEventListener('pointerdown', (e) => {
-    if ((e.target as HTMLElement).closest('button')) return; e.preventDefault(); title.setPointerCapture(e.pointerId);
-    const x0 = e.clientX - el.offsetLeft, y0 = e.clientY - el.offsetTop;
-    const mv = (ev: PointerEvent) => { el.style.left = Math.max(0, Math.min(innerWidth - 60, ev.clientX - x0)) + 'px'; el.style.top = Math.max(0, Math.min(innerHeight - 30, ev.clientY - y0)) + 'px'; };
-    const up = () => { title.removeEventListener('pointermove', mv); title.removeEventListener('pointerup', up); };
-    title.addEventListener('pointermove', mv); title.addEventListener('pointerup', up);
-  });
-  const key = (e: KeyboardEvent) => {
-    if (picking || !el.contains(document.activeElement) && document.activeElement !== document.body) return;
-    if (e.key === 'Escape') { e.stopPropagation(); close(); }
-    else if ((e.key === 'Delete' || e.key === 'Backspace') && !(e.target as HTMLElement).matches('input, textarea, select')) { e.preventDefault(); e.stopPropagation(); removeKey(obj, k, H, getSel(stops)); }
-  };
-  const close = () => { if (win?.el !== el) return; win = null; el.remove(); P.destroy(); document.removeEventListener('keydown', key, true); };
-  document.addEventListener('keydown', key, true);
-  drawKey(); el.focus({ preventScroll: true });
-  win = { el, close, stops };
-}
+/** A gradient in a settings panel. `obj[k]` is the gradient (made black to white when missing). */
+export const gradientEditor = (obj: Record<string, any>, k: string, H: GradHooks, o: GradOptions = {}): HTMLElement => new StopsEditor(options(obj, k, H, o)).el;
+/** The same gradient in the large window. */
+export const openGradientWindow = (obj: Record<string, any>, k: string, H: GradHooks, o: GradOptions = {}) => openWindow(options(obj, k, H, o));
 
 // ---------------------------------------------------------------- Pick gradient
 /** Pick gradient by dragging: after the button, a press starts the line, the colors under the pointer are taken while
  *  it is held, letting go ends it. The press must land in SurfacePaint's window (a see-through cover catches it), but
  *  the drag can go anywhere on the screen: the window keeps the pointer while the button is down, and the server reads
  *  the screen under it. Without the desktop app's screen reading, the browser's eyedropper picks colors one by one. */
-export async function dragPickGradient(n: number, say: (msg: string) => void = () => {}): Promise<Stops | null> {
+export async function dragPickGradient(n: number, say: (msg: string) => void = () => {}): Promise<GradientStop[] | null> {
   const native = await api.info().then((i: any) => !!i.screenPick).catch(() => false);
   if (!native) return pickByEyedropper(n, say);
   const sw = h('div.scrpick-sw'); const strip = h('div.gpk-strip'); const tip = h('div.scrpick-tip', { text: 'Press and drag over the colors (out of the window too) · let go to finish · right-click or Esc cancels' });
@@ -225,11 +89,11 @@ export async function dragPickGradient(n: number, say: (msg: string) => void = (
   try {
     await ended; await poll;
     if (cancel || !samples.length) { say(cancel ? 'Canceled' : 'Nothing picked'); return null; }
-    if (samples.length < 2) return [[0, samples[0].hex], [1, samples[0].hex]];
+    if (samples.length < 2) return fitGradient(samples.slice(0, 1), n);
     return fitGradient(samples, n);
   } finally { document.removeEventListener('keydown', key, true); cover.remove(); }
 }
-async function pickByEyedropper(n: number, say: (msg: string) => void): Promise<Stops | null> {
+async function pickByEyedropper(n: number, say: (msg: string) => void): Promise<GradientStop[] | null> {
   const ED = (window as any).EyeDropper; if (!ED) { toast('Picking from the screen needs the desktop app (or a Chromium browser).', 'bad'); return null; }
   const got: string[] = [];
   toast('Pick the colors along your line one by one; press Esc when you have them all', undefined, undefined, 6000);
@@ -238,23 +102,6 @@ async function pickByEyedropper(n: number, say: (msg: string) => void): Promise<
     try { got.push((await new ED().open()).sRGBHex); } catch { break; }
     if (got.length >= 64) break;
   }
-  if (got.length < 2) return got.length ? [[0, got[0]], [1, got[0]]] : null;
+  if (got.length < 2) return got.length ? fitGradient([{ x: 0, y: 0, hex: got[0] }], n) : null;
   return fitGradient(got.map((hex, i) => ({ x: i, y: 0, hex })), n);
-}
-/** The colors along a drawn line, as a gradient of at most `n` keys: placed by how far along the line they are, then
- *  keys added one at a time where the gradient so far differs most from the line, until there are `n`. */
-export function fitGradient(samples: { x: number; y: number; hex: string }[], n: number): Stops {
-  const d = [0]; for (let i = 1; i < samples.length; i++) d.push(d[i - 1] + Math.hypot(samples[i].x - samples[i - 1].x, samples[i].y - samples[i - 1].y));
-  const L = d[d.length - 1] || 1; const pts = samples.map((s, i) => ({ t: d[i] / L, c: hexRgb(s.hex) }));
-  // even steps along the line
-  const M = 96; const line: { t: number; c: number[] }[] = [];
-  for (let k = 0; k < M; k++) { const t = k / (M - 1); let j = 1; while (j < pts.length - 1 && pts[j].t < t) j++; const p = pts[j - 1], q = pts[j]; const f = q.t > p.t ? Math.max(0, Math.min(1, (t - p.t) / (q.t - p.t))) : 0; line.push({ t, c: p.c.map((v, i) => v + (q.c[i] - v) * f) }); }
-  const keys = [0, M - 1];
-  const at = (t: number) => { const ks = keys.slice().sort((a, b) => a - b); for (let i = 1; i < ks.length; i++) { const a = line[ks[i - 1]], b = line[ks[i]]; if (t <= b.t) { const f = (t - a.t) / Math.max(1e-6, b.t - a.t); return a.c.map((v, j) => v + (b.c[j] - v) * f); } } return line[M - 1].c; };
-  while (keys.length < Math.max(2, Math.min(MAX_STOPS, n))) {
-    let best = -1, err = 0;
-    for (let k = 1; k < M - 1; k++) { if (keys.some((q) => Math.abs(q - k) < 4)) continue; /* not right beside a key it already has */ const c = at(line[k].t); const e = Math.hypot(c[0] - line[k].c[0], c[1] - line[k].c[1], c[2] - line[k].c[2]); if (e > err) { err = e; best = k; } }
-    if (best < 0 || err < 3) break; keys.push(best);
-  }
-  return keys.sort((a, b) => a - b).map((k) => [+line[k].t.toFixed(4), rgbHex(line[k].c)] as [number, string]);
 }

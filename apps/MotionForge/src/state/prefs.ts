@@ -30,6 +30,8 @@ const DEFAULTS = {
   keyLook: null as null | Partial<import('../ui/timeline/key-look').KeyLook>,
   /** The color pop-up's picker shape and the format its boxes show (components/color-picker.ts): the HSV square. */
   colorPicker: 'square', colorFormat: 'hsv',
+  // The gradient editor's own presets, and how many stops a gradient picked off the screen gets at most.
+  gradientPresets: [] as any[], gradPickStops: 8,
   /** The Library panel: the library shown, thumbnail size, list view, folded sections, and previews on hover. */
   library: 'my', libraryPanel: false, libraryThumb: 72, libraryList: false, libraryClosed: [] as string[], libraryHover: true,
   /** The graph editor shows speeds instead of values. */

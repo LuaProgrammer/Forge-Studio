@@ -99,7 +99,7 @@ const sameStops = (a: GradientStop[], b: GradientStop[]) => a.length === b.lengt
 export function paintMatches(p: Paint, sw: Paint): boolean {
   if (p.type === 'none' || sw.type === 'none') return p.type === sw.type;
   if (p.type === 'solid' && sw.type === 'solid') return p.color.toLowerCase() === sw.color.toLowerCase() && near(p.alpha, sw.alpha);
-  if ((p.type === 'linear' || p.type === 'radial') && p.type === sw.type) return sameStops(p.stops, (sw as typeof p).stops);
+  if ((p.type === 'linear' || p.type === 'radial') && p.type === sw.type) return near(p.smooth ?? 0, (sw as typeof p).smooth ?? 0) && sameStops(p.stops, (sw as typeof p).stops);
   return false;
 }
 /** Fill and stroke of the first selected object (null when nothing is selected). */

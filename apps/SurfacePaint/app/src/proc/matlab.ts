@@ -1085,8 +1085,21 @@ function refPicker(obj: Record<string, any>, k: string, defOut: RefOut | null, l
   if (defOut != null && cur()) out.push(selectRow('Use its', REF_OUTS, () => cur()!.out, (v) => { touch(); obj[k] = { ...cur()!, out: v }; changed(); }, 'Where that layer shows, its own pattern, or a channel of the material right after it'));
   return out;
 }
+/** The object that is in `obj`'s place now: undo puts a new document in the place of the old one. Null when it is gone. */
+function follow<T extends object>(obj: T): () => T | null {
+  const doc = ML.doc, serial = ML.docN; let path: string[] | null = null;
+  const find = (o: any, way: string[]): boolean => { if (o === obj) { path = way; return true; } if (!o || typeof o !== 'object' || way.length > 14) return false; for (const key of Object.keys(o)) if (o[key] && typeof o[key] === 'object' && find(o[key], [...way, key])) return true; return false; };
+  find(doc, []);
+  return () => {
+    if (ML.doc === doc) return obj;
+    if (!path || ML.docN !== serial) return null;
+    let a: any = doc, b: any = ML.doc;
+    for (const key of path) { a = a?.[key]; b = b?.[key]; if (!b || a?.uid !== b.uid || a?.id !== b.id) return null; }
+    return b;
+  };
+}
 /** A gradient setting: the app's gradient editor (ui/gradient.ts), with this workspace's undo and rebuild. */
-function stopsEditor(obj: Record<string, any>, k: string): HTMLElement { return gradientEditor(obj, k, { touch, changed: () => changed() }, { smooth: true, title: (() => { const n = isGraphDoc() && ML.gedit != null ? (graphLayer()?.p.graph as GraphDoc | undefined)?.nodes.find((x) => x.id === ML.gedit) : undefined; return n ? nodeTitle(n) : selLayer()?.name; })() }); }
+function stopsEditor(obj: Record<string, any>, k: string): HTMLElement { return gradientEditor(obj, k, { touch, changed: () => changed() }, { smooth: true, at: follow(obj), title: (() => { const n = isGraphDoc() && ML.gedit != null ? (graphLayer()?.p.graph as GraphDoc | undefined)?.nodes.find((x) => x.id === ML.gedit) : undefined; return n ? nodeTitle(n) : selLayer()?.name; })() }); }
 function genBlock(ref: { id: string; p: Record<string, any> }, label: string, xc?: XCtx): HTMLElement[] {
   const g = GEN_BY.get(ref.id) || GENS[0];
   const pick = h('button.ml-genpick', { type: 'button', title: 'Choose another generator', onclick: (e: Event) => pickGen(e.currentTarget as HTMLElement, (id) => { touch(); ref.id = id; ref.p = genDefaults(id); changed(); renderProps(); }) },
@@ -1515,7 +1528,7 @@ function onKey(e: KeyboardEvent) {
   const t = e.target as HTMLElement; const typing = t && (/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) || t.isContentEditable);
   if (document.querySelector('.modal-back')) return;
   // a widget that takes its own keys (the gradient editor: Delete, arrows) keeps them
-  if (t && t.closest?.('.gd') && !e.ctrlKey && !e.metaKey) return;
+  if (t && t.closest?.('.cg-stops, .cg-win') && !e.ctrlKey && !e.metaKey) return;
   const k = e.key.toLowerCase(); const mod = e.ctrlKey || e.metaKey; let done = true;
   if (!typing && ML.graphOf != null && gview.onKey(e)) { e.preventDefault(); e.stopPropagation(); return; }
   // Material Graph has no layers: the layer keys (Delete, Ctrl+D…) do nothing outside the graph

@@ -51,11 +51,12 @@ export function layersToDrawing(all: any[], t: number): DrawingOut {
       return vf;
     }
     const stops = [...p.stops].sort((x, y) => x[0] - y[0]).map((s) => ({ offset: s[0], ...solid(s[1]) }));
+    const smooth = p.smooth ? { smooth: p.smooth } : {};
     const { p0, p1 } = gradPoints(p, b), x = p0[0] + off[0], y = p0[1] + off[1], dx = p1[0] - p0[0], dy = p1[1] - p0[1];
-    if (p.type === 'radial') { const f = p.f || [0, 0]; return { type: 'radial', cx: round(x), cy: round(y), r: round(Math.hypot(dx, dy)), fx: round(x + f[0]), fy: round(y + f[1]), stops }; }
+    if (p.type === 'radial') { const f = p.f || [0, 0]; return { type: 'radial', cx: round(x), cy: round(y), r: round(Math.hypot(dx, dy)), fx: round(x + f[0]), fy: round(y + f[1]), stops, ...smooth }; }
     // MotionForge's diamond reaches its edges at the handle, VectorForge's its points: an eighth of a turn, √2 longer.
     const [ex, ey] = p.type === 'diamond' ? [dx - dy, dx + dy] : [dx, dy];
-    return { type: 'linear', x1: round(x), y1: round(y), x2: round(x + ex), y2: round(y + ey), stops, ...(p.type === 'angular' ? { kind: 'conic' as const } : p.type === 'diamond' ? { kind: 'diamond' as const } : {}) };
+    return { type: 'linear', x1: round(x), y1: round(y), x2: round(x + ex), y2: round(y + ey), stops, ...smooth, ...(p.type === 'angular' ? { kind: 'conic' as const } : p.type === 'diamond' ? { kind: 'diamond' as const } : {}) };
   }
 
   function styleOf(L: any, ev: any, off: number[], open = false): Style {

@@ -1,3 +1,4 @@
+import { easedStops } from '../paint/gradops';
 import { typeCss } from '../geometry/typeset';
 import { shapeTextLayout } from '../geometry/textshape';
 import { gradxBox, gradxCanvas, gradxPixels, isGradX } from '../paint/gradx';
@@ -91,7 +92,7 @@ class Writer {
       this.defs.push(`<pattern id="${id}" patternUnits="userSpaceOnUse" x="${n6(box.x)}" y="${n6(box.y)}" width="${n6(box.w)}" height="${n6(box.h)}" data-vf-gradient="${p.kind}"><image width="${n6(box.w)}" height="${n6(box.h)}" preserveAspectRatio="none" href="${href}" xlink:href="${href}"/></pattern>`);
       return `${key}="url(#${id})"${op}`;
     }
-    const stops = p.stops.map((s) => `<stop offset="${n6(s.offset)}" stop-color="${s.color}"${s.alpha < 1 ? ` stop-opacity="${n6(s.alpha)}"` : ''}/>`).join('');
+    const stops = easedStops(p.stops, p.smooth).map((s) => `<stop offset="${n6(s.offset)}" stop-color="${s.color}"${s.alpha < 1 ? ` stop-opacity="${n6(s.alpha)}"` : ''}/>`).join('');
     if (p.type === 'linear') this.defs.push(`<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${n6(p.x1)}" y1="${n6(p.y1)}" x2="${n6(p.x2)}" y2="${n6(p.y2)}">${stops}</linearGradient>`);
     else this.defs.push(`<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="${n6(p.cx)}" cy="${n6(p.cy)}" r="${n6(p.r)}" fx="${n6(p.fx)}" fy="${n6(p.fy)}">${stops}</radialGradient>`);
     return `${key}="url(#${id})"${op}`;

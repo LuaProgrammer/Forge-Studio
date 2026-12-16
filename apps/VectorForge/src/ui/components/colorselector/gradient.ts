@@ -1,20 +1,20 @@
 // Gradient mode of the color selector: type (every kind: linear, radial, conic, reflected, diamond, mesh, freeform,
 // aurora, diffusion, repeating, stacked, hard-stop, duotone, grainy), the kind's own settings, rotation, invert,
-// presets, the stop bar and the list of stops or color points (each a ColorInput and a NumberBox: the same components
-// as everywhere else). The canvas handles (Gradient tool) and this
-// list share the selected stop through `ed.gradStop`.
+// and the list of color points. The stops themselves (bar, tools, smoothness, presets, list, the large window) are the
+// suite's editor, @forge/controls/gradient. The canvas handles (Gradient tool) and the lists share the selected stop
+// through `ed.gradStop`.
 import type { GradientStop, MeshPaint, Paint } from '@forge/drawing/model/types';
 import { GRADIENT_KINDS, isPointKind, kindOf, type GradKind, type GradLayer, type GradPoint } from '@forge/drawing/paint/gradx';
 import { colorAtPoint, convertGradient } from '@forge/drawing/paint/gradconvert';
 import { createMesh, meshColorAt } from '@forge/drawing/paint/mesh';
-import { hexToRgb, paintPreview, rgbToHex } from '@forge/drawing/renderer/paint';
+import { paintPreview } from '@forge/drawing/renderer/paint';
 import { deg360 } from '@forge/drawing/units';
 import { h, svgIcon, toast } from '../../dom';
-import { ICONS, type IconName } from '../../icons';
-import { desaturateStops, evenStops, invertStops, MAX_STOPS, reverseStops, simplifyStops } from '../../../core/paint/gradops';
-import { pickScreenGradient } from '../screenpicker';
+import { ICONS } from '../../icons';
+import { reverseStops } from '@forge/drawing/paint/gradops';
+import { setGradientApp, stopsCss, StopsEditor } from '@forge/controls/gradient';
+import { pickScreenColor, pickScreenGradient } from '../screenpicker';
 import { PREFS, setPrefs } from '../../prefs';
-import { contextMenu } from '../../ctxmenu';
 import { ColorInput } from '../colorinput';
 import { Dropdown } from '@forge/controls/dropdown';
 import { NumberBox } from '@forge/controls/numbox';
@@ -25,41 +25,18 @@ import { localBounds } from '@forge/drawing/geometry/compute';
 type Grad = Extract<Paint, { type: 'linear' | 'radial' }>;
 const DEG = Math.PI / 180;
 
-const S = (offset: number, color: string, alpha = 1): GradientStop => ({ offset, color, alpha });
-export const GRADIENT_PRESETS: { name: string; stops: GradientStop[] }[] = [
-  { name: 'Black to white', stops: [S(0, '#000000'), S(1, '#ffffff')] },
-  { name: 'White fade', stops: [S(0, '#ffffff'), S(1, '#ffffff', 0)] },
-  { name: 'Black fade', stops: [S(0, '#000000'), S(1, '#000000', 0)] },
-  { name: 'Sunset', stops: [S(0, '#ff5f6d'), S(0.5, '#ffa25c'), S(1, '#ffc371')] },
-  { name: 'Ocean', stops: [S(0, '#2193b0'), S(1, '#6dd5ed')] },
-  { name: 'Neon', stops: [S(0, '#f72585'), S(0.5, '#7209b7'), S(1, '#4cc9f0')] },
-  { name: 'Mint', stops: [S(0, '#00b09b'), S(1, '#96c93d')] },
-  { name: 'Fire', stops: [S(0, '#f12711'), S(1, '#f5af19')] },
-  { name: 'Gold', stops: [S(0, '#7a5a12'), S(0.35, '#f6e27a'), S(0.6, '#d4a017'), S(1, '#fff3b0')] },
-  { name: 'Silver', stops: [S(0, '#6e6e6e'), S(0.45, '#f2f2f2'), S(0.7, '#a6a6a6'), S(1, '#e8e8e8')] },
-  { name: 'Rainbow', stops: [S(0, '#ff0000'), S(0.17, '#ff9900'), S(0.33, '#ffee00'), S(0.5, '#33dd33'), S(0.67, '#2299ff'), S(0.83, '#6633ff'), S(1, '#cc22cc')] },
-];
-
-/** The color (and opacity) of a gradient at `t`. */
-export function colorAt(stops: GradientStop[], t: number): { color: string; alpha: number } {
-  const s = [...stops].sort((a, b) => a.offset - b.offset);
-  if (!s.length) return { color: '#000000', alpha: 1 };
-  if (t <= s[0].offset) return { color: s[0].color, alpha: s[0].alpha };
-  for (let i = 1; i < s.length; i++) if (t <= s[i].offset) {
-    const a = s[i - 1], b = s[i], k = (t - a.offset) / ((b.offset - a.offset) || 1);
-    const A = hexToRgb(a.color), B = hexToRgb(b.color);
-    return { color: rgbToHex(A[0] + (B[0] - A[0]) * k, A[1] + (B[1] - A[1]) * k, A[2] + (B[2] - A[2]) * k), alpha: a.alpha + (b.alpha - a.alpha) * k };
-  }
-  const l = s[s.length - 1];
-  return { color: l.color, alpha: l.alpha };
-}
+setGradientApp({
+  memory: () => ({ presets: PREFS.gradientPresets, pickStops: PREFS.gradPickStops }),
+  remember: (m) => setPrefs({ ...(m.presets ? { gradientPresets: m.presets } : {}), ...(m.pickStops ? { gradPickStops: m.pickStops } : {}) }),
+  pickGradient: pickScreenGradient, eyedropper: () => pickScreenColor(), say: toast,
+});
 
 /** A gradient laid across bounds (left to right, or centered for radial). */
 export function fitGradient(type: 'linear' | 'radial', stops: GradientStop[], b: Box, keep?: Grad): Grad {
-  const op = keep?.opacity;
+  const rest = { ...(keep?.opacity !== undefined ? { opacity: keep.opacity } : {}), ...(keep?.smooth ? { smooth: keep.smooth } : {}) };
   return type === 'linear'
-    ? { type, x1: b.x, y1: b.y + b.h / 2, x2: b.x + b.w, y2: b.y + b.h / 2, stops, ...(op !== undefined ? { opacity: op } : {}) }
-    : { type, cx: b.x + b.w / 2, cy: b.y + b.h / 2, fx: b.x + b.w / 2, fy: b.y + b.h / 2, r: Math.max(b.w, b.h) / 2, stops, ...(op !== undefined ? { opacity: op } : {}) };
+    ? { type, x1: b.x, y1: b.y + b.h / 2, x2: b.x + b.w, y2: b.y + b.h / 2, stops, ...rest }
+    : { type, cx: b.x + b.w / 2, cy: b.y + b.h / 2, fx: b.x + b.w / 2, fy: b.y + b.h / 2, r: Math.max(b.w, b.h) / 2, stops, ...rest };
 }
 
 type AnyGrad = Grad | MeshPaint;
@@ -72,14 +49,13 @@ export class GradientBody {
   private host: PaintHost;
   private local = 0;
   private localLayer = 0;
-  private bar: HTMLElement; private marks: HTMLElement; private list: HTMLElement; private presetRow: HTMLElement;
-  private strip: HTMLElement; private tools: HTMLElement; private head: HTMLElement; private headText: HTMLElement;
+  private list: HTMLElement; private head: HTMLElement; private stops: StopsEditor;
   private opts: HTMLElement; private optsKey = '';
   private optSync: (() => void)[] = [];
   private type: Dropdown; private rot: NumberBox; private inv: HTMLElement;
   /** Inkscape's gradient list: every gradient the document uses, to pick one for this fill. */
   private docDd: Dropdown; private docRow: HTMLElement; private docList = new Map<string, DocGradient>();
-  private rows: { key: string; off: NumberBox | null; rad: NumberBox | null; col: ColorInput; el: HTMLElement }[] = [];
+  private rows: { key: string; rad: NumberBox | null; col: ColorInput; el: HTMLElement }[] = [];
   private rowsKey = '';
 
   constructor(host: PaintHost) {
@@ -92,47 +68,36 @@ export class GradientBody {
     this.docDd.input.addEventListener('focus', () => this.refreshDoc());
     this.rot = new NumberBox({ icon: 'rotateT', title: 'Gradient rotation', suffix: '°', prop: 'rotation', step: 1, decimals: 1, cls: 'cg-rot', get: () => this.angle(), set: (v, f) => this.setAngle(v, f), disabled: () => !TURNS.has(this.kind() ?? '') });
     this.inv = h('button', { class: 'icon-btn', title: 'Invert (reverse the stops)', onclick: () => this.invert() }, svgIcon(ICONS.swap, 15));
-    this.bar = h('div', { class: 'cg-bar', title: 'Click to add a stop' });
-    this.marks = h('div', { class: 'cg-marks' });
-    this.presetRow = h('div', { class: 'cg-presets' });
     this.list = h('div', { class: 'cg-list' });
     this.list.style.maxHeight = `${PREFS.colorStopsHeight ?? 136}px`;
     this.opts = h('div', { class: 'cg-opts' });
-    const add = h('button', { class: 'icon-btn small', title: 'Add', onclick: () => this.addItem() }, svgIcon(ICONS.plus, 14));
-    // SurfacePaint's gradient tools: grab a gradient off the screen, then tidy it.
-    const tool = (ic: IconName, title: string, f: (s: GradientStop[]) => GradientStop[]) => h('button', { class: 'icon-btn small', title, onclick: () => { const g = this.g(); if (g) this.set(this.ws(g, f(this.st(g))), true); } }, svgIcon(ICONS[ic], 14));
-    const precision = new NumberBox({ integer: true, title: 'Stops: how many the picked gradient gets at most (fewer when the colors allow)', get: () => PREFS.gradPickStops ?? 8, set: (v) => setPrefs({ gradPickStops: Math.max(2, Math.min(MAX_STOPS, Math.round(v))) }), min: 2, max: MAX_STOPS, step: 1, decimals: 0, cls: 'cg-prec', prop: null });
-    const pick = h('button', { class: 'btn small primary cg-pick', title: 'Pick gradient: drag a line over any colors on the screen (any monitor, other apps too), or click points along a path and double-click / Enter. Esc or right-click cancels.' }, svgIcon(ICONS.eyedropper, 14), h('span', {}, 'Pick'));
-    pick.onclick = async () => {
-      pick.classList.add('on');
-      try {
-        const stops = await pickScreenGradient(PREFS.gradPickStops ?? 8);
-        if (!stops?.length) return;
-        const g = this.g();
-        if (g) { this.sel = 0; this.set(this.ws(g, stops), true); }
-        else this.host.set(fitGradient('linear', stops, this.bounds()), true);
-        toast(`Picked a gradient of ${stops.length} stops`);
-      } finally { pick.classList.remove('on'); }
-    };
-    this.tools = h('div', { class: 'cg-tools' }, pick, precision.el, h('span', { class: 'spacer' }),
-      tool('distH', 'Even: space the stops out evenly', evenStops),
-      tool('desaturate', 'Desaturate: every stop to its gray', desaturateStops),
-      tool('invertColors', 'Invert colors: every stop to its opposite color', invertStops),
-      tool('simplify', 'Simplify: drop the stops the gradient can do without', (st) => simplifyStops(st)));
-    this.strip = h('div', { class: 'cg-strip' }, this.marks, this.bar);
-    this.headText = h('span', {}, 'Stops');
-    this.head = h('div', { class: 'cs-head' }, this.headText, add);
+    const add = h('button', { class: 'icon-btn small', title: 'Add a color point', onclick: () => this.addPoint() }, svgIcon(ICONS.plus, 14));
+    this.head = h('div', { class: 'cs-head' }, h('span', {}, 'Color points'), add);
+    const ease = () => { const g = this.g(); return g?.type === 'linear' ? this.line(g) : g; };
+    this.stops = new StopsEditor({
+      title: 'Fill', noReverse: true, listHeight: () => PREFS.colorStopsHeight ?? 136,
+      get: () => { const g = this.g(); return g && !POINTY(g) ? this.st(g) : null; },
+      set: (stops, f) => { const g = this.g(); if (g) this.set(this.ws(g, stops), f); },
+      sel: { get: () => this.sel, set: (i) => { this.sel = i; } },
+      smooth: {
+        get: () => { const g = this.g(); return !g || (g.type === 'linear' && (g.kind === 'hardstop' || g.kind === 'duotone')) ? null : ease()?.smooth ?? 0; },
+        set: (v, f) => {
+          const g = this.g(); if (!g) return;
+          const smooth = v > 0 ? v : undefined;
+          if (g.type === 'linear' && g.kind === 'stacked' && this.layer > 0) this.set({ ...g, layers: g.layers!.map((L, i) => (i === this.layer - 1 ? { ...L, smooth } : L)) }, f);
+          else this.set({ ...g, smooth } as Paint, f);
+        },
+      },
+      css: (stops) => { const g = this.g(); return g?.type === 'linear' && (g.kind === 'hardstop' || g.kind === 'duotone') ? paintPreview({ type: 'linear', x1: 0, y1: 0, x2: 1, y2: 0, stops, kind: g.kind, mid: g.mid, sharp: g.sharp }) : stopsCss(stops, ease()?.smooth ?? 0); },
+      colorBox: (o) => new ColorInput({ host: colorHost('Stop', o.get, (color, alpha, f) => o.set({ color, alpha }, f), { ed: this.host.ed }), cls: 'cg-col', onOpen: o.onOpen }),
+    });
     this.el = h('div', { class: 'cg' },
       this.docRow,
       h('div', { class: 'cg-top' }, this.type.el, this.rot.el, this.inv),
       this.opts,
-      this.strip,
-      this.tools,
-      this.presetRow,
+      this.stops.el,
       this.head,
       this.list);
-    this.bar.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; const r = this.bar.getBoundingClientRect(); this.addStop(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width))); });
-    this.fillPresets();
     this.refreshDoc();
     this.sync();
   }
@@ -210,21 +175,6 @@ export class GradientBody {
     if (POINTY(g)) { const pts = g.pts ?? []; this.set({ ...g, pts: pts.map((q, i) => ({ ...q, color: pts[pts.length - 1 - i].color, alpha: pts[pts.length - 1 - i].alpha })) }, true); return; }
     this.set(this.ws(g, reverseStops(this.st(g))), true); this.sel = this.st(g).length - 1 - this.sel;
   }
-  private addItem() { if (POINTY(this.g())) this.addPoint(); else if (this.paint()?.type !== 'mesh') this.addStop(); }
-  private addStop(at?: number) {
-    const g = this.g(); if (!g) return;
-    const stops0 = this.st(g);
-    let t = at;
-    if (t === undefined) {
-      const s = [...stops0].sort((a, b) => a.offset - b.offset), cur = stops0[this.sel], k = s.indexOf(cur);
-      const nx = s[k + 1] ?? s[k - 1];
-      t = nx ? (cur.offset + nx.offset) / 2 : 0.5;
-    }
-    const c = colorAt(stops0, t);
-    const stops = [...stops0, { offset: t, color: c.color, alpha: c.alpha }];
-    this.sel = stops.length - 1;
-    this.set(this.ws(g, stops), true);
-  }
   /** A new color point in the middle of the object, in the color already there. */
   private addPoint() {
     const g = this.g(); if (!POINTY(g)) return;
@@ -235,93 +185,26 @@ export class GradientBody {
     this.sel = pts.length;
     this.set({ ...g, pts: [...pts, { ...at, color: c.color, alpha: Math.max(0.2, c.alpha), ...(g.kind !== 'freeform' ? { r: R } : {}) }] }, true);
   }
-  private removeStop(i: number) {
+  private removePoint(i: number) {
     const g = this.g(); if (!g) return;
     if (POINTY(g)) { const pts = g.pts ?? []; if (pts.length <= 1) { toast('Keep at least one color point'); return; } this.sel = Math.max(0, i - 1); this.set({ ...g, pts: pts.filter((_, j) => j !== i) }, true); return; }
-    const stops = this.st(g);
-    if (stops.length <= 2) { toast('A gradient needs at least two stops'); return; }
-    this.sel = Math.max(0, i - 1); this.set(this.ws(g, stops.filter((_, j) => j !== i)), true);
   }
-  private setStop(i: number, patch: Partial<GradientStop>, f: boolean) { const g = this.g(); if (!g) return; this.set(this.ws(g, this.st(g).map((s, j) => (j === i ? { ...s, ...patch } : s))), f); }
   private setPoint(i: number, patch: Partial<GradPoint>, f: boolean) { const g = this.g(); if (!POINTY(g)) return; this.set({ ...g, pts: (g.pts ?? []).map((q, j) => (j === i ? { ...q, ...patch } : q)) }, f); }
 
-  private fillPresets() {
-    const mine = PREFS.gradientPresets ?? [];
-    const chip = (p: { name: string; stops: GradientStop[] }, own: boolean) => {
-      const b = h('button', { class: 'cg-chip', title: `${p.name}${own ? ' — right-click to remove' : ''}` });
-      b.style.background = `${paintPreview({ type: 'linear', x1: 0, y1: 0, x2: 1, y2: 0, stops: p.stops })}, repeating-conic-gradient(#888 0 25%, #bbb 0 50%) 0 0/6px 6px`;
-      b.onclick = () => { const g = this.g(); if (g) this.set(this.ws(g, JSON.parse(JSON.stringify(p.stops))), true); };
-      if (own) b.oncontextmenu = (e) => { e.preventDefault(); contextMenu(e.clientX, e.clientY, [{ label: `Remove “${p.name}”`, icon: 'trash', run: () => { setPrefs({ gradientPresets: (PREFS.gradientPresets ?? []).filter((x) => x !== p) }); this.fillPresets(); } }]); };
-      return b;
-    };
-    const save = h('button', { class: 'cg-chip cg-save', title: 'Save this gradient as a preset' }, svgIcon(ICONS.plus, 12));
-    save.onclick = () => { const g = this.g(); if (!g) return; setPrefs({ gradientPresets: [...(PREFS.gradientPresets ?? []), { name: `My gradient ${(PREFS.gradientPresets?.length ?? 0) + 1}`, stops: JSON.parse(JSON.stringify(this.st(g))) }] }); this.fillPresets(); toast('Gradient saved to the presets'); };
-    this.presetRow.replaceChildren(...GRADIENT_PRESETS.map((p) => chip(p, false)), ...mine.map((p) => chip(p, true)), save);
-  }
-
-  private drawMarks(g: Grad) {
-    const stops = this.st(g);
-    const flat: Paint = { type: 'linear', x1: 0, y1: 0, x2: 1, y2: 0, stops, ...(g.type === 'linear' && (g.kind === 'hardstop' || g.kind === 'duotone') ? { kind: g.kind, mid: g.mid, sharp: g.sharp } : {}) };
-    this.bar.style.background = `${paintPreview(flat)}, repeating-conic-gradient(#808080 0 25%, #c0c0c0 0 50%) 0 0/8px 8px`;
-    if (this.marks.childElementCount !== stops.length) this.marks.replaceChildren(...stops.map((_, i) => this.mark(i)));
-    stops.forEach((s, i) => {
-      const m = this.marks.children[i] as HTMLElement;
-      m.style.left = `${s.offset * 100}%`;
-      (m.firstElementChild as HTMLElement).style.background = `linear-gradient(${s.color}, ${s.color}), repeating-conic-gradient(#808080 0 25%, #c0c0c0 0 50%) 0 0/6px 6px`;
-      (m.firstElementChild as HTMLElement).style.setProperty('--a', String(s.alpha));
-      m.classList.toggle('sel', i === this.sel);
-      m.title = `${Math.round(s.offset * 100)}% — drag to move, drag down to remove`;
-    });
-  }
-  private mark(i: number) {
-    const m = h('div', { class: 'cg-mark' }, h('i'));
-    m.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return;
-      e.preventDefault(); e.stopPropagation();
-      this.sel = i; this.sync();
-      m.setPointerCapture(e.pointerId);
-      const r = this.marks.getBoundingClientRect();
-      let moved = false;
-      let raf = 0, lastEv: PointerEvent | null = null;
-      const mv = (ev: PointerEvent) => { lastEv = ev; if (!raf) raf = requestAnimationFrame(() => { raf = 0; if (lastEv) step(lastEv); }); };
-      const step = (ev: PointerEvent) => {
-        const g = this.g(); if (!g) return;
-        moved = true;
-        const away = ev.clientY - r.bottom > 34 && this.st(g).length > 2;
-        m.classList.toggle('away', away);
-        this.setStop(i, { offset: Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)) }, false);
-      };
-      const up = (ev: PointerEvent) => {
-        cancelAnimationFrame(raf); if (lastEv) step(lastEv);
-        m.removeEventListener('pointermove', mv); m.removeEventListener('pointerup', up);
-        const g = this.g(); if (!g || !moved) return;
-        if (ev.clientY - r.bottom > 34 && this.st(g).length > 2) this.removeStop(i); else this.host.set(g, true);
-      };
-      m.addEventListener('pointermove', mv); m.addEventListener('pointerup', up);
-    });
-    return m;
-  }
-
-  /** One row per stop (in offset order: location, color, remove) or per color point (color, reach, remove). */
+  /** One row per color point: its color, its reach, remove. */
   private buildRows(g: Grad) {
-    const pointy = POINTY(g), withR = pointy && g.kind !== 'freeform';
-    const n = pointy ? (g.pts?.length ?? 0) : this.st(g).length;
-    const order = pointy ? Array.from({ length: n }, (_, i) => i) : this.st(g).map((s, i) => ({ s, i })).sort((a, b) => a.s.offset - b.s.offset).map((x) => x.i);
-    const key = `${pointy ? (withR ? 'pr' : 'p') : `s${this.layer}`}|${order.join(',')}`;
+    if (!POINTY(g)) { this.rows = []; this.rowsKey = ''; this.list.replaceChildren(); return; }
+    const withR = g.kind !== 'freeform', n = g.pts?.length ?? 0, key = `${withR ? 'pr' : 'p'}|${n}`;
     if (this.rows.length === n && (key === this.rowsKey || this.list.contains(document.activeElement))) return;
     this.rowsKey = key;
-    this.rows = order.map((i) => {
-      const off = pointy ? null : new NumberBox({ integer: true, get: () => { const gg = this.g(); return Math.round((gg ? this.st(gg)[i]?.offset ?? 0 : 0) * 100); }, set: (v, f) => this.setStop(i, { offset: Math.min(100, Math.max(0, v)) / 100 }, f), min: 0, max: 100, suffix: '%', decimals: 0, title: 'Stop location', prop: null, cls: 'cg-off' });
-      const rad = withR ? new NumberBox({ integer: true, get: () => { const gg = this.g(); return Math.round(POINTY(gg) ? gg.pts?.[i]?.r ?? 0 : 0); }, set: (v, f) => this.setPoint(i, { r: Math.max(1, v) }, f), min: 1, suffix: 'px', decimals: 0, title: 'How far this color reaches', prop: null, cls: 'cg-off' }) : null;
-      const get = () => { const gg = this.g(); return gg ? (POINTY(gg) ? gg.pts?.[i] : this.st(gg)[i]) ?? { color: '#000000', alpha: 1 } : { color: '#000000', alpha: 1 }; };
-      const col = new ColorInput({
-        host: colorHost(pointy ? `Point ${i + 1}` : 'Stop', get, (color, alpha, f) => (pointy ? this.setPoint(i, { color, alpha }, f) : this.setStop(i, { color, alpha }, f)), { ed: this.host.ed }),
-        cls: 'cg-col', onOpen: () => { this.sel = i; this.sync(); },
-      });
-      const rm = h('button', { class: 'icon-btn small', title: pointy ? 'Remove this point' : 'Remove this stop', onclick: (e: Event) => { e.stopPropagation(); this.removeStop(i); } }, svgIcon(ICONS.minus, 14));
-      const el = h('div', { class: `cg-row${pointy ? ' pt' : ''}` }, off?.el ?? rad?.el ?? h('span', { class: 'cg-n' }, String(i + 1)), col.el, rm);
+    const at = (i: number) => { const gg = this.g(); return (POINTY(gg) ? gg.pts?.[i] : undefined) ?? { x: 0, y: 0, color: '#000000', alpha: 1, r: 0 }; };
+    this.rows = Array.from({ length: n }, (_, i) => {
+      const rad = withR ? new NumberBox({ integer: true, get: () => Math.round(at(i).r ?? 0), set: (v, f) => this.setPoint(i, { r: Math.max(1, v) }, f), min: 1, suffix: 'px', decimals: 0, title: 'How far this color reaches', prop: null, cls: 'cg-off' }) : null;
+      const col = new ColorInput({ host: colorHost(`Point ${i + 1}`, () => at(i), (color, alpha, f) => this.setPoint(i, { color, alpha }, f), { ed: this.host.ed }), cls: 'cg-col', onOpen: () => { this.sel = i; this.sync(); } });
+      const rm = h('button', { class: 'icon-btn small', title: 'Remove this point', onclick: (e: Event) => { e.stopPropagation(); this.removePoint(i); } }, svgIcon(ICONS.minus, 14));
+      const el = h('div', { class: 'cg-row pt' }, rad?.el ?? h('span', { class: 'cg-n' }, String(i + 1)), col.el, rm);
       el.addEventListener('pointerdown', () => { if (this.sel !== i) { this.sel = i; this.sync(); } });
-      return { key: String(i), off, rad, col, el };
+      return { key: String(i), rad, col, el };
     });
     this.list.replaceChildren(...this.rows.map((r) => r.el));
   }
@@ -405,13 +288,13 @@ export class GradientBody {
     this.rot.el.hidden = !TURNS.has(kind);
     this.inv.hidden = mesh;
     this.buildOpts(p);
-    this.strip.hidden = this.tools.hidden = this.presetRow.hidden = pointy || mesh;
-    this.head.hidden = this.list.hidden = mesh;
-    this.headText.textContent = pointy ? 'Color points' : kind === 'stacked' ? (this.layer ? `Layer ${this.layer} stops` : 'Base stops') : 'Stops';
+    this.stops.el.hidden = pointy || mesh;
+    this.head.hidden = this.list.hidden = !pointy;
+    this.stops.heading = kind === 'stacked' ? (this.layer ? `Layer ${this.layer} stops` : 'Base stops') : 'Stops';
     this.el.dataset.kind = kind;
     if (!g) return;
-    if (!pointy) this.drawMarks(g);
+    if (!pointy) this.stops.sync();
     this.buildRows(g);
-    for (const r of this.rows) { r.el.classList.toggle('sel', +r.key === this.sel); r.off?.sync(); r.rad?.sync(); r.col.sync(); }
+    for (const r of this.rows) { r.el.classList.toggle('picked', +r.key === this.sel); r.rad?.sync(); r.col.sync(); }
   }
 }

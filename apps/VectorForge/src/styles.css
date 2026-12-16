@@ -3,6 +3,7 @@
 @import '@forge/controls/frame.css';
 @import '@forge/controls/sections.css';
 @import '@forge/controls/colorpicker.css';
+@import '@forge/controls/gradient.css';
 /* VectorForge — Illustrator-style gray workspace. Every interface gray is a theme variable (ui/theme.ts),
    so the Dark / Medium Dark / Light / tinted / custom themes and the brightness slider restyle everything. */
 :root {
@@ -1013,23 +1014,6 @@ h4.key-head { margin: 10px 0 4px; }
 .cg-type { width: 92px; flex: none; }
 .cg-rot { flex: 1; }
 .cg-top .icon-btn { width: 24px; height: 22px; }
-.cg-strip { position: relative; padding: 18px 7px 0; }
-.cg-bar { height: 20px; border-radius: var(--r); cursor: copy; box-shadow: inset 0 0 0 1px rgba(0,0,0,.35); }
-.cg-marks { position: absolute; left: 7px; right: 7px; top: 0; height: 18px; }
-.cg-mark { position: absolute; top: 0; width: 14px; height: 14px; margin-left: -7px; border-radius: var(--r); background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.55), 0 1px 3px rgba(0,0,0,.4); cursor: grab; transition: transform .08s; }
-.cg-mark > i { position: absolute; inset: 2px; border-radius: max(0px, calc(var(--r) - 1px)); }
-.cg-mark::after { content: ''; position: absolute; left: 50%; bottom: -4px; margin-left: -3px; border: 3px solid transparent; border-top-color: #fff; border-bottom: 0; }
-.cg-mark.sel { background: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 1px 4px rgba(0,0,0,.5); transform: scale(1.12); z-index: 1; }
-.cg-mark.sel::after { border-top-color: var(--accent); }
-.cg-mark.away { opacity: .3; }
-.cg-presets { display: flex; gap: 4px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: thin; }
-.cg-chip { flex: none; width: 24px; height: 16px; border-radius: var(--r); box-shadow: inset 0 0 0 1px rgba(0,0,0,.35); }
-.cg-chip:hover { box-shadow: inset 0 0 0 1px rgba(0,0,0,.35), 0 0 0 1px var(--text-hi); }
-.cg-save { display: grid; place-items: center; background: var(--field); color: var(--muted); }
-.cg-list { display: flex; flex-direction: column; gap: 1px; max-height: 136px; overflow-y: auto; margin: 0 -8px; padding: 0 8px; }
-.cg-row { display: grid; grid-template-columns: 48px minmax(0, 1fr) 20px; align-items: center; gap: 4px; padding: 2px 4px; margin: 0 -4px; border-radius: var(--r); }
-.cg-row.sel { background: var(--sel-row); }
-.cg-row .nb.cg-off .nb-in { padding: 0 3px; }
 .cg.empty > * { display: none; }
 
 /* Pattern */
@@ -1337,12 +1321,6 @@ body.lib-dragging, body.lib-dragging * { cursor: copy !important; }
 .tp-over { color: var(--danger); }
 
 /* Gradient editor: pick from screen + tidy-up tools (SurfacePaint's). */
-.cg-tools { display: flex; align-items: center; gap: 2px; margin: 6px 0 2px; min-width: 0; }
-.cg-tools .icon-btn.small { width: 22px; flex: none; }
-.cg-tools .spacer { flex: 1; }
-.cg-tools .cg-pick { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
-.cg-tools .cg-pick.on { opacity: .6; pointer-events: none; }
-.cg-tools .cg-prec { width: 40px; flex: none; }
 /* Eyedropper control bar: the last picked color. */
 .cb-swatch { width: 18px; height: 18px; border-radius: var(--r); border: 1px solid var(--line); background: repeating-conic-gradient(#888 0 25%, #bbb 0 50%) 0 0/6px 6px; flex: none; }
 /* Linked pair of number boxes (components/pairbox.ts): Blur X / Y in Appearance. */

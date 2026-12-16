@@ -27,12 +27,14 @@ export type Paint =
   | { type: 'solid'; color: string; alpha: number; cmyk?: [number, number, number, number]; /** Linked to a global color (core/globalcolors.ts): `color` follows it, at `tint` (0–1, 1 = the color itself). */ ref?: string; tint?: number }
   | {
     type: 'linear'; x1: number; y1: number; x2: number; y2: number; stops: GradientStop[]; opacity?: number;
+    /** Smoothness, 0…1: the colors ease into and out of each stop (paint/gradops.ts). */
+    smooth?: number;
     /** More kinds, drawn by core/paint/gradx.ts (unset or 'linear': a plain linear gradient), and their settings. */
     kind?: import('../paint/gradx').GradKind;
     pts?: import('../paint/gradx').GradPoint[]; layers?: import('../paint/gradx').GradLayer[];
     grain?: number; mid?: number; sharp?: number; ratio?: number; spread?: number; seed?: number; mirror?: boolean;
   }
-  | { type: 'radial'; cx: number; cy: number; r: number; fx: number; fy: number; stops: GradientStop[]; opacity?: number }
+  | { type: 'radial'; cx: number; cy: number; r: number; fx: number; fy: number; stops: GradientStop[]; opacity?: number; smooth?: number }
   | PatternPaint
   | ImagePaint
   | MeshPaint;

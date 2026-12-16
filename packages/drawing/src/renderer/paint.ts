@@ -2,6 +2,7 @@ import type { GradientStop, ImagePaint, MeshPaint, Paint, PatternPaint, Style } 
 import { strokeUnder } from '../model/paintorder';
 import { meshPreview, rasterMesh } from '../paint/mesh';
 import { gradxBox, gradxCanvas, gradxColors, gradxCss, isGradX, type LinearPaint } from '../paint/gradx';
+import { easedStops } from '../paint/gradops';
 import { patternCell, patternPlacement } from '../paint/patterns';
 import { applyFx, blurPx, fxActive, pixelate, pixelBlock } from '../paint/imagefx';
 
@@ -44,12 +45,12 @@ export function paintStyle(ctx: Ctx, p: Paint, env: PaintEnv = {}): string | Can
     case 'linear': {
       if (isGradX(p)) return gradxStyle(ctx, p, env.bounds ?? { x: 0, y: 0, w: 100, h: 100 });
       const g = ctx.createLinearGradient(p.x1, p.y1, p.x2, p.y2);
-      for (const s of smoothStops(p.stops, deviceLength(ctx, p.x2 - p.x1, p.y2 - p.y1))) g.addColorStop(s.offset, rgba(s.color, s.alpha));
+      for (const s of smoothStops(easedStops(p.stops, p.smooth), deviceLength(ctx, p.x2 - p.x1, p.y2 - p.y1))) g.addColorStop(s.offset, rgba(s.color, s.alpha));
       return g;
     }
     case 'radial': {
       const g = ctx.createRadialGradient(p.fx, p.fy, 0, p.cx, p.cy, Math.max(0.0001, p.r));
-      for (const s of smoothStops(p.stops, deviceLength(ctx, p.r, 0))) g.addColorStop(s.offset, rgba(s.color, s.alpha));
+      for (const s of smoothStops(easedStops(p.stops, p.smooth), deviceLength(ctx, p.r, 0))) g.addColorStop(s.offset, rgba(s.color, s.alpha));
       return g;
     }
     case 'pattern': return patternStyle(ctx, p, env.bounds ?? { x: 0, y: 0, w: p.w, h: p.h });
@@ -264,7 +265,7 @@ export function paintPreview(p: Paint): string {
   if (p.type === 'image') return p.thumb ? `url("${p.thumb}") center / cover no-repeat` : '#777';
   if (p.type === 'mesh') return meshPreview(p);
   if (isGradX(p)) return gradxCss(p);
-  const stops = p.stops.map((s) => `${rgba(s.color, s.alpha)} ${Math.round(s.offset * 100)}%`).join(',');
+  const stops = easedStops(p.stops, p.smooth).map((s) => `${rgba(s.color, s.alpha)} ${Math.round(s.offset * 1000) / 10}%`).join(',');
   return p.type === 'linear' ? `linear-gradient(90deg,${stops})` : `radial-gradient(circle,${stops})`;
 }
 
