@@ -102,6 +102,7 @@ not create releases: don't look for a way around it. The last message says which
 - `scripts/release.mjs` (`pack` tries it, `publish` is what the button runs; on a computer with `gh` signed in it can be run by hand) makes the zips, the GitHub
   release, and commits `latest.json`, which the launcher and every app's update button (`packages/controls/src/updates.ts`) read. A zip holds only the
   program's own files (`APPS` in release.mjs); an update removes files listed in the old `forge.json` that the new one lacks and touches nothing else.
+  Before publishing, verify that each app's `package.json` version matches the version embedded in its exe and generated `forge.json`; the release manifest is generated from `package.json`.
 - The launcher installs into `Forge Studio Apps` beside a Git copy (`root()` in hub.rs), never into the copy; `bring_along` carries SurfacePaint's
   things (`THINGS`) to a new folder on its first install there, `remove` deletes only what `forge.json` lists. An app's page shows
   `latest.json`'s `apps.<id>.versions` (newest first; one without `file` is there to read only). They come from `releases/news.json` and
