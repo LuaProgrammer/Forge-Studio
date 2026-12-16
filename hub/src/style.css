@@ -24,7 +24,7 @@ h2 { font-size: 13px; font-weight: 600; color: var(--muted); }
 .btn.quiet { background: none; border-color: transparent; font-weight: 400; color: var(--muted); padding: 0 8px; }
 .btn.quiet:hover { color: var(--text-hi); background: var(--hover); }
 .btn:disabled { opacity: .5; pointer-events: none; }
-main { flex: 1; min-height: 0; overflow: auto; padding: 18px 20px 24px; display: flex; flex-direction: column; gap: 20px; }
+main { flex: 1; min-height: 0; overflow: auto; padding: 18px max(20px, calc((100% - 1360px) / 2)) 24px; display: flex; flex-direction: column; gap: 20px; }
 ::-webkit-scrollbar { width: 10px; } ::-webkit-scrollbar-thumb { background: #444; border-radius: 5px; border: 2px solid var(--win); }
 .bar { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 6px; background: #26313f; border: 1px solid #35506f; color: var(--text-hi); }
 .bar.bad { background: #3d2624; border-color: #7a3b35; white-space: pre-wrap; user-select: text; }
@@ -37,8 +37,10 @@ main { flex: 1; min-height: 0; overflow: auto; padding: 18px 20px 24px; display:
 .app-b { display: flex; align-items: center; gap: 8px; min-height: 30px; }
 .ver { font-size: 12.5px; color: var(--faint); }
 .ver b { color: #7ecb92; font-weight: 600; }
-.more { width: 30px; height: 30px; border-radius: var(--r); display: grid; place-items: center; color: var(--muted); font-size: 18px; line-height: 1; }
-.more:hover { background: var(--hover); color: var(--text-hi); }
+.chev { font-size: 24px; line-height: 1; color: var(--faint); }
+.app { cursor: pointer; transition: background .12s; }
+.app:hover { background: #303030; }
+.app:hover .chev { color: var(--text-hi); }
 .prog { flex: 1; display: grid; gap: 5px; font-size: 12.5px; color: var(--muted); }
 .prog i { display: block; height: 5px; border-radius: 3px; background: #1a1a1a; overflow: hidden; }
 .prog i::before { content: ''; display: block; height: 100%; width: var(--p); background: var(--c); transition: width .15s; }
@@ -70,3 +72,30 @@ main { flex: 1; min-height: 0; overflow: auto; padding: 18px 20px 24px; display:
 .menu hr { border: 0; border-top: 1px solid #3a3a3a; margin: 4px 0; }
 .menu div { padding: 5px 10px 3px; font-size: 12px; color: var(--faint); }
 @media (max-width: 940px) { .two { grid-template-columns: 1fr; } }
+
+/* an app's page */
+.back { font-size: 14px; color: var(--text-hi); }
+.page-h { display: flex; align-items: center; gap: 18px; padding: 18px 20px; border-radius: 8px; background: var(--card); border: 1px solid #343434; border-left: 3px solid var(--c); flex: none; }
+.page-h > img { width: 72px; height: 72px; }
+.big { font-size: 24px; color: var(--text-hi); }
+.page-h p { color: var(--muted); margin: 2px 0 6px; }
+.page-b { display: flex; align-items: center; gap: 8px; flex: none; }
+.page-b .prog { width: 260px; }
+.bar.ask { background: #33302a; border-color: #6b5a35; }
+.log { display: flex; flex-direction: column; }
+.log-e { position: relative; padding: 0 0 16px 22px; display: grid; gap: 6px; }
+.log-e::before { content: ''; position: absolute; left: 5px; top: 16px; bottom: -6px; width: 1px; background: #3d3d3d; }
+.log-e:last-child::before { display: none; }
+.log-e::after { content: ''; position: absolute; left: 1px; top: 8px; width: 9px; height: 9px; border-radius: 50%; background: #555; }
+.log-e.here::after { background: var(--c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 30%, transparent); }
+.log-h { display: flex; align-items: center; gap: 10px; min-height: 26px; }
+.log-h b { font-size: 15px; font-weight: 600; color: var(--text-hi); }
+.log-e ul { margin: 0; padding-left: 18px; color: var(--muted); }
+.log-e li { margin: 2px 0; }
+.tag { padding: 1px 8px; border-radius: 9px; font-size: 11.5px; font-weight: 600; background: var(--c); color: #fff; }
+.tag.new { background: #2f4a37; color: #8fdca4; }
+.btn.slim { height: 26px; padding: 0 10px; font-weight: 400; }
+.older { font-size: 12.5px; font-weight: 400; color: var(--faint); margin: 4px 0 14px 22px; }
+.where { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--muted); }
+.where .path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; }
+.btn.left { align-self: flex-start; margin-left: -8px; }

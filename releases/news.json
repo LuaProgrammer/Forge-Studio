@@ -4,7 +4,9 @@
     "date": "2026-12-16",
     "notes": {
       "ForgeStudio": [
-        "New: this launcher. Install, update and open all three apps from one place, with your recent projects."
+        "New: this launcher. Install, update and open all three apps from one place, with your recent projects.",
+        "Click an app for its own page: what changed in every version, going back to an earlier one, uninstalling, and its recent projects.",
+        "Apps are installed into their own folder, apart from a Git copy. SurfacePaint's projects, imported assets and settings come along, and stay when you uninstall it."
       ],
       "SurfacePaint": [
         "The same movable panels, panel strip, Tools panel and tool bar as VectorForge and MotionForge, still arranged like Substance to start with.",

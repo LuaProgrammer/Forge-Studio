@@ -52,6 +52,11 @@ One repository for VectorForge, MotionForge and SurfacePaint (`apps/<name>/`), b
   (cloud sessions may not create releases; on a computer with `gh` signed in, `node scripts/release.mjs publish` does the same). It makes the zips, the GitHub release, and commits
   `latest.json`, which the launcher and every app's update button (`packages/controls/src/updates.ts`) read. A zip holds only the program's own
   files (`APPS` in release.mjs); an update removes files listed in the old `forge.json` that the new one lacks and touches nothing else.
+- The launcher installs into `Forge Studio Apps` beside a Git copy (`root()` in hub.rs), never into the copy; `bring_along` carries SurfacePaint's
+  things (`THINGS`) to a new folder on its first install there, `remove` deletes only what `forge.json` lists. An app's page shows
+  `latest.json`'s `apps.<id>.versions` (newest first; one without `file` is there to read only). They come from `releases/news.json` and
+  `releases/history.json` (versions from before the first release; one with a `commit` is packed from it into the release `earlier-versions`).
+  Test: `tests/e2e-hub.mjs` (packs what is committed and runs install, go back, uninstall, reinstall).
 - `npm run check` must pass before a push.
 
 ## Decided with the user (Dec 2026)

@@ -1,0 +1,824 @@
+{
+ "VectorForge": [
+  {
+   "version": "0.13.0",
+   "date": "2026-12-16",
+   "notes": [
+    "The color picker is the same in all three apps: a square, triangle, ring, wheel or sliders"
+   ],
+   "commit": "56bc4bf6b7e526ea9e5750b0cf7eb9738a3ee6c8"
+  },
+  {
+   "version": "0.12.1",
+   "date": "2026-12-16",
+   "notes": [
+    "Tells you when a new version is out"
+   ],
+   "commit": "758b75430cefa15a751e8be7a9e795b92d2d6e82"
+  },
+  {
+   "version": "0.12.0",
+   "date": "2026-12-16",
+   "notes": [
+    "Dragged panels, tools and layers snap into place from further away, with a Drop snapping setting in Preferences"
+   ],
+   "commit": "9a2787f88e64dfd899b9565e86f8fd1aebcb2018"
+  },
+  {
+   "version": "0.11.0",
+   "date": "2026-12-15",
+   "notes": [
+    "Smooth drag and drop everywhere: things move aside and the place where yours lands lights up"
+   ],
+   "commit": "e1527a0b853069ce59065edf42e6dc52764534ab"
+  },
+  {
+   "version": "0.10.1",
+   "date": "2026-12-15",
+   "notes": [
+    "Number boxes, sliders and dropdowns are the same in all three apps"
+   ],
+   "commit": "4200a88b74470a2d0605d5f7e8dbaf05ceb4e052"
+  },
+  {
+   "version": "0.10.0",
+   "date": "2026-12-15",
+   "notes": [
+    "Copy and paste whole objects between VectorForge, MotionForge and SurfacePaint"
+   ],
+   "commit": "499509bb7ada522d598a204f15ac98ae8ac1987d"
+  },
+  {
+   "version": "0.9.0",
+   "date": "2026-12-15",
+   "notes": [
+    "The desktop app runs on Tauri 2: files of any size, and settings kept on disk"
+   ],
+   "commit": "6b479b46f7795f97d2b692d173453badc63e9fed"
+  },
+  {
+   "version": "0.8.38",
+   "date": "2026-12-15",
+   "notes": [
+    "Library places plain copies by default (Alt / Place linked copy for linked)",
+    "Clones stay clones when placed (originals remapped or carried along hidden)",
+    "Sections everywhere are foldable cards with a brighter header band, arrow on the left and a reorder grip (Properties, Fill & Stroke, tool panels, Swatches, Preferences, extension windows, path effects)"
+   ]
+  },
+  {
+   "version": "0.8.37",
+   "date": "2026-12-15",
+   "notes": [
+    "Global Colors (linked palette: change one, every fill, stroke and gradient stop using it follows; tints; Make global in Swatches)",
+    "OpenType and variable fonts (case, kerning, word spacing, ligatures, swash, fractions, figures, stylistic sets, character variants, axes; shaped by HarfBuzz with exact outlines; Glyphs window)",
+    "Perspective Grid (1/2/3-point, plane picker and how-to card, drawing on planes, objects follow moves and the grid, labeled handles, Shift+P / Ctrl+Shift+I)"
+   ]
+  },
+  {
+   "version": "0.8.36",
+   "date": "2026-12-14",
+   "notes": [
+    "Typing past the canvas edge no longer slides the whole canvas off screen: the canvas area never scrolls and the view follows the text caret"
+   ]
+  },
+  {
+   "version": "0.8.35",
+   "date": "2026-12-14",
+   "notes": [
+    "Keep last used also carries the stroke width",
+    "Preferences › Editing › Keep last used chooses what it keeps (14 properties; fill, stroke and stroke width on by default) from a dropdown of switches",
+    "Node tool: Ctrl+click on one of several selected nodes switches all of them"
+   ]
+  },
+  {
+   "version": "0.8.34",
+   "date": "2026-12-14",
+   "notes": [
+    "Libraries: linked copies (Update from selection refreshes every copy keeping its move / turn / size; Library link in Properties: Update item, Reset, Unlink, Show in Library; copy counts; follows in other documents; kept in SVG)",
+    "Library files (.vflib export / import) and SVG / picture files dropped on the panel",
+    "Groups, drag to reorder, foldable sections, thumbnail size slider, saved colors and text styles"
+   ]
+  },
+  {
+   "version": "0.8.33",
+   "date": "2026-12-14",
+   "notes": [
+    "Remove frames and layouts (Frame tool, constraints, safe areas, device presets, auto layout, Roblox Lua)",
+    "Libraries panel works again with saved styles (drops show up, list / thumbnails switch)"
+   ]
+  },
+  {
+   "version": "0.8.32",
+   "date": "2026-12-14",
+   "notes": [
+    "Frames phase 2: auto layout on frames (Stack, Wrap, Grid, Windows 10 Tiles; spread, align/stretch, line gap, padding per side, Fixed/Hug frame sizes, Remove auto layout), per-child Layout (Fixed/Fill, grow, min/max, aspect lock, tile size, leave out), Roblox Lua for each",
+    "Objects in frames snap to the frame",
+    "Safe areas dropdown (top bar, its buttons, chat on computer, chat open on phone with keyboard, touch controls, device notch)"
+   ]
+  },
+  {
+   "version": "0.8.31",
+   "date": "2026-12-14",
+   "notes": [
+    "Collapsed toolbox: Fill & Stroke top buttons fit the column again (padded, 12 px icons)"
+   ]
+  },
+  {
+   "version": "0.8.30",
+   "date": "2026-12-14",
+   "notes": [
+    "Toolbox: All Tools button full width",
+    "Fill & Stroke side by side (squares, sideways swap) in the expanded toolbox",
+    "Bigger top buttons sharing the width"
+   ]
+  },
+  {
+   "version": "0.8.29",
+   "date": "2026-12-14",
+   "notes": [
+    "Frames (Figma / Roblox UI, phase 1): Frame tool (Shift+A), Frame Selection (Ctrl+Alt+G), Make / Remove Frame",
+    "Frame box with fill, stroke, radius, clip",
+    "Roblox device presets with the 58 px top bar",
+    "Per-object constraints (left, right, both, center, scale) applied on resize with exact round trips",
+    "Roblox AnchorPoint / Position / Size readout",
+    "Drawing over a frame puts objects in it",
+    "SVG keeps frames and constraints"
+   ]
+  },
+  {
+   "version": "0.8.28",
+   "date": "2026-12-14",
+   "notes": [
+    "Object to Path and Stroke to Path on text (one path per letter color)",
+    "Each marker's own turn and offset (along / across), kept in SVG",
+    "Fill & Stroke widget redesigned (stacked swatches 5 px apart, whole stroke swatch clickable, default colors, Keep last used toggle)"
+   ]
+  },
+  {
+   "version": "0.8.27",
+   "date": "2026-12-14",
+   "notes": [
+    "Text tool puts text inside the shape under the pointer or along its outline (Inkscape 1.5), with their own pointers",
+    "Text inside shapes (flowed, padding, groups, overflow), Flow into Shape (Alt+W) / Release",
+    "Text on a closed outline wraps past the seam",
+    "Page action bar (new, duplicate with contents, delete)"
+   ]
+  },
+  {
+   "version": "0.8.26",
+   "date": "2026-12-14",
+   "notes": [
+    "19 more Inkscape path effects (Stitch Sub-Paths, Interpolate Sub-Paths, Rotate Copies, Mirror Symmetry, Knot, Von Koch, Extrude, BSpline, Interpolate Points, Simplify, Ruler, Construct Grid, Show Handles, Bounding Box, Gears, Circle by 3 Points, Circle by Center and Radius, Ellipse by 5 Points, Ellipse from Points)",
+    "Copies and Construct groups in the gallery"
+   ]
+  },
+  {
+   "version": "0.8.25",
+   "date": "2026-12-14",
+   "notes": [
+    "Blur on a clip group goes on the art before the clip (no see-through fringe at the clip's edge, like Inkscape)",
+    "SVG export puts the blur inside the clip"
+   ]
+  },
+  {
+   "version": "0.8.24",
+   "date": "2026-12-10",
+   "notes": [
+    "Resized turned shapes keep corners and effects",
+    "Paste keeps objects whole across documents",
+    "Equal-spacing snap"
+   ]
+  },
+  {
+   "version": "0.8.23",
+   "date": "2026-12-10",
+   "notes": [
+    "Intertwine works when the tool is chosen directly"
+   ]
+  },
+  {
+   "version": "0.8.22",
+   "date": "2026-12-10",
+   "notes": [
+    "Tools can be dragged from All Tools onto the toolbar"
+   ]
+  },
+  {
+   "version": "0.8.21",
+   "date": "2026-12-10",
+   "notes": [
+    "Intertwine"
+   ]
+  },
+  {
+   "version": "0.8.20",
+   "date": "2026-12-10",
+   "notes": [
+    "Two-tone icons, one-row stroke order, radius readout, corner Ctrl+click and measurement delete fixes"
+   ]
+  },
+  {
+   "version": "0.8.19",
+   "date": "2026-12-10",
+   "notes": [
+    "Resizing keeps strokes unstretched",
+    "Inkscape-style stroke order buttons",
+    "Marker presets and custom path markers"
+   ]
+  },
+  {
+   "version": "0.8.18",
+   "date": "2026-12-07",
+   "notes": [
+    "Preferences › Cache tab (pick what to clear, refresh Explorer file icons)",
+    "Icon refresh checks the .ico still exists"
+   ]
+  },
+  {
+   "version": "0.8.17",
+   "date": "2026-12-07",
+   "notes": [
+    "Ctrl+A picks what you are working with"
+   ]
+  },
+  {
+   "version": "0.8.16",
+   "date": "2026-12-07",
+   "notes": [
+    "Metaball path effect for groups"
+   ]
+  },
+  {
+   "version": "0.8.15",
+   "date": "2026-12-06",
+   "notes": [
+    "Drop the browser-only .html build (the apps are PWAs plus the exe)"
+   ]
+  },
+  {
+   "version": "0.8.14",
+   "date": "2026-12-05",
+   "notes": [
+    "New text is System UI Bold, with System UI first in the font list"
+   ]
+  },
+  {
+   "version": "0.8.13",
+   "date": "2026-12-04",
+   "notes": [
+    "Perspective Warp, new selected-tool look, new app and project-file icons"
+   ]
+  },
+  {
+   "version": "0.8.12",
+   "date": "2026-12-04",
+   "notes": [
+    "Exact Stroke to Path, spell check in text, secure desktop settings"
+   ]
+  },
+  {
+   "version": "0.8.11",
+   "date": "2026-12-04",
+   "notes": [
+    "Rich text keeps its selected letters until you click back into the box"
+   ]
+  },
+  {
+   "version": "0.8.10",
+   "date": "2026-12-04",
+   "notes": [
+    "Snapping buttons back to full size",
+    "Commands bar keeps 2px on its right"
+   ]
+  },
+  {
+   "version": "0.8.9",
+   "date": "2026-12-04",
+   "notes": [
+    "Fonts rescanned at every launch + reload button",
+    "Half the padding on the snapping buttons"
+   ]
+  },
+  {
+   "version": "0.8.8",
+   "date": "2026-12-04",
+   "notes": [
+    "Clones can exclude properties from the replication (per-property toggles in Properties)"
+   ]
+  },
+  {
+   "version": "0.8.7",
+   "date": "2026-12-04",
+   "notes": [
+    "Text takes every appearance setting, like paths, and stays editable text"
+   ]
+  },
+  {
+   "version": "0.8.6",
+   "date": "2026-12-04",
+   "notes": [
+    "Packed panel strip, keep stroke width option, program names back on presets, Commands bar padding"
+   ]
+  },
+  {
+   "version": "0.8.5",
+   "date": "2026-12-04",
+   "notes": [
+    "Alt picks inside groups, modifier key list, colors-only new objects, nearer snapping, whole numbers"
+   ]
+  },
+  {
+   "version": "0.8.4",
+   "date": "2026-12-03",
+   "notes": [
+    "Commands bar edits while Customize is open, right-end padding"
+   ]
+  },
+  {
+   "version": "0.8.3",
+   "date": "2026-12-03",
+   "notes": [
+    "Commands bar buttons move only while arranging, highlights line up at any interface scale, snapping controls stay where dropped"
+   ]
+  },
+  {
+   "version": "0.8.2",
+   "date": "2026-12-03",
+   "notes": [
+    "Commands bar highlight only while dragging, movable snapping controls, removed snapping fully gone"
+   ]
+  },
+  {
+   "version": "0.8.1",
+   "date": "2026-12-03",
+   "notes": [
+    "Commands bar blocks, smooth width strokes, Save As formats, 3D fixes"
+   ]
+  },
+  {
+   "version": "0.8.0",
+   "date": "2026-12-03",
+   "notes": [
+    "Width tool, exact Paint Bucket, Clean Up Path, Save formats, 3D render"
+   ]
+  },
+  {
+   "version": "0.7.19",
+   "date": "2026-12-02",
+   "notes": [
+    "Gradients stretch with the object when it is resized"
+   ]
+  },
+  {
+   "version": "0.7.18",
+   "date": "2026-12-02",
+   "notes": [
+    "Gradient fit for new objects, document gradients list, 3D and Materials"
+   ]
+  },
+  {
+   "version": "0.7.17",
+   "date": "2026-12-02",
+   "notes": [
+    "Shape Builder pictures show 50% see-through"
+   ]
+  },
+  {
+   "version": "0.7.16",
+   "date": "2026-12-02",
+   "notes": [
+    "Builder shows pictures, artboard focus button, detailed Memory stat"
+   ]
+  },
+  {
+   "version": "0.7.15",
+   "date": "2026-12-02",
+   "notes": [
+    "Shape Builder: merged pieces over a picture stay a picture"
+   ]
+  },
+  {
+   "version": "0.7.14",
+   "date": "2026-12-02",
+   "notes": [
+    "Shape Builder leaves untouched pieces out (preference to keep them)"
+   ]
+  },
+  {
+   "version": "0.7.13",
+   "date": "2026-12-01",
+   "notes": [
+    "Weight points list follows canvas edits live"
+   ]
+  },
+  {
+   "version": "0.7.12",
+   "date": "2026-12-01",
+   "notes": [
+    "Flip H / V across the page axes, whatever the object's rotation"
+   ]
+  },
+  {
+   "version": "0.7.11",
+   "date": "2026-12-01",
+   "notes": [
+    "Weight points list, width-point deleting, text box follows zoom, status bar toggles, simpler Shape Builder"
+   ]
+  },
+  {
+   "version": "0.7.10",
+   "date": "2026-12-01",
+   "notes": [
+    "Visual bounding box, Objects to Pattern, multi-corner double-click, sturdier pattern editing"
+   ]
+  },
+  {
+   "version": "0.7.9",
+   "date": "2026-12-01",
+   "notes": [
+    "Pick strokes by what they paint",
+    "Drag a stroke's edge to change its width there"
+   ]
+  },
+  {
+   "version": "0.7.8",
+   "date": "2026-11-30",
+   "notes": [
+    "Shape Builder: Inkscape look (gray see-through pieces, dashed outlines), blue picks, Shift removes, fade everywhere"
+   ]
+  },
+  {
+   "version": "0.7.7",
+   "date": "2026-11-30",
+   "notes": [
+    "Hover snapping for drawing tools, shape & rotation center snaps, Shapes tool with 11 live shapes"
+   ]
+  },
+  {
+   "version": "0.7.6",
+   "date": "2026-11-30",
+   "notes": [
+    "Path operations keep the original curves",
+    "H/V flip a selection together",
+    "Add effect gallery"
+   ]
+  },
+  {
+   "version": "0.7.5",
+   "date": "2026-11-30",
+   "notes": [
+    "Path effects: full Power Stroke, Dashed Stroke, Hatches, Sketch, Drape, Ink Pool, Braid"
+   ]
+  },
+  {
+   "version": "0.7.4",
+   "date": "2026-11-30",
+   "notes": []
+  },
+  {
+   "version": "0.7.3",
+   "date": "2026-11-27",
+   "notes": [
+    "Trace Bitmap: new Rust tracer (sub-pixel contours, corners, Schneider Béziers), alpha mode, sampled colors"
+   ]
+  },
+  {
+   "version": "0.7.2",
+   "date": "2026-11-27",
+   "notes": []
+  },
+  {
+   "version": "0.7.1",
+   "date": "2026-11-26",
+   "notes": []
+  },
+  {
+   "version": "0.7.0",
+   "date": "2026-11-26",
+   "notes": []
+  },
+  {
+   "version": "0.6.1",
+   "date": "2026-11-26",
+   "notes": []
+  },
+  {
+   "version": "0.6.0",
+   "date": "2026-11-26",
+   "notes": []
+  },
+  {
+   "version": "0.5.0",
+   "date": "2026-11-26",
+   "notes": []
+  },
+  {
+   "version": "0.4.0",
+   "date": "2026-11-26",
+   "notes": []
+  },
+  {
+   "version": "0.3.0",
+   "date": "2026-11-26",
+   "notes": []
+  },
+  {
+   "version": "0.2.0",
+   "date": "2026-11-26",
+   "notes": [
+    "Wheel scrolls panels over unfocused boxes, Alt+drag paint copies, per-row stroke width, edge icon columns"
+   ]
+  }
+ ],
+ "MotionForge": [
+  {
+   "version": "0.16.0",
+   "date": "2026-12-16",
+   "notes": [
+    "The color picker is the same in all three apps: a square, triangle, ring, wheel or sliders"
+   ],
+   "commit": "56bc4bf6b7e526ea9e5750b0cf7eb9738a3ee6c8"
+  },
+  {
+   "version": "0.15.1",
+   "date": "2026-12-16",
+   "notes": [
+    "Tells you when a new version is out"
+   ],
+   "commit": "758b75430cefa15a751e8be7a9e795b92d2d6e82"
+  },
+  {
+   "version": "0.15.0",
+   "date": "2026-12-16",
+   "notes": [
+    "Dragged panels, tools and layers snap into place from further away, with a Drop snapping setting in Preferences"
+   ],
+   "commit": "9a2787f88e64dfd899b9565e86f8fd1aebcb2018"
+  },
+  {
+   "version": "0.14.0",
+   "date": "2026-12-15",
+   "notes": [
+    "Smooth drag and drop everywhere: things move aside and the place where yours lands lights up"
+   ],
+   "commit": "e1527a0b853069ce59065edf42e6dc52764534ab"
+  },
+  {
+   "version": "0.13.1",
+   "date": "2026-12-15",
+   "notes": [
+    "Number boxes, sliders and dropdowns are the same in all three apps"
+   ],
+   "commit": "4200a88b74470a2d0605d5f7e8dbaf05ceb4e052"
+  },
+  {
+   "version": "0.13.0",
+   "date": "2026-12-15",
+   "notes": [
+    "Copy and paste whole objects between VectorForge, MotionForge and SurfacePaint"
+   ],
+   "commit": "499509bb7ada522d598a204f15ac98ae8ac1987d"
+  },
+  {
+   "version": "0.12.0",
+   "date": "2026-12-15",
+   "notes": [
+    "The desktop app runs on Tauri 2: files of any size, and settings kept on disk"
+   ],
+   "commit": "e58c9d282cb7706adc987b1b9ba1ff37a93140eb"
+  },
+  {
+   "version": "0.11.0",
+   "date": "2026-12-15",
+   "notes": [
+    "Motion path tool, flow keyframes, new selection box with skew, foldable Properties sections, VectorForge number boxes, per-layer motion blur, all path effects, Combine, more video formats, graph editor fixes"
+   ]
+  },
+  {
+   "version": "0.10.0",
+   "date": "2026-12-15",
+   "notes": [
+    "Library with linked copies and a Starter set, graph editor, markers, motion blur, noise and echo effects, property links, video and GIF export"
+   ]
+  },
+  {
+   "version": "0.9.10",
+   "date": "2026-12-07",
+   "notes": [
+    "Rectangular sprite sheets, blend modes in the sheet and export, Preferences > Cache, icon repair"
+   ]
+  },
+  {
+   "version": "0.9.9",
+   "date": "2026-12-07",
+   "notes": [
+    "Dropdowns and text boxes exactly like VectorForge's"
+   ]
+  },
+  {
+   "version": "0.9.8",
+   "date": "2026-12-07",
+   "notes": [
+    "Export window with a live sheet preview, more picture formats, play picked cells"
+   ]
+  },
+  {
+   "version": "0.9.7",
+   "date": "2026-12-07",
+   "notes": [
+    "Sheet export in one section, file-manager cell picking, export backwards"
+   ]
+  },
+  {
+   "version": "0.9.6",
+   "date": "2026-12-07",
+   "notes": [
+    "Context-aware Ctrl+A, layer locking, node editing keeps the focus"
+   ]
+  },
+  {
+   "version": "0.9.5",
+   "date": "2026-12-07",
+   "notes": [
+    "Zoom controls for the sheet and the preview, in every Sheet view"
+   ]
+  },
+  {
+   "version": "0.9.4",
+   "date": "2026-12-07",
+   "notes": [
+    "Sheet mode split view: sheet and preview side by side, no frame strip"
+   ]
+  },
+  {
+   "version": "0.9.3",
+   "date": "2026-12-06",
+   "notes": [
+    "VectorForge's color pickers in the color pop-up, HSV square by default"
+   ]
+  },
+  {
+   "version": "0.9.2",
+   "date": "2026-12-06",
+   "notes": [
+    "Turn 3D models with VectorForge's handles, a Facing dropdown, and more 3D model properties"
+   ]
+  },
+  {
+   "version": "0.9.1",
+   "date": "2026-12-06",
+   "notes": [
+    "Paste pictures from the clipboard",
+    "Gradient preset and direction boxes keep their text and focus"
+   ]
+  },
+  {
+   "version": "0.9.0",
+   "date": "2026-12-06",
+   "notes": [
+    "Image properties, VectorForge's fill menu, move along path, Mask menu, frame box, neutral defaults"
+   ]
+  },
+  {
+   "version": "0.8.2",
+   "date": "2026-12-06",
+   "notes": [
+    "Sprite sheet player — working play/pause, loop toggle, keyboard control, timeline-style buttons"
+   ]
+  },
+  {
+   "version": "0.8.1",
+   "date": "2026-12-06",
+   "notes": [
+    "Drop the browser-only .html build (the apps are PWAs plus the exe)"
+   ]
+  },
+  {
+   "version": "0.8.0",
+   "date": "2026-12-06",
+   "notes": [
+    "Sprite editor — pinned preview/export, sheet zoom and pan, frame strip, cell picking, frame check, named clips"
+   ]
+  },
+  {
+   "version": "0.7.0",
+   "date": "2026-12-05",
+   "notes": [
+    "Timeline limits, easier keyframes, sheet drag, styled text"
+   ]
+  },
+  {
+   "version": "0.6.0",
+   "date": "2026-12-05",
+   "notes": [
+    "VectorForge effects and filters, donut keyframes"
+   ]
+  },
+  {
+   "version": "0.5.0",
+   "date": "2026-12-05",
+   "notes": [
+    "Shared tools as in VectorForge, tool settings in the top bar, scrollbars, preview speed, fonts"
+   ]
+  },
+  {
+   "version": "0.4.0",
+   "date": "2026-12-05",
+   "notes": [
+    "Keyframe look, VectorForge's toolbar editor, shortcuts and mouse"
+   ]
+  },
+  {
+   "version": "0.3.0",
+   "date": "2026-12-04",
+   "notes": [
+    "Centered transport and composition settings, layer bars, 3D models, more shapes, envelope warp, VectorForge-style tools, new icons"
+   ]
+  },
+  {
+   "version": "0.2.0",
+   "date": "2026-12-04",
+   "notes": [
+    "The first version"
+   ]
+  },
+  {
+   "version": "0.1.0",
+   "date": "2026-12-04",
+   "notes": [
+    "The first version"
+   ]
+  }
+ ],
+ "SurfacePaint": [
+  {
+   "version": "0.8.0",
+   "date": "2026-12-16",
+   "notes": [
+    "The color picker is the same in all three apps: a square, triangle, ring, wheel or sliders"
+   ],
+   "commit": "56bc4bf6b7e526ea9e5750b0cf7eb9738a3ee6c8"
+  },
+  {
+   "version": "0.7.1",
+   "date": "2026-12-16",
+   "notes": [
+    "Tells you when a new version is out",
+    "A long drag on a slider is always one undo step"
+   ],
+   "commit": "758b75430cefa15a751e8be7a9e795b92d2d6e82"
+  },
+  {
+   "version": "0.7.0",
+   "date": "2026-12-16",
+   "notes": [
+    "The same movable panels, panel strip, Tools panel and tool bar as VectorForge and MotionForge, arranged like Substance to start with",
+    "Five workspaces, kept apart for painting, UV Editing, Material Lab and Material Graph",
+    "A Drop snapping setting in Preferences"
+   ],
+   "commit": "9a2787f88e64dfd899b9565e86f8fd1aebcb2018"
+  },
+  {
+   "version": "0.6.0",
+   "date": "2026-12-15",
+   "notes": [
+    "Smooth drag and drop everywhere: things move aside and the place where yours lands lights up"
+   ],
+   "commit": "e1527a0b853069ce59065edf42e6dc52764534ab"
+  },
+  {
+   "version": "0.5.0",
+   "date": "2026-12-15",
+   "notes": [
+    "Number boxes, sliders and dropdowns are the same in all three apps"
+   ],
+   "commit": "4200a88b74470a2d0605d5f7e8dbaf05ceb4e052"
+  },
+  {
+   "version": "0.4.0",
+   "date": "2026-12-15",
+   "notes": [
+    "Copy and paste whole objects between VectorForge, MotionForge and SurfacePaint"
+   ],
+   "commit": "499509bb7ada522d598a204f15ac98ae8ac1987d"
+  },
+  {
+   "version": "0.3.0",
+   "date": "2026-12-15",
+   "notes": [
+    "Switching to Material Lab / Material Graph on the start screen is instant (the starting points' pictures are drawn in the background and kept on disk)",
+    "Formula's Examples use the shared dropdown"
+   ],
+   "commit": "f86848d3964747a079a8003912db2b90dd2b0cc5"
+  },
+  {
+   "version": "0.2.0",
+   "date": "2026-12-15",
+   "notes": [
+    "Material Graph: Reaction diffusion, Erosion, Crack growth, Phasor noise, Voronoi pro, Water level, Formula and Other output nodes",
+    "Six starting points (coral, canyon rock, sand dunes, dragon skin, dried mud, swamp)"
+   ],
+   "commit": "9bdca2455d0fec7f0c4d9ff825360bc009b39cbb"
+  }
+ ]
+}

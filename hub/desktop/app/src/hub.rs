@@ -1,10 +1,12 @@
-//! What the hub does. Each app is a folder `apps/<name>` under one folder (the one ForgeStudio.exe is in, or one the user
-//! chose), holding its program and a `forge.json` (its version and the list of files that came with it). A copy of the
-//! Git repository has the same layout, and is updated with `git pull` instead.
+//! What the hub does. The apps are folders under one folder: `apps/<name>` beside ForgeStudio.exe, or `<name>` in a folder
+//! of their own. That folder is the one the user chose; when the hub runs from a copy of the Git repository it is
+//! "Forge Studio Apps" beside the copy, so that installing and removing never touch what Git looks after. (Choosing the
+//! copy itself still works: its apps can be opened, and are updated with `git pull`.)
 //!
-//! Downloads come only from this repository's releases, and only when their SHA-256 is the one in the release's manifest.
-//! An update replaces the files that came with the app and removes those the new version no longer has. Anything else in
-//! the folder (SurfacePaint keeps projects, imported assets and settings there) is never touched.
+//! Each app's folder holds its program and a `forge.json` (its version and the list of files that came with it).
+//! Downloads come only from this repository's releases, and only when their SHA-256 is the one in the list of versions.
+//! An update replaces the files that came with the app and removes those the new version no longer has; uninstalling
+//! removes them. Anything else in the folder (SurfacePaint keeps projects, imported assets and settings there) stays.
 use forge_shell::Query;
 use parking_lot::Mutex;
 use serde_json::{json, Value};
@@ -36,11 +38,12 @@ pub fn job(q: &Query, _: Vec<u8>) -> Res<Vec<u8>> {
     let v = match arg("do").as_str() {
         "state" => state(&root),
         "recents" => recents(&root),
-        "feed" => serde_json::from_str(&text_at(&feed_url())?).map_err(|_| "The list of versions could not be read")?,
-        "install" => install(root, arg("id"), arg("tag"))?,
+        "feed" => serde_json::from_str(&text_at(&feed_url()).map_err(|e| if e.starts_with("It isn't there") { "Nothing has been released yet".into() } else { e })?).map_err(|_| "The list of versions could not be read")?,
+        "install" => install(root, PathBuf::from(arg("from")), arg("id"), arg("version"))?,
+        "uninstall" => uninstall(&root, &arg("id"))?,
         "progress" => Value::Object(GOING.lock().clone().unwrap_or_default().into_iter().collect()),
         "start" => start(&root, &arg("id"), &arg("file"))?,
-        "pull" => pull(&root)?,
+        "pull" => pull(&if is_git(&root) { root } else { here() })?,
         "restart" => restart()?,
         _ => return Err("No such thing to do".into()),
     };
@@ -52,9 +55,18 @@ fn here() -> PathBuf {
     if let Some(p) = std::env::var_os("FORGE_ROOT") { return p.into(); }
     std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or_default()
 }
-fn root(chosen: &str) -> PathBuf { let p = PathBuf::from(chosen); if p.is_absolute() { p } else { here() } }
+fn is_git(p: &Path) -> bool { p.join(".git").exists() }
+fn root(chosen: &str) -> PathBuf {
+    let (p, here) = (PathBuf::from(chosen), here());
+    if p.is_absolute() { return p; }
+    if is_git(&here) { if let Some(up) = here.parent() { return up.join("Forge Studio Apps"); } }
+    here
+}
 fn known(id: &str) -> Res<&'static str> { APPS.iter().find(|a| **a == id).copied().ok_or_else(|| "No such app".into()) }
-fn dir_of(root: &Path, id: &str) -> PathBuf { let direct = root.join(id); if direct.join(format!("{id}.exe")).is_file() { direct } else { root.join("apps").join(id) } }
+fn dir_of(root: &Path, id: &str) -> PathBuf {
+    let (own, inner) = (root.join(id), root.join("apps").join(id));
+    if inner.is_dir() || (!own.is_dir() && (root == here() || is_git(root))) { inner } else { own }
+}
 fn read_json(p: &Path) -> Option<Value> { fs::read(p).ok().and_then(|b| serde_json::from_slice(&b).ok()) }
 /// The version of the app in a folder: from its download, or from its source in a copy of the repository.
 fn version_in(dir: &Path) -> String {
@@ -68,9 +80,10 @@ fn state(root: &Path) -> Value {
         let dir = dir_of(root, id);
         let exe = dir.join(format!("{id}.exe"));
         let has = exe.is_file();
-        json!({ "id": id, "dir": dir.to_string_lossy(), "installed": has, "version": if has { version_in(&dir) } else { String::new() }, "running": has && is_running(&exe) })
+        json!({ "id": id, "dir": dir.to_string_lossy(), "installed": has, "version": if has { version_in(&dir) } else { String::new() }, "running": has && is_running(&exe),
+            "ours": has && dir.join("forge.json").is_file(), "kept": !has && THINGS.iter().any(|t| has_files(&dir.join(t))) })
     }).collect();
-    json!({ "root": root.to_string_lossy(), "own": here().to_string_lossy(), "git": root.join(".git").exists(), "apps": apps })
+    json!({ "root": root.to_string_lossy(), "own": here().to_string_lossy(), "git": is_git(root), "ownGit": is_git(&here()), "apps": apps })
 }
 
 // ───────────── recent projects ─────────────
@@ -152,7 +165,7 @@ fn release(tag: &str, file: &str) -> Res<String> {
 fn get(url: &str) -> Res<ureq::http::Response<ureq::Body>> {
     let agent: ureq::Agent = ureq::Agent::config_builder().timeout_connect(Some(Duration::from_secs(15))).timeout_recv_response(Some(Duration::from_secs(30))).user_agent("ForgeStudio").build().into();
     agent.get(url).call().map_err(|e| match e {
-        ureq::Error::StatusCode(404) => "That version isn't there to download (yet)".into(),
+        ureq::Error::StatusCode(404) => "It isn't there to download (yet)".into(),
         ureq::Error::StatusCode(c) => format!("GitHub answered with an error ({c})"),
         _ => "GitHub could not be reached. Is this computer online?".to_string(),
     })
@@ -160,22 +173,28 @@ fn get(url: &str) -> Res<ureq::http::Response<ureq::Body>> {
 fn text_at(url: &str) -> Res<String> { get(url)?.body_mut().read_to_string().map_err(txt) }
 
 // ───────────── installing and updating ─────────────
-fn install(root: PathBuf, id: String, tag: String) -> Res<Value> {
+fn install(root: PathBuf, from: PathBuf, id: String, version: String) -> Res<Value> {
     if id != SELF { known(&id)?; }
     if is_going(&id) { return Err("Already on it".into()); }
-    if id != SELF && root.join(".git").exists() { return Err("This folder is a copy of the Git repository: it is updated with git pull".into()); }
+    if if id == SELF { is_git(&here()) } else { is_git(&root) } { return Err("That folder is a copy of the Git repository: it is updated with git pull".into()); }
     going(&id, json!({ "stage": "Starting", "part": 0 }));
     std::thread::spawn(move || {
-        let end = match bring(&root, &id, &tag) { Ok(v) => json!({ "done": true, "version": v }), Err(e) => json!({ "done": true, "error": e }) };
+        let end = match bring(&root, &from, &id, &version) { Ok(v) => json!({ "done": true, "version": v }), Err(e) => json!({ "done": true, "error": e }) };
         going(&id, end);
     });
     Ok(json!({ "ok": true }))
 }
-fn bring(root: &Path, id: &str, tag: &str) -> Res<String> {
-    let feed: Value = serde_json::from_str(&text_at(&if tag.is_empty() { feed_url() } else { release(tag, "latest.json")? })?).map_err(txt)?;
-    let a = &feed["apps"][id];
-    let tag = a["tag"].as_str().or(feed["tag"].as_str()).unwrap_or(tag);
-    let (Some(file), Some(sum), Some(version)) = (a["file"].as_str(), a["sha256"].as_str(), a["version"].as_str()) else { return Err(format!("{id} isn't in that version")) };
+/// Download a version (the newest when `version` is empty) and put it in place.
+fn bring(root: &Path, from: &Path, id: &str, version: &str) -> Res<String> {
+    let feed: Value = serde_json::from_str(&text_at(&feed_url())?).map_err(|_| "The list of versions could not be read")?;
+    let app = &feed["apps"][id];
+    let newest = app["version"].as_str().unwrap_or_default();
+    let version = if version.is_empty() { newest } else { version };
+    // (The newest is also in the list, where an unchanged app keeps the release it first came with.)
+    let a = app["versions"].as_array().into_iter().flatten().find(|v| v["version"] == version && v["file"].is_string()).unwrap_or(app);
+    if version.is_empty() || (a["version"] != version) { return Err(format!("{id} {version} isn't there to download")); }
+    let tag = a["tag"].as_str().or(feed["tag"].as_str()).unwrap_or_default();
+    let (Some(file), Some(sum)) = (a["file"].as_str(), a["sha256"].as_str()) else { return Err(format!("{id} {version} isn't there to download")) };
     let dest = if id == SELF { here() } else { dir_of(root, id) };
     let exe = dest.join(format!("{id}.exe"));
     if id != SELF && is_running(&exe) { return Err(format!("Close {id} first, then try again")); }
@@ -198,9 +217,77 @@ fn bring(root: &Path, id: &str, tag: &str) -> Res<String> {
         if h.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>() != sum.to_lowercase() { return Err("The download arrived damaged. Try again".into()); }
         Ok(())
     })();
-    let done = got.and_then(|_| { going(id, json!({ "stage": "Installing", "part": 1 })); unpack(&tmp, id, &dest, id == SELF) });
+    let done = got.and_then(|_| { going(id, json!({ "stage": "Installing", "part": 1 })); if let Some(d) = dest.parent() { fs::create_dir_all(d).map_err(|e| format!("Can't write in {}: {e}", d.display()))?; } unpack(&tmp, id, &dest, id == SELF) });
     let _ = fs::remove_file(&tmp);
-    done.map(|_| version.to_string())
+    done?;
+    if id == "SurfacePaint" { bring_along(from, &dest); }
+    Ok(version.to_string())
+}
+
+// ───────────── SurfacePaint's things ─────────────
+/// What SurfacePaint keeps of its user's in its own folder.
+const THINGS: [&str; 6] = ["Projects", "Library/Custom Imports", "Models", "Exports", "settings.json", "ui_state.json"];
+/// Are there files of someone's here (not only the notes that come with the app)?
+fn has_files(p: &Path) -> bool {
+    if p.is_file() { return true; }
+    fs::read_dir(p).into_iter().flatten().flatten().any(|e| { let q = e.path(); if q.is_dir() { has_files(&q) } else { !e.file_name().to_string_lossy().eq_ignore_ascii_case("readme.txt") } })
+}
+/// The first time SurfacePaint is installed in a new place, the projects, imports and settings of the copy used until then
+/// are copied over (the old ones stay), and what the settings say about that place is changed to the new one.
+fn bring_along(from: &Path, dest: &Path) {
+    let Some(old) = [from.to_path_buf(), here()].iter().filter(|p| p.is_absolute()).map(|p| dir_of(p, "SurfacePaint")).find(|d| d != dest && THINGS.iter().any(|t| has_files(&d.join(t)))) else { return };
+    if THINGS.iter().any(|t| has_files(&dest.join(t))) { return; }
+    going("SurfacePaint", json!({ "stage": "Bringing your projects along", "part": 1 }));
+    for t in THINGS { copy_all(&old.join(t), &dest.join(t)); }
+    let (a, b) = (old.to_string_lossy().into_owned(), dest.to_string_lossy().into_owned());
+    let quoted = |s: &str| s.replace('\\', "\\\\");
+    for f in ["settings.json", "ui_state.json"] {
+        let p = dest.join(f);
+        if let Ok(t) = fs::read_to_string(&p) { let _ = fs::write(&p, t.replace(&quoted(&a), &quoted(&b)).replace(&a.replace('\\', "/"), &b.replace('\\', "/"))); }
+    }
+    // The pictures of the projects are kept by the projects' paths.
+    let (pics, to) = (old.join("Library/.cache/thumbs"), dest.join("Library/.cache/thumbs"));
+    let _ = fs::create_dir_all(&to);
+    for e in fs::read_dir(old.join("Projects")).into_iter().flatten().flatten() {
+        let (p, q) = (e.path(), dest.join("Projects").join(e.file_name()));
+        let _ = fs::copy(pics.join(format!("{}.png", path_key(&p.to_string_lossy()))), to.join(format!("{}.png", path_key(&q.to_string_lossy()))));
+    }
+}
+fn copy_all(from: &Path, to: &Path) {
+    if from.is_dir() {
+        for e in fs::read_dir(from).into_iter().flatten().flatten() { copy_all(&e.path(), &to.join(e.file_name())); }
+    } else if from.is_file() && !to.exists() {
+        if let Some(d) = to.parent() { let _ = fs::create_dir_all(d); }
+        let _ = fs::copy(from, to);
+    }
+}
+
+// ───────────── uninstalling ─────────────
+fn uninstall(root: &Path, id: &str) -> Res<Value> {
+    let id = known(id)?;
+    if is_going(id) { return Err(format!("{id} is being installed")); }
+    if is_git(root) { return Err("That folder is a copy of the Git repository. Choose another folder for the apps first".into()); }
+    remove(&dir_of(root, id), id)
+}
+fn remove(dir: &Path, id: &str) -> Res<Value> {
+    let files = list_in(dir);
+    let exe = dir.join(format!("{id}.exe"));
+    if files.is_empty() { return Err(format!("{id} wasn't installed by Forge Studio. Delete its folder yourself: {}", dir.display())); }
+    if is_running(&exe) { return Err(format!("Close {id} first, then try again")); }
+    // The program first: when Windows won't let go of it, everything is still there. The list goes last.
+    if exe.exists() { fs::remove_file(&exe).map_err(|e| format!("{id} could not be removed: {e}"))?; }
+    let mut folders: HashSet<PathBuf> = HashSet::new();
+    for f in files.iter().filter(|f| f.as_os_str() != "forge.json") {
+        let _ = fs::remove_file(dir.join(f));
+        folders.extend(f.ancestors().skip(1).filter(|a| !a.as_os_str().is_empty()).map(Path::to_path_buf));
+    }
+    let _ = fs::remove_file(dir.join("forge.json"));
+    // Folders that came with it go once empty, the innermost first.
+    let mut folders: Vec<_> = folders.into_iter().collect();
+    folders.sort_by_key(|f| std::cmp::Reverse(f.components().count()));
+    for f in folders { let _ = fs::remove_dir(dir.join(f)); }
+    let _ = fs::remove_dir(dir);
+    Ok(json!({ "ok": true, "left": dir.exists() }))
 }
 /// Put the files of a download (`<id>/…`) into the app's folder.
 fn unpack(zip: &Path, id: &str, dest: &Path, own: bool) -> Res<()> {
@@ -311,6 +398,27 @@ mod tests {
         // Nothing may be written outside the app's folder.
         pack(&z, &[("SurfacePaint/SurfacePaint.exe", "3"), ("SurfacePaint/../../evil.txt", "3")]);
         assert!(unpack(&z, "SurfacePaint", &d, false).is_err() && read("SurfacePaint.exe") == "2");
+        // Uninstalling: the program goes, what is yours stays, and a folder with nothing left goes too.
+        remove(&d, "SurfacePaint").unwrap();
+        assert!(!d.join("SurfacePaint.exe").exists() && !d.join("app").exists() && !d.join("forge.json").exists() && read("Projects/mine.sfp") == "mine" && read("settings.json") == "mine");
+        let v = t.join("apps/VectorForge");
+        pack(&z, &[("VectorForge/VectorForge.exe", "1"), ("VectorForge/forge.json", r#"{"version":"1","files":["VectorForge.exe","forge.json"]}"#)]);
+        unpack(&z, "VectorForge", &v, false).unwrap();
+        remove(&v, "VectorForge").unwrap();
+        assert!(!v.exists() && remove(&v, "VectorForge").is_err());
+        // A new place: the old copy's things come along, and the settings point at the new ones.
+        let (old, new) = (t.join("old"), t.join("new/SurfacePaint"));
+        fs::create_dir_all(old.join("SurfacePaint/Projects")).unwrap();
+        let (p, q) = (old.join("SurfacePaint/Projects/Head.sfp"), new.join("Projects/Head.sfp"));
+        fs::write(&p, "head").unwrap();
+        fs::write(old.join("SurfacePaint/settings.json"), json!({ "recentProjects": [p] }).to_string()).unwrap();
+        fs::create_dir_all(old.join("SurfacePaint/Library/.cache/thumbs")).unwrap();
+        fs::write(old.join("SurfacePaint/Library/.cache/thumbs").join(format!("{}.png", path_key(&p.to_string_lossy()))), "pic").unwrap();
+        fs::create_dir_all(&new).unwrap();
+        bring_along(&old, &new);
+        assert_eq!(fs::read_to_string(&q).unwrap(), "head");
+        assert_eq!(read_json(&new.join("settings.json")).unwrap()["recentProjects"][0], json!(q));
+        assert!(picture_of(&new, &q.to_string_lossy()).is_some() && p.exists());
         let _ = fs::remove_dir_all(&t);
     }
     #[test]

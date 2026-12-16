@@ -26,7 +26,12 @@ Each app looks for a new version of itself a moment after it starts and shows a 
 launcher too). Nothing is downloaded until you press **Update**, and nothing is sent. *Preferences › Interface* turns the looking off.
 
 An update replaces the program's own files only. SurfacePaint keeps your projects, imported assets, models, exports and settings
-in its folder: they are never touched. The launcher's **⋯** menu also goes back to an earlier version.
+in its folder: they are never touched.
+
+In the launcher, click an app for its own page: what changed in every version, a button to go back to an earlier one, *Uninstall*, and
+its recent projects. Uninstalling removes the program's own files; projects and settings stay and are found again when you install it.
+A launcher started from a Git copy of this repository installs the apps into `Forge Studio Apps` beside the copy (*Change…* at the
+bottom picks another folder) and brings SurfacePaint's projects, imported assets and settings along from the copy.
 
 **If you cloned this repository**, start `ForgeStudio.exe` in its top folder: it finds the apps in `apps/`, and its *Update all*
 does a `git pull`.
