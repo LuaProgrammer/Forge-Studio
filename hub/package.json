@@ -1,0 +1,13 @@
+{
+  "name": "forge-studio-hub",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Forge Studio: installs, updates and starts the suite's apps.",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "icons": "node scripts/icons.mjs",
+    "exe": "node scripts/build.mjs --exe"
+  },
+  "devDependencies": { "esbuild": "^0.25.0", "typescript": "^5.6.0" }
+}

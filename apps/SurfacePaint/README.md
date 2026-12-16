@@ -384,6 +384,7 @@ The window is laid out like VectorForge's and MotionForge's, and starts arranged
 - **Sections** inside Properties fold with a click (Ctrl+click: all of them) and move by the grip at their right end.
 - *Preferences › Interface › Drop snapping* sets how hard dragged panels, tools and layers are pulled into place.
 - Closed panels come back from the **Window** menu.
+- Help › *Check for updates* looks for a newer version; the button that appears in the menu bar hands the update to Forge Studio's launcher (see the suite's README).
 - F1 shows 2D + 3D, F2 2D only, F3 3D only, F4 swaps them, with the pointer over the viewport; **anywhere else F2 renames** the selected layer (the same in Material Lab, where F2 over the previews shows only the tile, and in Material Graph, where F2 over the graph renames the selected node, like Blender). With both showing, **drag the bar between the two views** to change their sizes (double-click it to reset; the split is remembered). The sun button in the 3D header turns the emissive glow preview on and off.
 - **Painting / Baking**: the two icons next to the view selector in the top bar (or Ctrl+B).
 - **Channel solo**: the colored dots in the 3D header show one channel at a time (click again for the material).

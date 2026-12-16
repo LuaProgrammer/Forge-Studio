@@ -42,9 +42,9 @@ pub fn reveal(p: &Path, folder: bool) {
     #[cfg(not(windows))]
     { let d = if folder { Some(p.as_path()) } else { p.parent() }; if let Some(d) = d { let _ = std::process::Command::new("xdg-open").arg(d).spawn(); } }
 }
-/// A web page in the default browser, or a page of Windows' Settings. Nothing else.
+/// A web page in the default browser, a page of Windows' Settings, or the suite's launcher. Nothing else.
 pub fn open(url: &str) -> bool {
-    if !(url.starts_with("https://") || url.starts_with("http://") || url.starts_with("ms-settings:") || url.starts_with("mailto:")) { return false; }
+    if !(url.starts_with("https://") || url.starts_with("http://") || url.starts_with("ms-settings:") || url.starts_with("mailto:") || url.starts_with("forgestudio://")) { return false; }
     #[cfg(windows)]
     {
         use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};

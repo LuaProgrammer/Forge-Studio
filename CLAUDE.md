@@ -38,6 +38,14 @@ One repository for VectorForge, MotionForge and SurfacePaint (`apps/<name>/`), b
   (layers → objects), `io/vforge-convert.ts` (objects → layers; `comeBack`, `L.vforge` = the VectorForge object a layer came from when it
   had something MotionForge can't hold). SurfacePaint: `decals/drawing.ts`. `new Store(doc, true)` reads a document without tidying it.
 - `tests/e2e-exchange.mjs` pastes between all three running apps (see its first lines).
+- The launcher is `hub/` (ForgeStudio.exe, at the top of the repository with its own WebView2Loader.dll): page `src/main.ts`, Windows side
+  `desktop/app/src/hub.rs` (one job `hub`, `do=` state, recents, feed, install, progress, start, pull, restart) on VectorForge's copy of
+  `desktop/shell`. It has its own version (`hub/package.json`). `cargo test -p forge-studio --no-default-features` in `hub/desktop`.
+  With `--serve`, `FORGE_ROOT`, `FORGE_DATA` and `FORGE_FEED` (a web address with `latest.json` and `<tag>/<files>`) it runs without Windows.
+- Releasing for download: raise versions, build and commit the exes, write what changed (for users, plain words) as a new first entry in
+  `releases/news.json` with an empty `tag`, push, then `node scripts/release.mjs publish`. It makes the zips, the GitHub release, and commits
+  `latest.json`, which the launcher and every app's update button (`packages/controls/src/updates.ts`) read. A zip holds only the program's own
+  files (`APPS` in release.mjs); an update removes files listed in the old `forge.json` that the new one lacks and touches nothing else.
 - `npm run check` must pass before a push.
 
 ## Decided with the user (Dec 2026)

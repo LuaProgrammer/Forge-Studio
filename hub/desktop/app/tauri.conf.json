@@ -1,0 +1,8 @@
+{
+  "productName": "Forge Studio",
+  "version": "../../package.json",
+  "identifier": "app.forgestudio.hub",
+  "build": { "frontendDist": "blank" },
+  "app": { "windows": [], "security": { "csp": null } },
+  "bundle": { "active": false, "icon": ["../../brand/app.ico", "../../brand/icon-512.png"] }
+}

@@ -58,6 +58,7 @@ import { SwatchBar } from './swatchbar';
 import { isGradient, makeSwatch, MAX_PINS } from './swatch-lib';
 import { StatusBar } from './statusbar';
 import { CommandBar } from './commandbar';
+import { updateNotice } from '@forge/controls/updates';
 import { barZone, movableBar, placeBar, stripZone, toolsZone, type BarPlace } from '@forge/controls/barmove';
 import { StartPage } from './startscreen';
 import { listRecents, loadRecent, noteRecent, removeRecent, type RecentDoc } from '../io/recents';
@@ -610,6 +611,7 @@ export class App {
       A('file.snapshots', 'Snapshots…', 'File', () => this.openPanel('snapshots')),
       A('file.takeSnapshot', 'Take Snapshot', 'File', () => void takeSnapshot(ed)),
       A('help.start', 'Home', 'Help', () => this.startScreen()),
+      A('help.updates', 'Check for Updates…', 'Help', () => void this.updates.check(true)),
       A('help.about', `About ${BRAND.name}`, 'Help', () => aboutDialog({ shortcuts: () => shortcutsDialog(this.keys), start: () => this.startScreen() })),
       A('paint.swap', 'Swap Fill and Stroke', 'Edit', () => swapFillStroke(ed)),
       A('paint.default', 'Default Fill and Stroke', 'Edit', () => defaultFillStroke(ed)),
@@ -681,7 +683,7 @@ export class App {
         ...([1, 2, 3] as ToolColumns[]).map((n) => ({ label: `Tools: ${COLUMN_NAMES[n]}`, run: () => host().setTools({ toolsColumns: n }), check: () => host().toolsColumns() === n })),
         { label: 'Reset Tools Panel', run: () => this.toolbox.resetLayout() }, null,
         { label: 'Theme…', run: () => preferencesDialog(this.keys, () => this.keysChanged(), 'interface') }, { label: 'Keyboard shortcuts…', run: () => preferencesDialog(this.keys, () => this.keysChanged(), 'keyboard') }]],
-      ['Help', ['view.palette', 'help.shortcuts', 'help.start', null, 'help.about']],
+      ['Help', ['view.palette', 'help.shortcuts', 'help.start', null, 'help.updates', 'help.about']],
     ];
   }
 
@@ -762,7 +764,7 @@ export class App {
     this.stripWrap = movableBar('strip', this.host.strip,
       (at, pos, slot) => this.host.setStrip(at === 'float' ? { stripAt: 'float', stripPos: pos } : { stripAt: 'dock', stripSlot: (slot ?? 2) as ToolsSlot }),
       (x, y) => stripZone(this.mainRow, x, y));
-    const menuRow = h('div', { class: 'menubar-row' }, homeBtn, menubar.el, h('div', { class: 'spacer' }), this.host.switcher());
+    const menuRow = h('div', { class: 'menubar-row' }, homeBtn, menubar.el, h('div', { class: 'spacer' }), this.updates.el, this.host.switcher());
     this.root.append(this.appEl = h('div', { class: 'app' },
       menuRow,
       this.barsTop,
@@ -894,6 +896,10 @@ export class App {
     return dd.el;
   }
 
+  private updates = updateNotice({
+    app: 'VectorForge', version: __APP_VERSION__, get: () => (native() ? PREFS : { ...PREFS, updateCheck: false }), set: setPrefs, toast,
+    open: async (url) => { const n = native(); if (n) await n.os.open(url); else window.open(url, '_blank', 'noopener'); return true; },
+  });
   private get mainRow() { return { main: this.appEl.querySelector('.main') as HTMLElement, left: this.host.left, strip: this.stripWrap }; }
 
   /** The top and bottom bars, in their order. */

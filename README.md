@@ -2,13 +2,34 @@
 
 Three creative apps for Windows that are growing into one suite: same controls, same look, files that work across all of them.
 
-| App | For | Start it |
-|---|---|---|
-| **VectorForge** | Vector art and game UI | `apps/VectorForge/VectorForge.exe` |
-| **MotionForge** | Keyframe animation, sprite sheets and video | `apps/MotionForge/MotionForge.exe` |
-| **SurfacePaint** | Painting and making 3D textures | `apps/SurfacePaint/SurfacePaint.exe` |
+## Download
 
-Each exe needs the `WebView2Loader.dll` beside it. Each app has its own README in its folder.
+### [⬇ Forge Studio for Windows](https://github.com/LuaProgrammer/Forge-Studio/releases/latest/download/ForgeStudio.zip)
+
+Unpack it into a folder of its own and start **ForgeStudio.exe**. It installs the apps you want, keeps them up to date, and
+opens your recent projects from all three.
+
+Or take one app by itself (unpack it and start its exe):
+
+| App | For | |
+|---|---|---|
+| **VectorForge** | Vector art and game UI | [Download](https://github.com/LuaProgrammer/Forge-Studio/releases/latest/download/VectorForge.zip) |
+| **MotionForge** | Keyframe animation, sprite sheets and video | [Download](https://github.com/LuaProgrammer/Forge-Studio/releases/latest/download/MotionForge.zip) |
+| **SurfacePaint** | Painting and making 3D textures | [Download](https://github.com/LuaProgrammer/Forge-Studio/releases/latest/download/SurfacePaint.zip) |
+
+Windows 10 or 11, 64-bit. The programs aren't signed, so Windows may say it doesn't know them the first time: *More info*,
+then *Run anyway*. [All versions](https://github.com/LuaProgrammer/Forge-Studio/releases) are kept.
+
+### Updates
+
+Each app looks for a new version of itself a moment after it starts and shows a button in its menu bar when there is one (the
+launcher too). Nothing is downloaded until you press **Update**, and nothing is sent. *Preferences › Interface* turns the looking off.
+
+An update replaces the program's own files only. SurfacePaint keeps your projects, imported assets, models, exports and settings
+in its folder: they are never touched. The launcher's **⋯** menu also goes back to an earlier version.
+
+**If you cloned this repository**, start `ForgeStudio.exe` in its top folder: it finds the apps in `apps/`, and its *Update all*
+does a `git pull`.
 
 ## Coming from the separate folders
 
@@ -46,7 +67,7 @@ comes back from MotionForge, unless its shape was changed there. A message says 
    the panel strip and workspaces, the Tools panel, movable bars, section cards. Next: VectorForge's color picker, rich text and layers list;
    its gradient editor with SurfacePaint's smoothness and large window; SurfacePaint's start screen; one dark gray look with an
    accent color per app.
-4. A small launcher, and linked files that update wherever they are used.
+4. ✅ A small launcher with downloads and updates. Next for it: linked files that update wherever they are used.
 5. A video editor, built from those parts and MotionForge's timeline.
 
 ## Working on it
@@ -55,7 +76,8 @@ comes back from MotionForge, unless its shape was changed there. A message says 
 npm run setup     # once: what each app needs
 npm run check     # types, tests, and that the shared parts are still the same
 npm run build     # the web apps
-npm run exe       # the Windows exes (VectorForge, MotionForge)
+npm run exe       # the Windows exes (VectorForge, MotionForge, the launcher)
+node scripts/release.mjs publish    # put what is committed up for download (write releases/news.json first)
 ```
 
 Add an app's name for only that one: `npm run check -- MotionForge`. History from before the move is in each app's folder

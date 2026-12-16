@@ -9,6 +9,7 @@ import { FOLLOW_MENU } from '../anim/follow-path';
 import { SAVE_MENU } from '../ui/library/panel';
 import { $ } from '../core/util';
 import { MenuBar, type MenuItem } from '../ui/menubar';
+import { updates } from './updates';
 import { glyphOf } from '../ui/icons';
 import type { IconName } from '../ui/glyphs';
 
@@ -22,7 +23,7 @@ export const MENUS: [string, Entry[]][] = [
   ['Animation', ['anim.rec', '-', 'anim.graph', '-', 'anim.smooth', 'anim.flow', 'anim.linear', 'anim.hold', '-', { label: 'Markers', sub: ['marker.add', '-', 'marker.prev', 'marker.next', '-', 'marker.clips', 'marker.clear'] }, '-', 'anim.even', 'anim.spread', 'anim.stretch', 'anim.reverse', 'anim.loopEnd', '-', 'layer.startHere', 'layer.endHere', 'layer.trimIn', 'layer.trimOut', 'layer.fullLength']],
   ['View', ['view.fit', 'view.100', 'view.zin', 'view.zout', '-', 'view.grid', 'view.gridSize', 'view.snap', 'view.snapSettings', '-', 'view.rulers', 'view.lockGuides', 'view.clearGuides', 'view.onion', '-', 'view.mode', '-', 'view.theme']],
   ['Window', ['window.nextDoc', 'window.prevDoc', '-', 'window.properties', 'window.easing', 'window.library', 'window.sheet', 'window.timeline', '-', 'window.reset']],
-  ['Help', ['help.keys', 'help.about']],
+  ['Help', ['help.keys', 'help.updates', 'help.about']],
 ];
 
 /** One entry of a command's own submenu (Demos, Size presets, Theme). */
@@ -52,4 +53,5 @@ export function buildMenus() {
   for (const id in CMDS) { const g = CMDS[id].icon ? glyphOf(CMDS[id].icon) : undefined; if (g) icons[id] = g; }
   const bar = new MenuBar(commandKeys, MENUS.map(([title, items]) => [title, items.map(toItem)]), icons);
   $('#menus').replaceChildren(bar.el);
+  $('#menubar').append(updates.el);
 }

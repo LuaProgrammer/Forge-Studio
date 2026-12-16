@@ -22,6 +22,8 @@ export const PREFS = {
   uiRadius: 3, menuBorders: false, uiScale: 1,
   /** How hard dragged panels, tools and layers snap into place, in percent. */
   dropSnap: DROP_SNAP_DEFAULT,
+  /** Look for new versions, and one not to speak of again. */
+  updateCheck: true, updateSkip: '',
   /** Height of the tool bar under the menus, in pixels. */
   topbarH: 34, frameV: 1,
   /** Tools panel: its buttons (each may hold several tools), tools taken off it, where All Tools was left. */

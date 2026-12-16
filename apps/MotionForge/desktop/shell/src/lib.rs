@@ -62,6 +62,8 @@ pub struct App {
     /// Helper programs of older versions, removed from the data folder.
     pub retired: &'static [&'static str],
     pub jobs: &'static [(&'static str, Job)],
+    /// The window's size the first time, for an app that doesn't need the whole screen; `None` starts maximized.
+    pub size: Option<(f64, f64)>,
 }
 
 /// What a dialog is asked for.

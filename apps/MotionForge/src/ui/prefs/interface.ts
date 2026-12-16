@@ -62,6 +62,7 @@ export function interfacePane(): HTMLElement[] {
     sliderRow('Interface scale', 0.8, 1.5, 0.05, () => Prefs.uiScale, (v) => { setPrefs({ uiScale: v }); applyUIScale(); }, { scale: 100, suffix: '%', def: 1 }),
     sliderRow('Drop snapping', 0, 100, 5, () => Prefs.dropSnap, (v) => setPrefs({ dropSnap: v }), { suffix: '%', decimals: 0, def: DROP_SNAP_DEFAULT }),
     hint('How strongly dragged panels, tools and layers snap into place: higher, and places catch them from farther away and hold on longer.'),
+    check('Look for new versions (reads a list on GitHub; nothing is sent or downloaded)', () => Prefs.updateCheck, (v) => setPrefs({ updateCheck: v })),
     check('Canvas around the composition matches the interface brightness', () => Prefs.pasteboardMatchesUI, (v) => setPrefs({ pasteboardMatchesUI: v })),
     heading('Checkerboard'),
     row('Color', checker, h('span', { class: 'unit' }, 'behind a transparent composition (preview only)')),

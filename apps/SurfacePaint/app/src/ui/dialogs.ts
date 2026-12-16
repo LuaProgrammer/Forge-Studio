@@ -489,6 +489,7 @@ export async function preferencesDialog() {
     sub('Layout'),
     slider({ label: 'Drop snapping', min: 0, max: 100, step: 5, def: DROP_SNAP_DEFAULT, get: () => PREFS.dropSnap ?? DROP_SNAP_DEFAULT, set: (v) => setPrefs({ dropSnap: Math.round(v) }), fmt: (v) => Math.round(v) + ' %', title: 'How strongly dragged panels, tools and layers snap into place: higher, and places catch them from farther away and hold on longer' }),
     slider({ label: 'Tool bar height', min: 30, max: 64, step: 1, def: 34, get: () => PREFS.topbarH ?? 34, set: (v) => setPrefs({ topbarH: Math.round(v) }), fmt: (v) => Math.round(v) + ' px', title: 'The bar under the menus with the tool settings (Size, Flow…): its buttons and text grow with it' }),
+    toggleRow('Look for new versions', () => PREFS.updateCheck !== false, (v) => setPrefs({ updateCheck: v }), 'Reads the list of versions on GitHub a moment after the start, and shows a button in the menu bar when there is a new one. Nothing is sent or downloaded.'),
     toggleRow('Start screen at start', () => PREFS.startScreen !== false, (v) => setPrefs({ startScreen: v }), `Recent projects and the sample projects in the empty viewport when ${BRAND.name} starts. Off: the New project window opens instead.`),
    ] }, { id: 'editing', name: 'Editing', icon: 'brush', rows: () => [
     sub('History'),

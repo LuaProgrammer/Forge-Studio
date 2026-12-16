@@ -1,0 +1,31 @@
+[
+  {
+    "tag": "v2026.12.16",
+    "date": "2026-12-16",
+    "notes": {
+      "ForgeStudio": [
+        "New: this launcher. Install, update and open all three apps from one place, with your recent projects."
+      ],
+      "SurfacePaint": [
+        "The same movable panels, panel strip, Tools panel and tool bar as VectorForge and MotionForge, still arranged like Substance to start with.",
+        "Five workspaces, with separate arrangements for painting, UV Editing, Material Lab and Material Graph.",
+        "A long drag on a slider is always one undo step.",
+        "Tells you when a new version is out."
+      ],
+      "VectorForge": [
+        "Dragged panels, tools and layers snap into place from further away. Preferences › Interface › Drop snapping sets how far.",
+        "Tells you when a new version is out."
+      ],
+      "MotionForge": [
+        "Dragged panels, tools and layers snap into place from further away. Preferences › Interface › Drop snapping sets how far.",
+        "Tells you when a new version is out."
+      ]
+    },
+    "versions": {
+      "VectorForge": "0.12.0",
+      "MotionForge": "0.15.0",
+      "SurfacePaint": "0.7.0",
+      "ForgeStudio": "0.1.0"
+    }
+  }
+]

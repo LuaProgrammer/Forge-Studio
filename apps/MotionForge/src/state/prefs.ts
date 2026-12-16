@@ -10,6 +10,8 @@ const DEFAULTS = {
   theme: 'motion-dark', customThemes: [] as Theme[], uiBrightness: 0, uiRadius: 3, uiScale: 1, pasteboardMatchesUI: true,
   /** How hard dragged panels, tools and layers snap into place, in percent. */
   dropSnap: DROP_SNAP_DEFAULT,
+  /** Look for new versions, and one not to speak of again. */
+  updateCheck: true, updateSkip: '',
   prefsTab: 'interface',
   /** Show the Home page when the app starts (the tabs from last time stay open behind it). */
   startScreen: true,

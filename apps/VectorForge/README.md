@@ -28,6 +28,8 @@ Rust engine has been built, and the status bar badge shows which one is active (
 
 ## The desktop app (Tauri 2)
 
+Help › *Check for updates* looks for a newer version; the button that appears in the menu bar hands the update to Forge Studio's launcher (see the suite's README).
+
 `VectorForge.exe` is a [Tauri 2](https://tauri.app) window around the web app, built the way SurfacePaint's is. The web app is inside
 the exe and served on `http://127.0.0.1:37421` by a small Rust server, next to an API that gives the page what a browser can't:
 

@@ -122,8 +122,10 @@ pub fn run(app: App, context: tauri::Context) {
             // A window left off every monitor (one was unplugged) starts centered.
             let spot = st["box"].as_array().map(|a| a.iter().filter_map(|v| v.as_f64()).collect::<Vec<_>>()).filter(|v| v.len() == 4 && v[2] >= 200.0 && v[3] >= 200.0);
             let seen = spot.as_ref().is_some_and(|v| app.available_monitors().unwrap_or_default().iter().any(|m| { let (k, p, s) = (m.scale_factor(), m.position(), m.size()); let (x, y) = (v[0] + v[2] / 2.0, v[1] + 20.0); x > p.x as f64 / k && x < (p.x as f64 + s.width as f64) / k && y > p.y as f64 / k && y < (p.y as f64 + s.height as f64) / k }));
+            let spot_size = spot.clone().filter(|_| seen);
             b = match spot { Some(v) if seen => b.position(v[0], v[1]).inner_size(v[2], v[3]), _ => b.center() };
-            b = b.maximized(st["maximized"] != false).fullscreen(st["fullscreen"] == true);
+            if let (None, Some((w, h))) = (&spot_size, sh.app.size) { b = b.inner_size(w, h); }
+            b = b.maximized(if sh.app.size.is_some() { st["maximized"] == true } else { st["maximized"] != false }).fullscreen(st["fullscreen"] == true);
             #[cfg(windows)]
             {
                 // The browser profile of the versions before Tauri: what they kept there is brought over from it.

@@ -38,6 +38,7 @@ import { enterNodeEdit } from '../tools/node-editor';
 import { textToShapesDialog } from '../tools/text-shapes';
 import { pickColor } from '../ui/components/color-popup';
 import { toast } from '../ui/components/toast';
+import { updates } from './updates';
 import { compSettingsDialog } from '../ui/dialogs/composition';
 import { newDialog } from '../ui/home/new-dialog';
 import { openStatusPop } from '../ui/dialogs/grid';
@@ -172,6 +173,7 @@ export const CMDS = {
   'view.theme': { label: 'Theme', get sub() { return [...allThemes().map((t) => ({ label: t.name, run: () => setTheme(t.id), checked: () => Prefs.theme === t.id })), '-', { label: 'Darker', key: 'Shift+F1', run: () => cycleTheme(-1) }, { label: 'Lighter', key: 'Shift+F2', run: () => cycleTheme(1) }]; } },
   'view.checkerColor': { label: 'Checkerboard color…', run: () => pickColor(Prefs.checker, c => { Prefs.checker = c; View.request(); Sheet.draw(); }, () => savePrefs()) },
   'help.keys': { label: 'Keyboard shortcuts…', run: () => keysDialog() },
+  'help.updates': { label: 'Check for updates…', run: () => void updates.check(true) },
   'help.about': { label: `About ${BRAND.name}`, run: () => aboutDialog() },
 };
 export function cmdItem(id) { const c = CMDS[id]; return c ? c : null; }

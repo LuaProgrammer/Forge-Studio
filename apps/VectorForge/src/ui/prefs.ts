@@ -108,6 +108,9 @@ export interface Prefs {
   uiScale?: number;
   /** How hard dragged panels, tools and rows snap into place, in percent (default 60). */
   dropSnap?: number;
+  /** Look for new versions (default: yes), and one not to speak of again. */
+  updateCheck?: boolean;
+  updateSkip?: string;
   /** Status bar height in px (18…40; default 25). */
   statusHeight?: number;
   /** Command palette: most recently run commands first. */

@@ -161,3 +161,16 @@ body.panel-dragging .dock.empty.near .dock-col { width: 26px; }
 .dock-tabs-nav:hover { color: var(--text-hi); background: var(--hover); }
 .dock-tabs > .drop-slot { align-self: stretch; height: auto !important; }
 body.panel-dragging .dock-newcol { transition: width .16s cubic-bezier(.2, .8, .2, 1), background .14s; }
+/* The update button in the menu bar and what it opens (updates.ts). */
+.upd-btn { flex: none; height: 20px; margin: 0 6px; padding: 0 10px; border: 0; border-radius: 10px; background: var(--accent); color: #fff; font: inherit; font-size: 11.5px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.upd-btn:hover { filter: brightness(1.12); }
+.upd-btn[hidden] { display: none; }
+.upd-pop { position: fixed; z-index: 1200; width: 320px; display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--ctl-line-2); border-radius: 6px; box-shadow: 0 10px 28px var(--shadow); color: var(--text); font-size: 12.5px; box-sizing: border-box; }
+.upd-pop b { color: var(--text-hi); font-size: 13.5px; }
+.upd-pop .upd-now { color: var(--muted); }
+.upd-pop ul { margin: 2px 0; padding-left: 18px; line-height: 1.4; white-space: normal; }
+.upd-pop .upd-row { display: flex; align-items: center; gap: 4px; margin-top: 4px; }
+.upd-pop .upd-row button { height: 26px; padding: 0 10px; border: 0; border-radius: var(--r); background: none; color: var(--muted); font: inherit; cursor: pointer; }
+.upd-pop .upd-row button:hover { background: var(--hover); color: var(--text-hi); }
+.upd-pop .upd-row .upd-go { background: var(--accent); color: #fff; font-weight: 600; padding: 0 14px; }
+.upd-pop .upd-row .upd-go:hover { background: var(--accent); color: #fff; filter: brightness(1.12); }

@@ -362,6 +362,8 @@ remember their own arrangement. Window › Reset panel layout puts everything ba
 
 ## Preferences
 
+Help › *Check for updates* looks for a newer version; the button that appears in the menu bar hands the update to Forge Studio's launcher (see the suite's README).
+
 Edit › Preferences is laid out as in VectorForge: categories down the left with a search over all of them.
 Interface has the themes (VectorForge's, plus MotionForge's own dark), custom themes, brightness, corner radius,
 interface scale and the checkerboard; Editing, Keyboard and Files hold the rest. A new setting is a default in

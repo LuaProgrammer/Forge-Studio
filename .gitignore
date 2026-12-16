@@ -3,3 +3,8 @@ target/
 .DS_Store
 Thumbs.db
 *.log
+release/
+hub/dist/
+hub/desktop/app/gen/
+ForgeStudio.exe.old
+WebView2Loader.dll.old

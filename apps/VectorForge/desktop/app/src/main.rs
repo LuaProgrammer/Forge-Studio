@@ -27,6 +27,7 @@ fn app() -> App {
         asset: |p| Dist::get(p).map(|f| f.data),
         project_icon: include_bytes!("../../../brand/file.ico"),
         retired: &["vf-native.exe", "vf-native.version", "running", "open-requests.txt", "project-icon.reg"],
+        size: None,
         jobs: &[("trace", trace)],
     }
 }

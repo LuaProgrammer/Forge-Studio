@@ -14,6 +14,7 @@ fn app() -> App {
         asset: |p| Dist::get(p).map(|f| f.data),
         project_icon: include_bytes!("../../../brand/file.ico"),
         retired: &["mf-native.exe", "mf-native.version", "running", "open-requests.txt", "project-icon.reg"],
+        size: None,
         jobs: &[],
     }
 }

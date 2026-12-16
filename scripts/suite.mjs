@@ -19,8 +19,10 @@ const APPS = {
   // when desktop/ changes (apps/SurfacePaint/desktop/README.md).
   SurfacePaint: { dir: 'app', setup: ['npm ci --no-audit --no-fund'], check: ['npx tsc --noEmit -p .'], build: ['npm run build', 'git checkout -- dist/vendor'], exe: [] },
 };
+const HUB = { dir: '../../hub', setup: ['npm ci --no-audit --no-fund'], check: ['npx tsc --noEmit'], build: ['npm run build'], exe: ['npm run exe'] };
+APPS.hub = HUB;
 const [what, ...only] = process.argv.slice(2);
-const pick = only.length ? apps.filter((a) => only.some((o) => o.toLowerCase() === a.toLowerCase())) : apps;
+const pick = only.length ? [...apps, 'hub'].filter((a) => only.some((o) => o.toLowerCase() === a.toLowerCase())) : [...apps, 'hub'];
 if (!forge[what] || what === 'dir' || !pick.length) { console.error(`usage: suite.mjs setup | check | build | exe  [${apps.join(' | ')}]`); process.exit(2); }
 
 const failed = [];

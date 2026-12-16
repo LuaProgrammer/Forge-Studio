@@ -53,6 +53,7 @@ import { attachToolCard } from './toolcards';
 import { mountTextureSet, mountDisplay, mountTexSetList, mountHistory, mountLog } from './settingspanels';
 import { mountBake } from '../baking/bakemode';
 import { initDock, togglePanel, showPanel, closePanel, panelList, applyWorkspace, resetWorkspace, saveWorkspaceAs, manageWorkspaces, workspaceNames, currentWorkspace, type Layout } from './dock';
+import { updateNotice } from '@forge/controls/updates';
 import { barZone, movableBar, placeBar, stripZone, toolsZone } from '@forge/controls/barmove';
 import { ToolPanel } from '@forge/controls/toolbox';
 import type { ToolsSlot } from '@forge/controls/workspace';
@@ -296,6 +297,17 @@ function cameraMenu(): MenuItem[] {
     { label: 'Reset camera', disabled: !M.model, run: resetCameraAngle },
   ];
 }
+let notice: ReturnType<typeof updateNotice> | null = null;
+/** The update button. This app's window can't say whether a link found a program: the launcher coming to the front (or
+ *  Windows asking about it) takes the focus, so that is the sign. */
+const updates = () => (notice ||= updateNotice({
+  app: 'SurfacePaint', version: shortVersion(), get: () => PREFS, set: setPrefs, toast: (t) => toast(t),
+  open: (url) => new Promise((done) => {
+    if (!url.startsWith('forgestudio:')) { window.open(url, '_blank', 'noopener'); done(true); return; }
+    const end = (ok: boolean) => { removeEventListener('blur', yes); clearTimeout(t); done(ok); }, yes = () => end(true), t = setTimeout(() => end(false), 2500);
+    addEventListener('blur', yes); const a = document.createElement('a'); a.href = url; a.click();
+  }),
+}));
 function buildMenubar(bar: HTMLElement, switcher: HTMLElement) {
   const menus: Record<string, () => MenuItem[]> = {
     File: () => [
@@ -381,6 +393,7 @@ function buildMenubar(bar: HTMLElement, switcher: HTMLElement) {
       { label: 'Command palette…', key: 'Ctrl Shift P', run: () => openPalette() },
       { label: 'Controls and shortcuts', run: shortcutsDialog },
       { label: 'Using the maps in Roblox', run: robloxHelp },
+      { label: 'Check for updates…', run: () => void updates().check(true) },
       { label: `About ${BRAND.name}`, run: aboutDialog },
     ],
   };
@@ -394,7 +407,7 @@ function buildMenubar(bar: HTMLElement, switcher: HTMLElement) {
     b.addEventListener('pointerenter', () => { if (document.querySelector('.mb-btn.open') && !b.classList.contains('open')) open(); });
     nav.appendChild(b);
   }
-  bar.append(nav, workspaceTabs(), h('div.grow'), h('div.doc-name', { hidden: true }), switcher);
+  bar.append(nav, workspaceTabs(), h('div.grow'), h('div.doc-name', { hidden: true }), updates().el, switcher);
   paletteSources(() => menus, (tab) => { try { if (tab) localStorage.setItem('sp.prefs.tab', tab); } catch { /* */ } void preferencesDialog(); });
   const docName = bar.querySelector('.doc-name') as HTMLElement;
   const upd = () => {

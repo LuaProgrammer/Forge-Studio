@@ -178,6 +178,7 @@ function interfacePane(): HTMLElement[] {
     rowSlider('Interface scale', 0.8, 1.5, 0.05, () => PREFS.uiScale ?? 1, (v) => { setPrefs({ uiScale: v }); applyUIScale(); }, { scale: 100, suffix: '%' }),
     rowSlider('Drop snapping', 0, 100, 5, () => PREFS.dropSnap ?? DROP_SNAP_DEFAULT, (v) => setPrefs({ dropSnap: v }), { suffix: '%', decimals: 0 }, DROP_SNAP_DEFAULT),
     h('p', { class: 'hint' }, 'How strongly dragged panels, tools and layers snap into place: higher, and places catch them from farther away and hold on longer.'),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: PREFS.updateCheck !== false, onchange: (e: Event) => setPrefs({ updateCheck: (e.target as HTMLInputElement).checked }) }), h('span', {}, 'Look for new versions (reads a list on GitHub; nothing is sent or downloaded)')),
     h('label', { class: 'check' }, pb, h('span', {}, 'Canvas around the artboard matches the interface brightness')),
     ...highlightPane(),
     ...checkerPane(),

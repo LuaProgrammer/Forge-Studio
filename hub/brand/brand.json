@@ -1,0 +1,5 @@
+{
+  "_about": "The launcher's name and icon. `npm run icons` in hub/ draws app.ico and the PNG from logo.svg.",
+  "name": "Forge Studio",
+  "logo": "logo.svg"
+}
