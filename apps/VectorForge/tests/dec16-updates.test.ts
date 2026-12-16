@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 // The update button: it reads the list as it is now, falls back to the plain file, and only shows for something newer.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { updateNotice } from '@forge/controls/updates';

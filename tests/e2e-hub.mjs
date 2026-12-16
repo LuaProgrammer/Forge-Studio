@@ -16,6 +16,10 @@ const T = fs.mkdtempSync(join(os.tmpdir(), 'forge-hub-')), F = join(T, 'feed'), 
 fs.mkdirSync(F); fs.mkdirSync(join(T, 'bin'));
 fs.writeFileSync(join(T, 'bin/gh'), `#!/bin/sh\n[ "$2" = view ] && exit 1\ntag="$3"; mkdir -p "${F}/$tag"; shift 3\nfor f in "$@"; do case "$f" in /*.zip|/*.json) cp "$f" "${F}/$tag/";; esac; done\n`, { mode: 0o755 });
 git('clone', '-q', '--bare', 'file://' + root, join(T, 'origin.git')); git('clone', '-q', 'file://' + join(T, 'origin.git'), join(T, 'copy'));
+// (Nothing is up for download yet on this made-up GitHub, and there is something to release.)
+const inCopy = (f) => join(T, 'copy', f), news = JSON.parse(fs.readFileSync(inCopy('releases/news.json'), 'utf8'));
+fs.writeFileSync(inCopy('releases/versions.json'), '{}\n'); news[0].tag = ''; fs.writeFileSync(inCopy('releases/news.json'), JSON.stringify(news, null, 2) + '\n');
+git('-C', join(T, 'copy'), '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qam', 'Nothing released yet'); git('-C', join(T, 'copy'), 'push', '-q', 'origin', 'HEAD:main');
 execFileSync('node', ['scripts/release.mjs', 'publish'], { cwd: join(T, 'copy'), stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, PATH: join(T, 'bin') + ':' + process.env.PATH } });
 fs.copyFileSync(join(T, 'copy/latest.json'), join(F, 'latest.json'));
 const feed = JSON.parse(fs.readFileSync(join(F, 'latest.json'), 'utf8')), now = (id) => feed.apps[id].version;
