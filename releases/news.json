@@ -1,11 +1,17 @@
 [
   {
-    "tag": "",
+    "tag": "v2026.12.16-6",
     "date": "2026-12-16",
     "notes": {
       "VectorForge": [
         "Rebuilt VectorForge 0.16.1 with the latest changes."
       ]
+    },
+    "versions": {
+      "VectorForge": "0.16.1",
+      "MotionForge": "0.18.0",
+      "SurfacePaint": "0.10.0",
+      "ForgeStudio": "0.2.1"
     }
   },
   {
