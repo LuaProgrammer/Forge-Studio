@@ -1,6 +1,6 @@
 [
   {
-    "tag": "",
+    "tag": "v2026.12.16-4",
     "date": "2026-12-16",
     "notes": {
       "VectorForge": [
@@ -8,6 +8,12 @@
         "Right-click an object in the Layers panel for the canvas object menu.",
         "Object to Path on a clone now keeps the new path selected."
       ]
+    },
+    "versions": {
+      "VectorForge": "0.15.0",
+      "MotionForge": "0.18.0",
+      "SurfacePaint": "0.10.0",
+      "ForgeStudio": "0.2.1"
     }
   },
   {
