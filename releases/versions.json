@@ -79,6 +79,14 @@
    "file": "VectorForge.zip",
    "size": 5815526,
    "sha256": "4ea26f808e2546d9f3b4a8589e13413c9fb757088aa087184b75f0ea58253126"
+  },
+  {
+   "version": "0.16.0",
+   "date": "2026-12-16",
+   "tag": "v2026.12.16-5",
+   "file": "VectorForge.zip",
+   "size": 5815766,
+   "sha256": "09773190590657323d4f181064185f5792b36ec57fe3ac792c92382e16cb0620"
   }
  ],
  "MotionForge": [
