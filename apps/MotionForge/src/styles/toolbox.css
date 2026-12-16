@@ -1,5 +1,5 @@
 /* Tool column and the All Tools editor (VectorForge's, in MotionForge's colors). */
-#toolbar.toolbox{--tx-btn:32px;--tx-gap:2px;--tx-cols:1;width:auto;flex:none;padding:0 5px 6px;gap:0;overflow-y:auto}
+#toolbar.toolbox{--tx-btn:32px;--tx-gap:2px;--tx-cols:1;width:auto;flex:1;min-height:0;padding:0 5px 6px;gap:0;overflow-y:auto}
 #toolbar.toolbox[data-cols="2"]{--tx-cols:2}
 #toolbar.toolbox[data-cols="3"]{--tx-cols:3}
 .toolbox button,.tx-fly button,.tx-drawer .tx-tool{background:none;border:0;cursor:pointer}

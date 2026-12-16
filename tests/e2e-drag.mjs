@@ -48,12 +48,26 @@ const crawl = async (p, name) => {
   await wait(300); check(name, await p.evaluate(() => window.__shut === 0 && !!document.querySelector('.slot-grow:not(.slot-going)')));
 };
 
+/** Every panel docks on all four sides: dropped on the compass in the middle of the window. */
+const sides = async (tag, title, id, host, { p, at, drag }) => {
+  for (const [d, side] of [['t', 'top'], ['b', 'bottom'], ['l', 'left'], ['r', 'right']]) {
+    const mid = await p.evaluate(() => { const r = document.querySelector('.main').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+    await drag(await at('.dock-tab', 0, 0.4, 0.5, title), [mid, () => at(`.dc-b[data-dir="${d}"]`)]);
+    const on = await p.evaluate(`['left', 'right', 'top', 'bottom'].filter((s) => ${host}.layout[s]?.groups.some((g) => g.tabs.includes('${id}'))).join()`);
+    const r = await p.evaluate((id) => { const e = [...document.querySelectorAll('.dock .dock-group')].find((g) => g.dataset.panel === id || [...g.querySelectorAll('.dock-tab.on, .dock-tab.active')].some((t) => t.textContent.includes(id))); const q = e?.getBoundingClientRect(); return q ? [Math.round(q.width), Math.round(q.height)] : null; }, title);
+    check(`${tag}: ${title} docks ${side}`, on === side, `${on} ${r}`);
+    if (process.env.SHOTS) await p.screenshot({ path: join(process.env.SHOTS, `${tag}-side-${id}-${side}.png`) });
+  }
+  await p.evaluate(`${host}.resetWorkspace()`); await wait(600);
+};
+
 if (run('vf')) {
   const { p, at, drag, clean, ev } = await open('http://localhost:4198/', 'vf');
   await p.waitForFunction(() => window.vectorforge); await wait(1500);
   const doc = JSON.parse(readFileSync(join(root, 'apps/MotionForge/tests/fixtures/sample.vforge'), 'utf8'));
   await ev((d) => { const a = window.vectorforge; a.docs.switchTo(a.docs.index); a.store.load(d); const r = Object.values(a.store.doc.nodes).find((n) => n.name === 'Chamfer rect'); a.store.setSelection([r.id]); document.activeElement?.blur(); }, doc); await wait(600);
   await p.waitForFunction(() => document.querySelector('.qstrip .qs-btn')?.offsetParent, { timeout: 20000 }); await wait(400);
+  await sides('vf', 'Layers', 'layers', 'window.vectorforge.host', { p, at, drag });
   const L = () => ev(() => { const l = window.vectorforge.host.layout; return { right: l.right.groups.map((g) => g.tabs.join('+')).join(' / '), strip: l.strip.join(), floats: l.floats.map((f) => f.tabs.join('+')).join(), bars: (l.barsOrder ?? []).join(), tools: l.toolsSlot }; });
   const s0 = (await L()).strip.split(',');
   let m = await drag(await at('.qstrip .qs-btn', 0), [() => at('.qstrip .qs-btn', 1, 0.5, 0.9)], lit);
@@ -98,7 +112,14 @@ if (run('mf')) {
   const L = () => ev(() => { const l = MF.panels.layout; return l.right.groups.map((g) => g.tabs.join('+')).join(' / ') + ' | ' + (l.bottom?.groups ?? []).map((g) => g.tabs.join('+')).join(' / '); });
   let m = await drag(await at('.dock.right .dock-tab', 0), [() => at('.dock.right .dock-tab', 1, 0.9)], lit); check('mf tabs', m.slot && !m.overlap && (await L()).startsWith('easing+library+properties'), await L());
   m = await drag(await at('.dock.right .dock-tab', 2), [() => at('.dock.right .dock-group', 0, 0.5, 0.9)], lit); check('mf dock: panels part', m.slot && (await L()).startsWith('easing+library / properties'), await L());
-  m = await drag(await at('.dock-tab', 0, 0.5, 0.5, 'Timeline'), [() => at('.dock.right .dock-group', 0, 0.5, 0.5)], lit); check('mf: the Timeline never docks at the side', /Float/.test(m.card)); await ev(() => MF.panels.resetWorkspace()); await wait(500);
+  m = await drag(await at('.dock-tab', 0, 0.5, 0.5, 'Timeline'), [() => at('.dock.right .dock-group', 0, 0.5, 0.5)], lit); check('mf: the Timeline docks at the side too', /Group/.test(m.card) && /timeline/.test((await L()).split('|')[0]), `${m.card} ${await L()}`); await ev(() => MF.panels.resetWorkspace()); await wait(500);
+  // The tool column and the tool bar move by their grips, as in the other apps.
+  const tcol = () => ev(() => { const r = document.querySelector('.bar-wrap.tools').getBoundingClientRect(), c = document.querySelector('.center').getBoundingClientRect(); return r.left > c.right - 4 ? 'right' : r.right < c.left + 4 ? 'left' : 'float'; });
+  m = await drag(await at('.bar-wrap.tools .bar-grip'), [[700, 500], async () => ev(() => [innerWidth - 8, 500])], lit); check('mf tool column: docks right', m.slot && await tcol() === 'right', await tcol());
+  await drag(await at('.bar-wrap.tools .bar-grip'), [[700, 400]]); check('mf tool column: floats', await ev(() => MF.panels.layout.toolsAt) === 'float');
+  m = await drag(await at('.bar-wrap.control .bar-grip'), [[700, 400], async () => ev(() => { const r = document.querySelector('.main').getBoundingClientRect(); return [700, r.bottom - 12]; })], lit); check('mf tool bar: docks below', m.slot && await ev(() => !!document.querySelector('.bar-dock.bottom #options')), JSON.stringify(m)); await ev(() => MF.panels.resetWorkspace()); await wait(500);
+  check('mf: Reset puts them back', await tcol() === 'left' && await ev(() => !!document.querySelector('.bar-dock.top #options')));
+  for (const [t, id] of [['Properties', 'properties'], ['Timeline', 'timeline']]) await sides('mf', t, id, 'MF.panels', { p, at, drag });
   const tl = () => ev(() => MF.P.layers.map((l) => l.name + (l.parent ? '<' + MF.P.layers.find((x) => x.id === l.parent).name : '')).join('|'));
   const row = (name, fy, fx = 0.5) => ev((name, fx, fy) => { const r = [...document.querySelectorAll('.trow.layer')].find((x) => x.offsetParent && !x.classList.contains('drag-away') && x.textContent.trim().startsWith(name))?.getBoundingClientRect(); return r && [r.x + r.width * fx, r.y + r.height * fy]; }, name, fx, fy);
   await ev(() => { for (const l of MF.P.layers) { l.collapsed = true; l.open = false; } MF.UI.refreshAll(); }); await wait(300);
@@ -142,6 +163,7 @@ if (run('sp')) {
   const tabs = () => ev(() => [...document.querySelectorAll('.dock .dock-group')].filter((x) => x.offsetParent).map((g) => [...g.querySelectorAll('.dock-tab')].map((t) => t.textContent.trim().toLowerCase()).join('+')).join(' / '));
   const g0 = await tabs(); m = await drag(await at('.dock-tab', 0, 0.3, 0.5, 'Set settings'), [() => at('.dock.right .dock-group', 1, 0.5, 0.9)], lit, () => crawl(p, 'sp dock: the room holds still at its edge')); check('sp dock: panels part', m.slot && m.h > 50 && m.h < 260 && / \/ set settings \/ /i.test(await tabs()), `${JSON.stringify(m)} ${await tabs()}`);
   m = await drag(await at('.dock-tab', 0, 0.3, 0.5, 'Set settings'), [() => at('.dock.right .dock-group', 1, 0.5, 0.5)], lit); check('sp dock: joins again', await tabs() === g0, `${m.card} ${await tabs()}`);
+  await sides('sp', 'Set settings', 'texset', '__sp.Dock.host', { p, at, drag });
   const bar = () => ev(() => __sp.Dock.host.layout.strip.join()); const b0 = (await bar()).split(','); m = await drag(await at('.qstrip .qs-btn', 0), [() => at('.qstrip .qs-btn', 1, 0.5, 0.9)], lit); check('sp strip: reordered', m.slot && (await bar()).split(',')[0] === b0[1], await bar());
   m = await drag(await at('.bar-wrap.control .bar-grip'), [[700, 500], async () => ev(() => { const r = document.querySelector('.main').getBoundingClientRect(); return [700, r.bottom - 12]; })], lit); check('sp tool bar: docks below', m.slot && await ev(() => !!document.querySelector('.bar-dock.bottom .bar-wrap.control')), JSON.stringify(m));
   m = await drag(await at('.bar-wrap.tools .bar-grip'), [[700, 500], async () => ev(() => [innerWidth - 8, 500])], lit); check('sp Tools panel: docks right', m.slot && await ev(() => document.querySelector('.bar-wrap.tools').dataset.slot === '4'), JSON.stringify(m)); await ev(() => __sp.Dock.resetWorkspace()); await wait(500);

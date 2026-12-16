@@ -13,6 +13,7 @@ import './app/keyboard'; // the window's key handlers (installed on load)
 import './styles/theme.css';
 import '@forge/controls/controls.css';
 import '@forge/controls/workspace.css';
+import '@forge/controls/frame.css';
 import '@forge/controls/sections.css';
 import '@forge/controls/colorpicker.css';
 import '@forge/controls/gradient.css';

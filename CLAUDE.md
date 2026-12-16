@@ -72,10 +72,12 @@ not create releases: don't look for a way around it. The last message says which
   `reach(weak, strong)` = a distance that follows the Drop snapping setting (0–100 %, `dropSnapFrom`): use it for every "close enough";
   `nearby` finds the nearest place within it. Test: `tests/e2e-drag.mjs` (`SHOTS=` keeps pictures).
 - The frame is shared as well: `workspace.ts` (`PanelHost`: docks, panel strip, floats, windows, workspaces; what differs per app is in `WorkspaceOptions`:
-  `byAxis`, `comeHome`, `park` for MotionForge, `allow` + `reload()` for SurfacePaint's modes), `toolbox.ts` (`ToolPanel`; VectorForge and
+  `comeHome`, `park` for MotionForge, `allow` + `reload()` for SurfacePaint's modes), `toolbox.ts` (`ToolPanel`; VectorForge and
   SurfacePaint), `barmove.ts` (`movableBar`, `toolsZone`, `stripZone`, `barZone`), `sections.ts` (`foldSection`, `applyOrder`, `setSectionMemory`).
   Each app has a thin adapter (`ui/workspace.ts`, `ui/dock.ts`, `ui/toolbox.ts`, `ui/sortsections.ts`). Styles: `workspace.css`, `frame.css`, `sections.css`,
-  imported before the app's own. They expect `.app > .bar-dock.top / .main / .bar-dock.bottom` and `.main > .center`.
+  imported before the app's own. They expect `.bar-dock.top / .main / .bar-dock.bottom` under one another and `.main > .center`.
+  Every panel docks on every side, in every app (the user's decision, Dec 2026): never add a limit. `PanelDef.wide` (the Timeline) only opens a side
+  column to 440 px; a panel must still work in a narrow one (container queries). `sides()` in `tests/e2e-drag.mjs` tries all four sides.
 - The color picker is shared: `colorpicker.ts` (`ColorPicker`: shapes in `colorshapes.ts`, formats and the shape menu in `colorformat.ts`, conversions in
   `colormath.ts`, styles `colorpicker.css`). An app plugs in `setColorMemory` (shape, format, recent colors), an eyedropper, `lists` of swatches, and
   `alpha: false` when its colors have no opacity. VectorForge: `SolidPicker` in `components/colorselector/solid.ts` (its gradient, pattern and picture
@@ -112,4 +114,5 @@ not create releases: don't look for a way around it. The last message says which
 
 Separate programs plus a small launcher. Shared controls come from VectorForge (dropdown, number box, slider, color picker, rich
 text, docking, layers list, section cards); gradient editor: VectorForge's plus SurfacePaint's smoothness and large window; start screen:
-SurfacePaint's; look: one dark gray with an accent per app. They will be improved later, after they are shared. The video editor comes last.
+SurfacePaint's; look: one dark gray with an accent per app. All apps have the same interface: panels and bars
+go wherever the user likes. They will be improved later, after they are shared. The video editor comes last.

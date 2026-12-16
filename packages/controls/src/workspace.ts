@@ -2,7 +2,7 @@
 // windows. What differs between the apps is in WorkspaceOptions.
 import { h } from './dom';
 import { icon } from './host';
-import { Compass, compassDirs, type CompassDir } from './compass';
+import { Compass, type CompassDir } from './compass';
 import { DragCard, DropSlot, dragSession, nearby, placeAt, reach, type SlotSize } from './dragflow';
 import { placeOnStrip } from './stripflow';
 
@@ -10,23 +10,21 @@ export interface PanelDef {
   id: string; title: string; icon: string; el: HTMLElement;
   /** Windows: the name their size is remembered by. */
   key?: string;
-  /** With `byAxis`: 'side' panels dock left / right only, 'row' panels (a timeline) top / bottom only. Default 'side'. */
-  axis?: PanelAxis;
+  /** Needs width (a timeline): pops out of the strip wide and low, and a side column it is put into opens to at least `WIDE`. */
+  wide?: boolean;
   /** Takes the whole dock body and scrolls by itself. */
   fill?: boolean;
   /** A title the app keeps up to date (shown on its tab in place of `title`). */
   titleEl?: HTMLElement;
 }
-export type PanelAxis = 'side' | 'row';
-const axisOfSide = (side: Side): PanelAxis => (side === 'top' || side === 'bottom' ? 'row' : 'side');
+/** The narrowest side column a `wide` panel is put into (the user can make it narrower after). */
+const WIDE = 440;
 type WinSizes = Record<string, { w: number; h: number }>;
 export interface WorkspaceOptions<L extends Layout = Layout> {
   /** The workspaces that come with the app; the first is the one it starts in. */
   builtins: Record<string, L>;
   load: () => Partial<WorkspacePrefs<L>> | null | undefined;
   save: (w: WorkspacePrefs<L>) => void;
-  /** Panels keep to the sides their `axis` allows. Without it every panel docks on all four. */
-  byAxis?: boolean;
   /** A closed panel comes back where the workspace has it (else it floats). */
   comeHome?: boolean;
   /** Panels that aren't shown stay in the page (hidden), so the app can keep filling them. Without it they are taken out. */
@@ -126,11 +124,6 @@ export class PanelHost<L extends Layout = Layout> {
   private known(name: string, ws = this.saved()) { return !!this.o.builtins[name] || ws.custom.includes(name); }
   private saved(): WorkspacePrefs<L> { const w = this.o.load(); return { current: w?.current ?? this.first, layouts: { ...(w?.layouts ?? {}) }, custom: [...(w?.custom ?? [])] }; }
   get current() { const ws = this.saved(); return this.known(ws.current, ws) ? ws.current : this.first; }
-  /** May the panel dock on this side? */
-  fits(id: string, side: Side) { return !this.o.byAxis || this.axisOf(id) === axisOfSide(side); }
-  private axisOf(id: string): PanelAxis { return this.panels.get(id)?.axis ?? 'side'; }
-  /** The axis a panel keeps to (null: it docks anywhere). */
-  private keeps(id: string): PanelAxis | null { return this.o.byAxis ? this.axisOf(id) : null; }
   /** Every panel, for menus. */
   list() { return [...this.panels.values()].filter((p) => this.usable(p.id)); }
   private usable(id: string) { return this.panels.has(id) && (this.transient.has(id) || (this.o.allow?.(id) ?? true)); }
@@ -240,7 +233,12 @@ export class PanelHost<L extends Layout = Layout> {
     if (L.stripAt === 'float') { const r = this.strip.getBoundingClientRect(); return r.left + r.width / 2 > window.innerWidth / 2; }
     return (L.stripSlot ?? 2) >= 2;
   }
-  dock(id: string, side: Side) { if (!this.fits(id, side)) return; this.detach(id); this.col(side).groups.push({ tabs: [id], active: id }); this.col(side).collapsed = false; this.commit(); }
+  dock(id: string, side: Side) { this.detach(id); this.col(side).groups.push({ tabs: [id], active: id }); this.col(side).collapsed = false; this.widen(id); this.commit(); }
+  /** Room for a panel that needs width, in the side column it was just put into. */
+  private widen(id: string) {
+    if (!this.panels.get(id)?.wide) return;
+    for (const c of [...this.cols('left'), ...this.cols('right')]) if (c.groups.some((g) => g.tabs.includes(id))) c.width = Math.max(c.width, WIDE);
+  }
 
   /**
    * A window as a panel (every dialog is one): it opens floating near the middle, sized to what it holds, and can be
@@ -469,7 +467,7 @@ export class PanelHost<L extends Layout = Layout> {
       const fromCol = !stripPops.includes(id);
       const body = h('div', { class: this.bodyCls(id) }, this.panels.get(id)!.el);
       const head = h('header', { class: 'fp-head' }, this.tabStrip([id], id, { pop: true }), this.headBtns(id, () => { if (fromCol) L.colOpen = (L.colOpen ?? []).filter((x) => x !== id); else L.open = L.open.filter((x) => x !== id); this.commit(); }));
-      const w = h('div', { class: `pop-panel${this.o.byAxis ? ` ${this.axisOf(id)}` : ''}` }, head, body);
+      const w = h('div', { class: `pop-panel${this.panels.get(id)!.wide ? ' wide' : ''}` }, head, body);
       w.dataset.panel = id;
       return w;
     });
@@ -601,7 +599,7 @@ export class PanelHost<L extends Layout = Layout> {
 
   // ───────────── showing drop places only up close ─────────────
   /** While something is dragged, the empty docks, new-column strips and a hidden panel strip appear near the pointer. */
-  private nearTargets(x: number, y: number, axis: PanelAxis | null) {
+  private nearTargets(x: number, y: number) {
     const NEAR = reach(44, 120);
     const main = document.querySelector('.main')?.getBoundingClientRect(), center = document.querySelector('.center')?.getBoundingClientRect();
     if (!main || !center) return;
@@ -609,7 +607,7 @@ export class PanelHost<L extends Layout = Layout> {
     const sr = this.strip.getBoundingClientRect();
     // (An empty strip that has just appeared stays: only the docks' own targets go.)
     if (sr.width && x >= sr.left && x <= sr.right && y >= sr.top && y <= sr.bottom) { for (const sd of SIDES) this[sd].classList.remove('near'); return; }
-    const inRows = axis !== 'row' && y > main.top - 8 && y < main.bottom + 8;
+    const inRows = y > main.top - 8 && y < main.bottom + 8;
     for (const sd of ['left', 'right'] as const) {
       const el = this[sd], r = el.getBoundingClientRect();
       // The dock's edge toward the canvas (an empty dock is just that line).
@@ -619,7 +617,7 @@ export class PanelHost<L extends Layout = Layout> {
     for (const sd of ['top', 'bottom'] as const) {
       const r = this[sd].getBoundingClientRect();
       const edge = sd === 'top' ? r.bottom : r.top;
-      this[sd].classList.toggle('near', axis !== 'side' && x > center.left && x < center.right && Math.abs(y - edge) < NEAR);
+      this[sd].classList.toggle('near', x > center.left && x < center.right && Math.abs(y - edge) < NEAR);
     }
     // A hidden (empty) panel strip: near where it would sit.
     const onRight = this.stripOnRight();
@@ -886,7 +884,7 @@ export class PanelHost<L extends Layout = Layout> {
       let nx = start.get(f)!.x + ev.clientX - x0, ny = start.get(f)!.y + ev.clientY - y0;
       if (!ev.shiftKey) { nx += snap1(nx, [gb.x, gb.r], xs); ny += snap1(ny, [gb.y, gb.b], ys); }
       // Pointer at an edge of the work area (and Shift not held): it will dock there on release.
-      dockTo = !ev.shiftKey && group.size === 1 && dockable ? this.edgeAt(ev.clientX, ev.clientY, reach(16, 60), axis) : null;
+      dockTo = !ev.shiftKey && group.size === 1 && dockable ? this.edgeAt(ev.clientX, ev.clientY, reach(16, 60)) : null;
       this.showEdge(dockTo);
       nx = Math.max(-gb.r + 60, Math.min(window.innerWidth - 60 - gb.x, nx));
       ny = Math.max(-gb.y, Math.min(window.innerHeight - 30 - gb.y, ny));
@@ -902,8 +900,8 @@ export class PanelHost<L extends Layout = Layout> {
     // only float).
     const compass = new Compass();
     const sideOf: Record<string, Side> = { l: 'left', r: 'right', t: 'top', b: 'bottom' };
-    const axis = this.keeps(f.active), dockable = f.tabs.every((id) => this.canDock(id) && this.keeps(id) === axis);
-    if (group.size === 1 && dockable) compass.show(document.querySelector('.main')!.getBoundingClientRect(), axis === 'row' ? ['t', 'b'] : ['l', 'r']);
+    const dockable = f.tabs.every((id) => this.canDock(id));
+    if (group.size === 1 && dockable) compass.show(document.querySelector('.main')!.getBoundingClientRect(), ['l', 'r', 't', 'b']);
     const mv0 = mv;
     // Over the panel strip: its insertion mark and a card asking to attach; letting go there attaches the panel.
     let attach: Spot | null = null, card: DragCard | null = null;
@@ -919,7 +917,7 @@ export class PanelHost<L extends Layout = Layout> {
     };
     const mv2 = (ev: PointerEvent) => {
       mv0(ev);
-      if (group.size === 1 && dockable) this.nearTargets(ev.clientX, ev.clientY, axis);
+      if (group.size === 1 && dockable) this.nearTargets(ev.clientX, ev.clientY);
       attach = overStrip(ev);
       if (!attach) room.close();
       compass.near(ev.clientX, ev.clientY);
@@ -948,7 +946,7 @@ export class PanelHost<L extends Layout = Layout> {
         if (rest.length) { this.layout.strip.splice(this.layout.strip.indexOf(first) + 1, 0, ...rest); this.commit(); }
         return;
       }
-      if (dockTo) { L.floats = L.floats.filter((q) => q !== f); this.col(dockTo).groups.push({ tabs: [...f.tabs], active: f.active }); }
+      if (dockTo) { L.floats = L.floats.filter((q) => q !== f); this.col(dockTo).groups.push({ tabs: [...f.tabs], active: f.active }); f.tabs.forEach((t) => this.widen(t)); }
       this.commit();
     };
     window.addEventListener('pointermove', mv2);
@@ -958,13 +956,13 @@ export class PanelHost<L extends Layout = Layout> {
 
   // ───────────── docking at the window's edges ─────────────
   /** Near an edge of the work area (left / right of the window, top / bottom of the canvas): dock there. */
-  private edgeAt(x: number, y: number, reach: number, axis: PanelAxis | null): Side | null {
+  private edgeAt(x: number, y: number, reach: number): Side | null {
     const main = document.querySelector('.main')?.getBoundingClientRect(), center = document.querySelector('.center')?.getBoundingClientRect();
     if (!main) return null;
     if (y < main.top || y > main.bottom) return null;
-    if (axis !== 'row' && x < main.left + reach) return 'left';
-    if (axis !== 'row' && x > main.right - reach) return 'right';
-    if (axis !== 'side' && center && x > center.left && x < center.right) {
+    if (x < main.left + reach) return 'left';
+    if (x > main.right - reach) return 'right';
+    if (center && x > center.left && x < center.right) {
       if (y < center.top + reach) return 'top';
       if (y > center.bottom - reach) return 'bottom';
     }
@@ -1006,9 +1004,8 @@ export class PanelHost<L extends Layout = Layout> {
   private dragFrom(e: PointerEvent, id: string, click: () => void) {
     if (e.button !== 0) return;
     e.preventDefault();
-    const panel = this.panels.get(id)!, body = document.body, axis = this.keeps(id);
+    const panel = this.panels.get(id)!, body = document.body;
     const compass = new Compass();
-    const from = SIDES.find((sd) => this.cols(sd).some((c) => c.groups.some((g) => g.tabs.includes(id)))) ?? null;
     const src = (e.currentTarget as HTMLElement | null) ?? null;
     // Rooms that open for it: on the icon strips and among tabs its neighbors slide; between docked panels they give way.
     const icons = new DropSlot(), tabs = new DropSlot('tab'), tall = new DropSlot('panel', 'height'), wide = new DropSlot('panel', 'width');
@@ -1085,18 +1082,16 @@ export class PanelHost<L extends Layout = Layout> {
       }
       if (up && spot) return { spot, hot: up };
       // Anywhere near an edge of the work area docks there (at the end of that dock).
-      const side = this.edgeAt(x, y, reach(26, 110), axis);
+      const side = this.edgeAt(x, y, reach(26, 110));
       if (side) return { spot: { kind: 'gap', side, at: this.col(side).groups.length } };
       return { spot: { kind: 'loose', x: x - 30, y: y - 12 } };
     };
     /** The place under the pointer; when there is none, the nearest one within reach pulls it in. */
     const find = (x: number, y: number): Aim => {
-      const a = allow(look(x, y), x, y);
+      const a = look(x, y);
       if (a.spot?.kind !== 'loose') return a;
-      return nearby(x, y, reach(0, 90), (u, v) => { const b = look(u, v), k = b.spot?.kind; return k && k !== 'loose' && k !== 'edgecol' && (b.slot || k === 'newcol') && this.allows(b.spot!, id) ? b : null; }) ?? a;
+      return nearby(x, y, reach(0, 90), (u, v) => { const b = look(u, v), k = b.spot?.kind; return k && k !== 'loose' && k !== 'edgecol' && (b.slot || k === 'newcol') ? b : null; }) ?? a;
     };
-    // A place that doesn't take this kind of panel: it floats there instead.
-    const allow = (a: Aim, x: number, y: number): Aim => (!a.spot || this.allows(a.spot, id) ? a : { spot: { kind: 'loose', x: x - 30, y: y - 12 } });
     const say = (spot: Spot) => {
       const name = (g: { tabs: string[] }) => this.panels.get(g.tabs.find((x) => x !== id) ?? g.tabs[0])?.title ?? 'panel';
       const own = (g: { tabs: string[] }) => (g.tabs.includes(id) ? 'Move here' : `Group with ${name(g)}`);
@@ -1115,7 +1110,7 @@ export class PanelHost<L extends Layout = Layout> {
         card = new DragCard({ title: panel.title, icon: icon(panel.icon, 16) }, ev.clientX, ev.clientY);
         body.classList.add('panel-dragging');
         this.closeMenu();
-        compass.show(document.querySelector('.main')!.getBoundingClientRect(), compassDirs(from ?? (axis === 'row' ? 'bottom' : null)));
+        compass.show(document.querySelector('.main')!.getBoundingClientRect(), ['l', 'r', 't', 'b', 'c']);
         // As wide as its tab: the one it has, or the one it would get.
         if (src?.classList.contains('dock-tab')) tabW = src.offsetWidth;
         else {
@@ -1130,7 +1125,7 @@ export class PanelHost<L extends Layout = Layout> {
       },
       move: (x, y) => {
         card!.move(x, y);
-        this.nearTargets(x, y, axis);
+        this.nearTargets(x, y);
         compass.near(x, y);
         // In the open room nothing has to change.
         if (!slots.some((s) => s.has(x, y)) || !aim.spot) aim = find(x, y);
@@ -1153,20 +1148,7 @@ export class PanelHost<L extends Layout = Layout> {
     });
   }
 
-  /** Does that place take this panel? (With `byAxis`, side panels never go above or below, and the other way round.) */
-  private allows(spot: Spot, id: string) {
-    if (!this.o.byAxis) return true;
-    const axis = this.axisOf(id);
-    switch (spot.kind) {
-      case 'gap': return this.fits(id, spot.side);
-      case 'newcol': case 'edgecol': return axis === 'side';
-      case 'group': return spot.g.tabs.every((t) => this.axisOf(t) === axis);
-      case 'float': return spot.f.tabs.every((t) => this.axisOf(t) === axis);
-      default: return true;
-    }
-  }
   private drop(id: string, spot: Spot) {
-    if (!this.allows(spot, id)) return;
     const L = this.layout;
     // Taken off the strip: the others close up.
     if (spot.kind !== 'strip' && L.strip.includes(id)) { L.strip = L.strip.filter((x) => x !== id); L.open = L.open.filter((x) => x !== id); }
@@ -1216,6 +1198,7 @@ export class PanelHost<L extends Layout = Layout> {
         break;
       }
     }
+    if (spot.kind !== 'strip') this.widen(id);
     this.commit();
   }
 
@@ -1226,7 +1209,7 @@ export class PanelHost<L extends Layout = Layout> {
     const g = this.allGroups().find((q) => q.tabs.includes(id));
     this.showMenu(x, y, [
       { label: 'Float', disabled: w === 'float', run: () => this.float(id) },
-      ...SIDES.filter((sd) => this.fits(id, sd)).map((sd) => ({ label: `Dock ${sd}`, disabled: !!this.col(sd).groups.find((q) => q.tabs.length === 1 && q.tabs[0] === id), run: () => this.dock(id, sd) })),
+      ...SIDES.map((sd) => ({ label: `Dock ${sd}`, disabled: !!this.col(sd).groups.find((q) => q.tabs.length === 1 && q.tabs[0] === id), run: () => this.dock(id, sd) })),
       { label: 'Pin to sidebar', disabled: w === 'strip', run: () => this.pinToStrip(id) },
       ...(g && g.tabs.length > 1 ? [{ label: 'Pin tab group to sidebar', run: () => this.pinGroupToStrip([...g.tabs]) }] : []),
       ...this.sizeItems(id),
@@ -1290,7 +1273,7 @@ export class PanelHost<L extends Layout = Layout> {
     const seen = new Set<string>();
     const keep = (id: string) => known.has(id) && !seen.has(id) && (seen.add(id), true);
     for (const side of SIDES) {
-      l[side] = { width: l[side]?.width || (side === 'top' || side === 'bottom' ? size.row : size.side), collapsed: l[side]?.collapsed, groups: (l[side]?.groups ?? []).map((g) => ({ ...g, tabs: g.tabs.filter((id) => known.has(id) && this.fits(id, side) && keep(id)) })).filter((g) => g.tabs.length) };
+      l[side] = { width: l[side]?.width || (side === 'top' || side === 'bottom' ? size.row : size.side), collapsed: l[side]?.collapsed, groups: (l[side]?.groups ?? []).map((g) => ({ ...g, tabs: g.tabs.filter((id) => keep(id)) })).filter((g) => g.tabs.length) };
       for (const g of l[side]!.groups) if (!g.tabs.includes(g.active)) g.active = g.tabs[0];
     }
     for (const k of ['leftCols', 'rightCols'] as const) {

@@ -4,7 +4,7 @@ import { h } from '../core/util';
 import { icon } from '../ui/icons';
 import { StartPage } from '../ui/home/start-page';
 
-export interface Shell { app: HTMLElement; panels: Record<'properties' | 'easing' | 'library' | 'sheet' | 'timeline', HTMLElement>; main: HTMLElement; center: HTMLElement; toolbar: HTMLElement }
+export interface Shell { app: HTMLElement; panels: Record<'properties' | 'easing' | 'library' | 'sheet' | 'timeline', HTMLElement>; main: HTMLElement; center: HTMLElement; toolbar: HTMLElement; options: HTMLElement; barsTop: HTMLElement; barsBottom: HTMLElement }
 
 export function buildShell(): Shell {
   const app = document.getElementById('app') as HTMLElement;
@@ -18,16 +18,19 @@ export function buildShell(): Shell {
       h('span', { id: 'st-zoom', 'data-sb': 'zoom' }, h('input', { class: 'inp', id: 'zoomin', title: 'Zoom' })),
       h('span', { id: 'st-doc', 'data-sb': 'doc' }), h('span', { id: 'st-pos', 'data-sb': 'pos' }), h('span', { id: 'st-msg', 'data-sb': 'hint' })));
   center.append(StartPage.el);
-  const main = h('div', { class: 'main' }, toolbar, center);
+  const main = h('div', { class: 'main' }, center), barsTop = h('div', { class: 'bar-dock top' }), barsBottom = h('div', { class: 'bar-dock bottom' });
+  // The active tool's settings (the control bar, as in VectorForge), then the Animate / Sheet switch. Row 2, unless it is moved.
+  const options = h('div', { id: 'options' },
+    h('div', { id: 'cb' }),
+    h('div', { class: 'modeseg', role: 'tablist', 'aria-label': 'Workspace' },
+      h('button', { class: 'mtab on', 'data-mode': 'animate', role: 'tab', title: 'Animate (Tab)' }, 'Animate'),
+      h('button', { class: 'mtab', 'data-mode': 'sheet', role: 'tab', title: 'Sprite sheet (Tab)' }, 'Sheet')));
+  barsTop.append(options); main.prepend(toolbar);
   app.replaceChildren(
     h('div', { id: 'menubar' }, h('button', { class: 'mb-home', title: 'Home: new composition, open, recent files', html: icon('home', 14) }), h('div', { id: 'menus' }), h('div', { id: 'title' })),
-    // Row 2: the active tool's settings (the control bar, as in VectorForge), then the Animate / Sheet switch.
-    h('div', { id: 'options' },
-      h('div', { id: 'cb' }),
-      h('div', { class: 'modeseg', role: 'tablist', 'aria-label': 'Workspace' },
-        h('button', { class: 'mtab on', 'data-mode': 'animate', role: 'tab', title: 'Animate (Tab)' }, 'Animate'),
-        h('button', { class: 'mtab', 'data-mode': 'sheet', role: 'tab', title: 'Sprite sheet (Tab)' }, 'Sheet'))),
+    barsTop,
     main,
+    barsBottom,
     h('div', { id: 'modal' }));
   document.documentElement.style.setProperty('--brand-a', BRAND.accentColor);
   document.documentElement.style.setProperty('--brand-b', BRAND.accentColor2);
@@ -42,5 +45,5 @@ export function buildShell(): Shell {
         h('div', { id: 'tlleft' }, h('div', { id: 'tlhead' }, 'Layers'), h('div', { id: 'tlrows' })),
         h('div', { id: 'tlright' }, h('canvas', { id: 'tlcanvas' })))),
   };
-  return { app, panels, main, center, toolbar };
+  return { app, panels, main, center, toolbar, options, barsTop, barsBottom };
 }

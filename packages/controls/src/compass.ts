@@ -1,5 +1,5 @@
 // The snap compass shown while a panel is dragged: hover an option and let go to dock that way (SurfacePaint's idea).
-// Left and right panels only offer left / right, top and bottom panels only top / bottom; the center floats the panel.
+// Every panel gets all four sides; the center floats it.
 import { h } from './dom';
 import { reach } from './dragflow';
 
@@ -41,9 +41,4 @@ export class Compass {
     }
     return hit;
   }
-}
-
-/** The options for a panel: the sides its orientation allows, plus the center (float). */
-export function compassDirs(from: 'left' | 'right' | 'top' | 'bottom' | null): CompassDir[] {
-  return from === 'top' || from === 'bottom' ? ['t', 'c', 'b'] : ['l', 'c', 'r'];
 }

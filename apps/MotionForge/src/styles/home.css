@@ -6,7 +6,7 @@
 .home-page { display: none; }
 body.mf-home .home-page { display: flex; }
 /* Home keeps only the menu bar and the document tabs. */
-body.mf-home #options, body.mf-home .main > :not(.center), body.mf-home .center > :not(#tabs):not(.home-page), body.mf-home .float-layer,
+body.mf-home .bar-dock, body.mf-home .main > :not(.center), body.mf-home .center > :not(#tabs):not(.home-page), body.mf-home .float-layer,
 body.mf-home #tabs .hint, body.mf-home .modeseg, body.mf-home #doctabs .dtab.add { display: none !important; }
 .home-page { position: relative; flex: 1; min-height: 0; background: var(--bg); }
 .home-stage { flex: 1; width: 100%; height: 100%; display: grid; place-items: center; padding: 24px; overflow: auto; }

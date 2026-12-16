@@ -49,3 +49,12 @@
 body.lyrdrag,body.lyrdrag *{cursor:grabbing!important}
 .tlempty{padding:16px;color:var(--dim)}
 .ltag{width:8px;height:8px;border-radius:2px;flex:none}
+/* In a side dock or a small window: the layer list leaves half the room to the keys, and the buttons go on two rows. */
+#timeline{container-type:inline-size}
+#tlleft{max-width:60cqw}
+@container (max-width:640px){
+  #tlleft{width:min(var(--tll-w,260px),48cqw)}
+  #tlbar{display:flex;flex-wrap:wrap;justify-content:center;height:auto;gap:2px 8px;padding:5px 8px}
+  #tlbar .tl-side,#tlbar .tl-mid{flex:none;max-width:100%}
+  #tlbar .tl-side.end{justify-content:center}
+}

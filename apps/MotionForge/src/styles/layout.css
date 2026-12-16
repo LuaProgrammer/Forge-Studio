@@ -2,30 +2,25 @@
 #app { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
 #app > * { min-width: 0; }
 #menubar { height: 28px; flex: none; }
-#options { height: 38px; flex: none; }
+#options { height: 38px; flex: 1; }
+.bar-dock { flex: none; }
 .main { flex: 1; display: flex; min-height: 0; }
-#toolbar { flex: none; min-height: 0; }
+#toolbar { flex: 1; min-height: 0; }
 .center { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--paste); }
 .dock.top, .dock.bottom { flex: none; }
 /* The docks above and below the canvas stand apart from it: a margin around them and their groups framed. */
 .dock.bottom:not(.empty) { padding: 6px; background: var(--win); }
 .dock.top:not(.empty) { padding: 6px; background: var(--win); }
 .dock.top:not(.empty) .dock-group, .dock.bottom:not(.empty) .dock-group { border: 1px solid var(--vf-line); border-radius: var(--r); overflow: hidden; }
-body.sheetmode #toolbar { visibility: hidden; }
+body.sheetmode .bar-wrap.tools { visibility: hidden; }
 /* panels in docks */
 .panel-park { display: none !important; }
 .dock-body > .pane { display: flex; flex-direction: column; min-height: 100%; }
 .dock-body:has(> #timeline) { overflow: hidden; display: flex; flex-direction: column; }
 .dock-body > #timeline { flex: 1; min-height: 0; height: 100%; }
-.pop-panel.row { width: min(820px, 80vw); height: 300px; }
-.pop-panel.row .dock-body { max-height: none; }
+.pop-panel.wide { width: min(820px, 80vw); height: 300px; }
+.pop-panel.wide .dock-body { max-height: none; }
 .float-panel .dock-body > #timeline { height: 100%; }
 .dock.bottom .dock-group, .dock.top .dock-group { flex: 1 1 0 !important; }
 .dock.bottom .dock-group.collapsed, .dock.top .dock-group.collapsed { flex: 0 0 140px !important; }
-
-/* Left to right: tools, left dock, canvas, panel strip, right dock. */
-.main > #toolbar { order: 0; }
-.main > .dock.left { order: 1; }
-.main > .center { order: 2; }
-.main > .bar-wrap { order: 3; }
-.main > .dock.right { order: 4; }
+/* (Where the tool column, the docks and the panel strip stand in the work row: frame.css and workspace.css.) */
