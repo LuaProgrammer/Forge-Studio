@@ -675,7 +675,7 @@ bus.on('gradient-live', () => { if (!GL.cur) selStop = -1; if (!gizmoRaf) gizmoR
 bus.on('tool', () => { if (!gizmoRaf) gizmoRaf = requestAnimationFrame(drawGizmo); });
 // Enter applies the gradient being edited, Esc drops it (not while typing in a box)
 window.addEventListener('keydown', (e) => {
-  if (!GL.cur || (e.target as HTMLElement)?.closest?.('input, textarea, select, [contenteditable]') || document.querySelector('.cpk-sv')) return;
+  if (!GL.cur || (e.target as HTMLElement)?.closest?.('input, textarea, select, [contenteditable]') || document.querySelector('.cpk')) return;
   if ((e.key === 'Delete' || e.key === 'Backspace') && selStop >= 0 && S.grad.stops[selStop]) { e.preventDefault(); e.stopPropagation(); removeStop(selStop); selStop = -1; return; }
   if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); applyGradient(); toast('Gradient applied'); }
   else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelGradient(); toast('Gradient dropped'); }

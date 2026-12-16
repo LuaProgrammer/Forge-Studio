@@ -14,27 +14,6 @@ comlink/dist/esm/comlink.mjs:
    * SPDX-License-Identifier: Apache-2.0
    */
 
-three/examples/jsm/libs/fflate.module.js:
-  /*!
-  fflate - fast JavaScript compression/decompression
-  <https://101arrowz.github.io/fflate>
-  Licensed under MIT. https://github.com/101arrowz/fflate/blob/master/LICENSE
-  version 0.8.2
-  */
-
-jszip/dist/jszip.min.js:
-  /*!
-  
-  JSZip v3.10.1 - A JavaScript class for generating and reading zip files
-  <http://stuartk.com/jszip>
-  
-  (c) 2009-2016 Stuart Knightley <stuart [at] stuartk.com>
-  Dual licenced under the MIT license or GPLv3. See https://raw.github.com/Stuk/jszip/main/LICENSE.markdown.
-  
-  JSZip uses the library pako released under the MIT license :
-  https://github.com/nodeca/pako/blob/main/LICENSE
-  */
-
 polygon-clipping/dist/polygon-clipping.umd.js:
   /**
    * splaytree v3.1.2
@@ -58,6 +37,27 @@ polygon-clipping/dist/polygon-clipping.umd.js:
       See the Apache Version 2.0 License for specific language governing permissions
       and limitations under the License.
       ***************************************************************************** */
+
+three/examples/jsm/libs/fflate.module.js:
+  /*!
+  fflate - fast JavaScript compression/decompression
+  <https://101arrowz.github.io/fflate>
+  Licensed under MIT. https://github.com/101arrowz/fflate/blob/master/LICENSE
+  version 0.8.2
+  */
+
+jszip/dist/jszip.min.js:
+  /*!
+  
+  JSZip v3.10.1 - A JavaScript class for generating and reading zip files
+  <http://stuartk.com/jszip>
+  
+  (c) 2009-2016 Stuart Knightley <stuart [at] stuartk.com>
+  Dual licenced under the MIT license or GPLv3. See https://raw.github.com/Stuk/jszip/main/LICENSE.markdown.
+  
+  JSZip uses the library pako released under the MIT license :
+  https://github.com/nodeca/pako/blob/main/LICENSE
+  */
 
 polygon-clipping/dist/polygon-clipping.umd.js:
   /**

@@ -14,6 +14,7 @@ import './styles/theme.css';
 import '@forge/controls/controls.css';
 import '@forge/controls/workspace.css';
 import '@forge/controls/sections.css';
+import '@forge/controls/colorpicker.css';
 import './styles/components.css';
 import './styles/layout.css';
 import './styles/shell.css';

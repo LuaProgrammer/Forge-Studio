@@ -186,7 +186,7 @@ export function openGradientWindow(obj: Record<string, any>, k: string, H: GradH
     if (e.key === 'Escape') { e.stopPropagation(); close(); }
     else if ((e.key === 'Delete' || e.key === 'Backspace') && !(e.target as HTMLElement).matches('input, textarea, select')) { e.preventDefault(); e.stopPropagation(); removeKey(obj, k, H, getSel(stops)); }
   };
-  const close = () => { if (win?.el !== el) return; win = null; el.remove(); document.removeEventListener('keydown', key, true); };
+  const close = () => { if (win?.el !== el) return; win = null; el.remove(); P.destroy(); document.removeEventListener('keydown', key, true); };
   document.addEventListener('keydown', key, true);
   drawKey(); el.focus({ preventScroll: true });
   win = { el, close, stops };

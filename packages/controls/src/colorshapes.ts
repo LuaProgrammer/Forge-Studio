@@ -1,4 +1,3 @@
-// VectorForge's color picker shapes (ui/components/colorselector/shapes.ts), as MotionForge's color pop-up uses them.
 // The color picker's shapes besides the HSV square: an HSL square, a hue ring around a triangle (Inkscape / GTK),
 // a hue ring around a square, and a full wheel (angle = hue, distance = saturation). Each is drawn on one canvas and
 // maps pointer positions to hue / saturation / value (HSV, 0…360 / 0…100) and back. Pure geometry + pixels, no DOM state.

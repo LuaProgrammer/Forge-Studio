@@ -41,7 +41,9 @@ export const PREFS = {
   /** Color palettes kept for every project, and the palette shown ('project', 'recent' or a palette's name). */
   palettes: [] as { name: string; colors: string[] }[], paletteSel: 'project' as string,
   /** The color picker's sliders: RGB, HSV or HSL (switched with the button beside the values). */
-  colorMode: 'rgb' as string,
+  colorMode: 'hsv' as string,
+  /** The color picker: its shape (square, triangle, ring, wheel, sliders) and how it writes colors. */
+  colorPicker: 'square' as string, colorFormat: '' as string,
   /** Depth arrows on a selected planar decal in Surface mode (off: the Depth slider and the gizmo's Z handle set it). */
   decDepthArrows: false,
   /** Lazy mouse: the circle around the brush (the string's reach) while painting, its color and strength. */

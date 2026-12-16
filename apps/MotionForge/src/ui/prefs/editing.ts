@@ -4,8 +4,10 @@ import { Prefs, setPrefs } from '../../state/prefs';
 import { View } from '../../view/viewport';
 import { dd } from '../components/dropdown-field';
 import { keyframeRows } from './keyframes';
-import { COLOR_FORMATS, PICKER_MENU, PICKER_SHAPES } from '../components/color-picker';
+import { COLOR_FORMATS, PICKER_MENU } from '@forge/controls/colorformat';
 import { check, heading, row, sliderRow } from './rows';
+
+const PICKER_SHAPES = PICKER_MENU.map((m) => [m.shape, m.label] as [string, string]);
 
 export function editingPane(): HTMLElement[] {
   return [

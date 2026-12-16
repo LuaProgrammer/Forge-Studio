@@ -33,6 +33,11 @@ One repository for VectorForge, MotionForge and SurfacePaint (`apps/<name>/`), b
   SurfacePaint), `barmove.ts` (`movableBar`, `toolsZone`, `stripZone`, `barZone`), `sections.ts` (`foldSection`, `applyOrder`, `setSectionMemory`).
   Each app has a thin adapter (`ui/workspace.ts`, `ui/dock.ts`, `ui/toolbox.ts`, `ui/sortsections.ts`). Styles: `workspace.css`, `frame.css`, `sections.css`,
   imported before the app's own. They expect `.app > .bar-dock.top / .main / .bar-dock.bottom` and `.main > .center`.
+- The color picker is shared: `colorpicker.ts` (`ColorPicker`: shapes in `colorshapes.ts`, formats and the shape menu in `colorformat.ts`, conversions in
+  `colormath.ts`, styles `colorpicker.css`). An app plugs in `setColorMemory` (shape, format, recent colors), an eyedropper, `lists` of swatches, and
+  `alpha: false` when its colors have no opacity. VectorForge: `SolidPicker` in `components/colorselector/solid.ts` (its gradient, pattern and picture
+  modes are around it); MotionForge: `components/color-popup.ts`; SurfacePaint: `colorPanel` in `ui/colorpicker.ts`. Test: `tests/e2e-color.mjs`.
+  (Files in packages/controls import packages/drawing by relative path: esbuild doesn't see the alias from there.)
 - Between apps (`packages/drawing/src/exchange.ts`): an SVG with a `NodeBundle` in its metadata. An app's own original rides in
   `node.data.<app>` together with how it left, and `keepChanges(original, was, now)` merges it back. MotionForge: `io/drawing-export.ts`
   (layers → objects), `io/vforge-convert.ts` (objects → layers; `comeBack`, `L.vforge` = the VectorForge object a layer came from when it

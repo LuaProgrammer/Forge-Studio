@@ -1,4 +1,4 @@
-// Color conversions for the color picker (VectorForge's ui/colormath.ts): HSV ("HSB"), HSL and CMYK, 0…360 / 0…100 / 0…255.
+// Color conversions: hue 0…360, saturation, value, lightness and CMYK 0…100, red, green, blue 0…255.
 export function rgbToHsb(r: number, g: number, b: number): [number, number, number] {
   r /= 255; g /= 255; b /= 255;
   const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;

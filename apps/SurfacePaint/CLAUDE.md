@@ -318,3 +318,5 @@ This replaces what earlier sections here say about the dock, the tool strip, the
 - `section()` (widgets.ts) is the shared `foldSection` with the class `sec` added: head `.vsec-h`, body `.vsec-b`, folded `.closed`. Folds and order: `PREFS.folds.sp`, `PREFS.sectionOrder.sp` (one list, ids are unique). `sortSections(box)` after filling a list makes its sections draggable. `keepPrefs` = `setPrefs` without the `prefs` event.
 - The SVG editor still has its own `ui/minidock.ts` (`.dgroup/.dhead/.dtab`).
 - `.empty` is a global class here: shared parts that use it need a rule in styles.css (`.dock.empty`).
+- Color picker: the suite's (`ui/colorpicker.ts`, `colorPanel(input)` edits a color input; popup `.cpk`, also in the Gradient Editor as `.gw-cpk`). `PREFS.colorPicker` / `colorFormat`; the old `colorMode` only decides the first format.
+- Undo: `settled(ms, fn)` (util.ts) groups quick changes and never splits while the mouse is held.

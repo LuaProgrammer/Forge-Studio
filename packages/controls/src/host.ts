@@ -6,6 +6,7 @@ import { svgIcon } from './dom';
 const OWN: Record<string, string> = {
   check: '<path d="M9.5 16.2 4.8 11.5l-1.9 1.9 6.6 6.6L21.1 8.4l-1.9-1.9Z"/>',
   chevronDown: '<g transform="rotate(90 12 12)"><path d="M8.3 5.2 10.2 3.3 18.9 12l-8.7 8.7-1.9-1.9L15.1 12Z"/></g>',
+  eyedropper: '<path d="M17.4 2.7a2.7 2.7 0 0 1 3.9 3.9l-2.3 2.3.9.9-1.8 1.8-6.6-6.6 1.8-1.8.9.9Z"/><path d="M11.3 8l4.7 4.7-8 8c-.7.7-1.6 1-2.5 1H3.3l-.6-.6v-2.2c0-.9.3-1.8 1-2.5Z" opacity=".45"/>',
   undo: '<path d="M8.5 3.3 2.3 9.4l6.2 6.1v-4.1H14a3.8 3.8 0 0 1 0 7.6h-3V21.6h3a6.6 6.6 0 0 0 0-13.2H8.5Z"/>',
 };
 let drawings: (name: string) => string | undefined = () => undefined;

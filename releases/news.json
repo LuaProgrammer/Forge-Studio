@@ -10,14 +10,17 @@
         "The same movable panels, panel strip, Tools panel and tool bar as VectorForge and MotionForge, still arranged like Substance to start with.",
         "Five workspaces, with separate arrangements for painting, UV Editing, Material Lab and Material Graph.",
         "A long drag on a slider is always one undo step.",
+        "The color picker is the same in all three apps: a square, triangle, ring, wheel or sliders, with colors written as HSV, HSL, HEX, RGB or CMYK.",
         "Tells you when a new version is out."
       ],
       "VectorForge": [
         "Dragged panels, tools and layers snap into place from further away. Preferences › Interface › Drop snapping sets how far.",
+        "Its color picker is now in all three apps.",
         "Tells you when a new version is out."
       ],
       "MotionForge": [
         "Dragged panels, tools and layers snap into place from further away. Preferences › Interface › Drop snapping sets how far.",
+        "The color picker is the same in all three apps: a square, triangle, ring, wheel or sliders, with colors written as HSV, HSL, HEX, RGB or CMYK.",
         "Tells you when a new version is out."
       ]
     },

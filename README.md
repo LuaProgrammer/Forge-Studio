@@ -64,7 +64,7 @@ comes back from MotionForge, unless its shape was changed there. A message says 
 2. ✅ One drawing format (`packages/drawing`): fills, strokes, gradients and effects defined once, so every app reads and writes
    them. What an app doesn't know is kept.
 3. Shared controls (`packages/controls`), one at a time. ✅ Number box, slider, dropdown, dragging things into place, docking with
-   the panel strip and workspaces, the Tools panel, movable bars, section cards. Next: VectorForge's color picker, rich text and layers list;
+   the panel strip and workspaces, the Tools panel, movable bars, section cards, the color picker. Next: VectorForge's rich text and layers list;
    its gradient editor with SurfacePaint's smoothness and large window; SurfacePaint's start screen; one dark gray look with an
    accent color per app.
 4. ✅ A small launcher with downloads and updates. Next for it: linked files that update wherever they are used.

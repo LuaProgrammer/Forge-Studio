@@ -2,6 +2,7 @@
 @import '@forge/controls/workspace.css';
 @import '@forge/controls/frame.css';
 @import '@forge/controls/sections.css';
+@import '@forge/controls/colorpicker.css';
 /* SurfacePaint: a quiet, dense, Substance-style workbench. Neutral grays so colors are judged fairly;
    one blue for selection and focus; warm amber only for emissive and warnings. */
 @font-face { font-family: 'Source Sans 3'; font-weight: 400; font-display: swap; src: url('fonts/source-sans-3-latin-400-normal.woff2') format('woff2'); }
@@ -1266,24 +1267,9 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .lthumb.mask.off { background: #2a2a2a; opacity: .45; }
 /* the color picker */
 .cpk { position: fixed; z-index: 80; width: 252px; background: #2c2c2c; border: 1px solid #111; border-radius: 4px; box-shadow: 0 8px 24px rgba(0,0,0,.55); padding: 8px; display: flex; flex-direction: column; gap: 8px; }
-.cpk-sv { position: relative; height: 150px; border-radius: 3px; cursor: crosshair; touch-action: none; }
-.cpk-sv-knob { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.6); pointer-events: none; }
-.cpk-mid { display: flex; align-items: center; gap: 8px; }
 .cpk-sws { display: flex; border-radius: 50%; overflow: hidden; width: 28px; height: 28px; flex: none; box-shadow: 0 0 0 1px #111; }
 .cpk-sw { flex: 1; cursor: pointer; }
-.cpk-hue { position: relative; flex: 1; height: 12px; border-radius: 6px; background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); cursor: pointer; touch-action: none; }
-.cpk-hue-knob { position: absolute; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.6); pointer-events: none; }
-.cpk-rows { display: flex; flex-direction: column; gap: 5px; }
-.cpk-row { display: grid; grid-template-columns: 14px 1fr 46px; align-items: center; gap: 6px; }
-.cpk-l { font-size: 11px; color: var(--muted); font-weight: 600; }
-.cpk-range { -webkit-appearance: none; appearance: none; height: 10px; border-radius: 5px; background: var(--trk, #555); margin: 0; }
-.cpk-range::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 1px solid #111; box-shadow: 0 0 0 1px rgba(255,255,255,.3); cursor: pointer; }
-.cpk-num { width: 46px; height: 22px; padding: 0 4px; text-align: right; }
-.cpk-num::-webkit-inner-spin-button { display: none; }
-.cpk-foot { display: flex; gap: 6px; align-items: center; }
 .cpk-hex { flex: 1; height: 24px; }
-.cpk-mode { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border: 1px solid var(--line-2); background: var(--field); color: var(--text); border-radius: 2px; font-size: 11px; font-weight: 600; letter-spacing: .04em; }
-.cpk-mode:hover { color: #fff; border-color: #777; }
 /* Substance-style layer stack: one-line names (the kind is in the name's tooltip), a darker visibility strip, thin
    separators between rows, and compact effect rows without thumbnails */
 .layers .lrow, .layers .erow { border-radius: 0; box-shadow: inset 0 -1px 0 #262626; }
@@ -2502,3 +2488,7 @@ body.home .ws-switch { display: none; }
 .ml-xpane { max-height: none; border-top: 0; }
 .ml-layers, .ml-pane > .ml-props { flex: 1; min-height: 0; overflow: auto; }
 .toolprops .seg button { flex: none; width: auto; min-width: max-content; }
+/* the color picker: the suite's, with the color before and now and its hex value under it */
+.cpk { width: 262px; }
+.cpk-foot { display: flex; gap: 8px; align-items: center; }
+.cpk .cs-fields .cs-hex { background: var(--field); border: 1px solid var(--line-2); border-radius: var(--r); color: var(--text-hi); padding: 0 6px; }
