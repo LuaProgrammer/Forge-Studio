@@ -1,6 +1,6 @@
 [
   {
-    "tag": "",
+    "tag": "v2026.12.17",
     "date": "2026-12-17",
     "notes": {
       "VectorForge": [
@@ -20,6 +20,12 @@
         "The start screen and the text decal box are the ones all three apps share now.",
         "Text decals: Bold, Italic and Underline no longer send the cursor back to the start."
       ]
+    },
+    "versions": {
+      "VectorForge": "0.17.0",
+      "MotionForge": "0.19.0",
+      "SurfacePaint": "0.11.0",
+      "ForgeStudio": "0.2.1"
     }
   },
   {
