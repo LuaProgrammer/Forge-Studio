@@ -1,8 +1,9 @@
 // A text layer's letters: the runs that style some of them (VectorForge's rich text: color, bold, italic, underline),
 // the kerning between pairs of letters, and keeping both on the same letters when the text is edited.
-import { charStyles, remapRuns, runsOrNone, type CharStyle } from '@forge/drawing/geometry/richtext';
+import { charStyles, letterWeight, remapRuns, runsOrNone, type CharStyle } from '@forge/drawing/geometry/richtext';
 import type { TextRun } from '@forge/drawing/model/types';
 
+export { letterWeight };
 export type { CharStyle, TextRun };
 /** Extra space before the character at an offset, in thousandths of the font size (Illustrator's kerning unit). */
 export type Kerns = Record<string, number>;
@@ -10,13 +11,6 @@ export type Kerns = Record<string, number>;
 export const KERN_STEP = 20;
 
 export const isStyled = (L: any) => !!(L.runs?.length || (L.kerns && Object.keys(L.kerns).length));
-
-/** The weight a letter is drawn with: bold makes light or regular text 700, not-bold makes bold text regular. */
-export function letterWeight(base: number, cs: CharStyle) {
-  if (cs.bold === undefined) return base;
-  if (cs.bold) return base >= 600 ? base : 700;
-  return base >= 600 ? 400 : base;
-}
 
 /** Kerning kept on the same pairs of letters after an edit: pairs inside what changed are dropped. */
 export function remapKerns(oldText: string, newText: string, kerns?: Kerns): Kerns | undefined {

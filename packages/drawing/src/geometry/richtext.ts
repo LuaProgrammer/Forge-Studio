@@ -109,12 +109,13 @@ export function styledLines(t: TextNode): TextPiece[][] {
   return out;
 }
 
-/** The weight a piece is drawn with: bold makes a light or regular text 700, not-bold makes a bold text regular. */
-export function pieceWeight(t: TextNode, cs: CharStyle): number {
-  if (cs.bold === undefined) return t.fontWeight;
-  if (cs.bold) return t.fontWeight >= 600 ? t.fontWeight : 700;
-  return t.fontWeight >= 600 ? 400 : t.fontWeight;
+/** The weight a letter is drawn with in a text of weight `base`: bold makes light or regular text 700, not-bold makes bold text regular. */
+export function letterWeight(base: number, cs: CharStyle): number {
+  if (cs.bold === undefined) return base;
+  if (cs.bold) return base >= 600 ? base : 700;
+  return base >= 600 ? 400 : base;
 }
+export const pieceWeight = (t: TextNode, cs: CharStyle) => letterWeight(t.fontWeight, cs);
 export const pieceItalic = (t: TextNode, cs: CharStyle) => cs.italic ?? t.fontStyle === 'italic';
 /** The CSS / canvas font of a piece. */
 export const pieceFont = (t: TextNode, cs: CharStyle) => `${pieceItalic(t, cs) ? 'italic' : 'normal'} ${pieceWeight(t, cs)} ${t.fontSize}px ${t.fontFamily}`;

@@ -23,8 +23,7 @@ import * as C from '../ui/commands';
 import { chanControl, pictureSlot, alphaGrid, channelTargets, pickAnyImage, droppedImage, type ChannelImage } from '../ui/properties';
 import { CH_DOT, CH_LABEL, type Ch } from '../core/state';
 import { ASSET_MIME } from '../layers/layerspanel';
-import { richEditor } from './richtext';
-import { charStyles, toRuns } from './decals';
+import { RichText } from '@forge/controls/richtext';
 import { markAll } from '../core/core';
 
 const pct = (v: number) => Math.round(v * 100) + '%';
@@ -44,18 +43,27 @@ const srcOf = (): DecalSrc => (DEC.sel ? DEC.sel.src : DEC.def.src);
 /** The text controls, shared by text decals and text on a path (text decals get the rich text box). */
 export function textControls(st: TextStyle, change: (label: string, fn: () => void) => void, path = false) {
   const ST0 = path ? S0.path.textStyle : defaultText();
-  const rich = path ? null : richEditor(st, change);
+  const rich = path ? null : new RichText({
+    get: () => ({ text: st.text, runs: st.runs }),
+    set: (v, final, what) => {
+      if (final && what === 'text') return;   // leaving the box: every letter was written as it was typed
+      change(what === 'color' ? 'text color' : what === 'under' ? 'underline' : what, () => { st.text = v.text; st.runs = v.runs; });
+    },
+    base: () => ({ weight: st.bold ? 700 : 400, italic: st.italic, color: st.color }),
+    setWhole: (k, v) => change(k, () => { st[k] = v; }),
+    font: () => `${cssFamily(st.font)}, sans-serif`, spell: false, placeholder: 'Type here',
+  });
   const ta = h('textarea.txt.decal-text', { rows: 1, 'aria-label': 'Text', spellcheck: 'false' }) as HTMLTextAreaElement;
   ta.value = st.text; ta.style.fontFamily = `${cssFamily(st.font)}, sans-serif`;
   ta.addEventListener('keydown', (e) => e.stopPropagation());
   ta.addEventListener('input', () => change('text', () => { st.text = ta.value.replace(/\n/g, ' '); }));
   const pressed = (b: boolean) => String(b);
   // the color shows the selected letters' color (the first of them), else the first letter's
-  const colorEl = path ? null : colorRow('Color', () => (rich ? rich.colorNow() : st.color), (v) => { if (!rich?.applyColor(v)) change('text color', () => { st.color = v; const cs = charStyles(st).map((c) => { const o = { ...c }; delete o.color; return o; }); const runs = toRuns(cs); st.runs = runs.length ? runs : undefined; }); rich?.refresh(); }, { def: ST0.color, title: 'Select some letters in the box to color only them; with nothing selected the whole text changes' });
+  const colorEl = path ? null : colorRow('Color', () => ((rich?.colorNow() ?? st.color)), (v) => { if (!rich?.applyColor(v)) { change('text color', () => { st.color = v; }); rich?.clearColors(); } }, { def: ST0.color, title: 'Select some letters in the box to color only them; with nothing selected the whole text changes' });
   if (rich && colorEl) rich.onSel(() => colorEl.update?.());
   return [
     rich ? rich.el : ta,
-    fontField(() => st.font, (f) => { ensureFont(f).catch(() => {}); change('font', () => { st.font = f; ta.style.fontFamily = `${cssFamily(f)}, sans-serif`; rich?.setFont(f); }); }),
+    fontField(() => st.font, (f) => { ensureFont(f).catch(() => {}); change('font', () => { st.font = f; ta.style.fontFamily = `${cssFamily(f)}, sans-serif`; }); rich?.refresh(); }),
     h('div.row', {},
       ...(rich ? rich.tools : [
         h('button.btn.small' + (st.bold ? '.on' : ''), { type: 'button', 'aria-pressed': pressed(st.bold), html: '<b>B</b>', title: 'Bold', onclick: (e: MouseEvent) => { change('bold', () => { st.bold = !st.bold; }); (e.currentTarget as HTMLElement).setAttribute('aria-pressed', pressed(st.bold)); } }),

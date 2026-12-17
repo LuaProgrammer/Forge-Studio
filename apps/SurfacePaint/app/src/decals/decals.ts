@@ -3,6 +3,8 @@
 // Projections: planar (a box along the surface normal, optionally only what the projector sees), wrap (follows
 // the surface like a sticker: coordinates are grown over the mesh from the decal center) and 2D (a rectangle
 // in the UV square, placed in the 2D view). Text can also run along a path.
+import { charStyles as stylesOf, type CharStyle } from '@forge/drawing/geometry/richtext';
+import type { TextRun } from '@forge/drawing/model/types';
 import * as THREE from 'three';
 import { S, PaintLayer, PathStroke, Ch, PAINT_CH, BrushMaterial, allLayers, Layer, MaskEffect, activeLayer, activeEffect, findLayer, decalPaintHook } from '../core/state';
 import { RES, layerRT, uvMesh, depthScene, depthMesh, requestRender } from '../core/core';
@@ -111,24 +113,13 @@ export const DEC0 = { ...DEC.def };
 // ---------------------------------------------------------------- pictures
 const textCache = new Map<string, { tex: THREE.CanvasTexture; aspect: number; fallback: boolean }>();
 /** Rich text: a style for the characters s … e−1 of the text (on top of the decal's own color, bold, italic). */
-export interface TextRun { s: number; e: number; color?: string; bold?: boolean; italic?: boolean; under?: boolean }
+export type { TextRun };
 export interface TextShadow { on: boolean; color: string; dist: number; angle: number; blur: number; opacity: number }
 export interface TextGlow { on: boolean; color: string; size: number; strength: number }
 export interface TextGrad { on: boolean; from: string; to: string; angle: number }
-export type CharStyle = { color?: string; bold?: boolean; italic?: boolean; under?: boolean };
+export type { CharStyle };
 /** Per character styles from the runs (later runs win). */
-export function charStyles(st: TextStyle): CharStyle[] {
-  const n = st.text.length; const out: CharStyle[] = Array.from({ length: n }, () => ({}));
-  for (const r of st.runs || []) for (let i = Math.max(0, r.s); i < Math.min(n, r.e); i++) { const o = out[i]; if (r.color !== undefined) o.color = r.color; if (r.bold !== undefined) o.bold = r.bold; if (r.italic !== undefined) o.italic = r.italic; if (r.under !== undefined) o.under = r.under; }
-  return out;
-}
-/** Per character styles back into as few runs as possible. */
-export function toRuns(cs: CharStyle[]): TextRun[] {
-  const out: TextRun[] = []; const k = (c: CharStyle) => JSON.stringify([c.color, c.bold, c.italic, c.under]);
-  let i = 0;
-  while (i < cs.length) { let j = i + 1; const key = k(cs[i]); while (j < cs.length && k(cs[j]) === key) j++; const c = cs[i]; if (c.color !== undefined || c.bold !== undefined || c.italic !== undefined || c.under !== undefined) out.push({ s: i, e: j, ...c }); i = j; }
-  return out;
-}
+export const charStyles = (st: TextStyle): CharStyle[] => stylesOf(st.text, st.runs);
 /** Draw a text style onto a canvas: several lines or one bent along an arc, per character colors / bold / italic /
  *  underline, outline, letter spacing, a gradient fill, a drop shadow and a glow. */
 export function textCanvas(st: TextStyle) {

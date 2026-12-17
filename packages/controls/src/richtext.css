@@ -1,0 +1,10 @@
+/* The rich text box (richtext.ts) and its bold / italic / underline buttons. */
+.rt-edit { box-sizing: border-box; width: 100%; min-height: 44px; max-height: 160px; overflow: auto; white-space: pre-wrap; word-break: break-word; padding: 4px 6px; background: var(--field); border: 1px solid var(--ctl-line); border-radius: var(--r); line-height: 1.35; outline: none; cursor: text; color: var(--text); user-select: text; -webkit-user-select: text; }
+.rt-edit:focus { border-color: var(--accent); }
+.rt-edit:empty::before { content: attr(data-placeholder); color: var(--faint, var(--muted)); pointer-events: none; }
+.rt-edit ::selection { background: color-mix(in srgb, var(--accent) 45%, transparent); }
+/* The letters stay shown as selected while focus is elsewhere (a slider, a button…), until the box is clicked. */
+::highlight(rt-sel) { background-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+button.rt-btn { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; margin: 0; padding: 0; border: 0; border-radius: var(--r); background: none; color: var(--text); cursor: pointer; }
+button.rt-btn:hover { background: var(--hover); color: var(--text-hi); }
+button.rt-btn.on { background: var(--field); box-shadow: inset 0 0 0 1px var(--accent); color: var(--text-hi); }

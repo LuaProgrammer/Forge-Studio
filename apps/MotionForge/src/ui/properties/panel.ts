@@ -24,7 +24,7 @@ import { enterNodeEdit } from '../../tools/node-editor';
 import { Pick } from '../../tools/pick';
 import { TextEdit, richOptions } from '../../tools/text-edit';
 import { setLayerText } from '../../core/text';
-import { RichText } from '../components/richtext';
+import { RichText } from '@forge/controls/richtext';
 import { LetterStyle } from '../text-style';
 import { textToShapesDialog } from '../../tools/text-shapes';
 import { ColorPop } from '../components/color-popup';

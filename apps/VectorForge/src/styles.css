@@ -4,6 +4,7 @@
 @import '@forge/controls/sections.css';
 @import '@forge/controls/colorpicker.css';
 @import '@forge/controls/gradient.css';
+@import '@forge/controls/richtext.css';
 /* VectorForge — Illustrator-style gray workspace. Every interface gray is a theme variable (ui/theme.ts),
    so the Dark / Medium Dark / Light / tinted / custom themes and the brightness slider restyle everything. */
 :root {
@@ -197,13 +198,7 @@ select { appearance: none; height: 22px; border: 1px solid var(--line); border-r
 input[type=text], input[type=search], textarea { background: var(--field); border: 1px solid var(--line); border-radius: var(--r); padding: 2px 6px; outline: none; min-width: 0; height: 22px; }
 textarea { height: auto; }
 input[type=text]:focus, input[type=search]:focus, textarea:focus, select:focus { border-color: var(--accent); }
-/* Rich text box (components/richtext.ts): the Character section and the box on the canvas. */
-.rt-edit { min-height: 44px; max-height: 160px; overflow: auto; white-space: pre-wrap; word-break: break-word; padding: 4px 6px; background: var(--field); border: 1px solid var(--line); border-radius: var(--r); line-height: 1.35; outline: none; cursor: text; color: var(--text); }
-.rt-edit:focus { border-color: var(--accent); }
-.rt-edit:empty::before { content: attr(data-placeholder); color: var(--faint); pointer-events: none; }
-.rt-edit ::selection { background: rgba(76,141,255,.45); }
-/* The letters stay shown as selected while focus is elsewhere (a slider, a button…), until the box is clicked. */
-::highlight(rt-sel) { background-color: rgba(76,141,255,.45); }
+/* The rich text box (the suite's, richtext.css) in the Character section and on the canvas. */
 .rt-edit.text-content { width: 100%; resize: vertical; }
 .rt-edit.text-editor { min-height: 0; max-height: none; overflow: visible; white-space: pre; word-break: normal; padding: 0; width: max-content; min-width: 40px; background: rgba(255,255,255,.92); border-color: var(--accent); border-radius: 0; line-height: normal; }
 .rt-tools { display: flex; align-items: center; gap: 2px; }

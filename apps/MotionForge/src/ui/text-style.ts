@@ -11,7 +11,7 @@ import { TextEdit } from '../tools/text-edit';
 import { charStyles, runsOrNone } from '@forge/drawing/geometry/richtext';
 import { View } from '../view/viewport';
 import { ColorPop, hex8, hex8rgba, hx8css, pickColor } from './components/color-popup';
-import type { RichText } from './components/richtext';
+import type { RichText } from '@forge/controls/richtext';
 import { icon } from './icons';
 import { UI } from './ui';
 

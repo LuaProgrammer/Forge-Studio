@@ -1,27 +1,34 @@
-// Rich text box (SurfacePaint's text decal editor, ported): type as usual, select some letters and give them their own
-// color, bold, italic or underline; with nothing selected the buttons change the whole text. The box shows the styles
-// as they will look. The text stays plain with the styles kept as character runs (core/geometry/richtext.ts).
+// The rich text box of every app: type as usual, select some letters and give them their own color, bold, italic or
+// underline; with nothing selected the buttons change the whole text. The box shows the styles (and kerning) as they are
+// drawn. The text stays plain, with the styles kept as character runs (packages/drawing/src/geometry/richtext.ts).
 //
-// One component for every place text is edited: the Character section in Properties and the box that opens on the
-// canvas (double-click a text, or the Type tool). Keys: Ctrl+B / Ctrl+I / Ctrl+U, Enter is a new line.
-import type { TextRun } from '@forge/drawing/model/types';
-import { charStyles, runsOrNone, type CharStyle } from '@forge/drawing/geometry/richtext';
-import { h, svgIcon } from '../dom';
-import { ICONS } from '../icons';
+// One component for every place text is edited: the box in a panel and the one on the canvas. Keys: Ctrl+B / Ctrl+I /
+// Ctrl+U, Enter is a new line. Styles: richtext.css.
+import type { TextRun } from '../../drawing/src/model/types';
+import { charStyles, letterWeight, runsOrNone, type CharStyle } from '../../drawing/src/geometry/richtext';
+import { h } from './dom';
+import { icon } from './host';
 
 export interface RichValue { text: string; runs?: TextRun[] }
-export interface RichBase { bold: boolean; italic: boolean; color?: string; /** The exact weight to show unstyled letters in (default 700 / 400 from `bold`). */ weight?: number }
+export interface RichBase { weight: number; italic: boolean; color?: string }
 type Flag = 'bold' | 'italic' | 'under';
 
 export interface RichTextOptions {
   get: () => RichValue;
   /** final: the end of an edit (leaving the box, a style button) — make an undo step. */
-  set: (v: RichValue, final: boolean) => void;
+  set: (v: RichValue, final: boolean, what: 'text' | keyof CharStyle) => void;
   /** The text's own bold / italic (and the color to show unstyled letters in, if any). */
   base: () => RichBase;
   /** A style button with no letters selected: the text's own bold or italic changes (letters lose theirs). */
   setWhole?: (k: 'bold' | 'italic', v: boolean) => void;
   cls?: string;
+  id?: string;
+  /** The CSS font family the box is written in (default: the app's own font). */
+  font?: () => string;
+  /** Underline misspelled words (default true). */
+  spell?: boolean;
+  /** Kerning: extra space (box px) before the letter at an offset, and the box's own letter spacing. */
+  gaps?: () => { before: (i: number) => number; spacing: number } | null;
   /** Extra keys (the canvas box closes on Esc / Ctrl+Enter): return true when handled. */
   onKey?: (e: KeyboardEvent) => boolean;
   onBlur?: () => void;
@@ -61,9 +68,9 @@ export class RichText {
   private dirty = false;
 
   constructor(private o: RichTextOptions) {
-    this.el = h('div', { class: `rt-edit ${o.cls ?? ''}`.trim(), contenteditable: 'true', spellcheck: 'true', lang: 'en-US', role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Text', 'data-placeholder': o.placeholder ?? '' });
+    this.el = h('div', { class: `rt-edit ${o.cls ?? ''}`.trim(), id: o.id, contenteditable: 'true', spellcheck: String(o.spell !== false), lang: 'en-US', role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Text', 'data-placeholder': o.placeholder ?? '' });
     const btn = (k: Flag, title: string) => {
-      const b = h('button', { class: 'icon-btn rt-btn', type: 'button', title }, svgIcon(ICONS[k === 'under' ? 'underline' : k], 15));
+      const b = h('button', { class: 'rt-btn', type: 'button', title }, icon(k === 'under' ? 'underline' : k, 15));
       b.addEventListener('pointerdown', (e) => e.preventDefault()); // keep the box's selection
       b.addEventListener('click', () => this.toggle(k));
       return b;
@@ -87,8 +94,12 @@ export class RichText {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (k === 'b' || k === 'i' || k === 'u')) { e.preventDefault(); this.toggle(k === 'b' ? 'bold' : k === 'i' ? 'italic' : 'under'); }
     });
     this.el.addEventListener('paste', (e) => { e.preventDefault(); document.execCommand('insertText', false, e.clipboardData?.getData('text/plain') ?? ''); });
-    this.el.addEventListener('input', () => { const { text, cs } = this.read(); this.dirty = true; o.set({ text, runs: runsOrNone(cs) }, false); });
-    this.el.addEventListener('blur', () => { if (this.dirty) { this.dirty = false; o.set(o.get(), true); } this.paintSel(); o.onBlur?.(); });
+    this.el.addEventListener('input', (e) => {
+      const { text, cs } = this.read(); this.dirty = true; o.set({ text, runs: runsOrNone(cs) }, false, 'text');
+      // Kerning belongs to pairs of letters, which just moved: draw it again where it is now.
+      if (!(e as InputEvent).isComposing && o.gaps?.()) this.redraw();
+    });
+    this.el.addEventListener('blur', () => { if (this.dirty) { this.dirty = false; o.set(o.get(), true, 'text'); } this.paintSel(); o.onBlur?.(); });
     const was = o.key ? kept.get(o.key) : undefined;
     this.render();
     if (was && was[1] <= o.get().text.length) this.sel = was;
@@ -128,27 +139,45 @@ export class RichText {
     return null;
   }
 
+  /** Draw the box again, keeping the caret or selection where it is. */
+  redraw() {
+    const at = document.activeElement === this.el ? this.getSel() : null;
+    this.render(); this.sync();
+    if (at) this.setSel(at[0], at[1]);
+  }
+  /** The selected characters, or the caret's place twice. */
+  range(): [number, number] | null { return (document.activeElement === this.el ? this.getSel() : null) ?? this.sel; }
+  /** Back into the box, with the letters that were selected still selected. */
+  restore() { const r = this.sel; this.el.focus(); if (r) this.setSel(r[0], r[1]); }
+  /** The text was saved by someone else (an undo step made): leaving the box doesn't make another. */
+  saved() { this.dirty = false; }
+
   // ───── drawing and reading the box ─────
   /** The text as spans, one per stretch of equal style. */
   private render() {
     const v = this.o.get(), b = this.o.base(), t = v.text, cs = charStyles(t, v.runs);
+    const gaps = this.o.gaps?.() ?? null;
+    /** The letter before a kerned gap carries it, as extra letter spacing. */
+    const kern = (i: number) => (gaps && i + 1 < t.length ? gaps.before(i + 1) : 0);
     let html = '', i = 0;
     while (i < t.length) {
       let j = i + 1;
       const k = JSON.stringify(cs[i]);
-      while (j < t.length && JSON.stringify(cs[j]) === k) j++;
+      while (j < t.length && JSON.stringify(cs[j]) === k && !kern(j) && !kern(j - 1)) j++;
       const c = cs[i], css: string[] = [], data: string[] = [];
       if (c.color !== undefined) { css.push(`color:${c.color}`); data.push(`data-c="${esc(c.color)}"`); }
-      if (c.bold !== undefined) { css.push(`font-weight:${c.bold ? 700 : 400}`); data.push(`data-b="${c.bold ? 1 : 0}"`); }
+      if (c.bold !== undefined) { css.push(`font-weight:${letterWeight(b.weight, c)}`); data.push(`data-b="${c.bold ? 1 : 0}"`); }
       if (c.italic !== undefined) { css.push(`font-style:${c.italic ? 'italic' : 'normal'}`); data.push(`data-i="${c.italic ? 1 : 0}"`); }
       if (c.under) { css.push('text-decoration:underline'); data.push('data-u="1"'); }
+      if (j === i + 1 && kern(i)) css.push(`letter-spacing:${gaps!.spacing + kern(i)}px`);
       const body = esc(t.slice(i, j));
-      html += data.length ? `<span style="${css.join(';')}" ${data.join(' ')}>${body}</span>` : body;
+      html += css.length ? `<span style="${css.join(';')}" ${data.join(' ')}>${body}</span>` : body;
       i = j;
     }
     // A last empty line needs something after it to show.
     this.el.innerHTML = html + (t.endsWith('\n') ? '\n' : '');
-    this.el.style.fontWeight = String(b.weight ?? (b.bold ? 700 : 400));
+    if (this.o.font) this.el.style.fontFamily = this.o.font();
+    this.el.style.fontWeight = String(b.weight);
     this.el.style.fontStyle = b.italic ? 'italic' : 'normal';
     this.el.style.color = b.color ?? '';
     this.paintSel();
@@ -216,7 +245,7 @@ export class RichText {
   private style<K extends keyof CharStyle>(k: K, v: CharStyle[K], final = true) {
     const hadFocus = document.activeElement === this.el;
     if (hadFocus) this.readSel();
-    const r = this.sel, val = this.o.get();
+    const r = this.sel, val = this.o.get(), caret = hadFocus ? this.getSel() : null;
     const cs = charStyles(val.text, val.runs);
     if (!r) {
       // Whole text: its own style changes and the letters' own values of it go.
@@ -224,30 +253,30 @@ export class RichText {
       for (const c of cs) { delete c[k]; if (k === 'under' && v) c.under = true; }
     } else for (let i = r[0]; i < r[1]; i++) cs[i][k] = v;
     this.dirty = false;
-    this.o.set({ text: val.text, runs: runsOrNone(cs) }, final);
+    this.o.set({ text: val.text, runs: runsOrNone(cs) }, final, k);
     this.render();
     // Back into the box only when it had the focus (B / I / U, the keys). A color typed elsewhere keeps its own focus:
     // the Enter that confirmed it would otherwise land in the box and replace the selected letters.
-    if (r && hadFocus) { this.el.focus(); this.setSel(r[0], r[1]); }
+    if (r && hadFocus) { this.el.focus(); this.setSel(r[0], r[1]); } else if (caret) this.setSel(caret[0], caret[1]);
     this.setSelState(r);
     this.sync();
   }
   /** Is the flag on for every selected letter (or the whole text)? */
   current(k: Flag): boolean {
     const v = this.o.get(), b = this.o.base(), cs = charStyles(v.text, v.runs), r = this.sel ?? [0, v.text.length];
-    const own = k === 'bold' ? b.bold : k === 'italic' ? b.italic : false;
+    const own = k === 'bold' ? b.weight >= 600 : k === 'italic' ? b.italic : false;
     for (let i = r[0]; i < r[1]; i++) if (!(cs[i]?.[k] ?? own)) return false;
     return r[1] > r[0] || own;
   }
   toggle(k: Flag) { this.style(k, !this.current(k)); }
-  private sync() { for (const [b, k] of [[this.tools[0], 'bold'], [this.tools[1], 'italic'], [this.tools[2], 'under']] as const) b.classList.toggle('active', this.current(k)); }
+  private sync() { for (const [b, k] of [[this.tools[0], 'bold'], [this.tools[1], 'italic'], [this.tools[2], 'under']] as const) { const on = this.current(k); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); } }
 
   /** Are letters selected? (Then the color box colors only them.) */
   hasSelection() { if (document.activeElement === this.el) this.readSel(); return !!this.sel; }
   /** Color the selected letters (true), or report that nothing is selected (false: the caller colors the whole text). */
   applyColor(c: string, final = true): boolean { if (document.activeElement === this.el) this.readSel(); if (!this.sel) return false; this.style('color', c, final); return true; }
   /** The whole text got a color: the letters' own colors go. */
-  clearColors() { const v = this.o.get(), cs = charStyles(v.text, v.runs); for (const c of cs) delete c.color; this.o.set({ text: v.text, runs: runsOrNone(cs) }, false); this.refresh(); }
+  clearColors() { const v = this.o.get(), cs = charStyles(v.text, v.runs); for (const c of cs) delete c.color; this.o.set({ text: v.text, runs: runsOrNone(cs) }, false, 'color'); this.refresh(); }
   /** The color the color box shows: the selection's first letter's own color (null: it has none). */
   colorNow(): string | null { const v = this.o.get(), i = this.sel ? this.sel[0] : -1; return i >= 0 ? (charStyles(v.text, v.runs)[i]?.color ?? null) : null; }
   onSel(fn: () => void) { this.selFns.push(fn); }

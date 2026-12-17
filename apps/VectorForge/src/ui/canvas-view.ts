@@ -11,7 +11,7 @@ import { localBounds, textBaseline, worldBounds } from '@forge/drawing/geometry/
 import { COLORS, fmt, label } from '../core/tools/draw';
 import { h, svgIcon } from './dom';
 import { ICONS } from './icons';
-import { RichText } from './components/richtext';
+import { RichText } from '@forge/controls/richtext';
 import { symState, symmetryAngleAt, symmetryCenter, symmetryLines, symmetryTurnHandle } from '../core/symmetry';
 import { onPrefs, PREFS } from './prefs';
 import { contextMenu } from './ctxmenu';
@@ -1215,7 +1215,7 @@ export class CanvasView {
       cls: 'text-editor',
       get: () => { const t = s.get<TextNode>(id); return { text: t?.text ?? '', runs: t?.runs }; },
       set: (v) => s.update(id, { text: v.text, runs: v.runs } as Partial<TextNode>),
-      base: () => { const t = s.get<TextNode>(id)!; return { bold: t.fontWeight >= 600, weight: t.fontWeight, italic: t.fontStyle === 'italic', color: fill.type === 'solid' ? fill.color : '#111111' }; },
+      base: () => { const t = s.get<TextNode>(id)!; return { weight: t.fontWeight, italic: t.fontStyle === 'italic', color: fill.type === 'solid' ? fill.color : '#111111' }; },
       setWhole: (k, v) => { const t = s.get<TextNode>(id)!; s.update(id, (k === 'bold' ? { fontWeight: v ? Math.max(700, t.fontWeight) : 400 } : { fontStyle: v ? 'italic' : 'normal' }) as Partial<TextNode>); },
       onKey: (e) => {
         if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); this.commitText(); this.canvas.focus(); return true; }

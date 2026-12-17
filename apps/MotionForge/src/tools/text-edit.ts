@@ -7,7 +7,7 @@ import { css } from '../core/color';
 import { layerWorld, textFont, textLayout } from '../render/geometry';
 import { S, layerById } from '../state/app-state';
 import { ColorPop } from '../ui/components/color-popup';
-import { RichText } from '../ui/components/richtext';
+import { RichText } from '@forge/controls/richtext';
 import { ControlBar } from '../ui/control-bar';
 import { Props } from '../ui/properties/panel';
 import { UI } from '../ui/ui';

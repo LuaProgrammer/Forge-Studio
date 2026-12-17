@@ -26,7 +26,7 @@ import { cornerChoices, cornerIcon, customCornerDialog } from '../cornerdialog';
 import { contextMenu } from '../ctxmenu';
 import { colorHost, editorPaintHost, type PaintHost } from '../components/painthost';
 import { fontField, fontCss } from '../fontpicker';
-import { RichText } from '../components/richtext';
+import { RichText } from '@forge/controls/richtext';
 import { PairBox } from '../components/pairbox';
 import { expandBlend, rebuildBlend, releaseBlend } from '../../core/blend';
 import type { IntertwineTool } from '../../core/tools/intertwine-tool';
@@ -258,7 +258,7 @@ export class PropertiesPanel extends Panel {
       cls: 'text-content', key: n.id,
       get: () => ({ text: get().text, runs: get().runs }),
       set: (v, f) => set({ text: v.text, runs: v.runs }, f),
-      base: () => ({ bold: get().fontWeight >= 600, italic: get().fontStyle === 'italic' }),
+      base: () => ({ weight: get().fontWeight, italic: get().fontStyle === 'italic' }),
       setWhole: (k, v) => set(k === 'bold' ? { fontWeight: v ? Math.max(700, get().fontWeight) : 400 } : { fontStyle: v ? 'italic' : 'normal' }, false),
       placeholder: 'Type here',
     });

@@ -4,6 +4,7 @@
 @import '@forge/controls/sections.css';
 @import '@forge/controls/colorpicker.css';
 @import '@forge/controls/gradient.css';
+@import '@forge/controls/richtext.css';
 /* SurfacePaint: a quiet, dense, Substance-style workbench. Neutral grays so colors are judged fairly;
    one blue for selection and focus; warm amber only for emissive and warnings. */
 @font-face { font-family: 'Source Sans 3'; font-weight: 400; font-display: swap; src: url('fonts/source-sans-3-latin-400-normal.woff2') format('woff2'); }
@@ -2075,10 +2076,7 @@ body.uv-on .vp-drophint { display: none !important; }
 .rot-badge { position: fixed; z-index: 400; pointer-events: none; padding: 3px 8px; border-radius: 4px; background: rgba(16,16,16,.92); border: 1px solid #4a4a4a; color: #fff; font: 600 12px/1.3 var(--font, system-ui); font-variant-numeric: tabular-nums; white-space: pre; box-shadow: 0 3px 10px rgba(0,0,0,.4); }
 .rot-badge[hidden] { display: none; }
 
-/* rich text box for text decals (decals/richtext.ts) */
-.rt-edit { min-height: 44px; max-height: 160px; overflow: auto; white-space: pre-wrap; word-break: break-word; padding: 5px 7px; background: var(--field); border: 1px solid #101010; border-radius: var(--r); font-size: 15px; line-height: 1.3; outline: none; cursor: text; }
-.rt-edit:focus { border-color: var(--accent); }
-.rt-edit ::selection { background: rgba(80,140,255,.45); }
+.rt-edit { font-size: 15px; }
 .txfx { display: flex; flex-direction: column; gap: 4px; }
 
 /* scroll bars everywhere: a thin flat gray bar with a square thumb and arrow buttons at both ends */
