@@ -1,0 +1,41 @@
+/* The rows of a list of layers (layerlist.ts). Sizes: --ly-row, --ly-layer-row, --ly-thumb, --ly-tagw; --ly: the row's tag color. */
+:where(.layer-row button) { margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+:where(.layer-row, .layer-row *) { box-sizing: border-box; }
+.layer-row { position: relative; display: flex; align-items: center; height: var(--ly-row); padding-left: 4px; color: var(--text); border-top: 1px solid transparent; border-bottom: 1px solid transparent; user-select: none; }
+.layer-row:hover { background: var(--row-hover, var(--glow, var(--hover))); }
+.layer-row.is-layer { height: var(--ly-layer-row); background: var(--head); border-bottom-color: var(--line); }
+.layer-row.is-layer .name { font-weight: 600; }
+.layer-row.active-layer { background: color-mix(in srgb, var(--ly) 16%, var(--head)); }
+.layer-row.selected, .layer-row.is-layer.selected { background: var(--sel-row, var(--row)); color: var(--text-hi); }
+.layer-row.hidden .name, .layer-row.hidden .ly-thumb, .layer-row.hidden .ly-icon { opacity: .45; }
+.layer-row.inert { color: var(--muted); }
+.layer-row.inert .name, .layer-row.inert .ly-thumb { opacity: .55; }
+.layer-row.inert:hover { background: transparent; }
+.ly-indent { flex: none; }
+.layer-row :is(.caret, .caret-spacer) { width: 16px; height: 16px; display: grid; place-items: center; color: var(--muted); flex: none; }
+.layer-row .caret:hover { color: var(--text-hi); }
+.layer-row .caret svg { transition: transform .1s; }
+.layer-row .caret.open svg { transform: rotate(90deg); }
+.ly-icon { width: 20px; height: 20px; flex: none; display: grid; place-items: center; margin: 0 5px 0 1px; }
+.ly-thumb { width: var(--ly-thumb); height: var(--ly-thumb); flex: none; margin: 0 6px 0 2px; border: 1px solid var(--line); border-radius: 2px; background: center / contain no-repeat; }
+.layer-row .name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.layer-row .rename { flex: 1; min-width: 0; height: 20px; margin-right: 4px; }
+.ly-col { width: 22px; height: 100%; flex: none; display: grid; place-items: center; color: var(--muted); }
+.ly-col.faint { opacity: .3; }
+.layer-row:hover .ly-col.faint { opacity: .6; }
+.ly-col.faint:hover { opacity: 1 !important; }
+.ly-col.off { color: var(--faint, var(--muted)); }
+.ly-col.on { color: var(--text-hi); }
+.ly-col:hover:not(:disabled) { color: var(--text-hi); background: var(--hover); }
+.ly-col:disabled { cursor: default; opacity: .18 !important; }
+.layer-row.locked > .ly-col:nth-last-child(3) { color: var(--text-hi); }
+/* The tag bar: a tall strip on the far right in the color of the layer the row belongs to. */
+.ly-tag { width: var(--ly-tagw); align-self: stretch; margin: 2px 0 2px 4px; flex: none; border-radius: 0; padding: 0; }
+button.ly-tag { cursor: pointer; }
+button.ly-tag:hover { width: calc(var(--ly-tagw) + 2px); margin-left: 2px; }
+.ly-kind { width: var(--ly-thumb); height: var(--ly-thumb); flex: none; margin: 0 6px 0 2px; display: grid; place-items: center; color: var(--muted); }
+.layer-row .caret.dim { opacity: .25; }
+/* No color yet: the bar shows where to click for one. */
+button.ly-tag.none { background: transparent; }
+.layer-row:hover button.ly-tag.none { background: var(--line); }
+.layer-row .rename { border: 1px solid var(--accent); border-radius: var(--r); background: var(--field); color: var(--text-hi); font: inherit; padding: 0 4px; outline: none; }

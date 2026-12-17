@@ -147,8 +147,7 @@ await wait(300);
 await W(() => { const a = window.vectorforge; while (a.docs.count) { a.docs.markClean(); a.docs.close(a.docs.index, () => a.blankDoc()); } });
 await wait(400);
 check('Closing the last document goes Home', await W(() => document.body.classList.contains('vf-home') && document.querySelector('.mb-home').classList.contains('active') && !document.querySelector('.doc-tab')));
-// Home is the New Document panel now; recent files are kept (File › Open Recent) but not listed on Home.
-check('Home shows the New Document panel', await W(() => !!document.querySelector('.home-panel .ndx')));
+check('Home lists the recent files', await W(() => [...document.querySelectorAll('.home-page .fst-card .fst-n')].some((x) => x.textContent === 'Recents test')));
 await page.screenshot({ path: `${out}c2-home.png` });
 // File › Open Recent brings it back.
 await W(() => { const a = window.vectorforge; const items = a.menus().find((m) => m[0] === 'File')[1]; const rec = items.find((x) => x && x.label === 'Open Recent'); rec.sub.find((x) => x && x.label === 'Recents test').run(); }); await wait(600);

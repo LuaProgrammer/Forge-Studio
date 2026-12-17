@@ -738,9 +738,6 @@ export class App {
       nextName: () => `Untitled-${this.untitled}`,
       lastDoc: () => PREFS.lastDoc ?? {},
       create: (spec) => this.createDocument(spec),
-      openProject: async (name) => { try { this.openDoc(await loadProject(name)); toast(`Opened ${name}`); } catch (e) { toast(String(e), 'error'); } },
-      openFile: () => void this.openDialog(),
-      openRecent: (r) => void this.openRecent(r),
     });
     const center = h('div', { class: 'center' }, this.host.top, this.docs.el, this.home.el, this.canvas.el, this.host.bottom);
     this.toolsWrap = movableBar('tools', this.toolbox.el,

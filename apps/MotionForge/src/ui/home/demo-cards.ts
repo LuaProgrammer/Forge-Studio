@@ -1,7 +1,7 @@
 // Home › Demos: the example compositions, each with a picture of one of its frames. Add a demo to DEMOS and a line here.
 import { groupify } from '../../core/groups';
 import { P, setProject } from '../../core/model/project';
-import { h } from '../../core/util';
+import type { StartCard } from '@forge/controls/startscreen';
 import { DEMOS, loadDemo } from '../../demos/demos';
 import { renderFrameCanvas } from '../../render/draw';
 
@@ -27,8 +27,4 @@ function picture(id: string, at: number) {
   return url!;
 }
 
-export const demoCards = (match: (name: string) => boolean) => DEMO_LIST.filter(([, name, about]) => match(`${name} ${about}`)).map(([id, name, about, at]) => {
-  const url = picture(id, at);
-  return h('button', { class: 'ndx-card file', title: `${name}: opens in a new tab`, 'data-demo': id, onclick: () => loadDemo(id) },
-    h('span', { class: 'ndx-art thumb' }, url ? h('img', { src: url, alt: '', draggable: 'false' }) : h('span', { class: 'ndx-page' })), h('b', null, name), h('small', null, about));
-});
+export const demoCards = (): StartCard[] => DEMO_LIST.map(([id, name, about, at]) => ({ name, sub: about, title: `${name}: opens in a new tab`, img: () => picture(id, at), whole: true, cls: `demo-${id}`, open: () => loadDemo(id) }));

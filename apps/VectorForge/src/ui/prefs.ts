@@ -142,8 +142,11 @@ export interface Prefs {
   bbox?: 'visual' | 'geometric';
   /** Status bar: the document controls switched off (zoom, rotation, artboard, color mode). */
   statusDocOff?: string[];
-  /** Where the Home page's New Document panel was moved and how big it was made. */
-  homePanel?: { x: number; y: number; w: number; h: number };
+  /** The start screen: page, grid or list, card size; and the recents kept on top. */
+  home?: unknown;
+  homePins?: string[];
+  /** The suite's common look has taken the place of the old default theme. */
+  suiteLook?: boolean;
   /** History panel: the current step's background (SurfacePaint's blue by default). */
   historyHighlight?: string;
   /** Alt+wheel: the outline the picked object flashes in. */
@@ -226,13 +229,18 @@ export const LAYERS_PANEL_DEFAULT: LayersPanelPrefs = { thumb: 22, objectRow: 26
 export const layersPanelPrefs = (): LayersPanelPrefs => ({ ...LAYERS_PANEL_DEFAULT, ...(PREFS.layersPanel ?? {}) });
 
 export const PREFS_DEFAULT: Prefs = {
-  theme: 'medium-dark', uiBrightness: 0, uiRadius: 2, pasteboardMatchesUI: true,
+  theme: 'forge', uiBrightness: 0, uiRadius: 2, pasteboardMatchesUI: true,
   keyScheme: 'inkscape', keys: {}, customThemes: [], toolsTwoColumns: false, nudge: 2, showCornerWidgets: true,
 };
 
 const KEY = 'vf.prefs';
 function load(): Prefs {
-  try { return { ...PREFS_DEFAULT, ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Prefs>) }; } catch { return { ...PREFS_DEFAULT }; }
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Prefs>;
+    // Settings keep every value, the default theme too: whoever had the old default gets the suite's gray, once.
+    if (!saved.suiteLook && saved.theme === 'medium-dark') saved.theme = 'forge';
+    return { ...PREFS_DEFAULT, ...saved, suiteLook: true };
+  } catch { return { ...PREFS_DEFAULT }; }
 }
 export const PREFS: Prefs = typeof localStorage !== 'undefined' ? load() : { ...PREFS_DEFAULT };
 // The two modifier choices of earlier versions become entries of the modifier list.

@@ -7,7 +7,7 @@
   "tagline": "Vector art and game UI",
   "description": "offline vector & game-UI design tool for Roblox UI, HUD icons and radial menus.",
   "themeColor": "#18191b",
-  "accentColor": "#2d8ceb",
+  "accentColor": "#d06c38",
   "appId": "app.vectorforge.desktop",
   "_appId": "The desktop app's id. Changing it makes Windows treat it as a different app (its saved settings start fresh).",
   "logo": "logo.svg",

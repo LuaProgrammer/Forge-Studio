@@ -47,15 +47,15 @@ await shot('01-start');
 
 // ───── Home ─────
 check('a first start shows Home with nothing open', await W(() => window.MF.Docs.home && !window.MF.Docs.list.length));
-check('Home has its tabs', (await W(() => [...document.querySelectorAll('.home-page .ndx-tab')].map((b) => b.textContent))).join(',') === 'Recent,Projects,Demos,Saved,Roblox,Sprites & UI,Video');
+check('Home has its pages, and opens on New composition the first time', (await W(() => [...document.querySelectorAll('.home-page .fst-navb')].map((b) => b.dataset.page + (b.classList.contains('on') ? '*' : '')))).join(',') === 'recent,new*,projects,demos');
 let mark = errors.length;
-await page.click('.ndx-tab[data-tab="demos"]'); await wait(500); await shot('01b-demos');
-await page.click('[data-demo="spinner"]'); await wait(600);
+await page.click('.fst-navb[data-page="demos"]'); await wait(500); await shot('01b-demos');
+await page.click('.fst-card.demo-spinner'); await wait(600);
 check('a demo opens from Home', await W(() => !window.MF.Docs.home && window.MF.P.name === 'Spinner'));
 await W(() => window.MF.runCmd('file.close')); await wait(300);
 check('closing the last tab goes back to Home', await W(() => window.MF.Docs.home && !window.MF.Docs.list.length));
 await page.keyboard.down('Control'); await page.keyboard.press('s'); await page.keyboard.up('Control'); await page.keyboard.press('v'); await page.keyboard.press('Space');
-await page.click('.ndx-tab[data-tab="roblox"]'); await page.click('.home-page .ndx-card'); await page.click('.home-page .ndx .btn.primary'); await wait(400);
+await page.click('.fst-navb[data-page="new"]'); await wait(200); await page.click('.ndx-tab[data-tab="roblox"]'); await page.click('.home-page .ndx-card'); await page.click('.home-page .ndx .btn.primary'); await wait(400);
 check('a preset makes a composition', await W(() => !window.MF.Docs.home && window.MF.P.w === 256 && window.MF.Docs.list.length === 1));
 noNewErrors('Home works without errors', mark);
 
@@ -716,7 +716,7 @@ check('bounce is one of the presets', await W(() => window.MF.P.layers[0].props.
 
 // The library.
 await az_tab('Library');
-await W(() => { window.MF.Prefs.library = 'starter'; window.MF.LibraryPanel.drawPick(); window.MF.LibraryPanel.fill(); }); await wait(1500);
+await W(() => { window.MF.Prefs.library = 'starter'; window.MF.LibraryPanel.drawPick(); window.MF.LibraryPanel.fill(); }); await wait(3500);
 await shot('42-library');
 check('the Starter library is there, with pictures', await W(() => { const t = window.MF.LibraryPanel.tiles, c = t.get('st-graphic-portal')?.c; return t.size > 70 && !!c && c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((v) => v); }));
 const az_item = await page.$('.lib-item[data-id="st-graphic-impact"]'); await az_item.hover(); await wait(150);

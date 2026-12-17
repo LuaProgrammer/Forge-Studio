@@ -1,5 +1,28 @@
 [
   {
+    "tag": "",
+    "date": "2026-12-17",
+    "notes": {
+      "VectorForge": [
+        "New look: one dark gray in all three apps, each with its own accent color (VectorForge's is orange). The old grays are still in Preferences › Interface.",
+        "Home is the suite's start screen now: Recent, New document and Projects down the left, recent files as pictures or a list, pinned ones on top, search, and Continue for the last one.",
+        "Text box: Bold, Italic and Underline no longer send the cursor back to the start.",
+        "Layers: renaming goes on to the next row with Tab."
+      ],
+      "MotionForge": [
+        "New look: the dark gray all three apps share, with MotionForge's purple. The old gray is still in Preferences › Interface.",
+        "Home is the suite's start screen now: Recent, New composition, Projects and Demos down the left, with search, pinned files, pictures or a list.",
+        "Timeline layers look and work like VectorForge's: lock and eye at the right, a color tag you click to change, Shift+click an arrow to open all, and keys over the list (F2, arrows, H, L).",
+        "Text box: styling letters keeps the cursor where it was."
+      ],
+      "SurfacePaint": [
+        "Layers: with the pointer over the list, Enter renames (Tab goes on to the next), the arrows move the selection, Page Up and Page Down move the layer, H hides it. Shift+click a folder to open or close everything in it.",
+        "The start screen and the text decal box are the ones all three apps share now.",
+        "Text decals: Bold, Italic and Underline no longer send the cursor back to the start."
+      ]
+    }
+  },
+  {
     "tag": "v2026.12.16-6",
     "date": "2026-12-16",
     "notes": {

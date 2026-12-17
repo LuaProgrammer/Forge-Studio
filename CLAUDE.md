@@ -44,7 +44,7 @@ not create releases: don't look for a way around it. The last message says which
 
 - Servers: `npx vite preview --port 4198` in `apps/VectorForge` and `--port 4199` in `apps/MotionForge` (build first, with `npx vite build`), and SurfacePaint's on
   7420: `cargo build --release -p spserver` in `apps/SurfacePaint/desktop`, then `SURFACEPAINT_ROOT=$PWD desktop/target/release/spserver` in `apps/SurfacePaint`.
-  Then `CHROME=/path/to/chrome node tests/e2e-<controls|drag|color|gradient|exchange|hub>.mjs`; each file's first lines say more.
+  Then `CHROME=/path/to/chrome node tests/e2e-<controls|drag|color|gradient|text|layers|start|exchange|hub>.mjs`; each file's first lines say more.
 - They are slow on software 3D (controls: about 8 minutes). Run one at a time, and stop leftover Chrome and server processes first: a test that hangs or finds
   nothing is usually one of those, or SurfacePaint's `ui_state.json` from the last run (delete it).
 - A shared part that moves into `packages/` gets such a test, with a real mouse, in all three apps.
@@ -90,6 +90,17 @@ not create releases: don't look for a way around it. The last message says which
   `<key>Smooth`, its engine's own). The kinds of gradient and their settings stay each app's: VectorForge `colorselector/gradient.ts`, MotionForge
   `paint-editor.ts` + `components/gradient-stops.ts`, SurfacePaint `ui/gradient.ts` (`GradOptions.at` finds the gradient again after undo swaps the document).
   The class for a picked mark or row is `picked`: SurfacePaint has a global `.sel`. Test: `tests/e2e-gradient.mjs`.
+- The rich text box is shared: `richtext.ts` (`RichText`: letters as spans, B / I / U buttons, `range` / `restore(at)`), `richtext.css`; what a run means is
+  `packages/drawing/src/geometry/richtext.ts`. Anything that rebuilds a panel with a box in it must put the caret back (MotionForge `text-style.ts` `toggle`).
+  Test: `tests/e2e-text.mjs`.
+- Layers lists are shared: `layerlist.ts` + `layerlist.css`: row parts (`rowCaret`, `rowSwitch`, `rowTag`), `RowRename` (call `restore()` after drawing the list), `RowClicks`
+  (double-clicks by the mouse event's own time), `listKeys` (keys with the pointer over the list), `dragRows` (an app gives `rows`, `mine`, `look` → where, `drop`). VectorForge's
+  Layers and MotionForge's Timeline use all of it; SurfacePaint keeps its own Substance-like rows and uses the renaming, keys and dragging. Test: `tests/e2e-layers.mjs`.
+- The start screen is shared: `startscreen.ts` (`StartScreen`: pages, cards, `group`, `recents`, `banner`, `empty`; a page with `full()` holds a form) + `startscreen.css` (`.fst-*`:
+  VectorForge has other things called `.ss`). Pages: VectorForge `ui/startscreen.ts`, MotionForge `ui/home/start-page.ts`, SurfacePaint `ui/startscreen.ts`. Test: `tests/e2e-start.mjs`.
+- The look: `theme.ts` has the themes, their math and `FORGE`, the one dark gray (the same numbers as SurfacePaint's `:root` and the launcher's). Each app's accent: VectorForge and
+  MotionForge `brand/brand.json` `accentColor`, SurfacePaint `--accent`. VectorForge and MotionForge give their variables (`LEVELS`) in `ui/theme.ts`; `suiteLook` in their settings
+  marks that an old default theme was swapped for `forge` once.
 - Between apps (`packages/drawing/src/exchange.ts`): an SVG with a `NodeBundle` in its metadata. An app's own original rides in
   `node.data.<app>` together with how it left, and `keepChanges(original, was, now)` merges it back. MotionForge: `io/drawing-export.ts`
   (layers → objects), `io/vforge-convert.ts` (objects → layers; `comeBack`, `L.vforge` = the VectorForge object a layer came from when it

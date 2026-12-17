@@ -71,7 +71,7 @@ export interface FilesHooks {
 let appFiles: FilesHooks | undefined;
 export function provideFiles(f: FilesHooks) { appFiles = f; }
 
-export function newDocView(mode: 'new' | 'setup', spec: DocSpecX, o: { variant: 'page' | 'dialog'; done: (s: DocSpecX) => void; close?: () => void; files?: FilesHooks }) {
+export function newDocView(mode: 'new' | 'setup', spec: DocSpecX, o: { variant: 'page' | 'dialog'; inPage?: boolean; done: (s: DocSpecX) => void; close?: () => void; files?: FilesHooks }) {
   if (!o.files && mode === 'new') o = { ...o, files: appFiles };
   const page = o.variant === 'page' && !!o.files;
   const recentFiles = () => (mode === 'new' && !page ? o.files?.recent() ?? [] : []);
@@ -228,7 +228,7 @@ export function newDocView(mode: 'new' | 'setup', spec: DocSpecX, o: { variant: 
       ] : []));
     // The buttons stay put at the bottom; only the details scroll when they don't fit.
     const btns = h('div', { class: 'ndx-btns' }, h('button', { class: 'btn primary', onclick: ok }, mode === 'new' ? 'Create' : 'Apply'),
-      page ? h('button', { class: 'btn', onclick: () => o.files!.openFile() }, 'Open…') : h('button', { class: 'btn', onclick: () => o.close?.() }, 'Close'));
+      page ? h('button', { class: 'btn', onclick: () => o.files!.openFile() }, 'Open…') : o.inPage ? null : h('button', { class: 'btn', onclick: () => o.close?.() }, 'Close'));
     side.replaceChildren(details, btns);
   };
 

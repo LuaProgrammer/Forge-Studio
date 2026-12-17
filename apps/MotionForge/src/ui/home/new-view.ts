@@ -1,22 +1,18 @@
 // New Composition (VectorForge's New Document window): category tabs along the top, preset cards, and Preset Details
-// on the right. One component in two sizes: `page` fills the Home page (Recent files, saved Projects, Demos and a
-// search), `dialog` is the compact window of Ctrl+N and the + tab.
+// on the right. The window of Ctrl+N and the + tab, and (`inPage`) the start screen's New composition page.
 import { MAX_SIDE } from '../../core/limits';
-import { openFileDialog, openRecent, openStoredProject } from '../../app/open';
+import { openRecent } from '../../app/open';
 import { hex2rgba, rgba2hex } from '../../core/color';
 import { Docs } from '../../core/documents';
 import { newProject } from '../../core/model/project';
 import { clamp, fmtNum, h } from '../../core/util';
-import { deleteProjectCopy, listProjects } from '../../io/persistence';
 import { editedAgo, listRecents, removeRecent, type RecentDoc } from '../../io/recents';
 import { Prefs, setPrefs } from '../../state/prefs';
 import { pickColor } from '../components/color-popup';
-import { confirmBox } from '../components/dialog';
 import { Dropdown } from '@forge/controls/dropdown';
 import { NumberBox } from '@forge/controls/numbox';
 import { contextMenu } from '../ctxmenu';
 import { icon } from '../icons';
-import { demoCards } from './demo-cards';
 import { PRESET_TABS, type CompPreset } from './presets';
 
 export interface CompSpec { name: string; w: number; h: number; fps: number; duration: number; bg: string | null }
@@ -34,23 +30,21 @@ export function createComposition(s: CompSpec) {
   Docs.open(newProject({ name: s.name.trim() || 'Untitled', ...size, bg: s.bg ? hex2rgba(s.bg, 1) : null }));
 }
 
-export function newView(o: { variant: 'page' | 'dialog'; done: (s: CompSpec) => void; close?: () => void }) {
-  const page = o.variant === 'page';
+export function newView(o: { inPage?: boolean; done: (s: CompSpec) => void; close?: () => void }) {
   const st = startSpec();
-  const tabsOf: [string, string][] = [...(page ? [['files', 'Recent'], ['projects', 'Projects'], ['demos', 'Demos']] : [['recent', 'Recent']]) as [string, string][], ['saved', 'Saved'], ...PRESET_TABS.map((t) => [t.id, t.name] as [string, string])];
-  let cat = page ? 'files' : Prefs.recentSizes.length || listRecents().length ? 'recent' : 'roblox';
-  let picked = '', query = '';
+  const tabsOf: [string, string][] = [['recent', 'Recent'], ['saved', 'Saved'], ...PRESET_TABS.map((t) => [t.id, t.name] as [string, string])];
+  let cat = Prefs.recentSizes.length || (!o.inPage && listRecents().length) ? 'recent' : 'roblox';
+  let picked = '';
   /** The preset being named (the save button beside the name). */
   let naming: string | null = null;
 
   const tabs = h('div', { class: 'ndx-tabs' }), grid = h('div', { class: 'ndx-grid' }), side = h('div', { class: 'ndx-side' });
-  const match = (name: string) => !query || name.toLowerCase().includes(query);
   const sizeText = (p: { w: number; h: number; fps?: number; duration?: number }) => `${p.w} × ${p.h} px${p.fps ? ` · ${p.fps} fps · ${fmtNum(p.duration ?? 0, 2)} s` : ''}`;
 
   const presets = (): CompPreset[] => cat === 'recent' ? Prefs.recentSizes.map((r) => ({ ...r, name: `${r.w} × ${r.h}` }))
     : cat === 'saved' ? Prefs.compPresets.map((p) => ({ ...p, mine: true })) : PRESET_TABS.find((t) => t.id === cat)?.presets ?? [];
   const art = (p: CompPreset) => {
-    const big = page ? 1.2 : 0.82, k = Math.min(110 * big / p.w, 74 * big / p.h);
+    const big = 0.82, k = Math.min(110 * big / p.w, 74 * big / p.h);
     return h('span', { class: 'ndx-art' }, h('span', { class: 'ndx-page', style: `width:${Math.max(14, p.w * k)}px;height:${Math.max(14, p.h * k)}px` }));
   };
   const head = (label: string, n: number, note?: string) => h('div', { class: 'ndx-head' }, h('span', null, `${label} (${n})`), note ? h('span', { class: 'hint' }, note) : null);
@@ -91,38 +85,15 @@ export function newView(o: { variant: 'page' | 'dialog'; done: (s: CompSpec) => 
     return card;
   }));
 
-  const projectCards = async () => {
-    grid.replaceChildren(head('PROJECTS', 0), empty('Loading…'));
-    const list = (await listProjects()).filter((p) => match(p.name));
-    if (cat !== 'projects') return;
-    grid.replaceChildren(head('PROJECTS', list.length), list.length ? h('div', { class: 'ndx-cards' }, list.map((p) => {
-      const card = h('button', { class: 'ndx-card', title: p.name, onclick: () => void openStoredProject(p.name) },
-        h('span', { class: 'ndx-art' }, h('span', { class: 'ndx-proj', html: icon('docSetup', 30) })), h('b', null, p.name), h('small', null, `${editedAgo(p.modified)} · ${Math.max(1, Math.round(p.size / 1024))} KB`));
-      card.oncontextmenu = (e) => {
-        e.preventDefault();
-        contextMenu(e.clientX, e.clientY, [{ head: p.name }, { label: 'Open', icon: 'folder', run: () => void openStoredProject(p.name) }, null,
-          { label: 'Delete from the app…', icon: 'trash', run: async () => { if (await confirmBox('Delete project', `Delete the app’s copy of “${p.name}”? Files you saved elsewhere stay.`, 'Delete')) { await deleteProjectCopy(p.name); void paintGrid(); } } }]);
-      };
-      return card;
-    })) : empty('Compositions you save (Ctrl+S) show up here.'));
-  };
-
   function paintGrid() {
-    if (cat === 'projects') { void projectCards(); return; }
-    if (cat === 'demos') { const cards = demoCards(match); grid.replaceChildren(head('DEMOS', cards.length, 'Each opens in a new tab'), h('div', { class: 'ndx-cards files' }, cards)); return; }
-    if (cat === 'files') {
-      const list = listRecents().filter((r) => match(r.name));
-      grid.replaceChildren(head('YOUR RECENT FILES', list.length), list.length ? fileCards(list) : empty(query ? 'No file matches.' : 'Files you open or make show up here. Pick a size from the tabs to start one.'));
-      return;
-    }
-    const list = presets().filter((p) => match(p.name));
-    const files = cat === 'recent' ? listRecents().filter((r) => match(r.name)).slice(0, 12) : [];
+    const list = presets();
+    const files = cat === 'recent' && !o.inPage ? listRecents().slice(0, 12) : [];
     const title = cat === 'recent' ? 'RECENT SIZES' : tabsOf.find(([k]) => k === cat)![1].toUpperCase();
     grid.replaceChildren(...(files.length ? [head('RECENT FILES', files.length), fileCards(files)] : []), head(title, list.length, cat === 'saved' ? 'Save one with the icon beside the name' : undefined),
       list.length ? presetCards(list) : empty(cat === 'saved' ? 'No saved presets yet.' : 'Nothing here yet: compositions you make show up here.'));
   }
   const paintTabs = () => tabs.replaceChildren(...tabsOf.map(([k, label]) => h('button', { class: `ndx-tab${cat === k ? ' on' : ''}`, 'data-tab': k, onclick: () => { cat = k; paintTabs(); paintGrid(); } },
-    k === 'recent' || k === 'files' ? h('span', { html: icon('undo', 13) }) : null, label)));
+    k === 'recent' ? h('span', { html: icon('undo', 13) }) : null, label)));
 
   /* ----- the details on the right ----- */
   const lab = (text: string) => h('div', { class: 'ndx-lab' }, text);
@@ -168,15 +139,10 @@ export function newView(o: { variant: 'page' | 'dialog'; done: (s: CompSpec) => 
     // The buttons stay put at the bottom; only the details scroll when they don't fit.
     side.replaceChildren(details, h('div', { class: 'ndx-btns' },
       h('button', { class: 'btn primary', onclick: ok }, 'Create'),
-      page ? h('button', { class: 'btn', onclick: () => void openFileDialog() }, 'Open…') : h('button', { class: 'btn', onclick: () => o.close?.() }, 'Close')));
+      o.inPage ? null : h('button', { class: 'btn', onclick: () => o.close?.() }, 'Close')));
   }
 
   paintTabs(); paintGrid(); paintSide();
   const main = h('div', { class: 'ndx-main' }, tabs, grid);
-  if (page) {
-    const find = h('input', { type: 'search', class: 'ndx-find', placeholder: 'Search recent files, projects, demos and presets' }) as HTMLInputElement;
-    find.oninput = () => { query = find.value.trim().toLowerCase(); paintGrid(); };
-    main.append(h('div', { class: 'ndx-foot' }, h('span', { html: icon('search', 15) }), find, h('button', { class: 'btn ndx-openfile', onclick: () => void openFileDialog() }, h('span', { html: icon('folder', 14) }), 'Open file…')));
-  }
-  return { el: h('div', { class: `ndx ${o.variant}` }, main, side), ok };
+  return { el: h('div', { class: 'ndx dialog' }, main, side), ok };
 }

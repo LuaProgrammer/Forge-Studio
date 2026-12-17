@@ -17,7 +17,8 @@ import { clickSelect, isSelected, multiLayers, selectedLayers, soloLayer, setSel
 import { multiSets, selectedSets } from './sets';
 import { hiddenParts } from './geomask';
 import { textCanvas, defaultText } from '../decals/decals';
-import { DragCard, DropSlot, dragSession, restRect, rowAt, reach } from '@forge/controls/dragflow';
+import { DropSlot, restRect, rowAt, reach } from '@forge/controls/dragflow';
+import { dragRows, listKeys, nextRow, pastRow, RowRename, type RowAim } from '@forge/controls/layerlist';
 import { assetDragged } from '../library/assetdrag';
 
 let list: HTMLElement; let chSel: HTMLSelectElement;
@@ -84,6 +85,19 @@ export function mountLayers(el: HTMLElement) {
     if (e.key === 'Delete') { C.deleteSelected(); e.preventDefault(); e.stopPropagation(); }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); LSel.ids = new Set(allLayers().map((x) => x.id)); bus.emit('layers'); bus.emit('layer-props'); }
   });
+  // the keys every layers list of the suite has while the pointer is over it (Delete is above, F2 the app's own command too)
+  const ids = () => [...list.querySelectorAll<HTMLElement>('.lrow')].map((r) => r.dataset.id!);
+  listKeys(list, {
+    row: '.lrow', off: () => !!names.id || !S.layers.length,
+    rename: () => { if (!activeLayer()) return false; renameActive(); return true; },
+    step: (by, add) => {
+      const id = nextRow(ids(), selectedLayers().map((x) => String(x.id)), by); const L = id ? findLayer(+id)?.L : null; if (!L) return false;
+      if (!add) C.select(L, 'content'); else if (!isSelected(L) && clickSelect(L, { ctrlKey: true, metaKey: false, shiftKey: false })) C.select(L, 'content');
+      list.querySelector(`.lrow[data-id="${L.id}"]`)?.scrollIntoView({ block: 'nearest' }); return true;
+    },
+    raise: (by) => raise(by),
+    show: (id) => { const L = findLayer(+id)?.L; if (!L) return false; toggleVisible(L); return true; },
+  });
   // an asset dragged over the list: the layers make room for a material, or the layer that takes it lights up
   list.addEventListener('dragover', (e) => {
     if (!e.dataTransfer?.types.includes(ASSET_MIME)) return;
@@ -126,11 +140,27 @@ const layerQ = panelSearch('Search layers, effects or tag colors', () => render(
 /** Every layer being dragged: the selection when the dragged row is part of it (stack order, bottom first). */
 let dragIds: number[] = [];
 /** Move the dragged layers together: into a folder (on top of its contents) or above / below a layer. One undo step. */
-function moveDragged(toList: Layer[], index: number) {
-  const ls = dragIds.map((id) => findLayer(id)?.L).filter(Boolean) as Layer[]; if (!ls.length) return;
+function moveDragged(ids: number[], toList: Layer[], index: number) {
+  const ls = ids.map((id) => findLayer(id)?.L).filter(Boolean) as Layer[]; if (!ls.length) return;
   beginGroup();
   try { let at = index; for (const D of ls) { if (!findLayer(D.id)) continue; moveLayer(D, toList, at); const g = findLayer(D.id); at = g && g.list === toList ? g.index + 1 : at + 1; } }
   finally { endGroup(ls.length > 1 ? `move ${ls.length} layers` : 'move layer'); }
+}
+/** Page Up / Page Down: the selected layers go past the next layer above or below in their folder. One undo step. */
+function raise(by: -1 | 1): boolean {
+  const ls = selectedLayers().map((L) => ({ L, f: findLayer(L.id)! })).filter((q) => q.f).sort((a, b) => (b.f.index - a.f.index) * by); if (!ls.length) return false;
+  beginGroup();
+  try {
+    for (const { L } of ls) {
+      const f = findLayer(L.id)!; const next = f.list[f.index + by]; if (!next || ls.some((q) => q.L === next)) continue;
+      moveLayer(L, f.list, by > 0 ? f.index + 2 : f.index - 1);
+    }
+  } finally { endGroup(by > 0 ? 'raise layers' : 'lower layers'); }
+  return true;
+}
+function toggleVisible(L: Layer) {
+  if (isSelected(L) && multiLayers()) { setSelectionVisible(!L.visible); return; }
+  editLayer(L, L.visible ? 'hide layer' : 'show layer'); L.visible = !L.visible; commitParamEdit(); markAll(); render();
 }
 // ---------------------------------------------------------------- dragging
 /** Where something dragged over the list would go: into a place of the stack (`at`), onto a layer (`on`: a menu asks, or it
@@ -142,9 +172,8 @@ const depthOf = (r: HTMLElement | null) => +(r?.style.getPropertyValue('--depth'
 const inside = (F: Layer, id: number): boolean => F.id === id || (F.type === 'folder' && (F as FolderLayer).children.some((c) => inside(c, id)));
 /** The element after a layer's row and all that is shown under it (its effects, a folder's layers). */
 function pastLayer(L: Layer): Element | null {
-  const rows = rowsIn(); let i = rows.findIndex((r) => inside(L, layerIdOf(r))); if (i < 0) return null;
-  while (i + 1 < rows.length && inside(L, layerIdOf(rows[i + 1]))) i++;
-  return rows[i].nextElementSibling;
+  const rows = rowsIn(); const own = rows.find((r) => inside(L, layerIdOf(r)));
+  return own ? pastRow(rows, own, (r) => inside(L, layerIdOf(r))) : null;
 }
 let lit: HTMLElement | null = null; let litCls = 'drop-in';
 function light(el: HTMLElement | null, cls = 'drop-in') { if (el === lit && cls === litCls) return; lit?.classList.remove(litCls); lit = el; litCls = cls; el?.classList.add(cls); }
@@ -179,32 +208,27 @@ function aimLayer(x: number, y: number): Aim | null {
 }
 /** Start dragging a layer's row (the whole selection when it is part of one). */
 function dragLayers(e: PointerEvent, L: Layer) {
-  const slot = new DropSlot('row'); let card: DragCard | null = null; let aim: Aim | null = null;
-  const mine = (id: number) => dragIds.some((d) => { const D = findLayer(d)?.L; return !!D && inside(D, id); });
-  dragSession(e, {
-    scroll: () => [list],
-    start: (ev) => {
+  let pressedH = 36;
+  dragRows<RowAim & { a: Aim }>(e, {
+    list: () => list, scroll: () => [list], rows: () => rowsIn(),
+    mine: (r) => dragIds.some((d) => { const D = findLayer(d)?.L; return !!D && inside(D, layerIdOf(r)); }),
+    pressed: (rows) => rows.find((r) => r.dataset.id === String(L.id)), depth: depthOf,
+    size: (depth, row) => { if (row) pressedH = row.offsetHeight; return room(depth, row ? pressedH : 36); },
+    start: () => {
       dragIds = isSelected(L) && multiLayers() ? selectedLayers().reverse().map((x) => x.id) : [L.id];
-      const own = rowsIn().filter((r) => mine(layerIdOf(r))); const first = own.find((r) => r.dataset.id === String(L.id)); const pic = first?.querySelector('.lthumb.main')?.firstElementChild;
-      card = new DragCard({ title: dragIds.length > 1 ? `${dragIds.length} layers` : L.name, picture: pic instanceof HTMLCanvasElement ? canvasCopy(pic) : null, icon: h('span', { html: icon(L.type === 'folder' ? 'folder' : L.type === 'fill' ? 'bucket' : 'brush', 16) }) }, ev.clientX, ev.clientY);
-      if (first) slot.take([first, ...own.filter((r) => r !== first)], room(depthOf(first), first.offsetHeight));
+      const pic = list.querySelector(`.lrow[data-id="${L.id}"] .lthumb.main`)?.firstElementChild;
+      return { title: dragIds.length > 1 ? `${dragIds.length} layers` : L.name, picture: pic instanceof HTMLCanvasElement ? canvasCopy(pic) : null, icon: h('span', { html: icon(L.type === 'folder' ? 'folder' : L.type === 'fill' ? 'bucket' : 'brush', 16) }) };
     },
-    move: (x, y) => {
-      card!.move(x, y);
-      // the list was drawn again meanwhile (a thumbnail, a save): the dragged rows leave the new one too
-      const late = rowsIn().filter((r) => mine(layerIdOf(r))); if (late.length) slot.hide(late);
-      if (!aim || !slot.has(x, y)) aim = aimLayer(x, y);
-      showAim(aim, slot);
-      card!.say(!aim ? '' : aim.mask ? `Use as the mask of ${aim.mask.name}` : aim.into ? `Into ${aim.into.name}` : aim.on ? `Onto ${aim.on.name}…` : '');
+    look: (x, y) => {
+      const a = aimLayer(x, y);
+      return a && { a, light: a.light, lightCls: a.lightCls, room: a.room ? { before: a.ref, depth: a.depth } : null, say: a.mask ? `Use as the mask of ${a.mask.name}` : a.into ? `Into ${a.into.name}` : a.on ? `Onto ${a.on.name}…` : '' };
     },
-    cancel: () => { light(null); card!.remove(); slot.cancel(); dragIds = []; },
-    drop: (ev) => {
-      light(null); card!.remove(aim?.room && slot.open ? slot.el : null);
-      const a = aim; const D = findLayer(dragIds[0])?.L;
-      if (!a || !D) { slot.cancel(); dragIds = []; return; }
+    drop: ({ a }, slot, ev) => {
+      const ids = dragIds; const D = findLayer(ids[0])?.L;
+      if (!D) { slot.cancel(); return; }
       if (a.mask || a.on) slot.cancel(); else slot.end();
       if (a.mask) C.addLayerAsMask(D, a.mask);
-      else if (a.into) { moveDragged(a.into.children, a.into.children.length); a.into.open = true; bus.emit('layers'); }
+      else if (a.into) { moveDragged(ids, a.into.children, a.into.children.length); a.into.open = true; bus.emit('layers'); }
       else if (a.on) {
         // dropped right on another layer: ask what to do
         const on = a.on; const f = findLayer(on.id)!;
@@ -217,49 +241,32 @@ function dragLayers(e: PointerEvent, L: Layer) {
           { label: 'Move above it', run: () => moveLayer(D, f.list, f.index + 1) },
           { label: 'Move below it', run: () => moveLayer(D, f.list, f.index) },
         ], ev.clientX, ev.clientY);
-      } else if (a.at) { if (dragIds.length > 1) moveDragged(a.at.list, a.at.index); else moveLayer(D, a.at.list, a.at.index); }
-      dragIds = [];
+      } else if (a.at) { if (ids.length > 1) moveDragged(ids, a.at.list, a.at.index); else moveLayer(D, a.at.list, a.at.index); }
     },
   });
 }
 /** Drag a mask effect: among the effects of its layer or another's, or onto a layer (on top of its effects). Ctrl: a copy. */
 function dragEffect(e: PointerEvent, L: Layer, fx: MaskEffect) {
-  const slot = new DropSlot('row'); let card: DragCard | null = null; let copy = false;
-  let aim: { layer: Layer; to: number; ref: Element | null; light: HTMLElement | null; room: boolean; depth: number } | null = null;
-  const own = () => rowsIn('.erow[data-effect]').find((r) => +r.dataset.effect! === fx.id && +r.dataset.layer! === L.id);
-  const look = (x: number, y: number): typeof aim => {
-    const box = list.getBoundingClientRect(); const far = reach(30, 120); if (x < box.left - far || x > box.right + far) return null;
-    const row = rowAt(rowsIn(), y); const T = row && findLayer(layerIdOf(row))?.L; if (!row || !T) return null;
-    const fxs = T.mask?.effects ?? []; const depth = depthOf(row);
-    if (row.dataset.effect) {
-      // the rows show the last effect on top: above a row is later in the effects
-      const r = restRect(row), above = y < r.top + r.height / 2; const i = fxs.findIndex((q) => q.id === +row.dataset.effect!);
-      return { layer: T, to: i + (above ? 1 : 0), ref: above ? row : row.nextElementSibling, light: null, room: true, depth };
-    }
-    const top = rowsIn('.erow[data-effect]').find((r) => +r.dataset.layer! === T.id);
-    return { layer: T, to: fxs.length, ref: top ?? row.nextElementSibling, light: T.id === L.id ? null : row, room: !!top || T.id === L.id, depth };
-  };
-  const setCopy = (on: boolean) => { if (on === copy) return; copy = on; if (on) slot.back(); else { const r = own(); if (r) slot.hide([r]); } document.body.classList.toggle('flow-copying', on); };
-  const tidy = () => { light(null); document.body.classList.remove('flow-copying'); };
-  dragSession(e, {
-    scroll: () => [list],
-    start: (ev) => {
-      card = new DragCard({ title: effectLabel(fx), icon: h('span', { html: icon(EFFECT_ICON[fx.type], 16) }) }, ev.clientX, ev.clientY);
-      const r = own(); if (r) slot.take([r], { height: r.offsetHeight, margin: `0 2px 0 ${44 + depthOf(r) * 14}px` });
+  const own = (r: HTMLElement) => +r.dataset.effect! === fx.id && +r.dataset.layer! === L.id;
+  dragRows<RowAim & { layer: Layer; to: number }>(e, {
+    list: () => list, scroll: () => [list], rows: () => rowsIn(), copies: true,
+    mine: own, pressed: (rows) => rows.find(own), depth: depthOf,
+    size: (depth, row) => ({ height: row ? row.offsetHeight : 26, margin: `0 2px 0 ${44 + depth * 14}px` }),
+    start: () => ({ title: effectLabel(fx), icon: h('span', { html: icon(EFFECT_ICON[fx.type], 16) }) }),
+    look: (x, y, rows) => {
+      const box = list.getBoundingClientRect(); const far = reach(30, 120); if (x < box.left - far || x > box.right + far) return null;
+      const row = rowAt(rows, y); const T = row && findLayer(layerIdOf(row))?.L; if (!row || !T) return null;
+      const fxs = T.mask?.effects ?? []; const depth = depthOf(row);
+      const say = (copy: boolean) => (T.id === L.id ? (copy ? 'Copy here' : '') : `${copy ? 'Copy' : 'Move'} to ${T.name}`);
+      if (row.dataset.effect) {
+        // the rows show the last effect on top: above a row is later in the effects
+        const r = restRect(row), above = y < r.top + r.height / 2; const i = fxs.findIndex((q) => q.id === +row.dataset.effect!);
+        return { layer: T, to: i + (above ? 1 : 0), room: { before: above ? row : row.nextElementSibling, depth }, say };
+      }
+      const top = rows.find((r) => !!r.dataset.effect && +r.dataset.layer! === T.id);
+      return { layer: T, to: fxs.length, room: top || T.id === L.id ? { before: top ?? row.nextElementSibling, depth } : null, light: T.id === L.id ? null : row, say };
     },
-    move: (x, y, ev) => {
-      card!.move(x, y); setCopy(ev.ctrlKey || ev.metaKey);
-      if (!copy) { const r = own(); if (r) slot.hide([r]); }
-      if (!aim || !slot.has(x, y)) aim = look(x, y);
-      light(aim?.light ?? null);
-      if (!aim) { slot.close(); card!.say(''); return; }
-      if (aim.room) slot.put(list, aim.ref === slot.el ? slot.el.nextElementSibling : aim.ref, { height: 26, margin: `0 2px 0 ${44 + aim.depth * 14}px` }); else slot.quiet(true);
-      card!.say(aim.layer.id === L.id ? (copy ? 'Copy here' : '') : `${copy ? 'Copy' : 'Move'} to ${aim.layer.name}`);
-    },
-    cancel: () => { tidy(); card!.remove(); slot.cancel(); },
-    drop: () => {
-      tidy(); card!.remove(slot.open ? slot.el : null); const a = aim;
-      if (!a) { slot.cancel(); return; }
+    drop: (a, slot, _ev, copy) => {
       slot.end();
       if (a.layer.id === L.id && !copy) {
         const from = L.mask!.effects.findIndex((q) => q.id === fx.id); const to = from < a.to ? a.to - 1 : a.to;
@@ -319,7 +326,7 @@ function render() {
   };
   rec(S.layers, 0);
   if (q && !shown) list.appendChild(h('div.ps-empty.dim', { text: 'No layer or effect matches.' }));
-  restoreRename();
+  names.restore();
 }
 
 /** Mask effects show under their layer like a folder's contents (open unless folded with the small arrow by the
@@ -366,15 +373,14 @@ function layerRow(L: Layer, depth: number) {
   eye.addEventListener('click', (e) => {
     e.stopPropagation();
     if (e.altKey) { soloLayer(L); return; }
-    if (isSelected(L) && multiLayers()) { setSelectionVisible(!L.visible); return; }
-    editLayer(L, L.visible ? 'hide layer' : 'show layer'); L.visible = !L.visible; commitParamEdit(); markAll(); render();
+    toggleVisible(L);
   });
   // the arrow beside the eye folds the layer's sub-layers (its mask effects) open and shut; a folder folds with its icon
   const nfx = L.mask?.effects.length || 0;
-  const caret = L.type === 'folder' ? null : nfx ? h('button.caret' + (fxOpen(L) ? '.open' : ''), { type: 'button', 'aria-label': (fxOpen(L) ? 'Hide' : 'Show') + ' the sub-layers', title: (fxOpen(L) ? 'Hide' : 'Show') + ` the mask's ${nfx} effect${nfx === 1 ? '' : 's'}`, html: icon('chevron', 12) }) : h('span.caret.none');
+  const caret = L.type === 'folder' ? null : nfx ? h('button.caret' + (fxOpen(L) ? '.open' : ''), { type: 'button', 'aria-label': (fxOpen(L) ? 'Hide' : 'Show') + ' the sub-layers', title: (fxOpen(L) ? 'Hide' : 'Show') + ` the mask's ${nfx} effect${nfx === 1 ? '' : 's'} (Shift: of every layer)`, html: icon('chevron', 12) }) : h('span.caret.none');
   // a double-click on the arrow counts as one toggle (the second click would otherwise fold it straight back)
   const once = () => { const now = performance.now(); if (lastFold.id === L.id && now - lastFold.t < 420) { lastFold.t = 0; return false; } lastFold = { id: L.id, t: now }; return true; };
-  caret?.addEventListener('click', (e) => { e.stopPropagation(); if (L.type === 'folder' || !nfx || !once()) return; (L as any).fxOpen = !fxOpen(L); render(); });
+  caret?.addEventListener('click', (e) => { e.stopPropagation(); if (L.type === 'folder' || !nfx || !once()) return; const open = !fxOpen(L); for (const X of e.shiftKey ? allLayers() : [L]) (X as any).fxOpen = open; render(); });
   // the content thumbnail lights up like the mask's when the layer itself (not its mask or an effect) is selected
   const thumb = L.type === 'folder' ? folderIcon(L as FolderLayer, once) : h('span.lthumb.main' + (on && S.target === 'content' ? '.sel' : '') + (decalThumb(L) ? '.dec' : ''), {}, decalThumb(L) || canvasCopy(L.thumb) || '');
   if (L.type !== 'folder') hoverPreview(thumb, () => layerPreview(L, 'content'), () => L.name);
@@ -395,12 +401,13 @@ function layerRow(L: Layer, depth: number) {
   const tg = tagOf(L); if (tg) { row.classList.add('tagged'); row.style.setProperty('--tag', tg.col); row.appendChild(h('span.ltag', { title: tg.label + ' tag' })); }
   row.addEventListener('click', (e) => {
     // double-click the row (the list re-renders in between, so the clicks are timed): fold or unfold a folder, or the mask effects
-    const now = performance.now(); const t = e.target as HTMLElement;
+    // (when the mouse was clicked, not when a busy page got to it)
+    const now = e.timeStamp; const t = e.target as HTMLElement;
     // double-click the name: rename (timed too, the first click may have re-drawn the row)
     if (!e.shiftKey && !e.ctrlKey && !e.metaKey && t.closest('.lname') && lastNameClick.id === L.id && now - lastNameClick.t < 450) {
       lastNameClick.t = 0; lastRowClick.t = 0;
       // stop here: the list's own click handler would select the layer again and re-draw the name box away
-      e.stopPropagation(); const n = list.querySelector(`[data-id="${L.id}"] .lname`) as HTMLElement | null; if (n) rename(L, n); return;
+      e.stopPropagation(); rename(L); return;
     }
     lastNameClick = t.closest('.lname') ? { id: L.id, t: now } : { id: -1, t: 0 };
     if (!e.shiftKey && !e.ctrlKey && !e.metaKey && !t.closest('.lname, .bo, .eye, button, input') && lastRowClick.id === L.id && now - lastRowClick.t < 420) {
@@ -422,8 +429,7 @@ function layerRow(L: Layer, depth: number) {
   maskSlot.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); C.select(L, L.mask ? 'mask' : 'content'); showMenu(L.mask ? maskContext(L) : maskMenu(L), e.clientX, e.clientY); });
   name.addEventListener('dblclick', (e) => {
     e.stopPropagation(); if (list.querySelector('input.inline')) return;
-    // the row may have been re-drawn between the two clicks: rename the name box that is on the page now
-    const n = name.isConnected ? name : (list.querySelector(`[data-id="${L.id}"] .lname`) as HTMLElement | null); if (n) rename(L, n);
+    rename(L);
   });
   row.addEventListener('contextmenu', (e) => { e.preventDefault(); C.select(L); showMenu(multiLayers() ? multiContext() : layerContext(L), e.clientX, e.clientY); });
   // drag to reorder; the middle of a folder takes it in, the middle of a layer or its mask slot offers to use it as a mask
@@ -488,9 +494,9 @@ function folderIcon(F: FolderLayer, once: () => boolean) {
       : `<path d="M1.5 7c0-.9.7-1.6 1.6-1.6h17.8c.9 0 1.6.7 1.6 1.6v9.8c0 1-.8 1.8-1.8 1.8H3.3c-1 0-1.8-.8-1.8-1.8z" fill="url(#${g})"/>`)
     + `<path d="M3 6.3h18" stroke="#fff" stroke-opacity=".35" stroke-width="1"/>`
     + `<path d="${arrow}" fill="none" stroke="#161616" stroke-opacity=".85" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-  const b = h('span.lfold' + (F.open ? '.open' : ''), { role: 'button', tabindex: 0, title: (F.open ? 'Fold' : 'Unfold') + ' the folder', 'aria-label': (F.open ? 'Fold' : 'Unfold') + ' the folder', 'aria-expanded': String(!!F.open), html: svg });
+  const b = h('span.lfold' + (F.open ? '.open' : ''), { role: 'button', tabindex: 0, title: (F.open ? 'Fold' : 'Unfold') + ' the folder (Shift: every folder inside too)', 'aria-label': (F.open ? 'Fold' : 'Unfold') + ' the folder', 'aria-expanded': String(!!F.open), html: svg });
   // one press folds or unfolds it (on pointer down: the row's own click redraws the list, which used to swallow the first click)
-  const toggle = (e: Event) => { e.stopPropagation(); e.preventDefault(); F.open = !F.open; render(); };
+  const toggle = (e: Event) => { e.stopPropagation(); e.preventDefault(); const open = !F.open; const set = (X: Layer) => { if (X.type !== 'folder') return; (X as FolderLayer).open = open; (X as FolderLayer).children.forEach(set); }; if ((e as MouseEvent).shiftKey) set(F); else F.open = open; render(); };
   void once;
   b.addEventListener('pointerdown', (e) => { if (e.button === 0) toggle(e); });
   b.addEventListener('click', (e) => e.stopPropagation()); b.addEventListener('dblclick', (e) => e.stopPropagation());
@@ -564,31 +570,17 @@ function paintKind(L: Layer) {
   return ds.length ? `Paint · ${ds.length} decal${ds.length === 1 ? '' : 's'}` : 'Paint';
 }
 /** F2: rename the selected layer in place. */
-export function renameActive() { const L = activeLayer(); if (!L) return; const n = list.querySelector(`[data-id="${L.id}"] .lname`) as HTMLElement | null; if (n) { n.scrollIntoView({ block: 'nearest' }); rename(L, n); } }
-/** The layer being renamed: a re-draw of the list (thumbnails, selection, history) puts the name box back as it was. */
-let renaming: { L: Layer; value: string; sel: [number, number] } | null = null;
-function rename(L: Layer, nameEl: HTMLElement, value = L.name, sel: [number, number] = [0, value.length]) {
-  renaming = { L, value, sel };
-  const inp = h('input.txt.inline', { value, 'aria-label': 'Layer name' }) as HTMLInputElement;
-  nameEl.replaceWith(inp); inp.focus(); inp.setSelectionRange(sel[0], sel[1]);
-  for (const ev of ['pointerdown', 'click', 'dblclick', 'mousedown']) inp.addEventListener(ev, (e) => e.stopPropagation());
-  inp.addEventListener('input', () => { if (renaming?.L === L) renaming.value = inp.value; });
-  let done = false;
-  const finish = (ok: boolean) => {
-    if (done || renaming?.L !== L) return; done = true; renaming = null;
-    const v = inp.value.trim();
-    if (ok && v && v !== L.name) { editLayer(L, 'rename'); L.name = v; commitParamEdit(); }
+export function renameActive() { const L = activeLayer(); if (!L) return; list.querySelector(`.lrow[data-id="${L.id}"]`)?.scrollIntoView({ block: 'nearest' }); rename(L); }
+/** The shared name box: a re-draw of the list (thumbnails, selection, history) puts it back as it was. */
+const names = new RowRename({
+  label: (id) => list.querySelector<HTMLElement>(`.lrow[data-id="${id}"] .lname`), cls: 'txt inline',
+  order: () => [...list.querySelectorAll<HTMLElement>('.lrow')].map((r) => r.dataset.id!), open: (id) => { const L = findLayer(+id)?.L; if (L) { C.select(L); rename(L); } },
+});
+function rename(L: Layer) {
+  names.start(String(L.id), L.name, (v) => {
+    if (v && v !== L.name) { editLayer(L, 'rename'); L.name = v; commitParamEdit(); }
     render(); bus.emit('layer-props');
-  };
-  inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') finish(true); if (e.key === 'Escape') finish(false); });
-  // a blur because the list re-drew (the box left the page) is not the end of the rename
-  inp.addEventListener('blur', () => { setTimeout(() => { if (inp.isConnected) finish(true); }, 0); });
-  inp.addEventListener('keyup', () => { if (renaming?.L === L) renaming.sel = [inp.selectionStart ?? 0, inp.selectionEnd ?? 0]; });
-}
-function restoreRename() {
-  if (!renaming) return; const r = renaming;
-  const n = list.querySelector(`[data-id="${r.L.id}"] .lname`) as HTMLElement | null;
-  if (n) rename(r.L, n, r.value, r.sel); else renaming = null;
+  });
 }
 
 function maskContext(L: Layer): MenuItem[] {
@@ -617,7 +609,7 @@ function multiContext(): MenuItem[] {
 }
 function layerContext(L: Layer): MenuItem[] {
   return [
-    { label: 'Rename', icon: 'rename', cmd: 'layer.rename', key: 'F2', run: () => { const n = list.querySelector(`[data-id="${L.id}"] .lname`) as HTMLElement; if (n) rename(L, n); } },
+    { label: 'Rename', icon: 'rename', cmd: 'layer.rename', key: 'F2', run: () => rename(L) },
     { label: 'Duplicate', icon: 'duplicate', cmd: 'layer.dup', run: () => C.duplicateLayer(L) },
     { label: 'Cut', icon: 'cut', cmd: 'edit.cut', run: () => C.cutSelected() },
     { label: 'Copy', icon: 'copy', cmd: 'edit.copy', run: () => C.copySelected() },

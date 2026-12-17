@@ -148,7 +148,7 @@ export class RichText {
   /** The selected characters, or the caret's place twice. */
   range(): [number, number] | null { return (document.activeElement === this.el ? this.getSel() : null) ?? this.sel; }
   /** Back into the box, with the letters that were selected still selected. */
-  restore() { const r = this.sel; this.el.focus(); if (r) this.setSel(r[0], r[1]); }
+  restore(at: [number, number] | null = null) { const r = at ?? this.sel; this.el.focus(); if (r) this.setSel(r[0], r[1]); }
   /** The text was saved by someone else (an undo step made): leaving the box doesn't make another. */
   saved() { this.dirty = false; }
 

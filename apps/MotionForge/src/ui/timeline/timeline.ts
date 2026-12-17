@@ -37,7 +37,9 @@ import { timelineSettingsMenu } from './settings-menu';
 import { toggleRec } from '../comp-actions';
 import { UI } from '../ui';
 import { View } from '../../view/viewport';
-import { DragCard, DropSlot, dragSession, restRect, rowAt, reach } from '@forge/controls/dragflow';
+import { restRect, rowAt, reach } from '@forge/controls/dragflow';
+import { dragRows, INDENT, listKeys, nextRow, pastRow, rowCaret, RowClicks, RowRename, rowSwitch, rowTag, type RowAim } from '@forge/controls/layerlist';
+import { hex8, hex8rgba, pickColor } from '../components/color-popup';
 
 
 /** A button's tip with its shortcut. */
@@ -49,6 +51,15 @@ export const ROW = 24, RULER = 24, PAD = 18;
 const LAYER_KEY = 5, PROP_KEY = 6, KEY_REACH = 10;
 /** The scroll bars' thickness (--sb). */
 const SB = 14;
+/** The layers' names being changed, and double-clicks on their rows (a click draws the list again). */
+const names = new RowRename({
+  label: (id) => layerRowEl(id)?.querySelector<HTMLElement>('.name') ?? null, cls: 'inp',
+  order: () => layerIds(), open: (id) => Timeline.rename(id),
+}), clicks = new RowClicks();
+const layerRowEl = (id: string) => document.querySelector<HTMLElement>(`#tlrows .trow.layer[data-id="${CSS.escape(id)}"]`);
+const layerIds = () => [...document.querySelectorAll<HTMLElement>('#tlrows .trow.layer')].map((r) => r.dataset.id!);
+/** A layer's color tag: its own, or that of the group it is in. */
+const tagOf = (L: any): string => L.tag || ancestorsOf(L).find((a) => a.tag)?.tag || '';
 export const Timeline = {
   /** While rows are dragged: where row `i` is on screen (null: taken away). */
   flow: null as null | ((i: number) => number | null),
@@ -84,6 +95,38 @@ export const Timeline = {
     const corner = h('button', { class: 'cv-corner', tabindex: '-1', title: 'Fit the whole timeline', html: icon('fit', 10), onclick: () => { S.tlZoom = null; S.tlScroll = 0; this.draw(); } });
     $('#tlright').append(across.el, down.el, corner);
     this.sbars = [across, down];
+    const show = (L) => { L.visible = !L.visible; commit(L.visible ? 'Show layer' : 'Hide layer'); this.build(); View.request(); };
+    listKeys($('#tlrows'), {
+      row: '.trow', off: () => !!names.id || !P.layers.length,
+      rename: (under) => { const id = (under && isSel(under) ? under : S.sel) ?? under; if (id) this.rename(id); return !!id; },
+      step: (by, add) => { const id = nextRow(layerIds(), [...layerIds()].filter(isSel), by); if (!id) return false; if (add) selectMany([id], true); else selectLayer(id); this.reveal(id); return true; },
+      show: (id) => { const L = layerById(id); if (L) show(L); return !!L; },
+      lock: (id) => { const L = layerById(id); if (L) this.lock(L); return !!L; },
+    });
+  },
+  /** Scroll the list so a layer's row shows. */
+  reveal(id: string) {
+    const i = this.rows.findIndex((r) => r.kind === 'layer' && r.L.id === id);
+    if (i < 0) return;
+    this.scrollY = clamp(clamp(this.scrollY, (i + 1) * ROW - this.rowsH(), i * ROW), 0, this.maxScrollY());
+    this.applyScrollY(); this.draw();
+  },
+  rename(id: string) {
+    const L = layerById(id);
+    if (!L) return;
+    let closed = false;
+    for (const a of ancestorsOf(L)) if (a.collapsed) { a.collapsed = false; closed = true; }
+    if (closed) this.build();
+    this.reveal(id);
+    names.start(id, L.name, (name) => { if (name && name !== L.name) { L.name = name; commit('Rename layer'); } UI.refreshAll(); });
+  },
+  lock(L) { L.locked = !L.locked; if (L.locked && isSel(L.id)) selectLayer(null); commit(L.locked ? 'Lock layer' : 'Unlock layer'); UI.refreshAll(); },
+  /** The color tag of a layer (of every selected one, when it is selected); a group's shows on what is in it. */
+  tag(L) {
+    const Ls = isSel(L.id) ? selLayers() : [L], was = Ls.map((l) => l.tag), from = tagOf(L) || cssVar('accent');
+    let touched = false;
+    pickColor(hex8rgba(from), (c) => { if (!touched && hex8(c) === hex8(hex8rgba(from))) return; touched = true; for (const l of Ls) l.tag = hex8(c).slice(0, 7); this.build(); },
+      () => { if (touched && Ls.some((l, i) => l.tag !== was[i])) commit('Color tag'); this.build(); });
   },
   rowsH() { return $('#tlrows').clientHeight || 0; },
   maxScrollY() { return Math.max(0, this.rows.length * ROW - this.rowsH() + 4); },
@@ -106,6 +149,7 @@ export const Timeline = {
     if (!P.layers.length) inner.append(h('div', { class: 'tlempty' }, 'No layers yet. Use the tools on the left, File › Import, or a demo from the Properties panel.'));
     for (const r of this.rows) inner.append(r.kind === 'layer' ? this.layerRow(r.L, r.depth) : this.propRow(r.L, r.n, r.depth));
     host.append(inner);
+    names.restore();
     this.scrollY = clamp(this.scrollY, 0, this.maxScrollY()); this.applyScrollY();
     const head = $('#tlhead'); head.innerHTML = '';
     const add = h('div', { class: 'ibtn', title: 'New layer', html: icon('plus', 14), style: 'width:22px;height:20px' });
@@ -116,34 +160,37 @@ export const Timeline = {
     this.draw();
   },
   layerRow(L, depth = 0) {
-    const g = isGroup(L), tw = h('div', { class: 'tw' + (g && !kidsOf(L.id).length && !animatedProps(L).length ? ' dim' : ''), html: icon('chev', 11), title: g ? 'Open / close the group' : 'Show animated properties' });
-    const eye = h('div', { class: 'eye' + (L.visible ? '' : ' off'), html: icon('eye', 14), title: (L.visible ? 'Hide' : 'Show') + ' · Alt+click: show only this layer, and again to bring the others back' });
-    const lock = h('div', { class: 'lockb' + (L.locked ? ' on' : ''), html: icon(L.locked ? 'lock' : 'unlock', 13), title: L.locked ? 'Unlock (it can be selected and edited on the canvas again)' : 'Lock (it cannot be selected or edited on the canvas)' });
-    const nm = h('div', { class: 'nm' }, L.name);
-    const users = P.layers.filter(l => l.matte === L.id).length;
-    const par = L.parent ? layerById(L.parent) : null;
-    void par; const tags = [g ? h('span', { class: 'tag g', title: 'Layers inside this group' }, String(descendantsOf(L).filter(l => !isGroup(l)).length)) : null, L.mblur && !P.noBlur ? h('span', { class: 'tag', title: 'Motion blur is on' }, 'blur') : null, L.lib ? h('span', { class: 'tag g', title: 'Linked to a library item: it follows the item’s changes' }, 'linked') : null, L.matte ? h('span', { class: 'tag m', title: 'Mask: ' + ((layerById(L.matte) || {}).name || '?') }, 'mask') : null, users && !L.visible ? h('span', { class: 'tag', title: 'Used as a mask by another layer' }, 'mask src') : null];
-    const add = h('div', { class: 'kd', title: 'Add a keyframe to…', html: icon('plus', 12) });
-    const row = h('div', { class: 'trow layer' + (isSel(L.id) ? ' on' : '') + ((g ? !L.collapsed : L.open) ? ' open' : '') + (g ? ' grp' : '') + (L.parent && !effVisible(layerById(L.parent)) ? ' hidden-by-group' : '') }, h('span', { class: 'indent', style: `width:${depth * 14}px` }), tw, eye, lock, h('span', { class: 'lt', html: icon(LAYER_ICON(L), 13) }), L.tag ? h('span', { class: 'ltag', title: 'Color tag', style: `background:${L.tag}` }) : null, nm, ...tags, add);
-    tw.onclick = e => { e.stopPropagation(); if (g) L.collapsed = !L.collapsed; else L.open = !L.open; this.build(); };
-    eye.onclick = e => {
-      e.stopPropagation();
+    const g = isGroup(L), open = g ? !L.collapsed : !!L.open;
+    const tw = rowCaret({ has: true, open, dim: g ? !kidsOf(L.id).length && !animatedProps(L).length : !animatedProps(L).length,
+      what: g ? 'Open / close the group (Shift: everything inside too)' : 'Show animated properties (Shift: of every layer)',
+      toggle: (all) => {
+        for (const l of !all ? [L] : g ? [L, ...descendantsOf(L)] : P.layers.filter((l) => !isGroup(l))) if (isGroup(l)) l.collapsed = open; else l.open = !open;
+        this.build();
+      } });
+    const eye = rowSwitch({ name: 'eye', icon: L.visible ? 'eye' : 'eyeOff', state: 'eye' + (L.visible ? '' : ' off'), title: (L.visible ? 'Hide' : 'Show') + ' · Alt+click: show only this layer, and again to bring the others back', run: (_b, e) => {
       if (e.altKey) { const on = soloLayer(L); commit(on ? 'Show only this layer' : 'Show layers again'); this.build(); Props.build(); View.request(); return; }
-      L.visible = !L.visible; commit(L.visible ? 'Show layer' : 'Hide layer'); this.build(); View.request(); };
-    lock.onclick = e => { e.stopPropagation(); L.locked = !L.locked; if (L.locked && isSel(L.id)) selectLayer(null); commit(L.locked ? 'Lock layer' : 'Unlock layer'); UI.refreshAll(); };
+      L.visible = !L.visible; commit(L.visible ? 'Show layer' : 'Hide layer'); this.build(); View.request();
+    } });
+    const lock = rowSwitch({ name: 'lock', icon: L.locked ? 'lock' : 'unlock', state: 'lockb ' + (L.locked ? 'on' : 'faint'), title: L.locked ? 'Unlock (it can be selected and edited on the canvas again)' : 'Lock (it cannot be selected or edited on the canvas)', run: () => this.lock(L) });
+    const nm = h('span', { class: 'name nm', title: `${L.name} — double-click to rename` }, L.name);
+    const users = P.layers.filter(l => l.matte === L.id).length;
+    const tags = [g ? h('span', { class: 'tag g', title: 'Layers inside this group' }, String(descendantsOf(L).filter(l => !isGroup(l)).length)) : null, L.mblur && !P.noBlur ? h('span', { class: 'tag', title: 'Motion blur is on' }, 'blur') : null, L.lib ? h('span', { class: 'tag g', title: 'Linked to a library item: it follows the item’s changes' }, 'linked') : null, L.matte ? h('span', { class: 'tag m', title: 'Mask: ' + ((layerById(L.matte) || {}).name || '?') }, 'mask') : null, users && !L.visible ? h('span', { class: 'tag', title: 'Used as a mask by another layer' }, 'mask src') : null];
+    const add = h('div', { class: 'kd', title: 'Add a keyframe to…', html: icon('plus', 12) });
+    const bar = rowTag(tagOf(L), { title: L.tag || !tagOf(L) ? 'Color tag — click to change' : 'The group’s color tag — click to give this layer its own', run: () => this.tag(L) });
+    const row = h('div', { class: 'layer-row trow layer' + (isSel(L.id) ? ' selected on' : '') + (g ? ' grp' : '') + (L.visible ? '' : ' hidden') + (L.locked ? ' locked' : '') + (L.parent && !effVisible(layerById(L.parent)) ? ' hidden-by-group' : '') }, h('span', { class: 'ly-indent', style: `width:${depth * INDENT}px` }), tw, h('span', { class: 'ly-icon lt', html: icon(LAYER_ICON(L), 14) }), nm, ...tags, add, lock, eye, bar);
     add.onclick = e => {
       // Measure first: selecting the layer rebuilds the timeline, which detaches this button.
       e.stopPropagation(); const at = add.getBoundingClientRect(); selectLayer(L.id);
       const items = layerPropNames(L).filter(n => n !== 'path' || L.type === 'path').map(n => ({ label: PD[n].label + (isAnimated(L, n) ? '  ◆' : ''), run: () => { if (!keyAt(L, n, snapT(S.t), EPS())) toggleKey(L, n); L.open = true; commit('Keyframe'); UI.refreshAll(); } }));
       Menu.build([{ header: 'Add keyframe at playhead' }, ...items], at.left, at.bottom + 2);
     };
-    nm.ondblclick = e => { e.stopPropagation(); const i = h('input', { class: 'inp', value: L.name, spellcheck: 'true' }); nm.innerHTML = ''; nm.append(i); i.focus(); i.select(); const done = () => { L.name = i.value.trim() || L.name; commit('Rename layer'); UI.refreshAll(); }; i.onblur = done; i.onkeydown = ev => { if (ev.key === 'Enter') i.blur(); if (ev.key === 'Escape') { i.value = L.name; i.blur(); } ev.stopPropagation(); }; };
-    row.addEventListener('contextmenu', e => { if (!isSel(L.id)) selectLayer(L.id); Menu.context(['layer.dup', 'layer.del', '-', 'layer.up', 'layer.down', '-', 'layer.group', ...(g ? ['layer.ungroup'] : []), ...(L.parent ? ['layer.unparent'] : []), '-', MASK_MENU, FOLLOW_MENU, 'layer.mblur', 'layer.solo', '-', SAVE_MENU, ...(L.lib ? ['lib.unlink'] : []), '-', 'layer.center', 'layer.centerComp', { label: L.visible ? 'Hide' : 'Show', run: () => { L.visible = !L.visible; commit('Visibility'); UI.refreshAll(); } }, { label: L.locked ? 'Unlock' : 'Lock', run: () => { L.locked = !L.locked; if (L.locked) selectLayer(null); commit('Lock'); UI.refreshAll(); } }], e); });
+    row.addEventListener('contextmenu', e => { if (!isSel(L.id)) selectLayer(L.id); Menu.context([{ label: 'Rename', run: () => this.rename(L.id) }, 'layer.dup', 'layer.del', '-', 'layer.up', 'layer.down', '-', 'layer.group', ...(g ? ['layer.ungroup'] : []), ...(L.parent ? ['layer.unparent'] : []), '-', MASK_MENU, FOLLOW_MENU, 'layer.mblur', 'layer.solo', '-', SAVE_MENU, ...(L.lib ? ['lib.unlink'] : []), '-', 'layer.center', 'layer.centerComp', { label: L.visible ? 'Hide' : 'Show', run: () => { L.visible = !L.visible; commit('Visibility'); UI.refreshAll(); } }, { label: L.locked ? 'Unlock' : 'Lock', run: () => this.lock(L) }, '-', { label: 'Color tag…', run: () => this.tag(L) }, ...(L.tag ? [{ label: 'Remove the color tag', run: () => { for (const l of isSel(L.id) ? selLayers() : [L]) delete l.tag; commit('Color tag'); this.build(); } }] : [])], e); });
     row.addEventListener('pointerdown', e => {
-      if (e.button !== 0 || e.target.closest('.eye,.lockb,.tw,.kd,input')) return;
+      if (e.button !== 0 || e.target.closest('button,.kd,input')) return;
       if (Pick.active) { Pick.choose(L); return; }
       if (e.ctrlKey || e.metaKey) { toggleSelect(L.id); return; }
       if (e.shiftKey && S.sel) { const a = P.layers.findIndex(l => l.id === S.sel), b = P.layers.indexOf(L); const ids = P.layers.slice(Math.min(a, b), Math.max(a, b) + 1).map(l => l.id); selectMany(ids, true); return; }
+      if (clicks.twice(L.id, e)) { row.addEventListener('pointerup', () => setTimeout(() => this.rename(L.id)), { once: true }); return; }
       if (!isSel(L.id)) selectLayer(L.id); else if (S.sel !== L.id) { S.sel = L.id; UI.refreshProps(); UI.refreshTimeline(); }
       this.dragRows(e, L);
     });
@@ -152,43 +199,24 @@ export const Timeline = {
   },
   /** Drag layers: the rows (and their lanes) make room where they would land; the middle of a row takes them in. */
   dragRows(e: PointerEvent, L: any) {
-    const host = $('#tlrows'), inner = host.firstChild as HTMLElement, slot = new DropSlot('row');
+    const host = $('#tlrows'), inner = host.firstChild as HTMLElement;
     const moving = isSel(L.id) ? topSelLayers() : [L];
-    const mine = (l: any) => moving.includes(l) || moving.some((m) => ancestorsOf(l).includes(m));
-    type Aim = { id: string; mode: 'before' | 'after' | 'into'; ref: Element | null; depth: number; light: HTMLElement | null; room: boolean };
-    let card: DragCard | null = null, aim: Aim | null = null, lit: HTMLElement | null = null, els: HTMLElement[] = [], until = 0;
-    const light = (el: HTMLElement | null) => { if (el === lit) return; lit?.classList.remove('drop-in'); el?.classList.add('drop-in'); lit = el; };
-    const busy = () => { until = performance.now() + 260; };
-    const rest = () => els.filter((r) => !r.classList.contains('drag-away'));
     const layerOf = (r: HTMLElement) => layerById(r.dataset.id);
     const depthOf = (l: any) => ancestorsOf(l).length;
-    const size = (depth: number) => ({ height: ROW, margin: `0 4px 0 ${4 + depth * 14}px` });
-    /** What follows a layer and all that is shown under it (its properties, a group's layers). */
-    const past = (l: any): Element | null => {
-      const rows = rest(); let i = rows.findIndex((r) => r.dataset.id === l.id);
-      while (i + 1 < rows.length && (rows[i + 1].dataset.id === l.id || ancestorsOf(layerOf(rows[i + 1])).includes(l))) i++;
-      return rows[i]?.nextElementSibling ?? null;
-    };
-    const look = (x: number, y: number): Aim | null => {
-      const box = host.getBoundingClientRect(), rows = rest();
-      if (x < box.left - reach(30, 120) || x > box.right + 400 || !rows.length) return null;
-      const row = rowAt(rows, y) ?? (y < box.top + ROW ? rows[0] : rows[rows.length - 1]), T = layerOf(row), r = restRect(row), u = (y - r.top) / r.height, d = depthOf(T);
-      if (row.dataset.prop) return { id: T.id, mode: 'after', ref: past(T), depth: d, light: null, room: true };
-      if (u < 0.28) return { id: T.id, mode: 'before', ref: row, depth: d, light: null, room: true };
-      if (u > 0.72) return { id: T.id, mode: 'after', ref: past(T), depth: d, light: null, room: true };
-      return { id: T.id, mode: 'into', ref: row.nextElementSibling, depth: d + 1, light: row, room: isGroup(T) && !T.collapsed };
-    };
-    const tidy = () => { light(null); document.body.classList.remove('lyrdrag'); };
-    const still = () => { this.flow = null; this.draw(); };
-    dragSession(e, {
-      start: (ev) => {
+    let els: HTMLElement[] = [], until = 0;
+    type Aim = RowAim & { T: any; mode: 'before' | 'after' | 'into' };
+    dragRows<Aim>(e, {
+      list: () => inner,
+      rows: () => [...inner.querySelectorAll<HTMLElement>(':scope > .trow')],
+      mine: (r) => { const l = layerOf(r); return moving.includes(l) || moving.some((m) => ancestorsOf(l).includes(m)); },
+      pressed: (rows) => rows.find((r) => r.dataset.id === L.id && !r.dataset.prop),
+      depth: (r) => depthOf(layerOf(r)),
+      size: (depth) => ({ height: ROW, margin: `0 4px 0 ${4 + depth * INDENT}px` }),
+      start: () => {
         document.body.classList.add('lyrdrag');
         els = [...inner.querySelectorAll<HTMLElement>(':scope > .trow')];
-        card = new DragCard({ title: moving.length > 1 ? `${moving.length} layers` : L.name, icon: h('span', { html: icon(LAYER_ICON(L), 16) }) }, ev.clientX, ev.clientY);
-        const own = els.filter((r) => mine(layerOf(r))), first = own.find((r) => r.dataset.id === L.id && !r.dataset.prop);
-        if (first) slot.take([first, ...own.filter((r) => r !== first)], size(depthOf(L)));
         this.flow = (i) => { const r = els[i]; return !r || r.classList.contains('drag-away') ? null : RULER + r.getBoundingClientRect().top - host.getBoundingClientRect().top; };
-        busy();
+        return { title: moving.length > 1 ? `${moving.length} layers` : L.name, icon: h('span', { html: icon(LAYER_ICON(L), 16) }) };
       },
       tick: (_x, y) => {
         const r = host.getBoundingClientRect(), was = this.scrollY;
@@ -200,34 +228,30 @@ export const Timeline = {
         if (moved || performance.now() < until) this.draw();
         return moved;
       },
-      move: (x, y) => {
-        card!.move(x, y);
-        if (!slot.has(x, y) || !aim) aim = look(x, y);
-        light(aim?.light ?? null);
-        if (!aim) { slot.close(); card!.say(''); busy(); return; }
-        if (aim.room) slot.put(inner, aim.ref === slot.el ? slot.el.nextElementSibling : aim.ref, size(aim.depth)); else slot.quiet(true);
-        const T = layerById(aim.id);
-        card!.say(aim.mode === 'into' ? (isGroup(T) ? `Put inside “${T.name}”` : `Group with “${T.name}”`) : '');
-        busy();
+      look: (x, y, rows) => {
+        const box = host.getBoundingClientRect();
+        if (x < box.left - reach(30, 120) || x > box.right + 400 || !rows.length) return null;
+        const row = rowAt(rows, y) ?? (y < box.top + ROW ? rows[0] : rows[rows.length - 1]), T = layerOf(row), r = restRect(row), u = (y - r.top) / r.height, d = depthOf(T);
+        // What follows a layer and all that is shown under it (its properties, a group's layers).
+        const past = () => pastRow(rows, rows.find((q) => q.dataset.id === T.id)!, (q) => q.dataset.id === T.id || ancestorsOf(layerOf(q)).includes(T));
+        if (row.dataset.prop || u > 0.72) return { T, mode: 'after', room: { before: past(), depth: d } };
+        if (u < 0.28) return { T, mode: 'before', room: { before: row, depth: d } };
+        return { T, mode: 'into', light: row, room: isGroup(T) && !T.collapsed ? { before: row.nextElementSibling, depth: d + 1 } : null, say: isGroup(T) ? `Put inside “${T.name}”` : `Group with “${T.name}”` };
       },
-      drop: () => {
-        tidy();
-        const to = aim, T = to && layerById(to.id);
-        card!.remove(to && slot.open ? slot.el : null);
-        if (!to || !T) { slot.cancel(); busy(); still(); return; }
-        if (moving.some((m) => ancestorsOf(T).includes(m))) { slot.cancel(); still(); toast('Can’t move a group inside itself'); return; }
+      drop: ({ T, mode }, slot) => {
         const wasGroup = isGroup(T);
-        slot.end(); this.flow = null;
-        if (moveLayersTo(moving, T, to.mode)) { commit(to.mode === 'into' ? (wasGroup ? 'Move into group' : 'Group layers') : 'Reorder layers'); if (to.mode === 'into' && !wasGroup) toast('Made a group — the dragged layer is on top'); UI.refreshAll(); View.request(); } else this.draw();
+        slot.end();
+        if (moveLayersTo(moving, T, mode)) { commit(mode === 'into' ? (wasGroup ? 'Move into group' : 'Group layers') : 'Reorder layers'); if (mode === 'into' && !wasGroup) toast('Made a group — the dragged layer is on top'); UI.refreshAll(); View.request(); } else this.draw();
       },
-      cancel: () => { tidy(); card!.remove(); slot.cancel(); still(); },
+      moved: () => { until = performance.now() + 260; if (!this.flow) this.draw(); },
+      end: () => { this.flow = null; document.body.classList.remove('lyrdrag'); },
     });
   },
   propRow(L, n, depth = 0) {
     const kd = h('div', { class: 'kd', title: 'Add / remove keyframe at the playhead' });
     const val = h('span', { class: 'unit', style: 'font-variant-numeric:tabular-nums;margin-left:auto;padding-right:4px' });
     const rm = h('div', { class: 'kd', title: 'Remove all keyframes (keeps the current value)', html: icon('x', 10) });
-    const row = h('div', { class: 'trow prop' + (isSel(L.id) ? ' on' : '') }, h('span', { style: `width:${38 + depth * 14}px;flex:none` }), kd, h('span', { class: 'nm', style: 'flex:none' }, PD[n].label), L.links?.[n] ? h('span', { class: 'tag', title: 'Follows another property' }, 'link') : null, val, rm);
+    const row = h('div', { class: 'trow prop' + (isSel(L.id) ? ' on' : '') }, h('span', { style: `width:${38 + depth * 14}px;flex:none` }), kd, h('span', { class: 'nm', style: 'flex:none' }, PD[n].label), L.links?.[n] ? h('span', { class: 'tag', title: 'Follows another property' }, 'link') : null, val, rm, rowTag(tagOf(L)));
     row.dataset.id = L.id; row.dataset.prop = n; row.classList.toggle('cur', this.isCur(L, n));
     KdPaint.bind(kd, () => keyState(L, n), on => setKeyState(L, n, on));
     rm.onclick = () => { clearAnim(L, n); commit('Remove animation'); UI.refreshAll(); };

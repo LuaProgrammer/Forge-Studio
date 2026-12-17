@@ -8,7 +8,7 @@ import { bus } from '../util';
 
 export interface Theme { id: string; name: string; light?: boolean; /** hue (degrees) and saturation (0–1) of the grays */ hue?: number; sat?: number; /** lightness added to the backgrounds (0–1) */ lift?: number; accent?: string; /** made in Preferences (kept in PREFS.customThemes) */ custom?: boolean }
 export const THEMES: Theme[] = [
-  { id: 'default', name: 'Substance gray' },
+  { id: 'default', name: 'Forge Dark' },
   { id: 'graphite', name: 'Graphite (darker)', lift: -0.035 },
   { id: 'midnight', name: 'Midnight blue', hue: 222, sat: 0.24 },
   { id: 'nord', name: 'Nordic slate', hue: 214, sat: 0.17, lift: 0.04, accent: '#5e9cc8' },

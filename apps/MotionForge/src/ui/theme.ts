@@ -1,35 +1,27 @@
-// Interface themes, brightness and corner radius (Edit › Preferences › Interface), from VectorForge, so the suite
-// looks the same: a theme is a hue / saturation tint for the grays, a lift (lighter or darker backgrounds), an
+// Interface themes, brightness and corner radius (Edit › Preferences › Interface), the suite's
+// (packages/controls/src/theme.ts): a theme is a hue / saturation tint for the grays, a lift (lighter or darker backgrounds), an
 // optional accent and a light flag that turns the grays around. The stylesheet only uses the variables written here.
+import { FORGE, grays, hexA, mix, THEMES as SHARED, type Levels, type Theme } from '@forge/controls/theme';
 import { BRAND } from '../brand';
 import { clamp } from '../core/util';
 import { Prefs, onPrefs, setPrefs } from '../state/prefs';
 import { UI } from './ui';
 
-export interface Theme { id: string; name: string; light?: boolean; hue?: number; sat?: number; lift?: number; accent?: string; custom?: boolean; /** Exact gray levels (0–255) where the theme doesn't follow the formula. */ levels?: Partial<Record<string, number>> }
+export type { Theme } from '@forge/controls/theme';
 
 export const THEMES: Theme[] = [
-  // MotionForge's own dark gray, as the app has always looked.
+  // The look every app of the suite starts with.
+  { id: 'forge', name: 'Forge Dark', levels: { '--bg': FORGE.win, '--panel': FORGE.panel, '--panel-hi': FORGE.raised, '--input': FORGE.field, '--border': FORGE.line, '--line': FORGE.edge, '--text': FORGE.text, '--dim': FORGE.muted, '--paste': FORGE.board, '--hover': FORGE.hover, '--row': FORGE.row, '--tool-on': FORGE.line, '--menu': FORGE.raised } },
+  // The gray MotionForge had before the suite shared one.
   { id: 'motion-dark', name: `${BRAND.name} Dark`, levels: { '--bg': 0x2b, '--panel': 0x38, '--panel-hi': 0x43, '--input': 0x2a, '--border': 0x23, '--line': 0x4a, '--text': 0xe3, '--dim': 0xa6, '--paste': 0x28, '--hover': 0x4a, '--row': 0x50, '--tool-on': 0x25, '--menu': 0x3e } },
   { id: 'darkest', name: 'Darkest', lift: -0.19 },
-  { id: 'dark', name: 'Dark', lift: -0.125 },
-  { id: 'medium-dark', name: 'Medium Dark (Illustrator)' },
-  { id: 'medium-light', name: 'Medium Light', light: true, lift: -0.02 },
-  { id: 'light', name: 'Light', light: true, lift: 0.17 },
-  { id: 'graphite', name: 'Graphite', lift: -0.07, hue: 220, sat: 0.04 },
-  { id: 'midnight', name: 'Midnight blue', hue: 222, sat: 0.24, lift: -0.1 },
-  { id: 'nord', name: 'Nordic slate', hue: 214, sat: 0.17, lift: -0.04, accent: '#5e9cc8' },
-  { id: 'plum', name: 'Plum', hue: 268, sat: 0.18, lift: -0.08, accent: '#9d6bf0' },
-  { id: 'forest', name: 'Forest', hue: 148, sat: 0.14, lift: -0.08, accent: '#3fa36b' },
-  { id: 'mocha', name: 'Mocha', hue: 26, sat: 0.18, lift: -0.07, accent: '#d0844a' },
-  { id: 'paper', name: 'Paper (warm light)', light: true, hue: 40, sat: 0.3, lift: 0.12, accent: '#c06a28' },
-  { id: 'frost', name: 'Frost (cool light)', light: true, hue: 210, sat: 0.32, lift: 0.12 },
+  ...SHARED,
 ];
 export const allThemes = (): Theme[] => [...THEMES, ...(Prefs.customThemes ?? [])];
 export const themeOf = (id?: string) => allThemes().find((t) => t.id === id) ?? THEMES[0];
 
 /** Interface gray levels (0–255) of the Medium Dark design every theme is derived from. */
-const LEVELS: Record<string, [number, 'bg' | 'fg']> = {
+const LEVELS: Levels = {
   '--bg': [0x3e, 'bg'],        // menu bar, document tabs
   '--panel': [0x53, 'bg'],     // panels and tool column
   '--panel-hi': [0x5a, 'bg'],  // raised strips, hovered rows
@@ -45,37 +37,8 @@ const LEVELS: Record<string, [number, 'bg' | 'fg']> = {
   '--dim': [0xb8, 'fg'],
 };
 
-const hex2 = (n: number) => Math.round(clamp(n, 0, 255)).toString(16).padStart(2, '0');
-function hsl(h: number, s: number, l: number): [number, number, number] {
-  l = clamp(l, 0, 1);
-  const a = s * Math.min(l, 1 - l);
-  const f = (n: number) => { const k = (n + h / 30) % 12; return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
-  return [f(0) * 255, f(8) * 255, f(4) * 255];
-}
-const toHex = (c: number[]) => '#' + c.map(hex2).join('');
-
-/** A gray level in the theme: tinted, lifted, or for a light theme turned around (text dark, panels light). */
-function mapGray(v: number, kind: 'bg' | 'fg', t: Theme, shift: number): string {
-  const L = v / 255, h = t.hue ?? 0, s = t.sat ?? 0;
-  if (t.light) {
-    const l = kind === 'bg' ? 0.985 - L * 0.75 + (t.lift ?? 0) + shift : 1.04 - L;
-    return toHex(hsl(h, kind === 'bg' ? s : s * 0.35, kind === 'bg' ? Math.min(0.97, l) : Math.max(0.05, l)));
-  }
-  const l = kind === 'bg' ? L + (t.lift ?? 0) + shift : L;
-  return toHex(hsl(h, kind === 'bg' ? s : s * 0.25, l));
-}
-
-const rgbOf = (x: string) => [1, 3, 5].map((i) => parseInt(x.slice(i, i + 2), 16));
-const mix = (a: string, b: string, k: number) => { const p = rgbOf(a), q = rgbOf(b); return toHex(p.map((v, i) => v + (q[i] - v) * k)); };
-const hexA = (x: string, a: number) => { const [r, g, b] = rgbOf(x); return `rgba(${r}, ${g}, ${b}, ${a})`; };
-
 export function themeVars(t: Theme, brightness = 0): Record<string, string> {
-  const shift = (brightness * (brightness < 0 ? 24 : 46)) / 255;
-  const out: Record<string, string> = {};
-  for (const [k, [v, kind]] of Object.entries(LEVELS)) {
-    const exact = t.levels?.[k];
-    out[k] = exact === undefined ? mapGray(v, kind, t, shift) : toHex([0, 0, 0].map(() => exact + (kind === 'bg' ? shift * 255 : 0)));
-  }
+  const out = grays(LEVELS, t, brightness);
   const accent = t.accent ?? BRAND.accentColor;
   out['--accent'] = accent;
   out['--accent-hi'] = mix(accent, t.light ? '#000000' : '#ffffff', 0.18);

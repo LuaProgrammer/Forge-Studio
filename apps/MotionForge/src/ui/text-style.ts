@@ -30,7 +30,7 @@ export const LetterStyle = {
   },
   on(Ls: any[], k: Flag): boolean { const box = this.box(Ls); return box ? box.current(k) : Ls.every((l) => wholeHas(l, k)); },
   toggle(Ls: any[], k: Flag) {
-    const box = this.box(Ls);
+    const box = this.box(Ls), was = this.panel, caret = was && document.activeElement === was.rich.el ? was.rich.range() : null;
     if (box) box.toggle(k);
     else {
       const on = !this.on(Ls, k);
@@ -38,6 +38,9 @@ export const LetterStyle = {
       commit(k === 'bold' ? 'Bold' : k === 'italic' ? 'Italic' : 'Underline');
     }
     TextEdit.position(); View.request(); UI.refreshProps(); UI.live();
+    // Properties was built again: whoever was typing in its text box goes on where they were.
+    const now = this.panel;
+    if (caret && now && now !== was && now.id === was!.id && now.rich.el.isConnected) now.rich.restore(caret);
   },
   /** The color of the first selected letter, or of the text's fill. */
   color(Ls: any[]): number[] {

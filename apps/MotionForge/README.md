@@ -65,9 +65,11 @@ npm run icons          # PNG and ICO icons from the SVGs in brand/
 
 Home, tabs and recent files work as in VectorForge.
 
-* **Home** (the button left of File) opens at startup and when the last tab closes. Its New Composition panel has Recent,
-  Projects, Demos, Saved sizes, and size presets for Roblox, sprites and video; drag it by its tabs, resize it from its
-  corner, or close it for just New Composition and Open. Ctrl+N shows the same thing as a dialog.
+* **Home** (the button left of File) opens at startup and when the last tab closes. It is the start screen all the suite's
+  apps have, with its pages down the left: **Recent** (pictures of your files by day, pinned ones first, and *Continue* for the
+  last one), **New composition** (size presets for Roblox, sprites and video, your Saved ones, and the details), **Projects**
+  and **Demos**. A search (/), pictures or a list, and a size slider. Arrows, Enter and Delete work on the cards, 1 to 4
+  switch pages. Ctrl+N shows New composition as a window.
 * **Tabs**: one per composition, `*` when unsaved. Ctrl+Tab / Ctrl+Shift+Tab move between them, Ctrl+W closes.
 * **Saving**: Ctrl+S writes back to the file the composition came from; Ctrl+Shift+S saves under a new name; Save a Copy
   leaves the open one as it is. Every save also keeps a copy listed under Home › Projects.
@@ -104,6 +106,10 @@ Home is `src/ui/home/`; documents are `src/core/documents.ts`; storage, recents 
 * **Even out keyframes** gives equal gaps between the first and last key. **Spread keyframes across the composition**
   does the same from the first frame to the end. **Stretch keyframes** fills the composition but keeps the rhythm. They
   act on the selected keys, else the selected layers, else everything: handy after changing the length.
+* **Layer rows** are the suite's: the arrow, icon and name at the left; add-keyframe, lock, eye and the color tag's bar at the
+  right. Double-click a name to change it (Tab goes on to the next row), click the bar at the end to pick a color tag (a
+  group's shows on what is in it), Shift+click an arrow to open or close everything. With the pointer over the list: F2 or Enter
+  renames, ↑ / ↓ move the selection (Shift adds), H hides and L locks the row under the pointer.
 
 * **Alt+click an eye** shows only that layer; again brings back what was shown before (as in SurfacePaint). Alt+S does it
   for the selected layer.
@@ -367,7 +373,7 @@ remember their own arrangement. Window › Reset panel layout puts everything ba
 Help › *Check for updates* looks for a newer version; the button that appears in the menu bar hands the update to Forge Studio's launcher (see the suite's README).
 
 Edit › Preferences is laid out as in VectorForge: categories down the left with a search over all of them.
-Interface has the themes (VectorForge's, plus MotionForge's own dark), custom themes, brightness, corner radius,
+Interface has the themes (*Forge Dark*, the suite's gray, is the default; MotionForge's earlier gray is *MotionForge Dark*), custom themes, brightness, corner radius,
 interface scale and the checkerboard; Editing, Keyboard and Files hold the rest. A new setting is a default in
 `src/state/prefs.ts` and a row in a pane under `src/ui/prefs/`. View › Theme and Shift+F1 / F2 switch themes.
 

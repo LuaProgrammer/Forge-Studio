@@ -7,7 +7,7 @@ import { DROP_SNAP_DEFAULT, dropSnapFrom } from '@forge/controls/dragflow';
 import type { Theme } from '../ui/theme';
 
 const DEFAULTS = {
-  theme: 'motion-dark', customThemes: [] as Theme[], uiBrightness: 0, uiRadius: 3, uiScale: 1, pasteboardMatchesUI: true,
+  theme: 'forge', customThemes: [] as Theme[], uiBrightness: 0, uiRadius: 3, uiScale: 1, pasteboardMatchesUI: true,
   /** How hard dragged panels, tools and layers snap into place, in percent. */
   dropSnap: DROP_SNAP_DEFAULT,
   /** Look for new versions, and one not to speak of again. */
@@ -21,7 +21,9 @@ const DEFAULTS = {
   lastComp: null as null | { w: number; h: number; fps: number; duration: number; bg: string | null },
   compPresets: [] as { name: string; w: number; h: number; fps?: number; duration?: number }[],
   recentSizes: [] as { w: number; h: number; fps: number; duration: number }[],
-  homePanel: null as null | { x: number; y: number; w: number; h: number },
+  /** The start screen: page, grid or list, card size; and the recents kept on top. */
+  home: null as unknown,
+  homePins: [] as string[],
   /** The tool column (ui/toolbox.ts): its buttons (null: the default), tools taken off it, columns, All Tools' spot. */
   toolLayout: null as null | string[][], toolHidden: [] as string[], toolCols: 1, allToolsPos: null as null | { x: number; y: number },
   /** Arrow keys move the selection by this much (px), and what the mouse wheel does on the canvas. */
@@ -48,7 +50,9 @@ const OLD_THEMES: Record<string, string> = { darkest: 'darkest', dark: 'motion-d
 function load(): Prefs {
   const saved = store.get('prefs', {}) as Record<string, any>;
   if (!saved.themesV2 && saved.theme) saved.theme = OLD_THEMES[saved.theme] ?? saved.theme;
-  return { ...DEFAULTS, ...saved, themesV2: true };
+  // Settings keep every value, the default theme too: whoever had the old default gets the suite's gray, once.
+  if (!saved.suiteLook && (!saved.theme || saved.theme === 'motion-dark')) saved.theme = 'forge';
+  return { ...DEFAULTS, ...saved, themesV2: true, suiteLook: true };
 }
 export const Prefs: Prefs = load();
 

@@ -20,7 +20,7 @@ import { clear, h, svgIcon } from '../dom';
 import { ICONS, type IconName } from '../icons';
 import { openColorPopup } from '../components/colorpopup';
 import { colorHost } from '../components/painthost';
-import { inlineTextEdit, refreshBindings, searchField, selectField, sliderField, type FieldBinding } from '../fields';
+import { refreshBindings, searchField, selectField, sliderField, type FieldBinding } from '../fields';
 import { backdropKey, paintPageBackdrop } from '../page-backdrop';
 import { layersPanelPrefs, onPrefs, PREFS } from '../prefs';
 import { goTo } from '../goto';
@@ -29,16 +29,16 @@ import { openList, type ListItem } from '@forge/controls/listpop';
 import { clearMeasures, lenText, measureMenu, measureState, removeMeasure, setMeasureGuides } from '../../core/measures';
 import type { Measure } from '@forge/drawing/model/types';
 import { askText } from '../dialogs';
-import { DragCard, DropSlot, dragSession, placeAt, restRect, rowAt, reach } from '@forge/controls/dragflow';
+import { placeAt, restRect, rowAt, reach } from '@forge/controls/dragflow';
+import { dragRows, INDENT, listKeys, nextRow, pastRow, rowCaret, RowClicks, RowRename, rowPart, rowSwitch, rowTag, type RowAim } from '@forge/controls/layerlist';
 
 const TYPE_NAMES: Record<VNode['type'], string> = { layer: 'Layer', group: 'Group', path: 'Path', rect: 'Rectangle', ellipse: 'Ellipse', star: 'Star', image: 'Image', text: 'Text', boolean: 'Compound Shape', radial: 'Radial Array', offset: 'Offset', clone: 'Clone' };
 const BLENDS: BlendMode[] = ['normal', 'darken', 'multiply', 'color-burn', 'lighten', 'screen', 'color-dodge', 'overlay', 'soft-light', 'hard-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity'];
 const niceBlend = (m: string) => m.replace('-', ' ').replace(/^./, (c) => c.toUpperCase());
-const INDENT = 14;
 type DropMode = 'before' | 'after' | 'into';
 interface Drag { ids: string[]; layers: boolean }
-/** Where dragged rows are headed: onto a footer button, to an end of the stack, or at a row (`light`: the row that takes them in). */
-type Aim = { btn: HTMLElement } | { end: 'top' | 'bottom'; before?: HTMLElement | null } | { n: VNode; mode: DropMode; ref: Element | null; depth: number; light: HTMLElement | null; room: boolean } | null;
+/** Where dragged rows are headed (onto a footer button, to an end of the stack, or at a row), and what letting go does. */
+type Aim = RowAim & { run: (d: Drag) => void };
 
 /** Layer thumbnails are on (Preferences › Interface › Layers panel; default on). */
 const thumbsOn = () => PREFS.layerThumbs !== false;
@@ -71,11 +71,11 @@ export class LayersPanel {
   private get picked() { return this.s.layerPicks; }
   private set picked(v: Set<string>) { this.s.layerPicks.clear(); for (const id of v) this.s.layerPicks.add(id); }
   private lastClicked: string | null = null;
-  /** The last click (row, time): rows are rebuilt after a click, so a double-click is told apart by hand. */
-  private lastClick: { id: string; t: number } | null = null;
-  private hovering = false;
-  /** The row being renamed: the list is not rebuilt meanwhile (that would throw the text box away). */
-  private renaming: string | null = null;
+  private clicks = new RowClicks();
+  private names = new RowRename({
+    label: (id) => this.row(id)?.querySelector<HTMLElement>('.name') ?? null,
+    order: () => [...this.list.querySelectorAll<HTMLElement>('.layer-row[data-id]:not(.inert)')].map((r) => r.dataset.id!), open: (id) => this.rename(id),
+  });
   private hoverId: string | null = null;
   private thumbs = new Map<string, { key: string; url: string }>();
   /** Runs an app command (set by the app). */
@@ -98,43 +98,26 @@ export class LayersPanel {
     this.filterBtn.onclick = () => this.filterMenu();
     this.el = h('div', { class: 'layers' }, h('div', { class: 'ly-top' }, this.search, this.filterBtn), this.list, foot);
 
-    this.el.addEventListener('pointerenter', () => { this.hovering = true; });
-    this.el.addEventListener('pointerleave', () => { this.hovering = false; this.hoverId = null; });
+    this.el.addEventListener('pointerleave', () => { this.hoverId = null; });
     this.list.addEventListener('dragleave', (e) => { if (e.target === this.list) this.list.classList.remove('end-hot', 'start-hot'); });
     this.list.addEventListener('contextmenu', (e) => { e.preventDefault(); this.menu(null, e.clientX, e.clientY); });
     this.list.addEventListener('click', (e) => { if (e.target === this.list) { this.picked.clear(); this.render(); } });
-    // SurfacePaint: with the pointer over the panel, keys work on the panel first (before the canvas shortcuts get
-    // them): F2 or Enter renames the row under the pointer, ↑ / ↓ select the row above / below (Shift adds to the
-    // selection), Page Up / Page Down raise or lower the selection one step, H shows / hides and L locks / unlocks
-    // the row under the pointer, Delete deletes the selection.
-    window.addEventListener('keydown', (e) => {
-      if (!this.hovering || !this.el.isConnected || this.renaming || e.ctrlKey || e.metaKey || e.altKey) return;
-      const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
-      const s = this.s;
-      const eat = () => { e.preventDefault(); e.stopImmediatePropagation(); };
-      if ((e.key === 'F2' || e.key === 'Enter') && !e.shiftKey) { const id = this.renameTarget(); if (id) { eat(); this.rename(id); } return; }
-      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-        const order = Array.from(this.list.querySelectorAll<HTMLElement>('.layer-row.is-object:not(.inert)')).map((r) => r.dataset.id!);
-        if (!order.length) return;
-        eat();
-        const cur = s.selection.length ? order.indexOf(s.selection[e.key === 'ArrowUp' ? 0 : s.selection.length - 1]) : -1;
-        const next = order[Math.max(0, Math.min(order.length - 1, cur < 0 ? 0 : cur + (e.key === 'ArrowUp' ? -1 : 1)))];
-        s.setSelection(e.shiftKey ? [...new Set([...s.selection, next])] : [next]);
-        this.list.querySelector<HTMLElement>(`.layer-row[data-id="${CSS.escape(next)}"]`)?.scrollIntoView({ block: 'nearest' });
-        return;
-      }
-      if ((e.key === 'PageUp' || e.key === 'PageDown') && s.selection.length) { eat(); this.onKey(e.key === 'PageUp' ? 'object.raise' : 'object.lower'); return; }
-      const k = e.key.toLowerCase();
-      if ((k === 'h' || k === 'l') && !e.shiftKey && this.hoverId && s.get(this.hoverId)) {
-        eat();
-        const n = s.get(this.hoverId)!;
-        if (k === 'h') { s.update(n.id, { visible: !n.visible }); s.commit(n.visible ? 'Hide' : 'Show'); }
-        else { s.update(n.id, { locked: !n.locked }); s.commit(n.locked ? 'Lock' : 'Unlock'); }
-        return;
-      }
-      if ((e.key === 'Delete' || e.key === 'Backspace') && (this.picked.size || s.selection.length)) { eat(); if (this.picked.size) this.deletePicked(); else this.onKey('edit.delete'); }
-    }, true);
+    const order = () => [...this.list.querySelectorAll<HTMLElement>('.layer-row.is-object:not(.inert)')].map((r) => r.dataset.id!);
+    listKeys(this.el, {
+      row: '.layer-row[data-id]', off: () => !!this.names.id,
+      rename: () => { const id = this.renameTarget(); if (id) this.rename(id); return !!id; },
+      step: (by, add) => {
+        const next = nextRow(order(), s.selection, by);
+        if (!next) return false;
+        s.setSelection(add ? [...new Set([...s.selection, next])] : [next]);
+        this.row(next)?.scrollIntoView({ block: 'nearest' });
+        return true;
+      },
+      raise: (by) => { if (!s.selection.length) return false; this.onKey(by > 0 ? 'object.raise' : 'object.lower'); return true; },
+      show: (id) => { const n = s.get(id); if (!n) return false; s.update(id, { visible: !n.visible }); s.commit(n.visible ? 'Hide' : 'Show'); return true; },
+      lock: (id) => { const n = s.get(id); if (!n) return false; s.update(id, { locked: !n.locked }); s.commit(n.locked ? 'Lock' : 'Unlock'); return true; },
+      remove: () => { if (this.picked.size) { this.deletePicked(); return true; } if (s.selection.length) { this.onKey('edit.delete'); return true; } return false; },
+    });
 
     // Structure, selection and loading rebuild the rows; a plain change (an edit, every frame of a drag) only redraws
     // the thumbnails of the objects that changed — unless something a row shows (name, eye, lock…) changed too.
@@ -195,6 +178,7 @@ export class LayersPanel {
   }
 
   // ───────────── helpers ─────────────
+  private row(id: string) { return this.list.querySelector<HTMLElement>(`.layer-row[data-id="${CSS.escape(id)}"]`); }
   private get s() { return this.ed.store; }
   private layers() { return this.s.doc.root.filter((id) => this.s.get(id)?.type === 'layer'); }
   /** A layer's tag color (layers made before tags existed fall back to the palette by position). */
@@ -251,7 +235,6 @@ export class LayersPanel {
   }
 
   render() {
-    if (this.renaming) return;
     const s = this.s;
     const scroll = this.list.scrollTop;
     clear(this.list);
@@ -287,6 +270,7 @@ export class LayersPanel {
     this.count.textContent = `${count} Layer${count === 1 ? '' : 's'}`;
     this.delBtn.disabled = count === 0;
     this.list.scrollTop = scroll;
+    this.names.restore();
     this.queueThumbs();
   }
 
@@ -340,18 +324,12 @@ export class LayersPanel {
   }
 
   private caret(n: VNode): HTMLElement {
-    if (!isContainer(n) || !n.children.length) return h('span', { class: 'caret-spacer' });
-    const open = n.expanded !== false;
-    const b = h('button', { class: `caret${open ? ' open' : ''}`, title: open ? 'Collapse (Shift: everything inside too)' : 'Expand (Shift: everything inside too)' }, svgIcon(ICONS.caret, 10));
-    b.onclick = (e) => {
-      e.stopPropagation();
-      // Shift+click (Roblox Studio): this one and every layer and group inside it, all the way down.
-      const ids = e.shiftKey ? [n.id, ...this.s.descendants(n.id).filter((d) => { const c = this.s.get(d); return !!c && isContainer(c) && c.children.length > 0; })] : [n.id];
+    const open = !isContainer(n) || n.expanded !== false;
+    return rowCaret({ has: isContainer(n) && n.children.length > 0, open, toggle: (all) => {
+      const ids = all ? [n.id, ...this.s.descendants(n.id).filter((d) => { const c = this.s.get(d); return !!c && isContainer(c) && c.children.length > 0; })] : [n.id];
       for (const id of ids) this.s.update(id, { expanded: !open } as Partial<VNode>, true);
       this.render();
-    };
-    b.ondblclick = (e) => e.stopPropagation();
-    return b;
+    } });
   }
 
   private name(n: VNode): HTMLElement {
@@ -366,12 +344,7 @@ export class LayersPanel {
   /** The three switches on the right (blend & opacity, lock, visibility); inert inside a locked layer. */
   private switches(n: VNode, inert: boolean): HTMLElement[] {
     const s = this.s;
-    const col = (sw: string, icon: IconName, cls: string, title: string, run: (b: HTMLButtonElement) => void, size = 14) => {
-      const b = h('button', { class: `ly-col ${cls}`, 'data-sw': sw, title: inert ? 'Inside a locked layer' : title, disabled: inert }, svgIcon(ICONS[icon], size));
-      b.onclick = (e) => { e.stopPropagation(); if (!inert) run(b); };
-      b.ondblclick = (e) => e.stopPropagation();
-      return b;
-    };
+    const col = (name: string, icon: IconName, state: string, title: string, run: (b: HTMLButtonElement) => void, size = 14) => rowSwitch({ name, icon, state, title: inert ? 'Inside a locked layer' : title, size, disabled: inert, run });
     const changed = n.style.opacity < 1 || n.style.blendMode !== 'normal';
     return [
       col('blend', 'transparency', changed ? 'on' : 'faint', `Blending & opacity — ${niceBlend(n.style.blendMode)}, ${Math.round(n.style.opacity * 100)}%`, (b) => this.blendMenu(n.id, b), 13),
@@ -383,9 +356,7 @@ export class LayersPanel {
   private layerRow(n: VNode): HTMLElement {
     const s = this.s, tag = this.tagOf(n.id);
     const icon = h('span', { class: 'ly-icon', style: { color: tag } }, svgIcon(ICONS.layer, 16));
-    const bar = h('button', { class: 'ly-tag', title: 'Tag color — click to change', style: { background: tag } });
-    bar.onclick = (e) => { e.stopPropagation(); this.tagMenu(n.id, bar); };
-    bar.ondblclick = (e) => e.stopPropagation();
+    const bar = rowTag(tag, { title: 'Tag color — click to change', run: (b) => this.tagMenu(n.id, b) });
     const active = s.activeLayer === n.id || (!!s.activeLayer && s.layerOf(s.activeLayer) === n.id);
     const row = h('div', {
       class: `layer-row is-layer${this.picked.has(n.id) ? ' selected' : ''}${active ? ' active-layer' : ''}${n.visible ? '' : ' hidden'}${n.locked ? ' locked' : ''}`,
@@ -412,7 +383,7 @@ export class LayersPanel {
     const row = h('div', {
       class: `layer-row is-object type-${n.type}${selected ? ' selected' : ''}${n.visible ? '' : ' hidden'}${inert ? ' inert' : ''}${n.locked ? ' locked' : ''}`,
     }, h('span', { class: 'ly-indent', style: { width: `${depth * INDENT}px` } }), this.caret(n), thumb, this.name(n), ...this.switches(n, inert),
-      h('span', { class: 'ly-tag', style: { background: tag || 'transparent' } }));
+      rowTag(tag));
     row.dataset.id = n.id;
     if (tag) row.style.setProperty('--ly', tag);
     row.onclick = (e) => { if (!inert && !this.isDouble(n.id, e)) this.clickObject(n.id, e); };
@@ -432,7 +403,7 @@ export class LayersPanel {
       this.menu(n, e.clientX, e.clientY);
     };
     row.addEventListener('pointerdown', (e) => {
-      if (inert || e.button !== 0 || this.renaming || (e.target as HTMLElement).closest('button, input, .caret, .ly-tag')) return;
+      if (inert || e.button !== 0 || (e.target as HTMLElement).closest('button, input, .caret, .ly-tag')) return;
       this.dragRows(e, n);
     });
   }
@@ -440,11 +411,9 @@ export class LayersPanel {
   // ───────────── clicks ─────────────
   /** A second plain click on the same row soon after the first is a double-click: rename. */
   private isDouble(id: string, e: MouseEvent): boolean {
-    const now = performance.now(), prev = this.lastClick;
-    const plain = !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
-    if (plain && prev && prev.id === id && now - prev.t < 450) { this.lastClick = null; this.rename(id); return true; }
-    this.lastClick = plain ? { id, t: now } : null;
-    return false;
+    if (!this.clicks.twice(id, e)) return false;
+    this.rename(id);
+    return true;
   }
 
   private clickLayer(id: string, e: MouseEvent) {
@@ -482,18 +451,13 @@ export class LayersPanel {
   // ───────────── rename ─────────────
   rename(id: string) {
     const s = this.s, n = s.get(id);
-    if (!n || s.inLockedLayer(id) || this.renaming) return;
+    if (!n || s.inLockedLayer(id)) return;
     // Make sure the row is on screen (its layer or group may be collapsed).
     let opened = false;
     for (const a of s.ancestors(id)) { const p = s.get(a); if (p && isContainer(p) && p.expanded === false) { s.update(a, { expanded: true } as Partial<VNode>, true); opened = true; } }
     if (opened) this.render();
-    const row = this.list.querySelector<HTMLElement>(`.layer-row[data-id="${CSS.escape(id)}"]`);
-    const label = row?.querySelector<HTMLElement>('.name');
-    if (!row || !label) return;
-    row.scrollIntoView({ block: 'nearest' });
-    this.renaming = id;
-    inlineTextEdit(label, n.name, (text) => {
-      this.renaming = null;
+    this.row(id)?.scrollIntoView({ block: 'nearest' });
+    this.names.start(id, n.name, (text) => {
       if (text && text !== n.name) { s.update(id, { name: text }); s.commit(n.type === 'layer' ? 'Rename layer' : 'Rename'); }
       requestAnimationFrame(() => this.render());
     });
@@ -502,16 +466,16 @@ export class LayersPanel {
   // ───────────── drag & drop ─────────────
   /** Drag rows (the ones selected, when the one pressed is): the rest make room where they would land. */
   private dragRows(e: PointerEvent, n: VNode) {
-    const s = this.s, list = this.list, slot = new DropSlot('row');
-    let d: Drag = { ids: [], layers: false }, card: DragCard | null = null, aim: Aim = null, hot: HTMLElement | null = null;
-    const rows = () => [...list.querySelectorAll<HTMLElement>(':scope > .layer-row[data-id]')];
-    const mine = (id: string) => d.ids.includes(id) || d.ids.some((x) => s.isAncestor(x, id));
-    const btns = [[this.addBtn, (x: Drag) => this.duplicateDrag(x), 'Duplicate'], [this.delBtn, (x: Drag) => this.deleteDrag(x), 'Delete']] as const;
-    const light = (el: HTMLElement | null) => { if (el === hot) return; hot?.classList.remove('drop-in'); el?.classList.add('drop-in'); hot = el; };
-    const tidy = () => { light(null); this.el.classList.remove('dragging'); };
-    dragSession(e, {
-      scroll: () => [list],
-      start: (ev) => {
+    const s = this.s, list = this.list;
+    let d: Drag = { ids: [], layers: false };
+    dragRows<Aim>(e, {
+      list: () => list, scroll: () => [list],
+      rows: () => [...list.querySelectorAll<HTMLElement>(':scope > .layer-row[data-id]')],
+      mine: (r) => d.ids.includes(r.dataset.id!) || d.ids.some((x) => s.isAncestor(x, r.dataset.id!)),
+      pressed: (rows) => rows.find((r) => r.dataset.id === n.id),
+      depth: () => 0,
+      size: (depth, row) => ({ height: (row ?? list.querySelector<HTMLElement>(':scope > .layer-row:not(.drag-away)'))?.offsetHeight || 28, margin: `0 4px 0 ${4 + depth * INDENT}px` }),
+      start: () => {
         if (n.type === 'layer') {
           if (!this.picked.has(n.id)) this.picked = new Set([n.id]);
           d = { ids: layersIn(s, [...this.picked]), layers: true };
@@ -520,74 +484,46 @@ export class LayersPanel {
           d = { ids: ids.filter((id) => !s.inLockedLayer(id)), layers: false };
         }
         this.el.classList.add('dragging');
-        const row = rows().find((r) => r.dataset.id === n.id), pic = row?.querySelector<HTMLElement>('.ly-thumb')?.cloneNode() as HTMLElement | undefined;
-        card = new DragCard({ title: d.ids.length > 1 ? `${d.ids.length} ${d.layers ? 'layers' : 'objects'}` : n.name || TYPE_NAMES[n.type], picture: pic ?? null, icon: svgIcon(ICONS[n.type === 'layer' ? 'layer' : kindIcon(n)], 16) }, ev.clientX, ev.clientY);
-        const own = rows().filter((r) => mine(r.dataset.id!));
-        // The room opens at the row that was pressed, as tall as one row.
-        const at = own.findIndex((r) => r.dataset.id === n.id);
-        slot.take(at > 0 ? [own[at], ...own.filter((_, i) => i !== at)] : own, this.rowRoom(row ?? null, 0));
+        const pic = this.row(n.id)?.querySelector<HTMLElement>('.ly-thumb')?.cloneNode() as HTMLElement | undefined;
+        return { title: d.ids.length > 1 ? `${d.ids.length} ${d.layers ? 'layers' : 'objects'}` : n.name || TYPE_NAMES[n.type], picture: pic ?? null, icon: svgIcon(ICONS[n.type === 'layer' ? 'layer' : kindIcon(n)], 16) };
       },
-      move: (x, y) => {
-        card!.move(x, y);
-        // The list was drawn again meanwhile: its new rows of what is dragged go away too.
-        for (const r of rows()) if (mine(r.dataset.id!) && !r.classList.contains('drag-away')) slot.hide([r]);
-        if (!slot.has(x, y) || !aim) aim = this.aimAt(x, y, d, rows().filter((r) => !r.classList.contains('drag-away')));
-        if (!aim || 'btn' in aim) { slot.close(); light(aim ? aim.btn : null); card!.say(aim ? btns.find((b) => b[0] === (aim as { btn: HTMLElement }).btn)![2] : ''); return; }
-        if ('end' in aim) { light(null); const all = rows(); slot.put(list, aim.end === 'top' ? all[0] ?? null : all.length ? all[all.length - 1].nextElementSibling === slot.el ? slot.el.nextElementSibling : all[all.length - 1].nextElementSibling : null, this.rowRoom(all[0] ?? null, 0)); card!.say(''); return; }
-        light(aim.light);
-        if (aim.room) slot.put(list, aim.ref === slot.el ? slot.el.nextElementSibling : aim.ref, this.rowRoom(rows()[0] ?? null, aim.depth));
-        else slot.quiet(true);
-        card!.say(aim.mode === 'into' ? `Into ${aim.n.name || TYPE_NAMES[aim.n.type]}` : '');
-      },
-      drop: () => {
-        tidy();
-        const to = aim;
-        card!.remove(slot.open && to && !('btn' in to) ? slot.el : null);
-        if (!to || !d.ids.length) { slot.cancel(); return; }
-        slot.finish(() => {
-          if ('btn' in to) btns.find((b) => b[0] === to.btn)![1](d);
-          else if ('end' in to) this.dropAtEnd(to.end, d);
-          else this.dropOn(to.n, to.mode, d);
-        });
-      },
-      cancel: () => { tidy(); card!.remove(); slot.cancel(); },
+      look: (x, y, rows) => this.aimAt(x, y, d, rows),
+      drop: (to, slot) => { if (d.ids.length) slot.finish(() => to.run(d)); else slot.cancel(); },
+      end: () => this.el.classList.remove('dragging'),
     });
   }
-  /** The room for dropped rows: a row's height, indented to the level they land on. */
-  private rowRoom(row: HTMLElement | null, depth: number) { return { height: row?.offsetHeight || 28, margin: `0 4px 0 ${4 + depth * INDENT}px` }; }
 
   /** What the pointer means for dragged rows, judged by where the rows rest. `rows`: the ones that stay. */
-  private aimAt(x: number, y: number, d: Drag, rows: HTMLElement[]): Aim {
+  private aimAt(x: number, y: number, d: Drag, rows: HTMLElement[]): Aim | null {
     const s = this.s, over = (el: HTMLElement) => { const r = el.getBoundingClientRect(); return x >= r.left - 3 && x <= r.right + 3 && y >= r.top - 3 && y <= r.bottom + 3; };
-    for (const b of [this.addBtn, this.delBtn]) if (over(b)) return { btn: b };
+    if (over(this.addBtn)) return { shut: true, light: this.addBtn, say: 'Duplicate', run: (q) => this.duplicateDrag(q) };
+    if (over(this.delBtn)) return { shut: true, light: this.delBtn, say: 'Delete', run: (q) => this.deleteDrag(q) };
     const box = this.el.getBoundingClientRect(), lr = this.list.getBoundingClientRect();
     const far = reach(30, 120); if (x < box.left - far || x > box.right + far || y < box.top - far || y > box.bottom + far) return null;
     const node = (r: HTMLElement) => s.get(r.dataset.id!)!;
-    /** The element after a row and everything inside it. */
-    const past = (r: HTMLElement) => { let i = rows.indexOf(r) + 1; while (i < rows.length && s.isAncestor(r.dataset.id!, rows[i].dataset.id!)) i++; return rows[i] ?? rows[rows.length - 1].nextElementSibling; };
-    if (!rows.length) return { end: 'top' };
+    const past = (r: HTMLElement) => pastRow(rows, r, (q) => s.isAncestor(r.dataset.id!, q.dataset.id!));
+    const end = (where: 'top' | 'bottom'): Aim => ({ room: { before: where === 'top' ? rows[0] ?? this.list.firstElementChild : rows[rows.length - 1].nextElementSibling, depth: 0 }, run: (q) => this.dropAtEnd(where, q) });
+    const at = (n: VNode, mode: DropMode, before: Element | null, depth: number): Aim => ({ room: { before, depth }, run: (q) => this.dropOn(n, mode, q) });
+    if (!rows.length) return end('top');
     if (d.layers) {
       // Layers only reorder among layers: a layer counts with everything shown in it.
       const tops = rows.filter((r) => node(r).type === 'layer');
-      if (!tops.length) return { end: 'top' };
-      const mid = tops.map((r) => { const a = restRect(r), i = rows.indexOf(r); let k = i; while (k + 1 < rows.length && s.isAncestor(r.dataset.id!, rows[k + 1].dataset.id!)) k++; return (a.top + restRect(rows[k]).bottom) / 2; });
-      const k = mid.findIndex((m) => y < m), at = tops[k < 0 ? tops.length - 1 : k];
-      return { n: node(at), mode: k < 0 ? 'after' : 'before', ref: k < 0 ? past(at) : at, depth: 0, light: null, room: true };
+      if (!tops.length) return end('top');
+      const mid = tops.map((r) => { let k = rows.indexOf(r); const top = restRect(r).top; while (k + 1 < rows.length && s.isAncestor(r.dataset.id!, rows[k + 1].dataset.id!)) k++; return (top + restRect(rows[k]).bottom) / 2; });
+      const k = mid.findIndex((m) => y < m), t = tops[k < 0 ? tops.length - 1 : k];
+      return at(node(t), k < 0 ? 'after' : 'before', k < 0 ? past(t) : t, 0);
     }
-    if (y < lr.top) return { end: 'top' };
+    if (y < lr.top) return end('top');
     const row = rowAt(rows, y);
-    if (!row) return placeAt(rows, x, y, 'y') === 0 ? { end: 'top' } : { end: 'bottom' };
-    const n = node(row), r = restRect(row), f = (y - r.top) / r.height;
-    const depth = Math.round((parseFloat(row.querySelector<HTMLElement>('.ly-indent')?.style.width ?? '') || 0) / INDENT);
-    const into = (): Aim => {
-      // An open layer or group shows the room at its top, where they land; a closed one just lights up.
-      const open = n.type === 'layer' || isContainer(n) ? (n as { expanded?: boolean }).expanded !== false : false;
-      return { n, mode: 'into', ref: row.nextElementSibling, depth: depth + 1, light: row, room: open };
-    };
-    if (n.type === 'layer') return n.locked ? null : into();
-    if (s.inLockedLayer(n.id)) return null;
-    if (n.type === 'group' && !n.locked && f > 0.25 && f < 0.75) return into();
-    return f < 0.5 ? { n, mode: 'before', ref: row, depth, light: null, room: true } : { n, mode: 'after', ref: past(row), depth, light: null, room: true };
+    if (!row) return end(placeAt(rows, x, y, 'y') === 0 ? 'top' : 'bottom');
+    const n = node(row), depth = Math.round((parseFloat(row.querySelector<HTMLElement>('.ly-indent')?.style.width ?? '') || 0) / INDENT);
+    if (n.type === 'layer' ? n.locked : s.inLockedLayer(n.id)) return null;
+    const part = n.type === 'layer' ? 'into' : rowPart(row, y, n.type === 'group' && !n.locked);
+    if (part === 'before') return at(n, 'before', row, depth);
+    if (part === 'after') return at(n, 'after', past(row), depth);
+    // An open layer or group shows the room at its top, where they land; a closed one just lights up.
+    const open = isContainer(n) && n.expanded !== false;
+    return { ...at(n, 'into', row.nextElementSibling, depth + 1), ...(open ? {} : { room: null }), light: row, say: `Into ${n.name || TYPE_NAMES[n.type]}` };
   }
 
   private dropOn(n: VNode, mode: DropMode, d: Drag) {
@@ -652,7 +588,7 @@ export class LayersPanel {
       items.push({ head: n.name || `<${TYPE_NAMES[n.type]}>` },
         { label: 'Go to', icon: 'locate', run: () => goTo(this.ed, [n.id]) },
         { label: 'Rename', icon: 'edit', key: 'F2', disabled: inert, run: () => this.rename(n.id) });
-      if (isLayer) items.push({ label: 'Tag Color…', icon: 'color', run: () => { const bar = this.list.querySelector<HTMLElement>(`.layer-row[data-id="${CSS.escape(n.id)}"] .ly-tag`); if (bar) this.tagMenu(n.id, bar); } });
+      if (isLayer) items.push({ label: 'Tag Color…', icon: 'color', run: () => { const bar = this.row(n.id)?.querySelector<HTMLElement>('.ly-tag'); if (bar) this.tagMenu(n.id, bar); } });
       items.push(
         { label: isLayer ? 'Duplicate Layer' : 'Duplicate', icon: 'duplicate', disabled: inert, run: () => (isLayer ? duplicateLayers(s, this.targetLayers()) : duplicate(s)) },
         { label: n.locked ? 'Unlock' : 'Lock', icon: n.locked ? 'unlock' : 'lock', disabled: inert, run: () => setLocked(s, isLayer ? this.targetLayers() : [n.id], !n.locked) },

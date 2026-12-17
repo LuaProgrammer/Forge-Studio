@@ -4,25 +4,12 @@
 .mb-home.active { color: var(--text-hi); background: var(--accent-soft); }
 
 .home-page { display: none; }
-body.mf-home .home-page { display: flex; }
+body.mf-home .home-page { display: grid; }
 /* Home keeps only the menu bar and the document tabs. */
 body.mf-home .bar-dock, body.mf-home .main > :not(.center), body.mf-home .center > :not(#tabs):not(.home-page), body.mf-home .float-layer,
 body.mf-home #tabs .hint, body.mf-home .modeseg, body.mf-home #doctabs .dtab.add { display: none !important; }
-.home-page { position: relative; flex: 1; min-height: 0; background: var(--bg); }
-.home-stage { flex: 1; width: 100%; height: 100%; display: grid; place-items: center; padding: 24px; overflow: auto; }
-.home-stage.free { position: relative; display: block; overflow: hidden; padding: 0; }
-.home-panel { display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: calc(var(--r) + 2px); box-shadow: 0 14px 40px var(--shadow); overflow: hidden; }
-.home-stage.free .home-panel { position: absolute; }
-.home-head { flex: none; display: flex; align-items: center; justify-content: space-between; height: 32px; padding: 0 4px 0 14px; font-weight: 600; background: var(--bg); border-bottom: 1px solid var(--line); cursor: move; }
-.home-panel-body { flex: 1; min-height: 0; display: flex; }
-.home-btns { display: flex; gap: 12px; }
-.home-btn { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 26px; border-radius: 20px; font-size: 13px; }
-.home-edge { position: absolute; z-index: 5; }
-.home-n, .home-s { left: 6px; right: 6px; height: 6px; cursor: ns-resize; } .home-n { top: 0; } .home-s { bottom: 0; }
-.home-e, .home-w { top: 6px; bottom: 6px; width: 6px; cursor: ew-resize; } .home-e { right: 0; } .home-w { left: 0; }
-.home-ne, .home-nw, .home-se, .home-sw { width: 10px; height: 10px; }
-.home-ne { top: 0; right: 0; cursor: nesw-resize; } .home-sw { bottom: 0; left: 0; cursor: nesw-resize; }
-.home-nw { top: 0; left: 0; cursor: nwse-resize; } .home-se { bottom: 0; right: 0; cursor: nwse-resize; }
+.home-page { position: relative; flex: 1; min-height: 0; background: var(--bg); place-items: center; padding: 24px; }
+.fst-body > .ndx { --ndx-side: 264px; border: 1px solid var(--line); border-radius: calc(var(--r) + 2px); }
 
 .ndx { display: grid; grid-template-columns: minmax(0, 1fr) var(--ndx-side, 280px); overflow: hidden; min-height: 0; }
 .ndx button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; }
@@ -30,7 +17,6 @@ body.mf-home #tabs .hint, body.mf-home .modeseg, body.mf-home #doctabs .dtab.add
 .ndx .btn:hover { background: var(--hover); }
 .ndx .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .ndx .btn.primary:hover { background: var(--accent-hi); }
-.ndx.page { --ndx-side: 300px; flex: 1; width: 100%; height: 100%; }
 .db > .ndx.dialog { --ndx-side: 264px; height: min(540px, 74vh); margin: -14px -16px; }
 .ndx-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .ndx-tabs { display: flex; gap: 2px; padding: 0 14px; border-bottom: 1px solid var(--line); flex: none; overflow-x: auto; scrollbar-width: none; }
@@ -50,12 +36,6 @@ body.mf-home #tabs .hint, body.mf-home .modeseg, body.mf-home #doctabs .dtab.add
 .ndx-art.thumb img { max-width: 130px; max-height: 88px; object-fit: contain; border-radius: 2px; background: repeating-conic-gradient(#555 0 25%, #444 0 50%) 0 0 / 10px 10px; box-shadow: 0 2px 10px rgba(0,0,0,.45); }
 .ndx-page { display: block; background: repeating-conic-gradient(#c9c9c9 0 25%, #fff 0 50%) 0 0 / 10px 10px; border: 1px solid rgba(0,0,0,.5); box-shadow: 0 2px 8px rgba(0,0,0,.35); }
 .ndx-proj { color: var(--dim); }
-.ndx.page .ndx-tabs { padding: 0 22px; }
-.ndx.page .ndx-tab { height: 48px; font-size: 13px; padding: 0 14px; }
-.ndx.page .ndx-grid { padding: 20px 22px; }
-.ndx.page .ndx-cards { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 16px; }
-.ndx.page .ndx-art { height: 112px; }
-.ndx.page .ndx-art.thumb img { max-width: 150px; max-height: 108px; }
 .ndx .ndx-card.is-open { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent); }
 .ndx-open { position: absolute; top: 6px; right: 6px; padding: 1px 7px; border-radius: 9px; font: 600 10px/16px inherit; font-style: normal; color: #fff; background: var(--accent); }
 .ndx-art.thumb { position: static; }
@@ -80,9 +60,6 @@ body.mf-home #tabs .hint, body.mf-home .modeseg, body.mf-home #doctabs .dtab.add
 .ndx-sw i { display: block; width: 100%; height: 100%; background: repeating-conic-gradient(#c9c9c9 0 25%, #fff 0 50%) 0 0 / 10px 10px; }
 .ndx-btns { flex: none; display: flex; justify-content: flex-end; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); }
 .ndx .ndx-btns .btn { min-width: 80px; height: 32px; border-radius: 16px; }
-.ndx-foot { flex: none; display: flex; align-items: center; gap: 10px; margin: 0 22px 18px; padding: 0 6px 0 14px; height: 44px; border-radius: 6px; background: var(--panel); color: var(--dim); }
-.ndx-foot span { display: grid; place-items: center; }
-.ndx-find { flex: 1; min-width: 0; height: 32px; background: transparent; border: 0; outline: none; font-size: 13px; color: var(--text); }
 .ndx .ndx-openfile { flex: none; height: 30px; border-radius: 15px; padding: 0 14px; display: flex; align-items: center; gap: 6px; }
 
 #doctabs .dtab.blink { animation: doc-tab-blink .8s ease-in-out 2; }
