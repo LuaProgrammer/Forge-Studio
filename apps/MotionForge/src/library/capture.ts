@@ -75,7 +75,7 @@ export const STYLE_EXTRA = ['fills', 'strokes', 'fillFx', 'strokeFx', 'join', 'c
 const still = (L, n: string) => ({ v: deep(evalPropBase(L, n, S.t)) });
 export function styleOf(L) {
   if (!L.props.fill) return null;
-  const names = ['fill', 'stroke', 'strokeWidth', 'dashOffset', ...extras(L, 'fill').map((x) => `fill${x.id}`), ...extras(L, 'stroke').flatMap((x) => [`stroke${x.id}`, `strokeWidth${x.id}`])].filter((n) => L.props[n]);
+  const names = ['fill', 'stroke', 'strokeWidth', 'dashOffset', ...extras(L, 'fill').map((x) => `fill${x.id}`), ...extras(L, 'stroke').flatMap((x) => [`stroke${x.id}`, `strokeWidth${x.id}`, `trimStart${x.id}`, `trimEnd${x.id}`, `trimOffset${x.id}`])].filter((n) => L.props[n]);
   return { props: Object.fromEntries(names.map((n) => [n, still(L, n)])), extra: Object.fromEntries(STYLE_EXTRA.map((k) => [k, deep(L[k] ?? null)])) };
 }
 export const TEXT_EXTRA = ['font', 'weight', 'italic', 'align', 'lineHeight', 'lineSpacing'];

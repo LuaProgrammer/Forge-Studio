@@ -496,6 +496,14 @@ With the pointer over the list, F2 or Enter renames the selected layer (Tab goes
 - **Particle brush**: an elapsed timer shows at the top of the 3D view while particles run. **Ctrl+Z** while it runs stops it; what it painted so far stays as one undo step (Ctrl+Z again removes it).
 - **Colors** are one compact row like Substance's: the color bar, its hex, pick from the model, pick from the screen, and the palettes behind their own button.
 - **Ctrl+Alt+click** a texture set on the model also turns the camera to it.
+- **Flip a decal where it is**: with a decal selected, the viewport's **X** and **Y** turn it left to right or upside down inside its frame (so do
+  the two buttons in the tool bar and *Placement*). To paint a reflection on the other side of the model as well, pick a side in *Placement › Also paint on*,
+  or place the decal with Symmetry on.
+- **Finish** (a decal's settings): what it is made of. **Sticker**: border, **Corner Fold** Intensity, Angle and Curl, **Sticker Damage** with Intensity
+  and Scale, edge wear, scratches, torn edges, wrinkles, creases, bubbles, thickness, roughness, sun fading, yellowing, dirt, paper color and a random seed.
+  **Embroidery**: the picture sewn with up to 12 threads (each color can be swapped): Thread Thickness, Length and Angle, satin edges, Smooth Areas,
+  Imperfections, twist, fuzz, relief, puff, sheen, and a cloth patch with a sewn rim behind it. Both paint real height and roughness, work on pictures,
+  drawings and text, have presets to start from, and can be changed at any time.
 - **Mirrored decals** (placed with symmetry on) are one decal that also paints its reflection in the same layer, like Substance: the reflection can't be selected or edited, it follows the decal. *Stop mirroring* in the decal's settings takes it away. Mirrored pairs from older projects are folded into one when they are opened.
 - **Fill normal as a color**: with no normal map, a fill layer's Normal channel is one color (#8080FF is flat; more red tilts it right, more green up), like Substance's uniform normal.
 - **Layer effects** (right-click › *Add layer effect*, or the Effects tab): Hue / saturation, Levels, Brightness / contrast, Blur, Sharpen, Warp and Invert on the layer's own paint or fill, before it blends. Layers with effects show a purple **fx**.

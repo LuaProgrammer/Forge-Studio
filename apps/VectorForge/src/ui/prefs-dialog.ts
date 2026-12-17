@@ -20,15 +20,15 @@ import { allThemes, themeSwatch, type Theme } from './theme';
 import { uid } from '@forge/drawing/model/factory';
 import { applyStatusHeight, applyUIScale, STATUS_HEIGHT } from './uiscale';
 import { pickFolder } from '../io/files';
-import { CHECKS_DARK, CHECKS_LIGHT } from './page-backdrop';
+import { defaultChecks, defaultGridSettings } from './canvassettings';
 import { duplicateSettings } from '@forge/drawing/commands';
 import { clearCaches, visibleCaches } from '../io/cache';
 import { DROP_SNAP_DEFAULT } from '@forge/controls/dragflow';
 
 /** Edit › Preferences. */
-type Tab = 'interface' | 'keyboard' | 'editing' | 'files' | 'cache';
+type Tab = 'interface' | 'canvas' | 'keyboard' | 'editing' | 'files' | 'cache';
 /** Rows a search can match, one level each. */
-const ROWS = '.prow, label.check, .key-row, .theme-sw, .slider-row';
+const ROWS = '.prow, .gset-row, .gset-check, label.check, .key-row, .theme-sw, .slider-row';
 
 export function preferencesDialog(keys: Keymap, onChange: () => void, tab: Tab = (PREFS.prefsTab as Tab) ?? 'interface') {
   const find = h('input', { type: 'search', class: 'prefs-find', placeholder: 'Search settings…' });
@@ -37,6 +37,7 @@ export function preferencesDialog(keys: Keymap, onChange: () => void, tab: Tab =
   const pane = h('div', { class: 'prefs-pane' });
   const cats: [Tab, string, () => HTMLElement[]][] = [
     ['interface', 'Interface', () => interfacePane()],
+    ['canvas', 'Canvas', () => canvasPane(onChange)],
     ['editing', 'Editing', () => editingPane(onChange)],
     ['keyboard', 'Keyboard', () => keyboardPane(keys, onChange)],
     ['files', 'Files', () => filesPane()],
@@ -181,7 +182,6 @@ function interfacePane(): HTMLElement[] {
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: PREFS.updateCheck !== false, onchange: (e: Event) => setPrefs({ updateCheck: (e.target as HTMLInputElement).checked }) }), h('span', {}, 'Look for new versions (reads a list on GitHub; nothing is sent or downloaded)')),
     h('label', { class: 'check' }, pb, h('span', {}, 'Canvas around the artboard matches the interface brightness')),
     ...highlightPane(),
-    ...checkerPane(),
     ...layersPanelPane(),
     ...swatchBarPane(),
     ...notificationsPane(),
@@ -228,24 +228,6 @@ function highlightPane(): HTMLElement[] {
   return [h('h3', {}, 'Highlights'),
     row('History step', 'The current step in the History panel', () => PREFS.historyHighlight, HIGHLIGHT_DEFAULTS.history, (v) => setPrefs({ historyHighlight: v })),
     row('Alt+wheel pick', 'The outline an object flashes in when Alt+wheel selects it', () => PREFS.pickHighlight, HIGHLIGHT_DEFAULTS.pick, (v) => setPrefs({ pickHighlight: v }))];
-}
-
-/** Two colors side by side (a checkerboard's), each its own color box; `set(undefined)` goes back to the default. */
-export function colorPairRow(label: string, title: string, get: () => [string, string] | undefined, def: () => [string, string], set: (v: [string, string] | undefined) => void): HTMLElement {
-  const cur = () => get() ?? def();
-  const put = (i: number, c: string) => { const v = [...cur()] as [string, string]; v[i] = c.toLowerCase(); const d = def(); set(v[0] === d[0].toLowerCase() && v[1] === d[1].toLowerCase() ? undefined : v); };
-  const box = (i: number) => new ColorInput({ host: colorHost(`${label} ${i ? 'B' : 'A'}`, () => ({ color: cur()[i], alpha: 1 }), (c) => put(i, c)), noOpacity: true, cls: 'ci-pair' });
-  const a = box(0), b = box(1);
-  const reset = h('button', { class: 'btn small', title: 'Back to the default colors', onclick: () => { set(undefined); a.sync(true); b.sync(true); } }, 'Reset');
-  return h('div', { class: 'prow pair-row', title }, h('label', {}, label), h('div', { class: 'ci-two' }, a.el, b.el), reset);
-}
-
-function checkerPane(): HTMLElement[] {
-  const ck = () => PREFS.checker ?? {};
-  const put = (k: 'page' | 'desk') => (v: [string, string] | undefined) => { const c = { ...ck() }; if (v) c[k] = v; else delete c[k]; setPrefs({ checker: c.page || c.desk ? c : undefined }); };
-  return [h('h3', {}, 'Checkerboard'),
-    colorPairRow('Page checks', 'The checks behind a transparent page (and in Layers thumbnails). A document can have its own in Document properties.', () => ck().page, () => CHECKS_LIGHT, put('page')),
-    colorPairRow('Desk checks', 'The checks of the canvas desk when it is set to Checkerboard (status bar › desk), also used on the page then.', () => ck().desk, () => CHECKS_DARK, put('desk'))];
 }
 
 function layersPanelPane(): HTMLElement[] {
@@ -419,13 +401,31 @@ function lookRow(kind: LookKind, cv: () => NonNullable<typeof PREFS.canvas>, set
     h('div', { class: 'look-ctl' }, h('label', { class: 'check' }, outline, h('span', {}, 'Outline')), width.el, h('label', { class: 'check' }, shadow, h('span', {}, 'Drop shadow'))));
 }
 
-function editingPane(onChange: () => void): HTMLElement[] {
-  const nudge = new NumberBox({ title: 'Nudge distance (arrow keys)', get: () => PREFS.nudge, set: (v) => { setPrefs({ nudge: Math.max(0.1, v || 2) }); onChange(); }, min: 0.1, step: 0.5, suffix: ' px', prop: null, live: false, width: 110, reset: 2 }).el;
+/** The canvas itself: what its grid and checkerboards look like, how far it scrolls and how it is drawn. */
+function canvasPane(onChange: () => void): HTMLElement[] {
   const limit = new NumberBox({ title: 'Scrolling limit: how far the view can scroll and zoom out from the page center (0 = no limit)', get: () => PREFS.canvasLimit ?? 30000, set: (v) => { setPrefs({ canvasLimit: Math.max(0, Math.round(v)) }); onChange(); }, min: 0, max: 1000000, step: 1000, suffix: ' px', prop: null, live: false, width: 130, reset: 30000 }).el;
   const pgOn = h('input', { type: 'checkbox' });
   pgOn.checked = PREFS.pixelGrid !== false;
   pgOn.onchange = () => { setPrefs({ pixelGrid: pgOn.checked }); onChange(); };
   const pgZoom = new NumberBox({ title: 'The pixel grid shows from this zoom', get: () => PREFS.pixelGridZoom ?? 4000, set: (v) => { setPrefs({ pixelGridZoom: Math.max(100, Math.round(v)) }); onChange(); }, min: 100, max: 100000, step: 100, suffix: ' %', prop: null, live: false, width: 100 }).el;
+  const desk = new Dropdown({ options: [{ value: 'theme', label: 'Theme gray' }, { value: 'checker', label: 'Checkerboard' }, { value: 'color', label: 'Color' }], value: PREFS.desk?.mode ?? 'theme', editable: false, cls: 'pf-desk', title: 'What the canvas shows around the page (also in the status bar; a document can have its own)', onChange: (v) => { setPrefs({ desk: { mode: v as 'theme', color: PREFS.desk?.color ?? '#3c3c3c' } }); onChange(); } }).el;
+  return [
+    h('h3', {}, 'Grid of new documents'),
+    h('div', { class: 'hint pf-hint' }, 'What a grid starts with. Each document then keeps its own, in Properties with nothing selected or in File › Document Properties.'),
+    defaultGridSettings(onChange),
+    h('h3', {}, 'Checkerboard'),
+    defaultChecks(onChange),
+    h('h3', {}, 'Canvas'),
+    h('div', { class: 'prow' }, h('label', {}, 'Around the page'), desk),
+    h('div', { class: 'prow' }, h('label', {}, 'Scrolling limit'), limit, h('span', { class: 'pv' }, 'from the page center; also the farthest zoom out (0: none)')),
+    h('div', { class: 'prow' }, h('label', {}, 'Pixel grid'), h('div', { class: 'row' }, h('label', { class: 'check' }, pgOn, h('span', {}, 'Show from')), pgZoom, h('span', { class: 'pv' }, 'zoom'))),
+    h('div', { class: 'prow' }, h('label', {}, 'Canvas edges'), new Dropdown({ options: [{ value: 'smooth', label: 'Smooth (CPU anti-aliasing, default)' }, { value: 'fast', label: 'Fast (GPU, can look jagged)' }], value: PREFS.canvasEdges ?? 'smooth', editable: false, cls: 'pf-edges', title: 'How the art on the canvas is drawn', onChange: (v) => { setPrefs({ canvasEdges: v === 'smooth' ? undefined : 'fast' }); onChange(); } }).el),
+    h('div', { class: 'hint pf-hint' }, 'Smooth: every edge is fully anti-aliased at any zoom. Fast: the graphics card draws the art, which can show stair-stepped edges (most of all zoomed out) on some systems. Fully applies the next time the app starts.'),
+  ];
+}
+
+function editingPane(onChange: () => void): HTMLElement[] {
+  const nudge = new NumberBox({ title: 'Nudge distance (arrow keys)', get: () => PREFS.nudge, set: (v) => { setPrefs({ nudge: Math.max(0.1, v || 2) }); onChange(); }, min: 0.1, step: 0.5, suffix: ' px', prop: null, live: false, width: 110, reset: 2 }).el;
   const cv = () => ({ handleSize: 1, centerSize: 1, cue: 'box' as const, ...(PREFS.canvas ?? {}) });
   const setCv = (p: Partial<NonNullable<typeof PREFS.canvas>>) => { setPrefs({ canvas: { ...cv(), ...p } }); onChange(); };
   const cue = h('select', {}, h('option', { value: 'box' }, 'Dashed box'), h('option', { value: 'outline' }, 'Object outline'), h('option', { value: 'both' }, 'Both'));
@@ -449,10 +449,6 @@ function editingPane(onChange: () => void): HTMLElement[] {
       });
       return h('div', { class: 'prow' }, h('label', {}, 'Keep last used'), db.el, h('span', { class: 'pv' }, 'kept for new objects while the toggle is on'));
     })(),
-    h('div', { class: 'prow' }, h('label', {}, 'Scrolling limit'), limit, h('span', { class: 'pv' }, 'from the page center; also the farthest zoom out (0: none)')),
-    h('div', { class: 'prow' }, h('label', {}, 'Pixel grid'), h('div', { class: 'row' }, h('label', { class: 'check' }, pgOn, h('span', {}, 'Show from')), pgZoom, h('span', { class: 'pv' }, 'zoom'))),
-    h('div', { class: 'prow' }, h('label', {}, 'Canvas edges'), new Dropdown({ options: [{ value: 'smooth', label: 'Smooth (CPU anti-aliasing, default)' }, { value: 'fast', label: 'Fast (GPU, can look jagged)' }], value: PREFS.canvasEdges ?? 'smooth', editable: false, cls: 'pf-edges', title: 'How the art on the canvas is drawn', onChange: (v) => { setPrefs({ canvasEdges: v === 'smooth' ? undefined : 'fast' }); onChange(); } }).el),
-    h('div', { class: 'hint pf-hint' }, 'Smooth: every edge is fully anti-aliased at any zoom. Fast: the graphics card draws the art, which can show stair-stepped edges (most of all zoomed out) on some systems. Fully applies the next time the app starts.'),
     h('div', { class: 'prow' }, h('label', {}, 'Duplicates go'), new Dropdown({ options: [{ value: 'top', label: 'To the top (above everything)' }, { value: 'above', label: 'Right above the selection' }], value: PREFS.duplicatePlace ?? 'top', editable: false, cls: 'pf-dup', title: 'Where Duplicate (Ctrl+D), Duplicate and Transform and dragging onto New Layer put the copies', onChange: (v) => { setPrefs({ duplicatePlace: v === 'top' ? undefined : v as 'above' }); duplicateSettings.place = v as 'top' | 'above'; onChange(); } }).el),
     h('div', { class: 'hint pf-hint' }, 'To the top: above everything in the same layer or group. Right above: each copy just above its original.'),
     h('h3', {}, 'Selection'),

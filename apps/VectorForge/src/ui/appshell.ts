@@ -15,7 +15,7 @@ const isText = (t: EventTarget | null): t is HTMLInputElement | HTMLTextAreaElem
  * that keeps its keys to itself (the Find panel's own field, for one) can't let the browser's find bar through — only
  * the default action is stopped: the app's own shortcuts on these keys still run.
  */
-const BROWSER_KEYS = new Set(['f', 'g', 'p', 'u', 'j', 'h', 'd', 's', 'o', 'n', 't', 'r', 'l', 'k', 'e', '+', '=', '-', '_', '0']);
+const BROWSER_KEYS = new Set(['f', 'g', 'p', 'u', 'j', 'h', 'd', 's', 'o', 'n', 't', 'w', 'r', 'l', 'k', 'e', '+', '=', '-', '_', '0']);
 const RICH_TEXT_KEYS = new Set(['b', 'i', 'u']);
 
 export function installAppShell(keys: Keymap) {

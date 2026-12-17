@@ -1,10 +1,10 @@
 // CMYK Checker (Extensions › Color › CMYK Checker…, like Acrobat's Output Preview): hover anything on the canvas and
 // read the ink percentages it would print with — cyan, magenta, yellow, black and the total ink — through the
-// Coated FOGRA39 profile (see core/color/cmyk.ts). It reads the page as drawn (blends, opacity, effects included,
+// press profile picked below (see core/color/cmyk.ts). It reads the page as drawn (blends, opacity, effects included,
 // over the page color), the same pixel the Eyedropper would pick. A small readout can follow the pointer too.
 import type { Editor } from '../../core/editor';
 import type { EyedropperTool } from '../../core/tools/util-tools';
-import { hexToCmyk, loadFogra39, rgbToCmykNaive, type Cmyk, type CmykProfile } from '../../core/color/cmyk';
+import { CMYK_PROFILES, hexToCmyk, loadCmykProfile, rgbToCmykNaive, type Cmyk, type CmykProfile, type CmykProfileId } from '../../core/color/cmyk';
 import { h } from '../dom';
 import { PREFS, setPrefs } from '../prefs';
 import { Panel } from '../widgets';
@@ -24,7 +24,7 @@ export class CmykPanel extends Panel {
 
   constructor(ed: Editor) {
     super(ed, 'cmyk');
-    void loadFogra39().then((p) => { this.profile = p; this.show(); });
+    this.load();
     ed.cursorWatchers.add((at) => {
       if (!this.el.isConnected || !this.el.offsetParent) { this.hideTip(); return; }
       if (!at) { this.hideTip(); return; }
@@ -36,6 +36,13 @@ export class CmykPanel extends Panel {
     this.rebuild();
   }
 
+  private pick(): CmykProfileId { const id = PREFS.cmykProfile ?? 'fogra39'; return CMYK_PROFILES.some((p) => p.id === id) ? id : 'fogra39'; }
+  private info() { const id = this.pick(); return CMYK_PROFILES.find((p) => p.id === id)!; }
+  /** The picked profile's table (a late answer for one no longer picked is dropped). */
+  private load() {
+    const id = this.pick();
+    void loadCmykProfile(id).then((p) => { if (this.pick() === id) { this.profile = p; this.show(); } });
+  }
   private decimals() { return PREFS.cmykDecimals ? 1 : 0; }
   private fmt(v: number) { const d = this.decimals(); return `${(Math.round(Math.max(0, v) * 10 ** d) / 10 ** d).toFixed(d)}%`; }
 
@@ -50,7 +57,7 @@ export class CmykPanel extends Panel {
 
   private cmyk(): Cmyk | null {
     if (!this.hex) return null;
-    if (PREFS.cmykProfile === 'naive' || !this.profile) { const v = parseInt(this.hex.slice(1), 16); return rgbToCmykNaive((v >> 16) & 255, (v >> 8) & 255, v & 255); }
+    if (!this.profile) { const v = parseInt(this.hex.slice(1), 16); return rgbToCmykNaive((v >> 16) & 255, (v >> 8) & 255, v & 255); }
     return hexToCmyk(this.profile, this.hex);
   }
 
@@ -60,7 +67,7 @@ export class CmykPanel extends Panel {
     if (!o.swatch) return;
     o.swatch.style.background = this.hex ?? 'transparent';
     o.hex.textContent = this.hex ? this.hex.toUpperCase() : '—';
-    const tac = v ? v.c + v.m + v.y + v.k : 0, limit = this.profile?.tac ?? 330;
+    const tac = v ? v.c + v.m + v.y + v.k : 0, limit = this.info().tac;
     for (const ink of INKS) {
       o[`v${ink.key}`].textContent = v ? this.fmt(v[ink.key]) : '—';
       o[`b${ink.key}`].style.width = `${v ? Math.min(100, Math.max(0, v[ink.key])) : 0}%`;
@@ -104,7 +111,8 @@ export class CmykPanel extends Panel {
     this.el.append(
       h('div', { class: 'row cmyk-head' }, o.swatch, o.hex),
       ...rows, o.tacRow, o.note,
-      this.select('Profile', [['fogra39', 'Coated FOGRA39 (ICC)'], ['naive', 'Device formula (no profile)']], () => (PREFS.cmykProfile ?? 'fogra39') as 'fogra39' | 'naive', (v) => { setPrefs({ cmykProfile: v }); this.show(); }),
+      this.select<CmykProfileId>('Profile', CMYK_PROFILES.map((p) => [p.id, p.name]), () => this.pick(), (v) => { setPrefs({ cmykProfile: v }); this.load(); this.rebuild(); }),
+      this.hint(`${this.info().note}.${this.pick() === 'naive' ? ' Keep the artwork in RGB and print it as it is; a press profile would only dull it.' : ` Ink limit ${this.info().tac} %.`}`),
       this.check('Readout next to the pointer', () => !!PREFS.cmykTip, (v) => { setPrefs({ cmykTip: v }); if (!v) this.hideTip(); }, 'Show the four inks beside the pointer while it is over the canvas'),
       this.check('One decimal', () => !!PREFS.cmykDecimals, (v) => { setPrefs({ cmykDecimals: v }); this.show(); }),
       this.hint('Reads the page as it is drawn, over the page color, and converts it with relative colorimetric intent and black point compensation — Acrobat’s and Illustrator’s defaults.'),

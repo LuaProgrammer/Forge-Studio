@@ -460,6 +460,10 @@ export const ICONS = {
   mfPlaySel: P_(rr(2, 3.5, 5.6, 8, 1.2), SOFT) + P_(rr(9.2, 3.5, 5.6, 8, 1.2) + rr(16.4, 3.5, 5.6, 8, 1.2)) + P_(pg(8, 14.2, 17.2, 18.6, 8, 23)),
   // Sheet views (Substance's 2D/3D switch): a frame split in two, the sheet (a grid of cells) and the preview (a play
   // triangle). Split shows both halves; each "only" view fills the frame with its own half, the other side soft.
+  // The two editors. Animation: a keyframe on its timeline, and the way it moves from there to a play head. Sprite sheet:
+  // four cells with a ball that jumps from one to the next, the last one lit.
+  modeAnimate: P_('M4.6 13.2C4.6 8 8.600 4.400 14 4.400V7.300C10.200 7.300 7.500 9.700 7.500 13.2Z' + pg(13.4, 1.6, 22, 5.85, 13.4, 10.1)) + P_(pg(6, 14, 10.4, 18.4, 6, 22.8, 1.6, 18.4) + pg(6, 16.6, 4.2, 18.4, 6, 20.2, 7.8, 18.4), EO) + P_(rr(11.6, 17, 10.6, 2.8, 1.4) + rr(16.6, 12.8, 5.6, 2.4, 1.2), SOFT),
+  modeSheet: P_(rr(1.8, 1.8, 9.6, 9.6, 1.9) + 'M3.900 8.4a2.700 1.500 0 1 0 5.400 0a2.700 1.500 0 1 0 -5.400 0Z' + rr(12.6, 1.8, 9.6, 9.6, 1.9) + ci(17.4, 7, 2) + rr(1.8, 12.6, 9.6, 9.6, 1.9) + ci(6.6, 16.6, 2), EO + SOFT) + P_(rr(12.6, 12.6, 9.6, 9.6, 1.9) + ci(17.4, 15.6, 2) + rr(15.2, 19, 4.4, 1.2, 0.6), EO),
   mfViewSplit: P_(rr(2, 4, 20, 16, 2) + rr(3.6, 5.6, 7.6, 12.8, 0.9) + rr(12.8, 5.6, 7.6, 12.8, 0.9), EO) + P_(rr(4.8, 7, 2.4, 2.4, 0.4) + rr(7.8, 7, 2.4, 2.4, 0.4) + rr(4.8, 10.4, 2.4, 2.4, 0.4) + rr(7.8, 10.4, 2.4, 2.4, 0.4) + rr(4.8, 13.8, 2.4, 2.4, 0.4) + rr(7.8, 13.8, 2.4, 2.4, 0.4), SOFT) + P_(pg(14.8, 8.6, 19.2, 12, 14.8, 15.4)),
   mfViewSheet: P_(rr(2, 4, 20, 16, 2) + rr(3.6, 5.6, 16.8, 12.8, 0.9), EO) + P_([5, 8.7, 12.4, 16.1].flatMap((x) => [6.9, 10.7, 14.5].map((y) => rr(x, y, 2.9, 2.8, 0.5))).join(''), SOFT),
   mfViewPreview: P_(rr(2, 4, 20, 16, 2) + rr(3.6, 5.6, 16.8, 12.8, 0.9), EO) + P_(rr(5, 6.9, 14, 10.4, 0.6), FAINT) + P_(pg(9.8, 8.2, 15.8, 12, 9.8, 15.8)),

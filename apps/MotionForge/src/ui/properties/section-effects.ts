@@ -46,9 +46,9 @@ export function setupEffectsSection() {
       for (const l of Ls) { if (v === 'repeat') l.rep = Object.assign({ mode: 'linear', cols: 4, order: 'below' }, l.rep || {}, { on: true }); else { l.fx = l.fx || {}; l.fx[v] = true; } ensureProps(l); }
       if (v === 'repeat' && Ls.length === 1) { const ev = evalLayer(L, S.t), b = layerBounds(L, ev); setStatic(L, 'repOffset', [Math.round(b.w * 1.25) || 40, 0]); setStatic(L, 'repRadius', Math.round(Math.max(b.w, b.h) * 1.6) || 60); }
       commit('Add ' + (v === 'repeat' ? 'repeater' : FX_DEFS[v].label)); UI.refreshAll(); View.request();
-    }, { style: 'width:120px;height:20px;font-size:11px', title: 'Add an effect to the selected layers' });
+    }, { style: 'width:120px;height:22px;font-size:11px', title: 'Add an effect to the selected layers' });
     add.onclick = e => e.stopPropagation();
-    const pre = dd([['', 'Presets…'], ...Object.entries(FX_PRESETS).map(([k, p]) => [k, p.label]), ['-'], ['__clear', 'Remove all effects']], '', v => { if (!v) return; for (const l of Ls) applyFxPreset(l, v); commit(v === '__clear' ? 'Remove effects' : 'Effect preset'); UI.refreshAll(); View.request(); }, { style: 'width:92px;height:20px;font-size:11px', title: 'Apply a ready-made look (replaces the current effects)' });
+    const pre = dd([['', 'Presets…'], ...Object.entries(FX_PRESETS).map(([k, p]) => [k, p.label]), ['-'], ['__clear', 'Remove all effects']], '', v => { if (!v) return; for (const l of Ls) applyFxPreset(l, v); commit(v === '__clear' ? 'Remove effects' : 'Effect preset'); UI.refreshAll(); View.request(); }, { style: 'width:92px;height:22px;font-size:11px', title: 'Apply a ready-made look (replaces the current effects)' });
     pre.onclick = e => e.stopPropagation();
     const head = (title, tip, offKey, onRemove) => {
       const eye = offKey ? h('div', { class: 'ibtn', title: 'Turn on / off (keeps the settings)', html: icon('eye', 13) }) : null;

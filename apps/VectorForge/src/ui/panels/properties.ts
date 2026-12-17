@@ -35,7 +35,7 @@ import { h, svgIcon } from '../dom';
 import { ICONS, type IconName } from '../icons';
 import { activeStyle, getOpacity, Panel, rememberStrokeWidth, setOpacity, setStyle, styleTargets } from '../widgets';
 import { transformBlock } from '../transformblock';
-import { pageChecks } from '../page-backdrop';
+import { docChecks, docGridSettings } from '../canvassettings';
 import { withCloneToggle } from '../components/clonetoggle';
 import { CLONE_PROPS, setAllCloneOwn } from '@forge/drawing/cloneown';
 import { selectOriginal, unlinkSelection } from '@forge/drawing/commands';
@@ -548,7 +548,11 @@ export class PropertiesPanel extends Panel {
   /** Under a stroke's ▸: its own display, order, caps and corners, blur (its width is on its row). */
   private strokeSettings(i: number): HTMLElement {
     const ed = this.ed;
-    const display = this.select('', [['center', 'Center'], ['inside', 'Inside'], ['outside', 'Outside']], () => this.strokeGet(i, 'align'), (v) => this.strokeSet(i, { align: v }, 'Stroke display'), false);
+    const display = h('div', { class: 'seg pl-seg' }, ...([['inside', 'strokeInside', 'Inside: the stroke is drawn within the shape'], ['center', 'strokeCenter', 'Center: half of the stroke is in, half out'], ['outside', 'strokeOutside', 'Outside: the stroke is drawn around the shape']] as const).map(([v, ic, title]) => {
+      const b = h('button', { class: `icon-btn small${this.strokeGet(i, 'align') === v ? ' active' : ''}`, title, 'aria-label': title, 'aria-pressed': String(this.strokeGet(i, 'align') === v) }, svgIcon(ICONS[ic], 20));
+      b.onclick = () => { this.strokeSet(i, { align: v }, 'Stroke display'); this.schedule(); };
+      return b;
+    }));
     const order = this.select('', [['above', 'Above the fill'], ['under', 'Under the fill']], () => (this.strokeGet(i, 'under') ? 'under' : 'above'), (v) => this.strokeSet(i, { under: v === 'under' }, 'Stroke order'), false);
     // Blur: this stroke's own Gaussian Blur effect (made, changed or taken away here).
     const blurNow = () => this.fxList('stroke', i).find((f) => f.kind === 'blur')?.radius ?? 0;
@@ -803,10 +807,10 @@ export class PropertiesPanel extends Panel {
       ),
       h('div', { class: 'field wide' }, h('label', {}, 'Size'), preset),
       this.row(h('span', { class: 'row-label' }, 'Background'), bg),
-      this.row(h('span', { class: 'row-label', title: 'This document’s own transparency checks (Preferences › Interface › Checkerboard sets them for every document)' }, 'Checks'), h('div', { class: 'ci-two' }, ...[0, 1].map((i) => this.color(colorHost(`Checkerboard ${i ? 'B' : 'A'}`, () => ({ color: pageChecks(d())[i], alpha: 1 }), (color, _a, f) => { const v = [...pageChecks(d())] as [string, string]; v[i] = color; s.doc.checker = v; s.emit('change'); if (f) this.commit('Checkerboard'); }, { ed: this.ed }), { noOpacity: true }))),
-        d().checker ? this.btn('Reset', () => { delete s.doc.checker; s.emit('change'); this.commit('Checkerboard'); this.schedule(); }, 'small', 'Use the checkerboard from Preferences') : null),
       d().guides.length ? this.row(this.btn(`Clear ${d().guides.length} guide${d().guides.length > 1 ? 's' : ''}`, () => { s.doc.guides = []; s.emit('change'); this.commit('Clear guides'); this.schedule(); })) : this.hint('Drag from the rulers to add guides.'),
     );
+    this.sub('Grid', docGridSettings(this.ed));
+    this.sub('Checkerboard', docChecks(this.ed, () => this.schedule()));
     // New objects take only these two colors (blur, effects and opacity are set on objects once they exist), and the
     // stroke width too when the preference says so.
     const keep = this.ed.keepStrokeWidth;

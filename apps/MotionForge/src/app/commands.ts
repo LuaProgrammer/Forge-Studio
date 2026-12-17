@@ -41,6 +41,8 @@ import { toast } from '../ui/components/toast';
 import { updates } from './updates';
 import { compSettingsDialog } from '../ui/dialogs/composition';
 import { newDialog } from '../ui/home/new-dialog';
+import { compGrid, patchGrid } from '../view/grid';
+import { Props } from '../ui/properties/panel';
 import { openStatusPop } from '../ui/dialogs/grid';
 import { keysDialog, prefsDialog } from '../ui/prefs/dialog';
 import { EaseUI } from '../ui/easing/ease-panel';
@@ -159,10 +161,10 @@ export const CMDS = {
   'view.100': { label: 'Actual pixels (100%)', key: MODK + '+1', run: () => View.actual() },
   'view.zin': { label: 'Zoom in', key: MODK + '+=', run: () => View.zoomStep(1) },
   'view.zout': { label: 'Zoom out', key: MODK + '+-', run: () => View.zoomStep(-1) },
-  'view.grid': { label: 'Show grid', key: MODK + "+'", checked: () => Prefs.grid, run: () => { Prefs.grid = !Prefs.grid; savePrefs(); View.request(); UI.statusChips(); } },
+  'view.grid': { label: 'Show grid', key: MODK + "+'", checked: () => compGrid().show, run: () => { patchGrid({ show: !compGrid().show }); View.request(); UI.statusChips(); if (!S.sel) Props.build(); } },
   'view.snap': { label: 'Snapping', key: MODK + '+;', checked: () => Prefs.snap, run: () => { Prefs.snap = !Prefs.snap; savePrefs(); UI.statusChips(); toast(Prefs.snap ? 'Snapping on' : 'Snapping off'); } },
   'view.snapNodes': { label: 'Snap to nodes', checked: () => snapO().point, run: () => { const on = !snapO().point; Object.assign(snapO(), { point: on, smooth: on }); savePrefs(); } },
-  'view.snapGrid': { label: 'Snap to grid', checked: () => snapO().grid, run: () => { snapO().grid = !snapO().grid; savePrefs(); } },
+  'view.snapGrid': { label: 'Snap to grid', checked: () => snapO().grid, run: () => { snapO().grid = !snapO().grid; savePrefs(); if (snapO().grid && !compGrid().show) { patchGrid({ show: true }); View.request(); UI.statusChips(); } } },
   'view.gridSize': { label: 'Grid settings…', run: () => openStatusPop('grid') },
   'view.snapSettings': { label: 'Snapping settings…', run: () => openStatusPop('snap') },
   'view.rulers': { label: 'Rulers & guides', key: '', checked: () => Prefs.rulers !== false, run: () => { Prefs.rulers = Prefs.rulers === false; savePrefs(); View.request(); UI.statusChips(); } },
@@ -171,7 +173,7 @@ export const CMDS = {
   'view.lockGuides': { label: 'Lock guides', checked: () => !!Prefs.lockGuides, run: () => { Prefs.lockGuides = !Prefs.lockGuides; savePrefs(); } },
   'view.mode': { label: 'Animate / Sheet', key: 'Tab', run: () => setMode(S.mode === 'animate' ? 'sheet' : 'animate') },
   'view.theme': { label: 'Theme', get sub() { return [...allThemes().map((t) => ({ label: t.name, run: () => setTheme(t.id), checked: () => Prefs.theme === t.id })), '-', { label: 'Darker', key: 'Shift+F1', run: () => cycleTheme(-1) }, { label: 'Lighter', key: 'Shift+F2', run: () => cycleTheme(1) }]; } },
-  'view.checkerColor': { label: 'Checkerboard color…', run: () => pickColor(Prefs.checker, c => { Prefs.checker = c; View.request(); Sheet.draw(); }, () => savePrefs()) },
+  'view.checkerColor': { label: 'Checkerboard…', run: () => prefsDialog('canvas') },
   'help.keys': { label: 'Keyboard shortcuts…', run: () => keysDialog() },
   'help.updates': { label: 'Check for updates…', run: () => void updates.check(true) },
   'help.about': { label: `About ${BRAND.name}`, run: () => aboutDialog() },

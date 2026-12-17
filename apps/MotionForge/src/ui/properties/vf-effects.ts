@@ -105,7 +105,7 @@ export function paintFxRows(Ls: any[], kind: PaintKind, id?: number): any[] {
     if (!v) return;
     each((l) => [...l, defaultPaintFx(v as PaintFxKind, uid('fx'))]);
     rebuilt(`Add ${paintFxName(v as PaintFxKind)}`);
-  }, { title: `An effect on this ${word} only (as in VectorForge)`, style: 'width:104px;height:20px;font-size:11px' });
+  }, { title: `An effect on this ${word} only (as in VectorForge)`, style: 'width:104px;height:22px;font-size:11px' });
   const out: any[] = [h('div', { class: 'prow vfx-add' }, h('span'), h('div', { class: 'pl' }, 'Effects'), h('div', { class: 'pv' }, add))];
   if (!same) return [...out, note(`The selected layers have different ${word} effects — select one layer to edit them.`)];
   list.forEach((f, i) => {
@@ -242,7 +242,7 @@ export function pathFxSection(L: any) {
     if (!v) return;
     addPathEffect(L, v as EffectKind);
     rebuilt(`Add ${effectName(v as EffectKind)}`);
-  }, { title: 'Add a path effect (as in VectorForge)', style: 'width:120px;height:20px;font-size:11px' });
+  }, { title: 'Add a path effect (as in VectorForge)', style: 'width:120px;height:22px;font-size:11px' });
   add.onclick = (e) => e.stopPropagation();
   const kids: any[] = [];
   list.forEach((e, i) => {

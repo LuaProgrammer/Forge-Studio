@@ -40,7 +40,10 @@ const DEFAULTS = {
   graphSpeed: false,
   /** The last choices in Export video or GIF. */
   video: { format: 'mp4' as VideoFormat, scale: 2, quality: 2, repeat: 1, gifFps: 0, clear: true, color: [43, 43, 51, 1] as number[] },
-  dockW: 300, tlH: 250, defaultEase: 'smooth', checker: [58, 58, 58, 1], snap: true, snapNodes: true, snapGrid: true, grid: false, gridSize: 16, lockComp: true,
+  dockW: 300, tlH: 250, defaultEase: 'smooth', checker: [58, 58, 58, 1], snap: true, snapNodes: true, snapGrid: true, grid: false, lockComp: true,
+  /** Preferences › Canvas: the grid compositions start with (view/grid.ts), and the checkerboards (render/backdrop.ts). */
+  canvasGrid: null as null | Partial<import('@forge/drawing/model/types').DocGrid>, canvasLook: null as null | import('../render/backdrop').CanvasLook,
+  gridSnaps: false,
 };
 export type Prefs = typeof DEFAULTS & Record<string, any>;
 

@@ -1,3 +1,4 @@
+import { checksSettings, compGridSettings } from '../canvas-settings';
 import { ControlBar } from '../control-bar';
 import { setValue } from '../../anim/keyframes';
 import { setTime } from '../../anim/playback';
@@ -11,7 +12,7 @@ import { Assets, P } from '../../core/model/project';
 import { BOX_SHAPES, roundable } from '../../core/geometry/live-shapes';
 import { ARC_TYPES, BLENDS, IMAGE_ADJUST, IMAGE_CROP, KIND_PROPS, PD, SHAPE_KINDS, TEXT_ANIM, TRANSFORM, layerPropNames } from '../../core/model/schema';
 import { FX_SPECS } from '@forge/drawing/paint/imagefx';
-import { $, deep, fmtNum, h, store } from '../../core/util';
+import { clamp, $, deep, fmtNum, h, store } from '../../core/util';
 import { SYSTEM_UI, FontList } from '../../io/fonts';
 import { fontField } from '../components/font-field';
 import { Importer } from '../../io/importer';
@@ -32,7 +33,7 @@ import { draggingStop } from '../components/gradient-stops';
 import { paintFxRows, pathFxSection } from './vf-effects';
 import { paintEditor } from './paint-editor';
 import { animateWhole, followPath, followTarget, pathCandidates, stopFollowing } from '../../anim/follow-path';
-import { addPaint, extras, movePaint, paintProp, parseDash, removePaint, widthProp } from '../../core/model/paints';
+import { ownTrims, trimProps, addPaint, extras, movePaint, paintProp, parseDash, removePaint, widthProp } from '../../core/model/paints';
 import { dd } from '../components/dropdown-field';
 import { FACES, faceAngles } from '../../model3d/orient';
 import { ModelGizmo, faceNow, glideTo } from '../../model3d/gizmo';
@@ -145,6 +146,8 @@ export const Props = {
           h('div', null, `${P.w} × ${P.h} px · ${P.fps} fps · ${fmtNum(P.duration, 2)} s (${frames()} frames)`),
           h('div', null, `${P.layers.length} layer${P.layers.length === 1 ? '' : 's'}`)),
         h('button', { class: 'btn sm', onclick: () => compSettingsDialog() }, 'Composition settings…')]),
+      this.section('Grid', 'compgrid', [compGridSettings()]),
+      this.section('Checkerboard', 'compchecks', [checksSettings(true)]),
       h('div', { class: 'empty' }, 'Pick a tool on the left and drag on the canvas to create a layer, or select a layer to edit it here. Shift+click or drag a box to select several.', h('br'), h('br'),
         h('b', null, 'Double-click'), ' a path or shape (or press ', h('b', null, 'N'), ') to edit its nodes. Double-click text to type on the canvas.', h('br'), h('br'),
         h('b', null, 'Auto-key'), ' (K) records every change as a keyframe at the playhead. Click a ◆ to add a keyframe — keep the mouse down and sweep over other ◆ to set them the same way.'));
@@ -431,7 +434,7 @@ export const Props = {
       if (Ls.some(l => arrowType(l.arrowStart) || arrowType(l.arrowEnd))) kids.push(this.prow('Overall size', [numInput({ unit: '%', value: (Ls[0].arrowSize || 1) * 100, min: 10, max: 1000, width: 56, dec: 0, live: v => { for (const l of Ls) l.arrowSize = v / 100; View.request(); }, onChange: v => { for (const l of Ls) l.arrowSize = v / 100; commit('Arrow size'); View.request(); } })]));
     }
     kids.push(h('div', { class: 'prow' }, h('span'), h('div', { class: 'pl' }, ''), h('div', { class: 'pv' }, h('label', { class: 'chkl' }, over, 'Stroke above fill'))));
-    if (isShape) kids.push(h('div', { class: 'unit', style: 'padding:8px 0 2px 40px' }, 'Trim paths — animate these for spinners & progress rings'), this.row(Ls, 'trimStart', 'Start'), this.row(Ls, 'trimEnd', 'End'), this.row(Ls, 'trimOffset', 'Offset'));
+    if (isShape) kids.push(...this.trimRows(Ls));
     kids.push(...paintFxRows(Ls, 'stroke'), ...this.extraPaints(Ls, 'stroke'));
     return this.section('Stroke', 'stroke', kids, this.addPaintButton(Ls, 'stroke'));
   },
@@ -453,10 +456,38 @@ export const Props = {
     const b = h('button', { class: 'btn sm', title: label + ' on top', onclick: e => { e.stopPropagation(); for (const l of Ls) addPaint(l, kind); commit(label); UI.refreshAll(); View.request(); } }, '+ ' + (kind === 'fill' ? 'Fill' : 'Stroke'));
     return h('span', { class: 'act' }, b);
   },
+  /** Where one stroke starts and ends along the outline (`id`: an extra stroke): a bar with a dragger at each end, then the same as boxes with keyframes. */
+  trimRows(Ls, id?: number) {
+    const [a, b, o] = trimProps(id), val = (n) => evalProp(Ls[0], n, S.t);
+    const set = (n, v) => { for (const l of Ls) setValue(l, n, Math.round(clamp(v, 0, 100) * 100) / 100); };
+    const part = h('i', { class: 'tr-part' }), ga = h('b', { class: 'tr-grip', title: 'Start: drag to move where the stroke begins (double-click: 0 %)' }), gb = h('b', { class: 'tr-grip', title: 'End: drag to move where the stroke stops (double-click: 100 %)' });
+    const bar = h('div', { class: 'tr-bar', title: 'Drag the ends, or the middle to slide the whole part along' }, part, ga, gb);
+    const show = () => { const s = clamp(val(a), 0, 100), e = clamp(val(b), 0, 100); ga.style.left = s + '%'; gb.style.left = e + '%'; part.style.left = Math.min(s, e) + '%'; part.style.width = Math.abs(e - s) + '%'; };
+    const drag = (ev, what: 'a' | 'b' | 'both') => {
+      if (ev.button !== 0) return;
+      ev.preventDefault(); ev.stopPropagation();
+      const w = bar.getBoundingClientRect().width || 1, x0 = ev.clientX, s0 = val(a), e0 = val(b);
+      let moved = false;
+      const mv = (m) => {
+        let d = (m.clientX - x0) / w * 100; if (Math.abs(m.clientX - x0) < 2 && !moved) return;
+        moved = true;
+        if (what === 'both') { d = clamp(d, -Math.min(s0, e0), 100 - Math.max(s0, e0)); set(a, s0 + d); set(b, e0 + d); }
+        else set(what === 'a' ? a : b, (what === 'a' ? s0 : e0) + d);
+        show(); UI.live();
+      };
+      const up = () => { removeEventListener('pointermove', mv, true); removeEventListener('pointerup', up, true); if (moved) commit(what === 'both' ? 'Stroke part' : what === 'a' ? 'Stroke start' : 'Stroke end'); };
+      addEventListener('pointermove', mv, true); addEventListener('pointerup', up, true);
+    };
+    ga.onpointerdown = e => drag(e, 'a'); gb.onpointerdown = e => drag(e, 'b'); part.onpointerdown = e => drag(e, 'both');
+    ga.ondblclick = () => { set(a, 0); commit('Stroke start'); show(); UI.live(); }; gb.ondblclick = () => { set(b, 100); commit('Stroke end'); show(); UI.live(); };
+    this.updaters.push(show); show();
+    return [h('div', { class: 'prow tr-row' }, h('span'), h('div', { class: 'pl', title: 'The part of the outline this stroke covers. Animate it for spinners and progress rings.' }, 'Start – End'), h('div', { class: 'pv' }, bar)), this.row(Ls, a, 'Start'), this.row(Ls, b, 'End'), this.row(Ls, o, 'Offset')];
+  },
   /** The extra fills or strokes, each with its own header (show/hide, order, remove) and settings. */
   extraPaints(Ls, kind) {
     const ids = l => extras(l, kind).map(x => x.id).join();
     if (Ls.some(l => ids(l) !== ids(Ls[0]))) return [h('div', { class: 'unit', style: 'padding:8px 0 2px 40px;line-height:1.4' }, `The selected layers have different extra ${kind}s — select one layer to edit them.`)];
+    if (kind === 'stroke') Ls.forEach(ownTrims);
     const L = Ls[0], all: any[] = [], word = kind === 'fill' ? 'Fill' : 'Stroke';
     const redo = label => { commit(label); UI.refreshAll(); View.request(); };
     const each = (id, fn) => { for (const l of Ls) fn(extras(l, kind).find(x => x.id === id), l); };
@@ -482,7 +513,8 @@ export const Props = {
           opt('join', 'Corners', [['round', 'Round'], ['miter', 'Sharp (miter)'], ['bevel', 'Bevel']]),
           Ls.every(l => l.type !== 'text') ? opt('cap', 'Ends', [['round', 'Round'], ['butt', 'Flat'], ['square', 'Square']]) : null,
           this.prow('Dashes', [this.dashInput(under.map((e, i) => e?.dash ?? Ls[i].dash ?? []), d => each(x.id, e => { e.dash = d; }))]),
-          this.prow('Order', [dd([['', 'Same as main'], ['0', 'Above the fill'], ['1', 'Below the fill']], x.under == null ? '' : x.under ? '1' : '0', v => { each(x.id, e => { if (v === '') delete e.under; else e.under = v === '1'; }); redo('Stroke order'); })]));
+          this.prow('Order', [dd([['', 'Same as main'], ['0', 'Above the fill'], ['1', 'Below the fill']], x.under == null ? '' : x.under ? '1' : '0', v => { each(x.id, e => { if (v === '') delete e.under; else e.under = v === '1'; }); redo('Stroke order'); })]),
+          ...(Ls.every(l => l.type !== 'text') ? this.trimRows(Ls, x.id) : []));
       }
       out.push(...paintFxRows(Ls, kind, x.id));
       all.push(h('div', { class: 'fxblock', 'data-k': kind }, ...out.filter(Boolean)));

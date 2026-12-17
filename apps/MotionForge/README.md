@@ -70,7 +70,7 @@ Home, tabs and recent files work as in VectorForge.
   last one), **New composition** (size presets for Roblox, sprites and video, your Saved ones, and the details), **Projects**
   and **Demos**. A search (/), pictures or a list, and a size slider. Arrows, Enter and Delete work on the cards, 1 to 4
   switch pages. Ctrl+N shows New composition as a window.
-* **Tabs**: one per composition, `*` when unsaved. Ctrl+Tab / Ctrl+Shift+Tab move between them, Ctrl+W closes.
+* **Tabs**: one per composition, `*` when unsaved. Ctrl+Tab / Ctrl+Shift+Tab move between them; middle-click or × closes one (Ctrl+W does nothing).
 * **Saving**: Ctrl+S writes back to the file the composition came from; Ctrl+Shift+S saves under a new name; Save a Copy
   leaves the open one as it is. Every save also keeps a copy listed under Home › Projects.
 * **Opening**: File › Open takes `.mfproj`, `.vforge`, pictures and SVG (a picture or SVG becomes a composition of its size).
@@ -142,7 +142,7 @@ colors follow colors or fills.
 
 ## Motion path, flow and transforms (0.11)
 
-* **Motion path tool** (Alt+M): a thick white line shows where a layer goes. Click a key or the line to select, drag to move, double-click to add a key, drag a handle to bend. **Ctrl+click** on one of several selected keys makes them all smooth (again: corners). The top bar has node-type buttons, *Even speed*, *Flow*, *Reverse*, *Turn along path*, *To path layer*, X/Y, and the line's width, whole-path, dots and always-show options.
+* **Motion path tool** (Alt+M): a thick white line shows where a layer goes. Click a key or the line to select, drag to move, double-click to add a key, drag a handle to bend. **Ctrl+double-click** on one of several selected keys makes them all smooth (again: corners). The top bar has node-type buttons, *Even speed*, *Flow*, *Reverse*, *Turn along path*, *To path layer*, X/Y, and the line's width, whole-path, dots and always-show options.
 * **Flow keyframes** (Animation › Flow, Shift+F9): the layer passes the key at full speed and keeps moving, with no stop. The easing box next to the graph button shows the first selected key's easing and is gray with nothing selected.
 * **Graph editor**: the Y axis fits keys and handles with room around them (*Fit* button), the wheel pans it (Alt+wheel zooms), and dragging near an edge scrolls.
 * **Selection box**: the same handles as VectorForge: corner and side scaling, rotate and skew (click the box again), pivot, size label. *Skew* is now a layer property.
@@ -213,6 +213,8 @@ Drawing and node editing work as in VectorForge.
 * **Pen** (B): Shift or Ctrl holds 45°, dragging on the first node shapes the closing curve, and Ctrl+Z takes back one node.
 * **Nodes**: Shift+C / S / Y / A make nodes sharp, smooth, symmetric or auto; Shift+L / U make segments straight or
   curved; Shift+J / B join and break; Alt+J / B join with a segment or delete one; Insert adds nodes.
+* **Trim per stroke**: every stroke has its own Start, End and Offset (a bar with two grips, each animatable), so two strokes of one path
+  can draw on at different times.
 * **Paint**: several fills and strokes per layer (each animatable), stroke position, caps, joins, miter limit and dashes,
   and the suite's gradient editor for the stops: the bar, presets, **Pick** (a gradient off the screen), **Smoothness**
   (it can be keyframed) and a large window with the whole color picker.
@@ -302,6 +304,10 @@ The timeline keeps After Effects' keys ([ ], Home / End, F9 for smooth keys).
 * Options that are on are filled with a darker shade of the theme color and outlined in a lighter one; the picked tool
   sits on a darker square with its icon in the theme color.
 
+Grids are VectorForge's 18 kinds (square to isometric, hexagons, polar, golden ratio), one per composition, with the color, opacity and
+thickness of minor and major lines: the grid button's menu, or Properties with nothing selected. Layers, points and **guides snap to the
+grid** while it shows. The checkerboard behind the frame and around it can be changed there too.
+
 ## VectorForge drawings
 
 `.vforge` files and the clipboard work as if the two apps were one.
@@ -374,7 +380,7 @@ Help › *Check for updates* looks for a newer version; the button that appears 
 
 Edit › Preferences is laid out as in VectorForge: categories down the left with a search over all of them.
 Interface has the themes (*Forge Dark*, the suite's gray, is the default; MotionForge's earlier gray is *MotionForge Dark*), custom themes, brightness, corner radius,
-interface scale and the checkerboard; Editing, Keyboard and Files hold the rest. A new setting is a default in
+and interface scale; **Canvas** has the grid and checkerboard new compositions start with; Editing, Keyboard and Files hold the rest. A new setting is a default in
 `src/state/prefs.ts` and a row in a pane under `src/ui/prefs/`. View › Theme and Shift+F1 / F2 switch themes.
 
 ## It behaves like a program, not a page

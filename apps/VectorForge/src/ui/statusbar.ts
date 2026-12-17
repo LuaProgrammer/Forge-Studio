@@ -83,9 +83,9 @@ export class StatusBar {
   private docControls() {
     const ed = this.ed;
     const rot = new NumberBox({
-      title: 'Canvas rotation — type degrees, wheel or drag sideways to turn in 15° steps (Alt: free), right-click resets. Ctrl+Shift+wheel on the canvas turns it too.',
-      icon: 'rotateT', get: () => this.parts.rotation.get(), set: (v, f) => this.parts.rotation.set(v, f), min: -180, max: 180, suffix: '°', cls: 'sb-rot', prop: 'rotation',
-      step: 15, dragRate: 0.75, quantize: (v, alt) => (alt ? v : Math.round(v / 15) * 15), resetTo: 0, live: false, decimals: 1, wheelAlways: true,
+      title: 'Canvas rotation — type any angle (decimals too), wheel or drag sideways to turn in 15° steps (Alt: free), right-click resets. Ctrl+Shift+wheel on the canvas turns it too.',
+      icon: 'rotateT', get: () => this.parts.rotation.get(), set: (v) => this.parts.rotation.set(v), min: -180, max: 180, suffix: '°', cls: 'sb-rot', prop: 'rotation',
+      step: 15, dragRate: 0.75, quantize: (v, alt) => (alt ? v : Math.round(v / 15) * 15), resetTo: 0, live: false, decimals: 3, wheelAlways: true,
     });
     this.rotNB = rot;
     // Focused artboard: a list of every artboard in the document; picking one fits it in the window.

@@ -23,8 +23,8 @@ export function buildShell(): Shell {
   const options = h('div', { id: 'options' },
     h('div', { id: 'cb' }),
     h('div', { class: 'modeseg', role: 'tablist', 'aria-label': 'Workspace' },
-      h('button', { class: 'mtab on', 'data-mode': 'animate', role: 'tab', title: 'Animate (Tab)' }, 'Animate'),
-      h('button', { class: 'mtab', 'data-mode': 'sheet', role: 'tab', title: 'Sprite sheet (Tab)' }, 'Sheet')));
+      h('button', { class: 'mtab on', 'data-mode': 'animate', role: 'tab', title: 'Animation editor: move things over time (Tab switches)', 'aria-label': 'Animation editor', html: icon('modeAnimate', 22) }),
+      h('button', { class: 'mtab', 'data-mode': 'sheet', role: 'tab', title: 'Sprite sheet editor: every frame laid out on one picture (Tab switches)', 'aria-label': 'Sprite sheet editor', html: icon('modeSheet', 22) })));
   barsTop.append(options); main.prepend(toolbar);
   app.replaceChildren(
     h('div', { id: 'menubar' }, h('button', { class: 'mb-home', title: 'Home: new composition, open, recent files', html: icon('home', 14) }), h('div', { id: 'menus' }), h('div', { id: 'title' })),

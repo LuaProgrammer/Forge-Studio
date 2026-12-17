@@ -60,7 +60,6 @@ import { applyUIScale } from '../ui/uiscale';
 import { Graph } from '../ui/timeline/graph';
 import { Timeline } from '../ui/timeline/timeline';
 import { UI } from '../ui/ui';
-import { Grid } from '../view/grid';
 import { Guides } from '../view/guides';
 import { shapeHandles } from '../view/shape-handles';
 import { Snap } from '../view/snap';
@@ -108,7 +107,7 @@ export async function init() {
   // Patterns and picture fills load on their own time: draw again when one is ready.
   onPaintReady(() => View.request());
   initFollowPath(evalLayer);
-  (window as any).MF = { get P() { return P; }, activateTool, Fit, Tools, shapeHandles, evalLayer, Builder, UI, normalize: normalizeProject, S, Sheet, Exporter, View, Timeline, renderFrameCanvas, loadDemo, setMode, Hist, setValue, evalProp, runCmd, Docs, Nodes, TextEdit, textToShapes, FontSource, FontList, openProjectObj, projectJSON, enterNodeEdit, selectLayer, setParent, Prefs, gradPoints, layerBounds, layerWorld, KeyMap, warpMap, warpUnmap, Snap, Grid, Guides, alignLayers, applyPtPreset, addHelper, Pop, Tip, CMDS, panels, groupLayers, ungroupLayer, moveLayersTo, normalizeOrder, isGroup, Measure, LibraryPanel, Graph, Box, exportVideo, Drawing: { selectionDrawing, pasteDrawing, compositionToDocument, documentSvg, extractBundle } };
+  (window as any).MF = { get P() { return P; }, activateTool, Fit, Tools, shapeHandles, evalLayer, Builder, UI, normalize: normalizeProject, S, Sheet, Exporter, View, Timeline, renderFrameCanvas, loadDemo, setMode, Hist, setValue, evalProp, runCmd, Docs, Nodes, TextEdit, textToShapes, FontSource, FontList, openProjectObj, projectJSON, enterNodeEdit, selectLayer, setParent, Prefs, gradPoints, layerBounds, layerWorld, KeyMap, warpMap, warpUnmap, Snap, Guides, alignLayers, applyPtPreset, addHelper, Pop, Tip, CMDS, panels, groupLayers, ungroupLayer, moveLayersTo, normalizeOrder, isGroup, Measure, LibraryPanel, Graph, Box, exportVideo, Drawing: { selectionDrawing, pasteDrawing, compositionToDocument, documentSvg, extractBundle } };
 }
 
 /** The tabs from last time. Nothing open (or nothing saved yet) means the app starts on Home. */

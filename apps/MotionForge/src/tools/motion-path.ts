@@ -1,6 +1,6 @@
 // The Motion path tool (Shift+G): the way a layer travels between its Position keyframes, edited like a path.
 //  • click a keyframe to select it, Shift+click adds, drag a box around several; drag one and the selected ones move too
-//  • Ctrl+click a keyframe: smooth ↔ corner, for every selected keyframe when it is one of them (as VectorForge's nodes)
+//  • Ctrl+double-click a keyframe: smooth ↔ corner, for every selected keyframe when it is one of them (as VectorForge's nodes)
 //  • drag a round handle to bend the path (Alt: that side alone); drag the line itself to pull it there
 //  • double-click the line to add a keyframe where it is; Del removes the selected ones; arrows nudge them
 //  • everything else is in the bar: node types, flow, even speed, direction, turning along the path, how the line looks
@@ -91,6 +91,7 @@ export const MotionTool = {
     return { i: best.i, t: best.t, u };
   },
   cursor(p) { const L = this.layer(); if (!L) return 'default'; const h0 = this.hit(L, p); return h0 ? (h0.part === 'key' ? 'move' : 'pointer') : this.lineAt(L, p) ? 'grab' : 'default'; },
+  lastCtrl: null as null | { k: unknown; t: number },
   down(e, p) {
     const L = this.layer(), ctrl = e.ctrlKey || e.metaKey;
     const other = () => { const hit = hitLayer(p.c, S.t, View.hitCtx); if (!hit || hit.id === L?.id) return false; selectLayer(hit.id); if (!isAnimated(hit, 'position')) toast('This layer’s Position has no keyframes yet: “Add keyframe” in the bar starts one'); return true; };
@@ -98,7 +99,10 @@ export const MotionTool = {
     const h0 = this.hit(L, p), ks = keysOf(L);
     if (h0?.part === 'key') {
       const k = h0.it.k, was = picked(L, k);
-      if (ctrl || e.altKey) {
+      // One Ctrl+press is an ordinary one, so a key can be dragged along one axis without changing its kind.
+      const now = performance.now(), twice = ctrl && this.lastCtrl?.k === k && now - this.lastCtrl.t < 400;
+      this.lastCtrl = ctrl && !twice ? { k, t: now } : null;
+      if (twice || e.altKey) {
         // All the selected ones together, when this is one of them: all smooth first, then all corners.
         const set = was && !e.altKey ? chosen(L) : [k], inner = set.filter((x) => ks.indexOf(x) > 0 && ks.indexOf(x) < ks.length - 1), able = inner.length ? inner : set;
         if (!was && !e.altKey) pick(L, [k]);
@@ -245,7 +249,7 @@ export const MotionTool = {
     const flowing = on.some((k) => k.flow);
     return [
       [bar.act('selectAll', 'Select every keyframe of the path (Ctrl+A)', () => this.selectAll(), { disabled: n === ks.length }), key, bar.act('nodeDelete', 'Delete the selected keyframes (Del)', () => this.remove(L), { disabled: !n })],
-      [bar.act('nodeCusp', `Corner: straight lines in and out of ${who}`, all('corner', 'Corner nodes')), bar.act('nodeSmooth', `Smooth: curve through ${who} (Ctrl+click one of them)`, all('smooth', 'Smooth nodes')),
+      [bar.act('nodeCusp', `Corner: straight lines in and out of ${who}`, all('corner', 'Corner nodes')), bar.act('nodeSmooth', `Smooth: curve through ${who} (Ctrl+double-click one of them)`, all('smooth', 'Smooth nodes')),
         bar.act('nodeSymmetric', `Symmetric: both handles of ${who} equally long`, all('symmetric', 'Symmetric nodes')), bar.act('nodeAuto', `Auto-smooth: give ${who} fresh handles from the keyframes beside them`, all('auto', 'Auto-smooth nodes'))],
       [bar.btn('Flow', `Move through ${who} without stopping`, () => { const was = new Set(S.selKeys); if (!chosen(L).length) for (const k of ks) S.selKeys.add(keyRef(L, 'position', k)); const c = flowSelected(!flowing); S.selKeys = was; if (c) { done(flowing ? 'Stop at keyframes' : 'Flow through keyframes'); Timeline.draw(); } else toast('Flowing through needs a keyframe before and after'); }, { on: flowing }),
         bar.btn('Even speed', 'Travel at one speed all the way: the keyframes between the first and last move in time to fit', () => this.even(L), { disabled: ks.length < 3 }),

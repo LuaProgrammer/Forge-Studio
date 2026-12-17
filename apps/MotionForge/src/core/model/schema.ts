@@ -106,14 +106,14 @@ export const TEXT_ANIM = ['taStart', 'taEnd', 'taOffset', 'taOpacity', 'taPos', 
 export const STYLE = ['fill', 'stroke', 'strokeWidth', 'dashOffset', 'trimStart', 'trimEnd', 'trimOffset'];
 /** Extra fills and strokes (see paints.ts) have numbered properties: give each its definition when it first appears. */
 export function ensurePaintDef(name: string) {
-  const m = !PD[name] && /^(fill|stroke|strokeWidth)(\d+)$/.exec(name);
-  if (m) PD[name] = { ...PD[m[1]], label: m[1] === 'fill' ? `Fill ${m[2]}` : m[1] === 'stroke' ? `Stroke ${m[2]}` : `Width ${m[2]}` };
+  const m = !PD[name] && /^(fill|stroke|strokeWidth|trimStart|trimEnd|trimOffset)(\d+)$/.exec(name);
+  if (m) PD[name] = { ...PD[m[1]], label: m[1] === 'fill' ? `Fill ${m[2]}` : m[1] === 'stroke' ? `Stroke ${m[2]}` : m[1] === 'strokeWidth' ? `Width ${m[2]}` : `${PD[m[1]].label} ${m[2]}` };
   return PD[name];
 }
 function paintNames(L) {
   const out: string[] = [];
   for (const x of L.fills || []) out.push(`fill${x.id}`);
-  for (const x of L.strokes || []) out.push(`stroke${x.id}`, `strokeWidth${x.id}`);
+  for (const x of L.strokes || []) out.push(`stroke${x.id}`, `strokeWidth${x.id}`, ...(x.trim && L.type !== 'text' ? ['trimStart', 'trimEnd', 'trimOffset'].map((n) => n + x.id) : []));
   out.forEach(ensurePaintDef);
   return out;
 }

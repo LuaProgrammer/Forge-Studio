@@ -1,12 +1,14 @@
 import { held } from '../core/bindings';
 import { beginTextWidth, drawTextWidth, hitTextWidth, moveTextWidth, pointText, textWidthState, type TextWidthDrag } from '../core/tools/textwidth';
-import { deskChecks, paintPageBackdrop } from './page-backdrop';
+import { deskChecks, deskCheckSize, deskOf, paintPageBackdrop } from './page-backdrop';
+import { drawGrid } from '@forge/drawing/grid';
+import { gridDefaults, shownGrid } from '../core/docgrid';
 import { allArtboards, artboardById, artboardOf, PAGE } from '../core/artboards';
 import { selectionBounds as selectionBoundsOf } from '@forge/drawing/geometry/compute';
 import { apply, rectUnion, type Vec } from '@forge/drawing/math/matrix';
 import type { Editor, PointerInfo } from '../core/editor';
 import { uid } from '@forge/drawing/model/factory';
-import type { DocGrid, Guide, TextNode } from '@forge/drawing/model/types';
+import type { Guide, TextNode, VDocument } from '@forge/drawing/model/types';
 import { localBounds, textBaseline, worldBounds } from '@forge/drawing/geometry/compute';
 import { COLORS, fmt, label } from '../core/tools/draw';
 import { h, svgIcon } from './dom';
@@ -76,10 +78,9 @@ export class CanvasView {
   private rot = 0;
   get rotation() { return this.rot; }
   setRotation(deg: number, snap = false) {
-    // `snap`: to the 15° steps. Always: within 2° of a right angle it lands on it.
+    // `snap`: to the 15° steps (turning with the wheel). Otherwise exactly what was asked for, decimals and all.
     if (snap) deg = Math.round(deg / ROT_STEP) * ROT_STEP;
-    else { const q = Math.round(deg / 90) * 90; if (Math.abs(deg - q) < 2) deg = q; }
-    this.rot = ((deg % 360) + 540) % 360 - 180;
+    this.rot = Math.round((((deg % 360) + 540) % 360 - 180) * 1e4) / 1e4;
     if (this.rot === -180) this.rot = 180;
     this.canvas.style.transform = this.rot ? `rotate(${this.rot}deg)` : '';
     this.canvas.style.transformOrigin = '50% 50%';
@@ -184,9 +185,10 @@ export class CanvasView {
     const smooth = PREFS.canvasEdges !== 'fast';
     if (!this.scene || this.scene.width !== W || this.scene.height !== H || this.sceneSmooth !== smooth) { this.scene = document.createElement('canvas'); this.scene.width = W; this.scene.height = H; this.sceneKey = null; this.sceneSmooth = smooth; }
     const sc = this.scene, sctx = sc.getContext('2d', { alpha: false, willReadFrequently: smooth } as CanvasRenderingContext2DSettings)!;
-    const desk = PREFS.desk ?? { mode: 'theme', color: '#3c3c3c' };
+    const desk = deskOf(d);
+    ed.snapper.viewPx = Math.min(W, H) / k;
     const { nodes: _n, guides: _g, assets: _a, snapshots: _s, filePath: _f, name: _nm, ...meta } = d as unknown as Record<string, unknown>;
-    const sig = JSON.stringify([vp.zoom, k, W, H, this.rot, desk, PREFS.checker ?? null, this.colors, ed.outlineMode, ed.showPixelGrid, this.sceneEpoch, ed.sceneEpoch, s.untracked, meta, ed.sceneSkip ? [...ed.sceneSkip].join() : '', ed.sceneOpacity]);
+    const sig = JSON.stringify([vp.zoom, k, W, H, this.rot, desk, PREFS.checker ?? null, gridDefaults.value, this.colors, ed.outlineMode, ed.showPixelGrid, this.sceneEpoch, ed.sceneEpoch, s.untracked, meta, ed.sceneSkip ? [...ed.sceneSkip].join() : '', ed.sceneOpacity]);
     const last = this.sceneKey;
     const same = !!last && last.sig === sig && last.ver === s.version && last.doc === d;
     const dx = last ? Math.round((vp.panX - last.panX) * k) : 0, dy = last ? Math.round((vp.panY - last.panY) * k) : 0;
@@ -235,19 +237,19 @@ export class CanvasView {
     const savedPan = [vp.panX, vp.panY];
     vp.panX = view.panX; vp.panY = view.panY;
     try {
-      const desk = PREFS.desk ?? { mode: 'theme', color: '#3c3c3c' };
+      const desk = deskOf(d);
       // The desk's checks are anchored to the view's pan: a pan copies the old picture over by whole pixels and draws
       // only the strips that came into view, and checks anchored to the screen's corner didn't line up with the copy
       // (seams that looked like stretched checks).
-      if (desk.mode === 'checker') this.deskChecker().setTransform(new DOMMatrix([1, 0, 0, 1, Math.round(vp.panX * k), Math.round(vp.panY * k)]));
-      if (desk.mode === 'checker') { this.ctx.fillStyle = this.deskChecker(); ctx.fillRect(0, 0, W, H); }
+      if (desk.mode === 'checker') this.deskChecker(d).setTransform(new DOMMatrix([1, 0, 0, 1, Math.round(vp.panX * k), Math.round(vp.panY * k)]));
+      if (desk.mode === 'checker') { this.ctx.fillStyle = this.deskChecker(d); ctx.fillRect(0, 0, W, H); }
       else { ctx.fillStyle = desk.mode === 'color' ? desk.color : this.colors.pasteboard; ctx.fillRect(0, 0, W, H); }
 
       // Page (Inkscape): a soft glow around it, then the page itself (transparent = checks).
       const a0 = { x: vp.panX * k, y: vp.panY * k }, aw = d.width * vp.zoom * k, ah = d.height * vp.zoom * k;
       ctx.save();
       ctx.shadowColor = 'rgba(255,255,255,.28)'; ctx.shadowBlur = 10 * k;
-      ctx.fillStyle = desk.mode === 'checker' ? this.deskChecker() : '#ffffff';
+      ctx.fillStyle = desk.mode === 'checker' ? this.deskChecker(d) : '#ffffff';
       ctx.fillRect(a0.x, a0.y, aw, ah);
       for (const ab of d.artboards ?? []) ctx.fillRect(a0.x + ab.x * vp.zoom * k, a0.y + ab.y * vp.zoom * k, ab.w * vp.zoom * k, ab.h * vp.zoom * k);
       ctx.restore();
@@ -307,8 +309,8 @@ export class CanvasView {
         ctx.strokeRect(Math.round(a0.x - bl.left * z) + 0.5, Math.round(a0.y - bl.top * z) + 0.5, Math.round(aw + (bl.left + bl.right) * z), Math.round(ah + (bl.top + bl.bottom) * z));
       }
       if (ed.showPixelGrid && PREFS.pixelGrid !== false && vp.zoom * 100 >= (PREFS.pixelGridZoom ?? 4000)) this.pixelGrid();
-      const grid = d.grid;
-      if (grid?.show && grid.spacing * vp.zoom >= 5) this.docGrid(grid);
+      const grid = shownGrid(d, vp.zoom, Math.min(W, H) / k);
+      if (grid) drawGrid(ctx, grid, { x: a0.x, y: a0.y, scale: vp.zoom * k, W, H, dpr: k });
     } finally {
       vp.panX = savedPan[0]; vp.panY = savedPan[1];
       ctx.restore();
@@ -578,34 +580,6 @@ export class CanvasView {
   /** Called after every frame (the task bar follows the selection with it). */
   readonly afterRender: (() => void)[] = [];
 
-  /** The document grid (rectangular or isometric), over the whole view; every `major`th line is stronger. */
-  private docGrid(g: DocGrid) {
-    const { ctx, ed } = this, vp = ed.viewport, k = ed.dpr;
-    const v = vp.visibleWorld(), step = g.spacing, major = g.major ?? 5;
-    const col = g.color ?? '#4c8dff';
-    const S = (x: number, y: number) => ({ x: (x * vp.zoom + vp.panX) * k, y: (y * vp.zoom + vp.panY) * k });
-    const pass = (strong: boolean) => {
-      ctx.strokeStyle = col; ctx.globalAlpha = strong ? 0.38 : 0.16; ctx.lineWidth = 1;
-      ctx.beginPath();
-      if (g.type === 'rect') {
-        for (let i = Math.floor(v.x / step); i * step <= v.x + v.w; i++) { if ((i % major === 0) !== strong) continue; const a = S(i * step, v.y), b = S(i * step, v.y + v.h); ctx.moveTo(Math.round(a.x) + 0.5, a.y); ctx.lineTo(Math.round(b.x) + 0.5, b.y); }
-        for (let j = Math.floor(v.y / step); j * step <= v.y + v.h; j++) { if ((j % major === 0) !== strong) continue; const a = S(v.x, j * step), b = S(v.x + v.w, j * step); ctx.moveTo(a.x, Math.round(a.y) + 0.5); ctx.lineTo(b.x, Math.round(b.y) + 0.5); }
-      } else {
-        // Isometric: vertical lines plus lines at ±30°, all through one lattice.
-        const cw = step * Math.cos(Math.PI / 6), t = Math.tan(Math.PI / 6);
-        for (let i = Math.floor(v.x / cw); i * cw <= v.x + v.w; i++) { if ((i % major === 0) !== strong) continue; const a = S(i * cw, v.y), b = S(i * cw, v.y + v.h); ctx.moveTo(Math.round(a.x) + 0.5, a.y); ctx.lineTo(Math.round(b.x) + 0.5, b.y); }
-        // Lines y = ±t·x + c, with c on multiples of the spacing.
-        for (const sg of [1, -1]) {
-          const c0 = Math.min(v.y - sg * t * v.x, v.y - sg * t * (v.x + v.w)), c1 = Math.max(v.y + v.h - sg * t * v.x, v.y + v.h - sg * t * (v.x + v.w));
-          for (let j = Math.floor(c0 / step); j * step <= c1; j++) { if ((j % major === 0) !== strong) continue; const c = j * step; const a = S(v.x, sg * t * v.x + c), b = S(v.x + v.w, sg * t * (v.x + v.w) + c); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); }
-        }
-      }
-      ctx.stroke();
-    };
-    pass(false); pass(true);
-    ctx.globalAlpha = 1;
-  }
-
   private deskPattern: CanvasPattern | null = null;
   private deskKey = '';
   /** Inkscape's dark checkerboard for the desk. */
@@ -620,14 +594,14 @@ export class CanvasView {
     return x;
   }
 
-  private deskChecker(): CanvasPattern {
-    const [ca, cb] = deskChecks();
-    if (!this.deskPattern || this.deskKey !== ca + cb) {
-      this.deskKey = ca + cb;
-      const c = document.createElement('canvas'); c.width = c.height = 16;
+  private deskChecker(d: VDocument): CanvasPattern {
+    const [ca, cb] = deskChecks(d), n = deskCheckSize(d);
+    if (!this.deskPattern || this.deskKey !== `${ca}${cb}${n}`) {
+      this.deskKey = `${ca}${cb}${n}`;
+      const c = document.createElement('canvas'); c.width = c.height = n * 2;
       const g = c.getContext('2d')!;
-      g.fillStyle = ca; g.fillRect(0, 0, 16, 16);
-      g.fillStyle = cb; g.fillRect(0, 0, 8, 8); g.fillRect(8, 8, 8, 8);
+      g.fillStyle = ca; g.fillRect(0, 0, n * 2, n * 2);
+      g.fillStyle = cb; g.fillRect(0, 0, n, n); g.fillRect(n, n, n, n);
       this.deskPattern = this.ctx.createPattern(c, 'repeat');
     }
     return this.deskPattern!;
@@ -953,7 +927,7 @@ export class CanvasView {
         if (g) {
           // Guides snap to nodes and other snap points on their axis (a vertical guide to an x), then whole pixels.
           let v = sp.axis === 'x' ? pi.world.x : pi.world.y;
-          const sn = held('drag.free', e) ? null : ed.snapper.snapAxis(sp.axis, v, ed.viewport.zoom);
+          const sn = held('drag.free', e) ? null : ed.snapper.snapAxis(sp.axis, v, ed.viewport.zoom, pi.world);
           if (sn !== null) v = sn; else if (ed.snapper.pixelOn && !held('drag.free', e)) v = Math.round(v);
           g.pos = v; ed.store.metaChanged(); ed.status(`Guide ${sp.axis === 'x' ? 'X' : 'Y'} = ${fmt(v)}${sn !== null && sn !== undefined ? ' · snapped' : ''}`);
         }

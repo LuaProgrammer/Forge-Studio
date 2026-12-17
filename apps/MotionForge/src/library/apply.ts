@@ -74,7 +74,7 @@ export function applyFx(L, f: FxPreset, t0 = S.t) {
 }
 function applyStatic(L, o: { props: Record<string, any>; extra: Record<string, any> }, keys: string[]) {
   for (const k of keys) if (k in o.extra) { if (o.extra[k] == null) delete L[k]; else L[k] = deep(o.extra[k]); }
-  for (const n in o.props) { ensurePaintDef(n); if (/^(fill|stroke|strokeWidth)\d+$/.test(n)) L.props[n] = deep(o.props[n]); else if (L.props[n]) setValue(L, n, deep(o.props[n].v)); }
+  for (const n in o.props) { ensurePaintDef(n); if (/^(fill|stroke|strokeWidth|trimStart|trimEnd|trimOffset)\d+$/.test(n)) L.props[n] = deep(o.props[n]); else if (L.props[n]) setValue(L, n, deep(o.props[n].v)); }
   return 1;
 }
 /** Put a (not graphic) item on a layer. False when it doesn't suit that layer. */

@@ -17,7 +17,7 @@ import { $, clamp, cx, deep, fmtNum, h, mkCanvas } from '../core/util';
 import { icon } from '../ui/icons';
 import { NONE, solid } from '../demos/demos';
 import { centerPath } from '../io/svg-import';
-import { drawBackdrop } from '../render/backdrop';
+import { drawBackdrop, drawDesk } from '../render/backdrop';
 import { drawLayerContent, renderComp, setSkipLayers } from '../render/draw';
 import { layerBounds, layerShape, layerWorld, parentWorld } from '../render/geometry';
 import { hitLayer, hitTestLayer } from '../render/hit';
@@ -38,7 +38,7 @@ import { Menu } from '../ui/components/menu';
 import { toast } from '../ui/components/toast';
 import { accentA, cssVar } from '../ui/theme';
 import { UI } from '../ui/ui';
-import { Grid } from './grid';
+import { gridScreen, paintGrid } from './grid';
 import { Guides } from './guides';
 import { Onion } from './onion';
 import { shapeHandles } from './shape-handles';
@@ -140,10 +140,11 @@ export const View = {
     const x = this.x, d = this.dpr; if (!x || S.mode !== 'animate') { if (x) ModelGizmo.draw(this); return; }
     if (this.sbars) for (const b of this.sbars) b.update();
     x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
-    x.fillStyle = cssVar('paste') || '#282828'; x.fillRect(0, 0, this.c.width, this.c.height);
+    gridScreen.view = Math.min(this.vw, this.vh);
+    drawDesk(x, this.c.width, this.c.height, S.panX * d, S.panY * d, d);
     const [x0, y0] = this.c2s(0, 0), W = P.w * S.zoom, H = P.h * S.zoom;
     x.setTransform(d, 0, 0, d, 0, 0);
-    if (!P.bg) drawBackdrop(x, x0, y0, W, H, 8);
+    if (!P.bg) drawBackdrop(x, x0, y0, W, H);
     if (P.bg) { x.fillStyle = css(P.bg); x.fillRect(x0, y0, W, H); }
     try { Onion.draw(x); } catch (err) { console.error(err); }
     x.setTransform(d, 0, 0, d, 0, 0);
@@ -153,7 +154,7 @@ export const View = {
     setSkipLayers(null);
     x.setTransform(d, 0, 0, d, 0, 0);
     if (Builder.st) { x.fillStyle = cssVar('paste') || '#282828'; x.globalAlpha = 1 - clamp(Builder.opts.canvasOpacity, 0, 100) / 100; x.fillRect(0, 0, this.vw, this.vh); x.globalAlpha = 1; }
-    if (Prefs.grid) Grid.draw(x, x0, y0, W, H);
+    paintGrid(x, x0, y0, d);
     x.strokeStyle = 'rgba(0,0,0,.6)'; x.lineWidth = 1; x.strokeRect(Math.round(x0) - 0.5, Math.round(y0) - 0.5, Math.round(W) + 1, Math.round(H) + 1);
     Guides.draw(x);
     this.overlays(x);
@@ -161,14 +162,6 @@ export const View = {
     if (typeof TextEdit !== 'undefined') TextEdit.position();
     // The 3D model's turning rings sit over everything else.
     try { ModelGizmo.draw(this); } catch (err) { console.error(err); }
-  },
-  drawGrid(x, x0, y0, W, H) {
-    const g = Prefs.gridSize * S.zoom; if (g < 5) return;
-    x.save(); x.beginPath(); x.rect(x0, y0, W, H); x.clip();
-    x.strokeStyle = 'rgba(255,255,255,.15)'; x.lineWidth = 1; x.beginPath();
-    for (let gx = x0; gx <= x0 + W + 0.5; gx += g) { const X = Math.round(gx) + 0.5; x.moveTo(X, y0); x.lineTo(X, y0 + H); }
-    for (let gy = y0; gy <= y0 + H + 0.5; gy += g) { const Y = Math.round(gy) + 0.5; x.moveTo(x0, Y); x.lineTo(x0 + W, Y); }
-    x.stroke(); x.restore();
   },
   W(L) { return layerWorld(L, S.t); },
   T(M) { return (vx, vy) => { const q = M.transformPoint(new DOMPoint(vx, vy)); return this.c2s(q.x, q.y); }; },

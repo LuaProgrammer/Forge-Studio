@@ -22,8 +22,8 @@ export function setupHelpersSection() {
     const L = Ls[0], kids: any[] = [];
     const names = layerPropNames(L).filter(n => ['num', 'vec2'].includes(PD[n].type) && !PD[n].hidden && n !== 'repCount');
     let pickName = names.includes('rotation') ? 'rotation' : names[0];
-    const pn = dd(names.map(n => [n, PD[n].label]), pickName, v => { pickName = v; }, { style: 'width:104px;height:20px;font-size:11px' });
-    const ty = dd([['', '+ Add…'], ...Object.entries(MOD_DEFS).map(([k, d]) => [k, d.label])], '', v => { if (v) addHelper(Ls, pickName, v); }, { style: 'width:104px;height:20px;font-size:11px', title: 'Add a motion helper to the property on the left' });
+    const pn = dd(names.map(n => [n, PD[n].label]), pickName, v => { pickName = v; }, { style: 'width:104px;height:22px;font-size:11px' });
+    const ty = dd([['', '+ Add…'], ...Object.entries(MOD_DEFS).map(([k, d]) => [k, d.label])], '', v => { if (v) addHelper(Ls, pickName, v); }, { style: 'width:104px;height:22px;font-size:11px', title: 'Add a motion helper to the property on the left' });
     pn.onclick = ty.onclick = e => e.stopPropagation();
     if (Ls.length === 1) for (const [n, arr] of Object.entries<any>(L.mods || {})) arr.forEach((m, i) => {
       if (!PD[n]) return;

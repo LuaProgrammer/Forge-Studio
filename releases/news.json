@@ -1,5 +1,34 @@
 [
   {
+    "tag": "",
+    "date": "2026-12-17",
+    "notes": {
+      "VectorForge": [
+        "Grids: 18 kinds (square, isometric, hexagons, triangles, polar, golden ratio and more), with your own colors and thickness for minor and major lines. Find them in View › Grid, Document Setup, Properties with nothing selected, and the new Preferences › Canvas for new documents. They stay readable at any zoom and catch from further away, and guides snap to them too.",
+        "Paint Bucket fills grid cells: click one, or drag across several to join them.",
+        "The checkerboard of the page and of the whole canvas around it can be changed for each document.",
+        "CMYK Checker: 13 print profiles to pick from (European and US offset, magazines, newspapers), plus Home printer for inkjets like the HP DeskJet, which mix the inks themselves.",
+        "Smooth or sharp nodes: Ctrl+double-click (a Ctrl+click no longer changes them by accident).",
+        "Stroke position is three picture buttons: inside, center, outside.",
+        "Canvas rotation keeps decimals. Ctrl+W no longer closes anything. Install App is gone from the File menu."
+      ],
+      "MotionForge": [
+        "Every stroke has its own Start, End and Offset, so two strokes on one path can draw on separately.",
+        "VectorForge's 18 grids with their colors and thickness, in the grid menu, Properties with nothing selected and the new Preferences › Canvas. Guides and layers snap to them.",
+        "The checkerboard behind and around the frame can be changed.",
+        "New pictures for the Animate and Sheet tabs, wider buttons, and tool groups show a double arrow.",
+        "All boxes have the same height again.",
+        "Motion path: Ctrl+double-click makes a key smooth or sharp. Ctrl+W no longer closes anything."
+      ],
+      "SurfacePaint": [
+        "Decals can be stickers: corner fold, sticker damage with intensity and scale, edge wear, scratches, torn edges, wrinkles, creases, bubbles, fading, yellowing and dirt. Look for Finish in a decal's settings; five presets to start from.",
+        "Decals can be embroidery: real threads with thickness, length, angle, satin edges, smooth areas and imperfections, each thread color can be swapped, with a cloth patch behind it if you like.",
+        "X and Y flip the selected decal where it is instead of painting it on the other side of the model. For that, use Placement › Also paint on.",
+        "Undo takes back every decal setting, also ones it didn't have before."
+      ]
+    }
+  },
+  {
     "tag": "v2026.12.17",
     "date": "2026-12-17",
     "notes": {

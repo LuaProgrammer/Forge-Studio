@@ -10,6 +10,28 @@ export interface CmykProfile { id: string; name: string; /** Total ink limit of 
 
 export const FOGRA39 = { id: 'fogra39', name: 'Coated FOGRA39 (ISO 12647-2:2004)', tac: 330 };
 
+/**
+ * Every profile the checker offers: the press condition, its usual total ink limit and what it is for. All but FOGRA39 are
+ * 25-step grids in luts/ (scripts/build_cmyk_luts.py), each loaded on first use.
+ */
+export const CMYK_PROFILES = [
+  { id: 'fogra39', name: 'Coated FOGRA39 (ISO 12647-2:2004)', tac: 330, group: 'Europe', note: 'Offset on gloss or matt coated paper: the European default' },
+  { id: 'fogra27', name: 'Coated FOGRA27', tac: 330, group: 'Europe', note: 'Older offset standard for coated paper' },
+  { id: 'fogra47', name: 'Uncoated FOGRA47', tac: 300, group: 'Europe', note: 'Offset on white uncoated paper: letterheads, books' },
+  { id: 'fogra29', name: 'Uncoated FOGRA29', tac: 300, group: 'Europe', note: 'Older offset standard for white uncoated paper' },
+  { id: 'fogra30', name: 'Uncoated yellowish FOGRA30', tac: 300, group: 'Europe', note: 'Offset on yellowish uncoated paper' },
+  { id: 'fogra45', name: 'Web coated (LWC) FOGRA45', tac: 300, group: 'Europe', note: 'Magazines and catalogs on light coated paper' },
+  { id: 'fogra28', name: 'Web coated FOGRA28', tac: 300, group: 'Europe', note: 'Older magazine standard' },
+  { id: 'fogra40', name: 'SC paper FOGRA40', tac: 280, group: 'Europe', note: 'Supercalendered paper: thin magazines, flyers' },
+  { id: 'gracol', name: 'GRACoL 2006 coated (CGATS TR 006)', tac: 320, group: 'United States', note: 'Sheet-fed offset on premium coated paper: the US commercial default' },
+  { id: 'swop3', name: 'SWOP 2006 coated 3 (CGATS TR 003)', tac: 300, group: 'United States', note: 'US magazines on grade 3 paper' },
+  { id: 'swop5', name: 'SWOP 2006 coated 5 (CGATS TR 005)', tac: 300, group: 'United States', note: 'US magazines on grade 5 paper' },
+  { id: 'ifra26', name: 'Newspaper IFRA26', tac: 240, group: 'Newspaper', note: 'Coldset newsprint (ISO 12647-3)' },
+  { id: 'snap', name: 'Newspaper SNAP (CGATS TR 002)', tac: 260, group: 'Newspaper', note: 'US newsprint' },
+  { id: 'naive', name: 'Home printer / no profile', tac: 400, group: 'No profile', note: 'Home inkjets (HP DeskJet and the like) take RGB and mix the inks themselves, so these are estimates' },
+] as const;
+export type CmykProfileId = (typeof CMYK_PROFILES)[number]['id'];
+
 /** CMYK (each 0–100) of an sRGB color through a sampled profile grid, tetrahedral interpolation. */
 export function rgbToCmykLut(lut: Uint8Array, n: number, r: number, g: number, b: number): Cmyk {
   const s = (n - 1) / 255;
@@ -49,6 +71,18 @@ export function loadFogra39(): Promise<CmykProfile> {
     return { ...FOGRA39, n: 33, lut };
   });
   return loaded;
+}
+
+const grids = import.meta.glob<{ LUT: string }>('./luts/*.ts');
+const kept = new Map<CmykProfileId, Promise<CmykProfile | null>>();
+/** Any profile's grid, loaded once (null for `naive`, which has none). */
+export function loadCmykProfile(id: CmykProfileId): Promise<CmykProfile | null> {
+  if (id === 'fogra39') return loadFogra39();
+  const get = grids[`./luts/${id}.ts`], info = CMYK_PROFILES.find((p) => p.id === id);
+  if (!get || !info) return Promise.resolve(null);
+  let p = kept.get(id);
+  if (!p) kept.set(id, (p = get().then((m) => ({ id, name: info.name, tac: info.tac, n: 25, lut: Uint8Array.from(atob(m.LUT), (c) => c.charCodeAt(0)) }))));
+  return p;
 }
 
 /** Hex `#rrggbb` → CMYK through a profile. */

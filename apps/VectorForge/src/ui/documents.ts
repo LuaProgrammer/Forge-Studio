@@ -252,7 +252,7 @@ export class Documents {
     // Home lives at the start of the menu bar (the app keeps its button lit while Home shows).
     document.querySelector('.mb-home')?.classList.toggle('active', this.home);
     const tabs = this.tabs.map((_, i) => {
-      const x = h('button', { class: 'doc-x', title: 'Close (Ctrl+W)' }, svgIcon(ICONS.close, 10));
+      const x = h('button', { class: 'doc-x', title: 'Close' }, svgIcon(ICONS.close, 10));
       x.onclick = (e) => { e.stopPropagation(); this.close(i, () => this.blank()); };
       const off = !!this.tabs[i].packed;
       const el = h('div', { class: `doc-tab${i === this.active && !this.home ? ' active' : ''}${off ? ' unloaded' : ''}`, title: off ? `${this.title(i)}\nUnloaded from memory: click to load it` : this.title(i) }, h('span', {}, this.title(i)), x);

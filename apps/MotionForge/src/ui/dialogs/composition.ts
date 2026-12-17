@@ -9,6 +9,7 @@ import { numInput } from '../components/number-input';
 import { sizePair } from '../components/size-pair';
 import { presetMenu } from '../comp-actions';
 import { UI } from '../ui';
+import { checksSettings, compGridSettings } from '../canvas-settings';
 
 
 /* Composition settings (File › New is ui/home/new-view.ts) */
@@ -26,5 +27,9 @@ export function compForm(o) {
 }
 export function compSettingsDialog() {
   const f = compForm(P);
+  // The grid and the checks change the composition right away; they fold open under the rest.
+  const more = h('details', { class: 'comp-more' }, h('summary', null, 'Grid and checkerboard'));
+  more.addEventListener('toggle', () => { if (more.open && more.children.length < 2) more.append(compGridSettings(), h('h4', null, 'Checkerboard'), checksSettings(true)); });
+  f.body.append(more);
   Dialog.open({ title: 'Composition settings', width: 480, body: f.body, buttons: [{ label: 'Cancel' }, { label: 'OK', primary: true, action: () => { const v = f.get(); const resized = v.w !== P.w || v.h !== P.h; Object.assign(P, { name: v.name, w: v.w, h: v.h, fps: v.fps, duration: v.duration }); if (v.transparent && P.bg) { P._lastBg = P.bg; P.bg = null; } else if (!v.transparent && !P.bg) P.bg = P._lastBg || C('#1e1e1e'); S.t = clamp(snapT(S.t), 0, P.duration); commit('Composition settings'); if (resized) S.fitPending = true; UI.refreshAll(); } }] });
 }

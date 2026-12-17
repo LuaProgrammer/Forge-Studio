@@ -39,7 +39,7 @@ const NODE_KEYS: [string, NodeAction][] = [['node.cusp', 'cusp'], ['node.smooth'
 export class DirectTool implements Tool {
   id = 'direct' as const;
   cursor = 'default';
-  hint = 'Drag nodes/handles (handle + Shift: same direction, Ctrl: 15° steps, Alt: break) · Drag a segment to bend it · Shift: add · Ctrl+click: cusp⇄smooth (every selected node) · Dbl-click segment: add node · Corner circles: round · Shift+C cusp · Shift+S smooth · Shift+Y symmetric · Shift+L lines · Shift+U curves · Ins add · Shift+J join · Shift+B break · Del delete';
+  hint = 'Drag nodes/handles (handle + Shift: same direction, Ctrl: 15° steps, Alt: break) · Drag a segment to bend it · Shift: add · Ctrl+double-click: cusp⇄smooth (every selected node) · Dbl-click segment: add node · Corner circles: round · Shift+C cusp · Shift+S smooth · Shift+Y symmetric · Shift+L lines · Shift+U curves · Ins add · Shift+J join · Shift+B break · Del delete';
   sel = new Set<Key>();
   private drag: Drag | null = null;
 
@@ -235,9 +235,10 @@ export class DirectTool implements Tool {
     }
     const a = this.hitAnchor(e.screen);
     if (a) {
-      // Ctrl+click toggles cusp/smooth, Ctrl+Alt+click deletes (both rebindable).
+      // Ctrl+double-click toggles cusp/smooth, Ctrl+Alt+click deletes (both rebindable). One Ctrl+press is an ordinary
+      // one: the node can be dragged with Ctrl down (on one axis) without its type changing.
       const del = held('node.delete', e);
-      if (del || held('node.type', e)) {
+      if (del || (e.clicks === 2 && held('node.type', e))) {
         if (del) { this.sel = new Set([a]); this.deleteSelected(); return; }
         // On one of several selected nodes, every selected node gets the type the clicked one switches to.
         if (!this.sel.has(a)) this.sel = new Set([a]);
@@ -249,7 +250,7 @@ export class DirectTool implements Tool {
       }
       // Clicking a node that is already selected (with others) flips the handles around them: scale ⇄ rotate.
       const add = held('sel.add', e);
-      const toggle = !add && this.sel.has(a) && this.sel.size >= 2;
+      const toggle = !add && !e.ctrl && this.sel.has(a) && this.sel.size >= 2;
       if (add) { if (this.sel.has(a)) this.sel.delete(a); else this.sel.add(a); }
       else if (!this.sel.has(a)) { this.sel.clear(); this.sel.add(a); this.xfMode = 'scale'; }
       const ids = [...new Set([...this.sel].map((k) => parseKey(k).id))];

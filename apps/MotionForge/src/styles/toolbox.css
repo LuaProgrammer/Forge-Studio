@@ -8,7 +8,6 @@
 .toolbox[data-cols="3"] .tx-cols svg{transform:scaleX(-1)}
 .tb-grid{display:grid;grid-template-columns:repeat(var(--tx-cols),var(--tx-btn));grid-auto-rows:var(--tx-btn);gap:var(--tx-gap);flex:none}
 .toolbox .tool-btn{width:var(--tx-btn);height:var(--tx-btn)}
-.tx-arrow{position:absolute;right:1px;bottom:1px;pointer-events:none;border:3px solid transparent;border-right-color:var(--dim);border-bottom-color:var(--dim)}
 .toolbox.editing .tool-btn{cursor:grab}
 .tx-sep{width:100%;height:1px;flex:none;background:var(--line);margin:5px 0}
 .tx-all{width:var(--tx-btn);height:18px;flex:none;display:grid;place-items:center;color:var(--dim);border-radius:3px}

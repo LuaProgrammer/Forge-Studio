@@ -184,6 +184,9 @@ const P: Record<string, string> = {
   gzRotate: P_(ci(12, 12, 2.6), SOFT) + P_('M12 3.2a8.8 8.8 0 1 1-8.8 8.8h2.2a6.6 6.6 0 1 0 6.6-6.6Z' + pg(12, 0.4, 16.2, 4.3, 12, 8.2)),
   gzScale: P_(rr(3, 3, 18, 18, 2.2), SOFT) + P_(rr(3, 12.5, 8.5, 8.5, 1.6) + rotRect(13.2, 10.8, -45, -0.9, -6.2, 1.8, 7) + pg(21, 3, 21, 10.2, 13.8, 3)),
   gzLocal: P_(ci(5, 16, 2.6), SOFT) + P_(rotRect(5, 16, 15, -0.95, -12.6, 1.9, 12.6) + rotRect(5, 16, 15, 0, -0.95, 12.6, 1.9) + pg(9, 1, 11.4, 6.6, 7.1, 5.4) + pg(20, 20.1, 16.5, 21.4, 17.7, 17.1)),
+  // a decal's finish: a sticker with its corner turned over, and a thread running through a needle's stitches
+  finSticker: P_('M5 3h14a2 2 0 0 1 2 2v8.500h-5.500a2 2 0 0 0-2 2V21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z', SOFT) + P_('M15.2 20.600v-4.400a1 1 0 0 1 1-1h4.400Z'),
+  finThread: P_(rr(2.5, 4, 19, 16, 2), SOFT) + P_([0, 1, 2].map((i) => [0, 1, 2, 3].map((k) => pg(4.600 + k * 4, 8.800 + i * 4.600, 7.200 + k * 4, 5.800 + i * 4.600, 8.800 + k * 4, 5.800 + i * 4.600, 6.200 + k * 4, 8.800 + i * 4.600)).join('')).join('')),
   mirrorH: P_(pg(2.5, 5, 10, 12, 2.5, 19), SOFT) + P_(pg(21.5, 5, 14, 12, 21.5, 19) + rr(11.2, 2.5, 1.6, 4, 0.8) + rr(11.2, 10, 1.6, 4, 0.8) + rr(11.2, 17.5, 1.6, 4, 0.8)),
   mirrorV: P_(pg(5, 2.5, 12, 10, 19, 2.5), SOFT) + P_(pg(5, 21.5, 12, 14, 19, 21.5) + rr(2.5, 11.2, 4, 1.6, 0.8) + rr(10, 11.2, 4, 1.6, 0.8) + rr(17.5, 11.2, 4, 1.6, 0.8)),
   // layer menu: rename (a text box and the cursor), cut, copy, paste, merge down

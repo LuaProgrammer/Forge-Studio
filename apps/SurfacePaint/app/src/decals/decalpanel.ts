@@ -2,6 +2,8 @@
 // placed (planar, wrap, 2D) and which channels they paint. Without a selected decal it edits what the
 // next decal starts as.
 import { svgColors } from './svgdecal';
+import { EMBROIDER0, EMBROIDER_PRESETS, STICKER0, STICKER_PRESETS, embroiderOf, stickerOf, threadColors, type DecalFx, type EmbroiderFx, type StickerFx } from './decalfx';
+import { mirrorPlane, plainPicture, shapeOf } from './decals';
 import * as THREE from 'three';
 import { S, S0, activeLayer, PaintLayer } from '../core/state';
 import { M } from '../core/model';
@@ -158,6 +160,8 @@ export function decalSections(rerender: () => void): HTMLElement[] {
   // a cut-out: an opacity picture that trims the shape (white shows, black cuts away)
   out.push(section('Source', kids, { id: 'decal-src' }));
 
+  out.push(decalFinish(d, rerender));
+
   // ---- placement
   const proj = d ? d.proj : DEC.def.proj;
   const pk: (HTMLElement | null)[] = [seg([{ v: 'planar', l: 'Planar', icon: 'projPlanar' }, { v: 'wrap', l: 'Wrap', icon: 'projWrap' }, { v: 'uv', l: '2D (UV)', icon: 'proj2D' }], () => proj, (v) => C.setDecalProj(v), 'Projection'),
@@ -177,7 +181,10 @@ export function decalSections(rerender: () => void): HTMLElement[] {
   const D: any = d || DEC.def;
   pk.push(
     toggleRow('Keep proportions', () => D.keepAspect, (v) => edit('decal proportions', (x) => { if (x) { if (!v) { const a = decalAspect(x, decalPicture(x)?.aspect ?? 1); x.h = x.w / a; x.uv.h = x.uv.w / a; } x.keepAspect = v; } else DEC.def.keepAspect = v; }, true, rerender)),
-    toggleRow('Flip the picture', () => D.flipX, (v) => edit('flip decal', (x) => { (x || DEC.def).flipX = v; })),
+    toggleRow('Flip left to right', () => !!D.flipX, (v) => edit('flip decal', (x) => { (x || DEC.def).flipX = v; }), 'Mirrors the picture in its place'),
+    toggleRow('Flip upside down', () => !!D.flipY, (v) => edit('flip decal upside down', (x) => { (x || DEC.def).flipY = v; }), 'Turns the picture over in its place'),
+    d && d.proj !== 'uv' ? selectRow('Also paint on', [{ v: '', l: 'This side only' }, { v: '0', l: 'The other side of X' }, { v: '1', l: 'The other side of Y' }, { v: '2', l: 'The other side of Z' }], () => ((d as any).mir ? String((d as any).mir.axis) : ''),
+      (v) => edit(v === '' ? 'remove decal mirror' : 'mirror decal', (x) => { if (!x) return; if (v === '') delete (x as any).mir; else (x as any).mir = { axis: +v, plane: mirrorPlane(+v) }; }, true, rerender), 'Paints a reflection of the decal across the model’s middle as well. The decal itself stays where it is.') : null,
     d && (d as any).mir ? h('div.row.between.dec-mir', {}, h('span.dim', { html: `${icon('sym', 13)} Also paints its reflection across ${'XYZ'[(d as any).mir.axis]} (it follows this decal)` }),
       btn('Stop mirroring', () => edit('remove decal mirror', (x) => { if (x) delete (x as any).mir; }, true, rerender), 'small ghost', 'The reflection goes; this decal stays')) : null,
     slider({ label: 'Opacity', min: 0, max: 1, def: DEC0.opacity, get: () => D.opacity, set: (v) => edit('decal opacity', (x) => { (x || DEC.def).opacity = v; }), fmt: pct }),
@@ -205,6 +212,61 @@ export function decalSections(rerender: () => void): HTMLElement[] {
   if (!inMask && d && isDecalLayer(DEC.layer as any)) { out.push(section('Material', [note('This decal’s material is in the layer’s Properties (Properties – Decal layer), like a fill layer’s.', 'dim')], { id: 'decal-mat' })); return out; }
   out.push(...decalMaterial(d, inMask, rerender));
   return out;
+}
+
+/** What the decal is made of: a plain print, a sticker that can peel and wear, or embroidery. */
+function decalFinish(d: Decal | null, rerender: () => void): HTMLElement {
+  const now = (): DecalFx | undefined => (d ? d.fx : DEC.def.fx);
+  const put = (label: string, fn: (fx: DecalFx) => void, re = false) => edit(label, (x) => { const o = x || DEC.def; const fx: DecalFx = JSON.parse(JSON.stringify(o.fx || { kind: 'sticker' })); fn(fx); o.fx = fx; }, re, re ? rerender : undefined);
+  const kind = now()?.kind || 'none';
+  const rows: (HTMLElement | null)[] = [
+    seg([{ v: 'none', l: 'Print', icon: 'decal', title: 'Just the picture' }, { v: 'sticker', l: 'Sticker', icon: 'finSticker', title: 'A sticker with a border, that can peel, tear, crease and fade' }, { v: 'embroider', l: 'Embroidery', icon: 'finThread', title: 'Sewn from threads, with real relief' }], () => kind,
+      (v) => edit('decal finish', (x) => { const o = x || DEC.def; if (v === 'none') { o.fx = undefined; return; } o.fx = { ...(o.fx || {}), kind: v as DecalFx['kind'] }; }, true, rerender)),
+  ];
+  const preset = <T extends object>(list: { id: string; label: string; title: string; v: Partial<T> }[], base: T, cur: T, set: (v: T) => void, keep: (keyof T)[]) => {
+    const key = (o: T) => JSON.stringify(Object.keys(base).filter((k) => !keep.includes(k as keyof T)).map((k) => (o as any)[k]));
+    return h('div.decal-styles', {}, ...list.map((p) => h('button.btn.small' + (key({ ...base, ...p.v }) === key(cur) ? '.on' : ''), { type: 'button', title: p.title, text: p.label, onclick: () => { const n = { ...base, ...p.v } as T; for (const k of keep) n[k] = cur[k]; set(n); } })));
+  };
+  if (kind === 'sticker') {
+    const st = () => stickerOf(now()), b = STICKER0;
+    const s = (label: string, k: keyof StickerFx, title: string, o: { max?: number; min?: number; step?: number; fmt?: (v: number) => string; log?: boolean } = {}) => slider({ label, min: o.min ?? 0, max: o.max ?? 1, step: o.step ?? 0.01, def: b[k] as number, get: () => st()[k] as number, set: (v) => put('sticker ' + label.toLowerCase(), (fx) => { fx.sticker = { ...stickerOf(fx), [k]: v }; }), fmt: o.fmt, title });
+    const col = (label: string, k: 'borderColor' | 'backColor', title: string) => colorRow(label, () => st()[k], (v) => put('sticker ' + label.toLowerCase(), (fx) => { fx.sticker = { ...stickerOf(fx), [k]: v }; }), { def: b[k], title });
+    const deg = (v: number) => Math.round(v) + '°';
+    rows.push(preset<StickerFx>(STICKER_PRESETS, b, st(), (v) => put('sticker preset', (fx) => { fx.sticker = v; }, true), ['borderColor', 'backColor', 'border', 'seed']),
+      s('Border', 'border', 'The plain edge around the picture, as on a die-cut sticker', { max: 0.18, fmt: pct }), col('Border Color', 'borderColor', 'The edge around the picture'),
+      sub('Corner fold'),
+      s('Corner Fold Intensity', 'foldIntensity', 'How much of the sticker has come off and folded over'), s('Corner Fold Angle', 'foldAngle', 'Which way the folded part lies: 45° is the top right corner', { max: 360, step: 1, fmt: deg }), s('Corner Fold Curl', 'foldSpread', 'A sharp crease at 0, a soft roll at 1'),
+      sub('Damage'),
+      s('Sticker Damage', 'damage', 'How much of the print is scraped off, down to the paper'), s('Sticker Damage Intensity', 'damageIntensity', 'How deep it goes: at 0 only the print is gone, at 1 the paper too'), s('Sticker Damage Scale', 'damageScale', 'Small specks at 0, large patches at 1'), s('Edge Wear', 'damageEdges', 'Damage gathers along the edge'),
+      s('Scratches', 'scratches', 'Thin scratches across the print'), s('Torn Edges', 'tears', 'Bites and rips in the outline'),
+      sub('Surface'),
+      s('Wrinkles', 'wrinkles', 'Soft ridges where it didn’t lie flat'), s('Wrinkle Scale', 'wrinkleScale', 'Fine at 0, broad at 1'), s('Creases', 'creases', 'Straight fold lines with the print cracked along them'), s('Crease Angle', 'creaseAngle', 'The way the creases run', { min: -90, max: 90, step: 1, fmt: deg }), s('Bubbles', 'bubbles', 'Air trapped under it'), s('Bubble Size', 'bubbleSize', 'Tiny at 0, large at 1'),
+      s('Thickness', 'thickness', 'How far it stands off the surface, and how strong its relief is'), s('Roughness', 'rough', 'Glossy vinyl at 0, plain paper at 1'),
+      sub('Age'),
+      s('Sun Fading', 'fade', 'Colors bleached by the sun'), s('Yellowing', 'yellow', 'Old paper and glue turning yellow'), s('Dirt', 'dirt', 'Grime in the low spots and along the edge'), col('Paper Color', 'backColor', 'The paper under the print, and the back of the folded corner'),
+      s('Random Seed', 'seed', 'Another arrangement of the same damage', { min: 1, max: 100, step: 1 }));
+  } else if (kind === 'embroider') {
+    const em = () => embroiderOf(now()), b = EMBROIDER0;
+    const write = (label: string, v: Partial<EmbroiderFx>, re = false) => put('embroidery ' + label.toLowerCase(), (fx) => { fx.embroider = { ...embroiderOf(fx), ...v }; }, re);
+    const s = (label: string, k: keyof EmbroiderFx, title: string, o: { max?: number; min?: number; step?: number; fmt?: (v: number) => string; re?: boolean } = {}) => slider({ label, min: o.min ?? 0, max: o.max ?? 1, step: o.step ?? 0.01, def: b[k] as number, get: () => em()[k] as number, set: (v) => write(label, { [k]: v }), onEnd: o.re ? rerender : undefined, fmt: o.fmt, title });
+    const deg = (v: number) => Math.round(v) + '°';
+    const src = d || ({ src: DEC.def.src } as Decal), found = threadColors(plainPicture(src)?.tex ?? null, shapeOf(src), Math.round(em().colors));
+    rows.push(preset<EmbroiderFx>(EMBROIDER_PRESETS, b, em(), (v) => put('embroidery preset', (fx) => { fx.embroider = v; }, true), ['colors', 'cols', 'backColor', 'rimColor', 'seed']),
+      sub('Threads'),
+      s('Thread Thickness', 'thickness', 'Fine silk at 0, thick yarn at 1'), s('Thread Length', 'length', 'Short stitches at 0, long satin ones at 1'), s('Thread Angle', 'angle', 'The way the stitches run', { min: -90, max: 90, step: 1, fmt: deg }), s('Angle Variety', 'variety', 'Each color is sewn in a direction of its own'), s('Satin Edges', 'satin', 'A band along every edge sewn straight across it, as real badges have'),
+      s('Smooth Areas', 'smooth', 'Flattens the threads into smooth cloth'), s('Imperfections', 'imperfections', 'Uneven, shifted and missing threads'), s('Thread Twist', 'twist', 'The plies each thread is twisted from'), s('Fuzz', 'fuzz', 'Loose fibers and a soft outline'),
+      sub('Depth and shine'),
+      s('Relief', 'relief', 'How strongly single threads stand out'), s('Puff', 'puff', 'How far the stitching bulges in the middle of each color'), s('Sheen', 'sheen', 'Wool at 0, silk at 1'), s('Shading', 'shade', 'Darkness painted between the threads'),
+      sub('Thread colors'),
+      s('Colors', 'colors', 'How many threads the picture is sewn with', { min: 1, max: 12, step: 1, re: true }),
+      ...found.map((c, i) => colorRow(`Color ${i + 1}`, () => em().cols[i] || c, (v) => { const cols = em().cols.slice(); while (cols.length < i) cols.push(null); cols[i] = v.toLowerCase() === c ? null : v; write(`color ${i + 1}`, { cols }); }, { def: c, title: 'This thread’s color (the arrow: back to the picture’s)' })),
+      sub('Patch'),
+      toggleRow('Cloth patch behind it', () => em().backing, (v) => write('patch', { backing: v }, true), 'Sews it onto a piece of cloth with a rim, like a badge'),
+      ...(em().backing ? [s('Rim', 'rim', 'The sewn edge around the patch', { max: 0.13, fmt: pct }), colorRow('Rim Color', () => em().rimColor, (v) => write('rim color', { rimColor: v }), { def: b.rimColor }), colorRow('Cloth Color', () => em().backColor, (v) => write('cloth color', { backColor: v }), { def: b.backColor })] : []),
+      s('Random Seed', 'seed', 'Another arrangement of the same threads', { min: 1, max: 100, step: 1 }));
+  }
+  if (kind !== 'none') rows.push(note('Its relief and roughness are painted with its colors. Switch Height or Roughness to an image of its own under Material to replace them.', 'dim'));
+  return section('Finish', rows, { id: 'decal-finish' });
 }
 
 /** The decal's material (what it paints, channel by channel; in a mask its gray) and an SVG's colors. Shown in the

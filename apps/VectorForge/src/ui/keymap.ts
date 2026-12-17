@@ -28,7 +28,7 @@ export const INKSCAPE: Scheme = {
   'path.exclusion': ['Ctrl+^'], 'path.division': ['Ctrl+/'], 'path.combine': ['Ctrl+K'], 'path.breakApart': ['Ctrl+Shift+K'], 'path.inset': ['Ctrl+('], 'path.outset': ['Ctrl+)'],
   'path.simplify': ['Ctrl+L'], 'path.reverse': ['Shift+R'], 'path.expandCorners': [], 'path.textOnPath': [], 'path.removeFromPath': [],
   'view.showGrid': ['#'], 'view.rulers': ['Ctrl+R'], 'edit.repeatTransform': ['Ctrl+Alt+D'], 'ext.dynamicOffset': ['Ctrl+J'], 'ext.linkedOffset': ['Ctrl+Alt+J'], 'ext.traceBitmap': ['Alt+Shift+B'], 'path.cutPath': ['Ctrl+Alt+/'], 'path.splitPath': ['Ctrl+Alt+Shift+K'], 'path.fracture': ['Alt+Shift+F'], 'path.flatten': ['Shift+F'],
-  'file.close': ['Ctrl+W'], 'window.nextDoc': ['Ctrl+Tab'], 'window.prevDoc': ['Ctrl+Shift+Tab'], 'view.smartGuides': [], 'view.pointSnap': [], 'view.grid': [], 'view.perspGrid': ['Ctrl+Shift+I'],
+  'file.close': [], 'window.nextDoc': ['Ctrl+Tab'], 'window.prevDoc': ['Ctrl+Shift+Tab'], 'view.smartGuides': [], 'view.pointSnap': [], 'view.grid': [], 'view.perspGrid': ['Ctrl+Shift+I'],
   'view.zoomIn': ['+', '='], 'view.zoomOut': ['-'], 'view.zoom100': ['1'], 'view.zoomSelection': ['3'], 'view.zoomDrawing': ['4'], 'view.zoomPage': ['5'],
   'view.outline': ['Ctrl+5'], 'view.pixelGrid': [], 'view.guides': ['|'], 'view.snapping': ['%'], 'view.pixelSnap': ["Ctrl+'"],
   'file.new': ['Ctrl+N'], 'file.open': ['Ctrl+O'], 'file.save': ['Ctrl+S'], 'file.saveAs': ['Ctrl+Shift+S'], 'file.download': ['Ctrl+Alt+Shift+S'], 'file.import': ['Ctrl+I'],
@@ -57,7 +57,7 @@ export const ILLUSTRATOR: Scheme = {
   'panel.layers': ['F7'], 'panel.align': ['Shift+F7'], 'panel.transform': ['Shift+F8'], 'panel.pathfinder': ['Ctrl+Shift+F9'], 'panel.stroke': ['Ctrl+F10'],
   'panel.gradient': ['Ctrl+F9'], 'panel.fillStroke': ['F6'], 'help.shortcuts': ['Ctrl+Alt+Shift+K'], 'view.palette': ['?'], 'file.snapshots': [], 'file.takeSnapshot': [],
   'paint.swap': ['Shift+X'], 'paint.default': ['D'],
-  'file.close': ['Ctrl+W'], 'window.nextDoc': ['Ctrl+Tab'], 'window.prevDoc': ['Ctrl+Shift+Tab'], 'view.smartGuides': ['Ctrl+U'], 'view.snapping': [],
+  'file.close': [], 'window.nextDoc': ['Ctrl+Tab'], 'window.prevDoc': ['Ctrl+Shift+Tab'], 'view.smartGuides': ['Ctrl+U'], 'view.snapping': [],
   'edit.repeatTransform': ['Ctrl+D'],
 };
 

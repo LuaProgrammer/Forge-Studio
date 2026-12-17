@@ -9,8 +9,11 @@ import { regionOf, worldBounds } from '@forge/drawing/geometry/compute';
 import type { Store } from '@forge/drawing/model/store';
 import type { RingSet } from '@forge/drawing/geometry/boolean';
 import { collectSources, pointInRings, splitComponents, type Source } from './shape-builder';
-import { polygonArea } from '@forge/drawing/geometry/path';
-import { worldCurves } from '@forge/drawing/geometry/curve-keep';
+import { flattenPath, polygonArea } from '@forge/drawing/geometry/path';
+import { CurveSource } from '@forge/drawing/geometry/curve-keep';
+import { leafCurves } from '@forge/drawing/geometry/compute';
+import { gridCell } from '@forge/drawing/grid';
+import { shownGrid } from '../docgrid';
 import { cleanPathData } from '../geometry/cleanup';
 import { fitRing } from '@forge/drawing/geometry/fit';
 import { engine } from '@forge/drawing/geometry/boolean';
@@ -41,7 +44,7 @@ function addPath(ed: Editor, d: PathData, name: string, style: VNode['style']): 
 // ───────────────────────── Paint Bucket ─────────────────────────
 
 /** Where the Paint Bucket would fill: the exact area under a point, and the objects that make it. */
-export interface BucketRegion { rings: RingSet; sources: Source[]; covering: number[] }
+export interface BucketRegion { rings: RingSet; sources: Source[]; covering: number[]; /** The grid cell it was cut from, and whether it is that cell, uncut. */ cell?: PathData; whole?: boolean }
 
 /**
  * The exact area around a point, traced the way the Shape Builder cuts its pieces (vector booleans, not pixels):
@@ -93,6 +96,23 @@ export function bucketRegion(s: Store, p: Vec, o: { gap: number; outlines: boole
   }
   return null;
 }
+/** Where the bucket would fill one grid cell: the cell, less the objects in it, or the part of it inside the object under the point. */
+export function bucketCell(s: Store, p: Vec, cell: PathData, flat: number): BucketRegion | null {
+  const e = engine();
+  const own = flattenPath(cell, flat).map((r) => r.pts), box = boxOfRings(own);
+  const ids = s.doc.root.filter((id) => { const L = s.get(id); return !!L && L.visible && !L.locked; }).flatMap((id) => s.childrenOf(id))
+    .filter((id) => { const b = worldBounds(s, id); return !!b && b.x < box.x1 && b.x + b.w > box.x0 && b.y < box.y1 && b.y + b.h > box.y0; });
+  const sources = collectSources(s, ids, true).filter((x) => x.region.length);
+  const top = sources.reduce((a, x, i) => (pointInRings(p, x.region) ? i : a), -1);
+  let rings: RingSet = own;
+  if (top >= 0) rings = e.boolean('intersect', own, 1, sources[top].region, 1);
+  for (let i = top + 1; i < sources.length && rings.length; i++) rings = e.boolean('subtract', rings, 1, sources[i].region, 1);
+  const part = rings.length ? (e.splitComponents ?? splitComponents)(rings).find((c) => pointInRings(p, c)) : null;
+  if (!part) return null;
+  const size = (r: RingSet) => Math.abs(r.reduce((a, q) => a + polygonArea(q), 0)), full = size(own), got = size(part);
+  return got > full * 1e-6 ? { rings: part, sources, covering: top >= 0 ? [top] : [], cell, whole: Math.abs(full - got) < full * 1e-6 } : null;
+}
+
 function boxOfRings(rings: RingSet) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const r of rings) for (const q of r) { if (q.x < x0) x0 = q.x; if (q.y < y0) y0 = q.y; if (q.x > x1) x1 = q.x; if (q.y > y1) y1 = q.y; }
@@ -103,30 +123,58 @@ function boxOfRings(rings: RingSet) {
  * Paint Bucket, rebuilt on the Shape Builder's tracing: a click makes a brand-new shape of exactly the area under the
  * pointer — the piece where objects overlap, or the area they enclose — with the current fill and no stroke. Nothing
  * is rasterized, so the shape follows the objects' own curves at any zoom. The area under the pointer is outlined
- * before clicking. Close gaps bridges small openings; Grow widens (or shrinks) the new shape; Clean up tidies its
+ * before clicking. While the grid shows, an empty spot fills the grid cell there, and dragging on over more cells joins
+ * them into one shape. Close gaps bridges small openings; Grow widens (or shrinks) the new shape; Clean up tidies its
  * nodes (Path › Clean Up Path).
  */
 export class PaintBucketTool implements Tool {
   id = 'bucket' as const;
   cursor = 'crosshair';
-  hint = 'Click inside an area (where objects overlap, or an area they enclose): a new shape of exactly that area in the current fill · settings in the control bar';
+  hint = 'Click inside an area (where objects overlap, or an area they enclose): a new shape of exactly that area in the current fill · With the grid on: click a cell, drag over more to join them · settings in the control bar';
   private hover: { key: string; at: Vec; r: BucketRegion | null } | null = null;
   private frame = 0;
   private pending: Vec | null = null;
   constructor(private ed: Editor) {}
-  deactivate() { this.hover = null; if (this.frame) cancelAnimationFrame(this.frame); this.frame = 0; }
+  /** The cells dragged over so far (one shape when the button is let go), and the point the drag is at. */
+  private painting: { parts: BucketRegion[]; at: Vec } | null = null;
+  deactivate() { this.hover = null; this.painting = null; if (this.frame) cancelAnimationFrame(this.frame); this.frame = 0; }
+  busy() { return !!this.painting; }
 
   private opts() { const o = this.ed.options; return { gap: Math.max(0, o.bucketGaps), outlines: true }; }
-  private stateKey() { return `${this.ed.store.version}|${this.ed.options.bucketGaps}`; }
+  private stateKey() { const o = this.ed.options, d = this.ed.store.doc; return `${this.ed.store.version}|${o.bucketGaps}|${o.bucketArea}|${d.grid?.show ? `${JSON.stringify(d.grid)}${this.ed.viewport.zoom}` : ''}`; }
   private regionAt(p: Vec): BucketRegion | null {
     const h = this.hover;
     if (h && h.key === this.stateKey() && (h.r ? pointInRings(p, h.r.rings) : h.at.x === p.x && h.at.y === p.y)) return h.r;
-    const r = bucketRegion(this.ed.store, p, this.opts());
+    const r = this.find(p);
     this.hover = { key: this.stateKey(), at: p, r };
     return r;
   }
+  private find(p: Vec): BucketRegion | null {
+    const ed = this.ed, s = ed.store, area = ed.options.bucketArea;
+    const g = area === 'objects' ? null : shownGrid(s.doc, ed.viewport.zoom, ed.snapper.viewPx);
+    if (!g) return bucketRegion(s, p, this.opts());
+    const cell = () => { const c = gridCell(g, p); return c && bucketCell(s, p, c, 0.02 / ed.viewport.zoom); };
+    if (area === 'cells') return cell();
+    // On an object it is the object (as without a grid), anywhere else the cell.
+    return ed.hit(p, true) ? bucketRegion(s, p, this.opts()) ?? cell() : cell();
+  }
 
-  move(e: PointerInfo) {
+  move(e: PointerInfo, dragging: boolean) {
+    const d = this.painting;
+    if (dragging && d) {
+      // Every cell on the way, however fast the pointer goes.
+      const L = Math.hypot(e.world.x - d.at.x, e.world.y - d.at.y), n = Math.min(400, Math.ceil((L * this.ed.viewport.zoom) / 3));
+      for (let i = 1; i <= n; i++) {
+        const p = { x: d.at.x + ((e.world.x - d.at.x) * i) / n, y: d.at.y + ((e.world.y - d.at.y) * i) / n };
+        if (d.parts.some((q) => pointInRings(p, q.rings))) continue;
+        const r = this.find(p);
+        if (r?.cell) d.parts.push(r);
+      }
+      d.at = e.world;
+      this.ed.status(`Paint Bucket: ${d.parts.length} grid cell${d.parts.length > 1 ? 's' : ''}`);
+      this.ed.requestRender();
+      return;
+    }
     this.pending = e.world;
     if (!this.frame) this.frame = requestAnimationFrame(() => {
       this.frame = 0;
@@ -139,27 +187,42 @@ export class PaintBucketTool implements Tool {
 
   down(e: PointerInfo) {
     if (e.button !== 0) return;
-    const ed = this.ed, s = ed.store;
     const r = this.regionAt(e.world);
-    if (!r) { ed.status('Paint Bucket: nothing closes around that spot (try Close gaps, or click inside an object)'); return; }
-    let rings = r.rings;
-    const grow = ed.options.bucketGrow;
-    if (grow) { rings = engine().offset(rings, 1, grow); if (!rings.length) return; }
-    // The new shape keeps the objects' own curves where its edges follow them.
-    const curves = worldCurves(s, r.sources.map((x) => x.id).filter((id) => s.get(id)));
-    const d = ringsToFittedPath(rings, curves);
+    if (!r) { this.ed.status('Paint Bucket: nothing closes around that spot (try Close gaps, or click inside an object)'); return; }
+    if (r.cell) this.painting = { parts: [r], at: e.world };
+    else this.fill([r]);
+  }
+  up() { const d = this.painting; this.painting = null; if (d) this.fill(d.parts); }
+
+  /** Make the shape of these areas (several: joined). */
+  private fill(parts: BucketRegion[]) {
+    const ed = this.ed, s = ed.store, r = parts[0], grow = ed.options.bucketGrow;
+    let d: PathData;
+    if (parts.length === 1 && r.whole && !grow) d = r.cell!;
+    else {
+      let rings = r.rings;
+      for (const q of parts.slice(1)) rings = engine().boolean('union', rings, 1, q.rings, 1);
+      // Round sides that two cells share don't meet to the last digit: the slivers left between them go.
+      if (parts.length > 1) { const size = (q: RingSet) => Math.abs(q.reduce((a, x) => a + polygonArea(x), 0)), min = Math.min(...parts.map((q) => size(q.rings))) * 0.01; rings = rings.filter((q) => size([q]) > min); }
+      if (grow) rings = engine().offset(rings, 1, grow);
+      if (!rings.length) return;
+      // The new shape keeps the curves of the objects (and of round grid cells) where its edges follow them.
+      const ids = [...new Set(parts.flatMap((q) => q.sources.map((x) => x.id)))].filter((id) => s.get(id));
+      d = ringsToFittedPath(rings, new CurveSource([...ids.flatMap((id) => leafCurves(s, id, s.parentWorld(id))), ...parts.flatMap((q) => (q.cell && q.cell[0].nodes.some((n) => n.ox !== n.x || n.oy !== n.y) ? [q.cell] : []))]));
+      if (parts.length > 1) d = dropStraight(d);
+    }
     if (!d.length) return;
     const st = ed.newStyle(false);
     st.stroke = { type: 'none' };
     st.fillRule = 'evenodd';
-    // Over the topmost object it is cut from (so it shows), or, in an enclosed area, under the lowest object around
-    // it (so their outlines stay on top).
-    const near = r.covering.length ? r.sources[r.covering[r.covering.length - 1]] : r.sources.find((x) => x.region.some((q) => q.length)) ?? null;
+    // Over the topmost object it is cut from (so it shows); in an enclosed area, under the lowest object around it (so
+    // their outlines stay on top); a grid cell on empty canvas goes on top like anything new.
+    const near = r.covering.length ? r.sources[r.covering[r.covering.length - 1]] : r.cell ? null : r.sources.find((x) => x.region.some((q) => q.length)) ?? null;
     const anchor = near ? (s.get(near.owner) ? near.owner : near.id) : null;
     const parent = anchor ? s.get(anchor)?.parent ?? s.insertionParent() : s.insertionParent();
     const inv = invert(s.worldMatrix(parent));
     const local = d.map((sp) => ({ closed: sp.closed, nodes: sp.nodes.map((a) => { const q = apply(inv, a), i = apply(inv, { x: a.ix, y: a.iy }), o = apply(inv, { x: a.ox, y: a.oy }); return { ...a, x: q.x, y: q.y, ix: i.x, iy: i.y, ox: o.x, oy: o.y }; }) }));
-    const n = createNode({ type: 'path', name: 'Bucket fill', d: ed.options.bucketClean ? cleanPathData(local).d : local, style: st });
+    const n = createNode({ type: 'path', name: r.cell ? 'Grid fill' : 'Bucket fill', d: ed.options.bucketClean ? cleanPathData(local).d : local, style: st });
     const index = anchor && s.get(anchor) ? indexInParent(s, anchor) + (r.covering.length ? 1 : 0) : undefined;
     s.insert(n, parent, index);
     normalizePathOrigin(s, n.id);
@@ -169,12 +232,13 @@ export class PaintBucketTool implements Tool {
   }
 
   overlay(ctx: CanvasRenderingContext2D) {
+    const parts = this.painting?.parts ?? [];
     const r = this.hover?.key === this.stateKey() ? this.hover.r : null;
-    if (!r) return;
+    const rings = parts.length ? parts.flatMap((q) => q.rings) : r?.rings;
+    if (!rings) return;
     const ed = this.ed, k = ed.dpr, vp = ed.viewport;
     const p = new Path2D();
-    for (const ring of r.rings) ring.forEach((q, j) => { const x = (q.x * vp.zoom + vp.panX) * k, y = (q.y * vp.zoom + vp.panY) * k; if (j) p.lineTo(x, y); else p.moveTo(x, y); });
-    p.closePath();
+    for (const ring of rings) ring.forEach((q, j) => { const x = (q.x * vp.zoom + vp.panX) * k, y = (q.y * vp.zoom + vp.panY) * k; if (j) p.lineTo(x, y); else p.moveTo(x, y); if (j === ring.length - 1) p.closePath(); });
     ctx.save();
     ctx.fillStyle = 'rgba(45,140,235,.28)'; ctx.fill(p, 'evenodd');
     ctx.strokeStyle = 'rgba(0,0,0,.45)'; ctx.lineWidth = 2.5 * k; ctx.stroke(p);
@@ -183,6 +247,19 @@ export class PaintBucketTool implements Tool {
   }
 }
 
+
+/** Joined cells leave a node at every cell corner along a straight side: those go. */
+function dropStraight(d: PathData): PathData {
+  const line = (a: SubPath['nodes'][number], b: SubPath['nodes'][number]) => a.ox === a.x && a.oy === a.y && b.ix === b.x && b.iy === b.y;
+  return d.map((sp) => {
+    const n = sp.nodes.slice();
+    for (let i = n.length - 1; i >= 0 && n.length > 3; i--) {
+      const a = n[(i + n.length - 1) % n.length], b = n[i], c = n[(i + 1) % n.length], L = Math.hypot(c.x - a.x, c.y - a.y);
+      if (line(a, b) && line(b, c) && L > 0 && Math.abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) / L < 1e-3) n.splice(i, 1);
+    }
+    return { ...sp, nodes: n };
+  });
+}
 
 // ───────────────────────── Tweak ─────────────────────────
 

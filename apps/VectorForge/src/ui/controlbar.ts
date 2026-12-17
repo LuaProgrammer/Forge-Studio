@@ -1,3 +1,6 @@
+import { GRID_TYPES, fullGrid, type GridType } from '@forge/drawing/grid';
+import type { DocGrid } from '@forge/drawing/model/types';
+import { docGrid, patchGrid } from '../core/docgrid';
 import { presetGrid, setActivePlane, toggleGrid } from '../core/tools/perspgrid-tool';
 import { planeName, setGrid } from '../core/perspgrid';
 import { shapeFields, shapePicker } from './shapefields';
@@ -76,7 +79,7 @@ export const scaleRules = (ed: Editor): ScaleRules => ({ stroke: ed.options.scal
 
 /** Load the saved snapping options into the editor. */
 export function loadSnapPrefs(ed: Editor) { ed.snapper.settings = { ...SNAP_DEFAULTS, ...(PREFS.snap ?? {}) }; }
-function saveSnap(ed: Editor) { setPrefs({ snap: { ...ed.snapper.settings } }); }
+export function saveSnap(ed: Editor) { setPrefs({ snap: { ...ed.snapper.settings } }); }
 
 /**
  * Control bar (Illustrator's strip under the menus): Inkscape's snapping magnet first, then what's selected,
@@ -349,14 +352,12 @@ export class ControlBar extends Panel {
       return h('label', { class: 'snap-row', title: hint }, cb, svgIcon(ICONS[icon], 16), h('span', {}, label));
     };
     const doc = () => ed.store.doc;
-    const dg = () => (doc().grid ??= { type: 'rect', spacing: st.gridSize || 10, show: false });
-    const grid = new NumberBox({ title: 'Grid spacing (px)', get: () => dg().spacing, set: (v) => { dg().spacing = Math.max(1, v || 10); ed.store.emit('change'); ed.requestRender(); }, min: 1, suffix: 'px', cls: 'snap-num', prop: null, width: 86, reset: 10 }).el;
-    const gtype = h('select', { class: 'snap-gtype', title: 'Grid type' }, h('option', { value: 'rect' }, 'Rectangular'), h('option', { value: 'iso' }, 'Isometric'));
-    gtype.value = dg().type;
-    gtype.onchange = () => { dg().type = gtype.value as 'rect' | 'iso'; ed.store.emit('change'); ed.requestRender(); };
+    const put = (p: Partial<DocGrid>) => { patchGrid(doc(), p); ed.store.emit('change'); ed.requestRender(); };
+    const grid = new NumberBox({ title: 'Size of a grid cell (px)', get: () => docGrid(doc()).spacing, set: (v) => put({ spacing: Math.max(0.1, v || 10) }), min: 0.1, suffix: 'px', cls: 'snap-num', prop: null, width: 86, reset: () => fullGrid({}, PREFS.grid).spacing }).el;
+    const gtype = new Dropdown({ options: GRID_TYPES.map(([value, label]) => ({ value, label })), value: docGrid(doc()).type, cls: 'snap-gtype', title: 'Kind of grid (its colors and the rest are in Properties with nothing selected)', listWidth: 200, onChange: (v) => put({ type: v as GridType }) }).el;
     const gshow = h('input', { type: 'checkbox', title: 'Show the grid (#)' });
-    gshow.checked = dg().show;
-    gshow.onchange = () => { dg().show = gshow.checked; ed.store.emit('change'); ed.requestRender(); };
+    gshow.checked = !!doc().grid?.show;
+    gshow.onchange = () => put({ show: gshow.checked });
     const tol = new NumberBox({ integer: true, title: 'Snap distance (screen px)', get: () => st.threshold, set: (v) => { st.threshold = Math.max(1, Math.min(30, v || 6)); saveSnap(ed); }, min: 1, max: 30, cls: 'snap-num', prop: null, width: 70, reset: SNAP_DEFAULTS.threshold }).el;
     const angle = h('select', { class: 'snap-gtype', title: 'Angle between construction guides' }, ...ANGLE_STEPS.map((a) => h('option', { value: String(a) }, `${a}°`)));
     angle.value = String(st.angleStep);
@@ -383,7 +384,7 @@ export class ControlBar extends Panel {
       h('div', { class: 'snap-head' }, 'Page & guides'),
       row('guides', 'guides', 'Ruler guides', 'Guides dragged from the rulers (also shows them)'),
       row('artboard', 'snapArtboard', 'Artboard', 'Edges, corners and center of the artboard'),
-      h('div', { class: 'snap-line' }, row('grid', 'snapGrid', 'Grid', 'Snap to the document grid'), grid),
+      h('div', { class: 'snap-line' }, row('grid', 'snapGrid', 'Grid', 'Snap to the grid while it shows'), grid),
       h('div', { class: 'snap-line snap-sub' }, gtype, h('label', { class: 'check' }, gshow, h('span', {}, 'Show'))),
       row('pixel', 'snapPixel', 'Pixel', 'Whole pixels when nothing else snaps'),
       h('div', { class: 'snap-head' }, 'Handles & dragged points'),
@@ -438,6 +439,7 @@ export class ControlBar extends Panel {
       case 'eraser': return wrap([this.num('Size', () => Math.round(o.eraserSize), (v) => { o.eraserSize = Math.max(1, v); }, { min: 1, suffix: 'px', title: 'Eraser size ([ / ])', reset: D.eraserSize, integer: true })]);
       case 'arc': return wrap([this.check('Closed', () => o.arcClosed, (v) => { o.arcClosed = v; }), this.check('Concave', () => o.arcConcave, (v) => { o.arcConcave = v; })]);
       case 'bucket': return wrap([
+        this.select('Fill', [['auto', 'Objects, then grid cells'], ['objects', 'Objects only'], ['cells', 'Grid cells']], () => o.bucketArea, (v) => { o.bucketArea = v as 'auto'; this.ed.requestRender(); }, false),
         this.select('Close gaps', [['0', 'None'], ['2', '2 px'], ['5', '5 px'], ['10', '10 px'], ['25', '25 px']], () => String(o.bucketGaps), (v) => { o.bucketGaps = +v; this.ed.requestRender(); }, false),
         this.num('Grow', () => o.bucketGrow, (v) => { o.bucketGrow = v; }, { step: 0.5, suffix: 'px', title: 'Grow (or with a minus, shrink) the new shape' }),
         this.check('Clean up', () => o.bucketClean, (v) => { o.bucketClean = v; }, 'Run Path › Clean Up Path on the new shape: stacked nodes, spikes, nodes on straight lines and slivers are taken out')]);

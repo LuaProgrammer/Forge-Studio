@@ -8,8 +8,8 @@ import { P } from '../core/model/project';
 import { isAncestor, layerShape, layerWorld, shapeNodes, textLayout } from '../render/geometry';
 import { S } from '../state/app-state';
 import { Prefs } from '../state/prefs';
-import { gridO } from './aids-settings';
-import { Grid } from './grid';
+import { gridSnap } from '@forge/drawing/grid';
+import { shownGrid } from './grid';
 import { SpatialIndex, type Rect } from './spatial-index';
 import { worldBox } from './layer-box';
 
@@ -28,9 +28,10 @@ export interface SnapSettings {
   guides: boolean;
   /** Edges and center of the canvas. */
   artboard: boolean;
-  /** Document grid (gridSize px). */
+  /** The composition's grid, while it is shown. */
   grid: boolean;
-  gridSize: number;
+  /** Points always land on the nearest crossing; false: only within the snap distance, on crossings and then lines. */
+  gridAlways: boolean;
   /** Whole pixels when nothing else snaps. */
   pixel: boolean;
   /** Screen pixels. */
@@ -70,12 +71,15 @@ export interface SnapSettings {
    */
   pivot: boolean;
 }
-export const SNAP_DEFAULTS: SnapSettings = { enabled: true, smart: true, point: true, spacing: true, guides: true, artboard: true, grid: false, gridSize: 10, pixel: true, threshold: 6,
+export const SNAP_DEFAULTS: SnapSettings = { enabled: true, smart: true, point: true, spacing: true, guides: true, artboard: true, grid: true, gridAlways: true, pixel: true, threshold: 6,
   smooth: true, midpoints: true, paths: true, intersections: true, bboxCorners: true, bboxMidpoints: false, centers: true, shapeCenters: true,
   angles: true, angleStep: 15, perpendicular: true, handles: true, stops: true, pivot: true };
 
 /** The angle steps the construction guides can use (Preferences and the snapping popover list these). */
 export const ANGLE_STEPS = [5, 7.5, 15, 22.5, 30, 45, 90];
+
+/** Grid crossings catch from this many times the snap distance: they are few and far apart. */
+const GRID_PULL = 1.75;
 
 /** What a snap point is: shown in the label (“Cusp node to path”). */
 export type SnapKind = 'cusp' | 'smooth' | 'mid' | 'bbox' | 'bboxMid' | 'center' | 'page' | 'pageMid' | 'pageCenter' | 'intersection' | 'path'
@@ -108,7 +112,7 @@ interface Target { id: string; r: Rect }
 
 /**
  * Snapping (Illustrator's system behind Inkscape's magnet): alignment guides to other objects' edges and centers,
- * anchor points, equal spacing, ruler guides, the artboard, the grid, then whole pixels. Alt bypasses all of it.
+ * anchor points, the grid, outlines, equal spacing, ruler guides, the canvas, then whole pixels. Alt bypasses all of it.
  */
 export class Snapper {
   settings: SnapSettings = { ...SNAP_DEFAULTS };
@@ -336,17 +340,16 @@ export class Snapper {
   }
 
   /** Inkscape-style: every snap source (shifted by dx, dy) against the targets; the closest pair wins. */
-  private snapSources(src: SnapPt[], dx: number, dy: number, thr: number): { dx: number; dy: number; hint: SnapHint } | null {
+  private snapSources(src: SnapPt[], dx: number, dy: number, thr: number, onto: 'points' | 'paths'): { dx: number; dy: number; d: number; hint: SnapHint } | null {
     if (!src.length) return null;
     let best: { dx: number; dy: number; d: number; hint: SnapHint } | null = null;
-    for (const sp of src) {
+    if (onto === 'points') for (const sp of src) {
       const p = { x: sp.p.x + dx, y: sp.p.y + dy };
       const t = this.nearestTarget(p, thr);
       if (t && (!best || t.d < best.d)) best = { dx: t.q.p.x - p.x, dy: t.q.p.y - p.y, d: t.d, hint: { p: t.q.p, text: `${KIND_NAME[sp.kind]} to ${KIND_NAME[t.q.kind].toLowerCase()}` } };
     }
-    if (best) return best;
     // Nothing to land on: a node may still land on another object's outline.
-    for (const sp of src) {
+    else for (const sp of src) {
       if (sp.kind !== 'cusp' && sp.kind !== 'smooth' && sp.kind !== 'mid' && sp.kind !== 'bbox') continue;
       const p = { x: sp.p.x + dx, y: sp.p.y + dy };
       const t = this.nearestOnPaths(p, thr);
@@ -384,21 +387,10 @@ export class Snapper {
   }
 
 
-  /** Nearest point of the grid (MotionForge's grid types: squares, isometric, triangles, polar, proportions). */
-  gridPoint(p: Vec): Vec {
-    if (Grid.isLattice()) { const q = Grid.pointNear([p.x, p.y]); return q ? { x: q[0], y: q[1] } : p; }
-    const x = Grid.axisNear(p.x, 0), y = Grid.axisNear(p.y, 1);
-    return { x: x ?? p.x, y: y ?? p.y };
-  }
-  /** Is there a grid to snap to, and does `q` (its nearest point to `p`) count: within reach, or "always". */
-  private gridHit(p: Vec, thr: number, always: boolean): Vec | null {
-    if (!this.settings.grid) return null;
-    const q = this.gridPoint(p);
-    if (always && gridO().always !== false && !Grid.fixedLines()) return q;
-    return Math.hypot(q.x - p.x, q.y - p.y) <= thr ? q : null;
-  }
+  /** The grid to snap to: the one on screen, while Snap to the grid is on. */
+  private gridAt(zoom: number) { return this.settings.grid ? shownGrid(zoom) : null; }
 
-  /** Whole pixels (the grid is handled as points, see gridPoint). */
+  /** Whole pixels (when nothing else snaps). */
   private fallback(v: number) {
     if (this.settings.pixel) return Math.round(v);
     return v;
@@ -423,6 +415,33 @@ export class Snapper {
     return want - a > 0 && Math.abs(want - cur) <= thr ? want - cur : null;
   }
 
+  /**
+   * A moving box onto the grid: whichever of its corners, its middle or the objects' own sharp nodes is nearest to a
+   * crossing (or, when nothing has to land, a line). `far`: it was out of reach and only lands because the grid always
+   * catches, so a point within reach goes before it.
+   */
+  private snapBoxToGrid(r: Rect, src: SnapPt[], ox: number, oy: number, thr: number, zoom: number): { dx: number; dy: number; d: number; far: boolean; hint: SnapHint } | null {
+    const g = this.gridAt(zoom);
+    if (!g) return null;
+    const reach = thr * GRID_PULL;
+    const refs: { p: Vec; kind: SnapKind; cost: number }[] = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([u, v]) => ({ p: { x: r.x + r.w * u, y: r.y + r.h * v }, kind: 'bbox' as SnapKind, cost: 0 }));
+    for (const q of src) if (q.kind === 'cusp' && refs.length < 80) refs.push({ p: { x: q.p.x + ox, y: q.p.y + oy }, kind: 'cusp', cost: 0 });
+    // The middle only counts when it is clearly the nearest: corners are what lines up with cells.
+    refs.push({ p: { x: r.x + r.w / 2, y: r.y + r.h / 2 }, kind: 'center', cost: thr * 0.5 });
+    let best: { dx: number; dy: number; d: number; far: boolean; hint: SnapHint } | null = null, score = Infinity;
+    for (const pass of this.settings.gridAlways ? ['near', 'always'] : ['near']) {
+      for (const q of refs) {
+        if (pass === 'always' && q.cost) continue;
+        const s = gridSnap(g, q.p, reach, pass === 'always'); if (!s) continue;
+        const d = Math.hypot(s.p.x - q.p.x, s.p.y - q.p.y), w = d + q.cost + (s.on === 'line' ? reach : 0);
+        if (w < score) { score = w; best = { dx: s.p.x - q.p.x, dy: s.p.y - q.p.y, d, far: pass === 'always', hint: { p: s.p, text: `${KIND_NAME[q.kind]} to grid${s.on === 'line' ? ' line' : ''}` } }; }
+      }
+      if (best && !(pass === 'near' && this.settings.gridAlways && best.hint.text.endsWith('line'))) return best;
+      if (pass === 'near' && this.settings.gridAlways) { best = null; score = Infinity; }
+    }
+    return best;
+  }
+
   snapRect(r: Rect, zoom: number, bypass = false): SnapResult {
     const res = this.snapRectInner(r, zoom, bypass);
     this.hint = res.hint ?? null;
@@ -432,27 +451,24 @@ export class Snapper {
     const res: SnapResult = { dx: 0, dy: 0, lines: [], distances: [] };
     if (bypass || !this.settings.enabled) return res;
     const thr = this.settings.threshold / zoom;
-    const refs = [0, 0.5, 1].flatMap((u) => [0, 0.5, 1].map((v) => ({ x: r.x + r.w * u, y: r.y + r.h * v })));
     // The moving objects' own nodes and box points against everything else's (Inkscape). A box of another size than
     // the one prepared (not a plain move) snaps with its corners, midpoints and center.
     const sb = this.srcBox;
     const same = !!sb && Math.abs(sb.w - r.w) < 1e-6 && Math.abs(sb.h - r.h) < 1e-6;
     const src: SnapPt[] = same ? this.sources : [];
     if (!same) this.boxPoints(r, src, true);
-    const sn = this.snapSources(src, same ? r.x - sb!.x : 0, same ? r.y - sb!.y : 0, thr);
-    if (sn) {
+    const ox = same ? r.x - sb!.x : 0, oy = same ? r.y - sb!.y : 0;
+    const land = (sn: { dx: number; dy: number; hint: SnapHint }) => {
       res.dx = sn.dx; res.dy = sn.dy; res.hint = sn.hint;
-      const fr = { x: r.x + res.dx, y: r.y + res.dy, w: r.w, h: r.h };
-      if (this.settings.spacing) res.distances = this.distances(fr);
+      if (this.settings.spacing) res.distances = this.distances({ x: r.x + res.dx, y: r.y + res.dy, w: r.w, h: r.h });
       return res;
-    }
-    if (this.settings.grid) {
-      // Snap the nearest corner/center of the box to the grid.
-      let bestG: { dx: number; dy: number; d: number } | null = null;
-      const reach = Math.max(thr, gridO().always !== false ? Grid.step()[0] / 2 : 0);
-      for (const q of refs) { const g = this.gridPoint(q), d = Math.hypot(g.x - q.x, g.y - q.y); if (d <= reach && (!bestG || d < bestG.d)) bestG = { dx: g.x - q.x, dy: g.y - q.y, d }; }
-      if (bestG) { res.dx = bestG.dx; res.dy = bestG.dy; if (this.settings.spacing) res.distances = this.distances({ x: r.x + res.dx, y: r.y + res.dy, w: r.w, h: r.h }); return res; }
-    }
+    };
+    // Points first and the grid with them (whichever is nearer), then other objects' outlines.
+    const pt = this.snapSources(src, ox, oy, thr, 'points'), grid = this.snapBoxToGrid(r, src, ox, oy, thr, zoom);
+    if (pt && (!grid || grid.far || pt.d <= grid.d)) return land(pt);
+    if (grid) return land(grid);
+    const path = this.snapSources(src, ox, oy, thr, 'paths');
+    if (path) return land(path);
     const bx = this.best([r.x, r.x + r.w / 2, r.x + r.w], 'x', thr);
     const by = this.best([r.y, r.y + r.h / 2, r.y + r.h], 'y', thr);
     const ex = bx ? null : this.between(r, 'x', thr), ey = by ? null : this.between(r, 'y', thr);
@@ -471,16 +487,29 @@ export class Snapper {
     this.hint = r.hint ?? null;
     return r;
   }
-  private snapPointInner(p: Vec, zoom: number, bypass: boolean, what: SnapKind): { p: Vec; lines: SnapLine[]; hint?: SnapHint | null } {
+  /** `soft`: handles and gradient ends, which the grid only catches nearby (they need fine placing). */
+  private snapPointInner(p: Vec, zoom: number, bypass: boolean, what: SnapKind, soft = false): { p: Vec; lines: SnapLine[]; hint?: SnapHint | null } {
     if (bypass || !this.settings.enabled) return { p, lines: [] };
     const thr = this.settings.threshold / zoom;
-    const t = this.nearestTarget(p, thr);
-    if (t) return { p: t.q.p, lines: [], hint: { p: t.q.p, text: `${KIND_NAME[what]} to ${KIND_NAME[t.q.kind].toLowerCase()}` } };
+    const t = this.nearestTarget(p, thr), g = this.gridAt(zoom), near = g && gridSnap(g, p, thr * GRID_PULL);
+    const onGrid = (q: Vec, line = false) => ({ p: q, lines: [], hint: { p: q, text: `${KIND_NAME[what]} to grid${line ? ' line' : ''}` } });
+    const crossing = near?.on === 'crossing' ? near.p : null;
+    if (t && !(crossing && Math.hypot(crossing.x - p.x, crossing.y - p.y) < t.d)) return { p: t.q.p, lines: [], hint: { p: t.q.p, text: `${KIND_NAME[what]} to ${KIND_NAME[t.q.kind].toLowerCase()}` } };
+    if (crossing) return onGrid(crossing);
     const op = this.nearestOnPaths(p, thr);
     if (op) return { p: op.p, lines: [], hint: { p: op.p, text: `${KIND_NAME[what]} to path` } };
+    if (g) {
+      // A ruler guide within reach holds its axis, the grid the other one.
+      const axis = (a: 'x' | 'y') => (this.settings.guides ? (P.guides || []).map((q: any) => ({ axis: q.a, pos: q.v })) : []).filter((q: any) => q.axis === a && Math.abs(q.pos - p[a]) <= thr).sort((m: any, n: any) => Math.abs(m.pos - p[a]) - Math.abs(n.pos - p[a]))[0]?.pos;
+      const gx = axis('x'), gy = axis('y'), to = this.settings.gridAlways && !soft ? gridSnap(g, p, 0, true)!.p : near?.p;
+      if (gx !== undefined || gy !== undefined) {
+        const q = { x: gx ?? to?.x ?? p.x, y: gy ?? to?.y ?? p.y }, pr = { x: q.x, y: q.y, w: 0, h: 0 };
+        return { p: q, lines: [...(gx !== undefined ? this.linesAt('x', gx, pr) : []), ...(gy !== undefined ? this.linesAt('y', gy, pr) : [])], hint: { p: q, text: `${KIND_NAME[what]} to guide${to && (gx === undefined || gy === undefined) ? ' and grid' : ''}` } };
+      }
+      if (to) return onGrid(to, soft || !this.settings.gridAlways);
+    }
     if (this.settings.point || this.settings.smooth) { const al = this.alignToNodes(p, thr); if (al) return al; }
     const bx = this.best([p.x], 'x', thr), by = this.best([p.y], 'y', thr);
-    if (!bx && !by) { const g = this.gridHit(p, thr, true); if (g) return { p: g, lines: [], hint: { p: g, text: `${KIND_NAME[what]} to grid` } }; }
     const q = { x: bx ? bx.v : this.fallback(p.x), y: by ? by.v : this.fallback(p.y) };
     const pr = { x: q.x, y: q.y, w: 0, h: 0 };
     const lines = [...(bx ? this.linesAt('x', bx.v, pr) : []), ...(by ? this.linesAt('y', by.v, pr) : [])];
@@ -510,6 +539,9 @@ export class Snapper {
     // 2. Nodes, crossings, box and artboard points, measurement ends.
     const t = this.nearestTarget(p, thr);
     if (t) return { p: t.q.p, lines: [], hint: { p: t.q.p, text: `${what} to ${KIND_NAME[t.q.kind].toLowerCase()}` } };
+    // A grid crossing within reach goes before the construction guides.
+    const g = this.gridAt(zoom), gs = g && gridSnap(g, p, thr * GRID_PULL);
+    if (gs?.on === 'crossing') return { p: gs.p, lines: [], hint: { p: gs.p, text: `${what} to grid` } };
     // 3. Perpendicular / tangent contact from where the segment starts.
     if (st.perpendicular && froms.length) { const c = this.contact(p, froms[0], thr); if (c) return { p: c.p, lines: [], hint: { p: c.p, text: `${what} ${c.text}`, rays: [[froms[0], c.p]] } }; }
     // 4. Construction guides: rays through each `from` at every angle step.
@@ -518,7 +550,7 @@ export class Snapper {
       if (ray) return ray;
     }
     // 5. Everything else: outlines, symmetry lines, node alignment, smart guides, the grid, whole pixels.
-    const r = this.snapPointInner(p, zoom, false, 'point');
+    const r = this.snapPointInner(p, zoom, false, 'point', !!o.handle);
     if (r.hint) r.hint = { ...r.hint, text: r.hint.text.replace(/^Point/, what) };
     return r;
   }

@@ -51,6 +51,9 @@ export interface ToolOptions {
   /** Node tool: a rubber band around nodes picks their corner handles too (so their corners round together). */
   marqueeCorners?: boolean;
   bucketThreshold: number; bucketGrow: number; bucketGaps: number;
+  /** Paint Bucket: what a click fills while the grid shows: the object there, else the grid cell (`auto`); only areas the
+   *  objects make; or always one grid cell, cut to what is under the pointer. */
+  bucketArea: 'auto' | 'objects' | 'cells';
   /** Paint Bucket: run Path › Clean Up Path on the new shape (off by default). */
   bucketClean: boolean;
   tweakMode: import('./tools/ink-tools').TweakMode; tweakWidth: number; tweakForce: number;
@@ -80,7 +83,7 @@ export interface ToolOptions {
 
 /** Default tool settings (the control bar's reset arrows put these back). */
 export const TOOL_OPTION_DEFAULTS: ToolOptions = { pencilSmooth: 50, polygonSides: 6, starPoints: 5, starRatio: 0.5, roundRadius: 12, spiralTurns: 3, spiralDivergence: 1, spiralInner: 0, eraserSize: 12, arcConcave: false, arcClosed: false, nudge: 2, nodeHandles: true, nodeShowHandles: true,
-    bucketThreshold: 15, bucketGrow: 0, bucketGaps: 0, bucketClean: false,
+    bucketThreshold: 15, bucketGrow: 0, bucketGaps: 0, bucketArea: 'auto', bucketClean: false,
     tweakMode: 'move', tweakWidth: 40, tweakForce: 30,
     sprayMode: 'copy', sprayWidth: 60, sprayAmount: 3, sprayRotate: 0, sprayScale: 0, sprayScatter: 80,
     calliWidth: 14, calliThinning: 10, calliAngle: 30, calliFixation: 90, calliCaps: 0, calliMass: 2, calliTremor: 0,

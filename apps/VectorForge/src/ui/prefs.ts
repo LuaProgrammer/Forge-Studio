@@ -3,6 +3,7 @@ import { setBindingSource } from '../core/bindings';
 import type { Theme } from './theme';
 import type { WorkspacePrefs } from './workspace';
 import type { SnapSettings } from '../core/snapping/snapper';
+import { gridDefaults } from '../core/docgrid';
 import { dropSnapFrom } from '@forge/controls/dragflow';
 
 export interface Prefs {
@@ -58,7 +59,7 @@ export interface Prefs {
   /** Color pop-up: stay open through clicks on the canvas. */
   colorPopPin?: boolean;
   /** CMYK Checker: the profile, the pointer readout and one decimal. */
-  cmykProfile?: 'fogra39' | 'naive';
+  cmykProfile?: import('../core/color/cmyk').CmykProfileId;
   cmykTip?: boolean;
   cmykDecimals?: boolean;
   colorCropHeight?: number;
@@ -200,7 +201,11 @@ export interface Prefs {
   /** Canvas cues: transform handle and rotation-center sizes (1 = normal), and how selected objects are marked. */
   canvas?: { handleSize: number; centerSize: number; cue: 'box' | 'outline' | 'both'; looks?: Partial<Record<import('../core/tools/draw').LookKind, Partial<import('../core/tools/draw').HandleLook>>> };
   /** Checkerboard colors: the page's transparency checks and the desk's checks (each two colors). */
-  checker?: { page?: [string, string]; desk?: [string, string] };
+  checker?: { page?: [string, string]; desk?: [string, string]; pageSize?: number; deskSize?: number };
+  /** Snapping to the grid was switched on once (see load). */
+  gridSnaps?: boolean;
+  /** The grid new documents start with, and what a document's grid leaves open (Preferences › Canvas). */
+  grid?: Partial<import('@forge/drawing/model/types').DocGrid>;
   /** Canvas edges: 'smooth' (default) draws the art on the CPU with full anti-aliasing; 'fast' lets the GPU draw it. */
   canvasEdges?: 'smooth' | 'fast';
   /** Canvas desk around the page: theme gray, Inkscape's checkerboard, or a color. */
@@ -239,7 +244,9 @@ function load(): Prefs {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Prefs>;
     // Settings keep every value, the default theme too: whoever had the old default gets the suite's gray, once.
     if (!saved.suiteLook && saved.theme === 'medium-dark') saved.theme = 'forge';
-    return { ...PREFS_DEFAULT, ...saved, suiteLook: true };
+    // The grid only snaps while it shows, so snapping to it is on for everyone (it was off by default before 0.18).
+    if (!saved.gridSnaps && saved.snap) saved.snap = { ...saved.snap, grid: true };
+    return { ...PREFS_DEFAULT, ...saved, suiteLook: true, gridSnaps: true };
   } catch { return { ...PREFS_DEFAULT }; }
 }
 export const PREFS: Prefs = typeof localStorage !== 'undefined' ? load() : { ...PREFS_DEFAULT };
@@ -249,6 +256,7 @@ if (PREFS.constrainKey || PREFS.skewKey) {
   delete PREFS.constrainKey; delete PREFS.skewKey;
 }
 setBindingSource(() => PREFS);
+gridDefaults.value = PREFS.grid ?? {};
 
 export const SWATCH_DEFAULTS = { gap: 1, pinScale: 125 };
 /** Notification times in seconds (Preferences › Interface › Notifications). */
@@ -268,6 +276,7 @@ export function onPrefs(fn: (changed: Partial<Prefs>) => void) { listeners.add(f
 dropSnapFrom(() => PREFS.dropSnap);
 export function setPrefs(p: Partial<Prefs>, quiet = false) {
   Object.assign(PREFS, p);
+  if ('grid' in p) gridDefaults.value = PREFS.grid ?? {};
   try { localStorage.setItem(KEY, JSON.stringify(PREFS)); } catch { /* private mode */ }
   if (!quiet) listeners.forEach((fn) => fn(p));
 }

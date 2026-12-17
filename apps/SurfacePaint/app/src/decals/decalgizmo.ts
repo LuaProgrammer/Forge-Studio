@@ -112,13 +112,12 @@ export const gizmoDragging = () => dragging;
 export function setGizmoMode(m: GizmoMode) { GZ.mode = m; bus.emit('gizmo'); }
 export function setGizmoSpace(s: 'local' | 'world') { GZ.space = s; bus.emit('gizmo'); }
 export function toggleGizmo() { GZ.show = !GZ.show; bus.emit('gizmo'); }
-/** Mirror the selected decal: horizontally (flip), or vertically (flip and half a turn). */
-export function mirrorDecal(vertical: boolean) {
+/** Flip the selected decal left to right or upside down, right where it is: its place, turn and size stay. */
+export function flipDecal(vertical: boolean) {
   const d = DEC.sel; if (!d) return;
-  decalEdit(d, vertical ? 'mirror decal vertically' : 'mirror decal');
-  d.flipX = !d.flipX;
-  if (vertical) { if (d.proj === 'uv') d.uv.a = (d.uv.a + 180) % 360; else d.t.negate(); }
-  d._wrap = undefined; commitDecalEdit(); sync(); bus.emit('decal-moved'); bus.emit('layer-props');
+  decalEdit(d, vertical ? 'flip decal upside down' : 'flip decal');
+  if (vertical) d.flipY = !d.flipY; else d.flipX = !d.flipX;
+  commitDecalEdit(); bus.emit('decal-sel'); sync(); bus.emit('decal-moved'); bus.emit('layer-props');
 }
 /** Back to lying flat on the surface under its center, upright to the camera, with the picture's proportions. */
 export function resetDecalTransform() {

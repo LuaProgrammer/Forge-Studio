@@ -20,6 +20,7 @@ import { pushHistory, structEntry, beginGroup, endGroup } from '../core/history'
 import { bus, uid } from '../util';
 import { toast } from '../ui/toast';
 import { ensureFont, fontReady, cssFamily } from '../core/fonts';
+import { fxPicture, lastFxPixels, type DecalFx } from './decalfx';
 
 export interface TextStyle {
   text: string; font: string; bold: boolean; italic: boolean; color: string;
@@ -37,7 +38,9 @@ export interface Decal {
   c: THREE.Vector3; n: THREE.Vector3; t: THREE.Vector3;  // center, surface normal, right axis (model space, unit)
   w: number; h: number;                                    // size in model units (h ignored while keepAspect)
   uv: { u: number; v: number; w: number; h: number; a: number }; // 2D placement in the UV square (a in degrees)
-  depth: number; occlude: boolean; opacity: number; flipX: boolean; keepAspect: boolean;
+  depth: number; occlude: boolean; opacity: number; flipX: boolean; /** Turned upside down in its place (flipX: left to right). */ flipY?: boolean; keepAspect: boolean;
+  /** What it is made of: a sticker (peeling, torn, faded…) or embroidery. Undefined: just the picture. */
+  fx?: DecalFx;
   /** 1 sharp edges (default); lower fades the decal out towards its edges and the ends of its depth. */
   hard?: number;
   ch: BrushMaterial; useImageColor: boolean;
@@ -98,7 +101,7 @@ export const defaultText = (): TextStyle => ({ text: 'Text', font: 'system-ui', 
 /** Settings the next decal starts from (edited in Properties when no decal is selected). */
 export const DEC = {
   def: {
-    src: { kind: 'text', text: defaultText() } as DecalSrc, proj: 'planar' as DecalProj, size: 0.18, depth: 0.5, hard: 1, occlude: true, opacity: 1, flipX: false, keepAspect: true, useImageColor: true, tile: undefined as DecalTile | undefined,
+    src: { kind: 'text', text: defaultText() } as DecalSrc, proj: 'planar' as DecalProj, size: 0.18, depth: 0.5, hard: 1, occlude: true, opacity: 1, flipX: false, keepAspect: true, useImageColor: true, tile: undefined as DecalTile | undefined, flipY: false, fx: undefined as DecalFx | undefined,
   },
   sel: null as Decal | null, layer: null as Layer | null,
   /** For the very next decal only (a picture dropped as one channel): its shape, maps and channels. */
@@ -213,8 +216,16 @@ function textTexture(st: TextStyle) {
   return e;
 }
 bus.on('font-loaded', () => { for (const L of allLayers()) if (L.type === 'paint' && (layerDecals(L).some((d) => d.src.kind === 'text') || L.paths?.some((p) => (p as any).text))) schedulePaths(L); });
-/** The decal's picture and its width / height ratio, or null while the image loads. */
-export function decalPicture(d: Decal): { tex: THREE.Texture; aspect: number } | null {
+/** Where the shape of a decal's picture comes from. */
+export const shapeOf = (d: Pick<Decal, 'src' | 'fullShape'>): 'alpha' | 'bright' | 'all' => (d.fullShape ? 'all' : d.src.kind === 'text' || d.src.useAlpha !== false ? 'alpha' : 'bright');
+/** The decal's picture and its width / height ratio, or null while the image loads. A sticker or embroidery also has
+ *  `detail`: its relief (red), roughness (green) and metal (blue). */
+export function decalPicture(d: Decal): { tex: THREE.Texture; aspect: number; detail?: THREE.Texture } | null {
+  const p = plainPicture(d);
+  return p && d.fx ? fxPicture(d.fx, p.tex, shapeOf(d)) : p;
+}
+/** The picture itself, before it is made into anything. */
+export function plainPicture(d: Pick<Decal, 'src'>): { tex: THREE.Texture; aspect: number } | null {
   if (d.src.kind === 'text') return textTexture(d.src.text || defaultText());
   if (!d.src.url) return null;
   const tex = getTex(d.src.url); if (!tex) return null;
@@ -405,7 +416,7 @@ function drawDecal(d: Decal, target: RT, coverageOnly = false): boolean {
   const om = decalMaps(d)?.opacity; const ot = om ? getTex(om.url) : null; const oa = om ? hasTransparency(om.url) : false;
   if (om && (!ot || oa === null)) return false;
   u.uHasOpa.value = ot ? (oa ? 2 : 1) : 0; u.uOpaT.value = ot;
-  u.uTex.value = pic.tex; u.uUseA.value = d.fullShape ? 2 : d.src.kind === 'text' || d.src.useAlpha !== false ? 1 : 0; u.uFlipX.value = d.flipX ? 1 : 0; u.uSoft.value = Math.max(0, Math.min(1, 1 - (d.hard ?? 1))); u.uOutCov.value = coverageOnly ? 1 : 0;
+  u.uTex.value = pic.tex; u.uUseA.value = d.fx ? 1 : { all: 2, alpha: 1, bright: 0 }[shapeOf(d)]; u.uFlipX.value = d.flipX ? 1 : 0; u.uFlipY.value = d.flipY ? 1 : 0; u.uSoft.value = Math.max(0, Math.min(1, 1 - (d.hard ?? 1))); u.uOutCov.value = coverageOnly ? 1 : 0;
   const tl = tileOf(d); u.uTileMode.value = tl.mode === 'repeat' ? 1 : tl.mode === 'mirror' ? 2 : 0; u.uTile.value.set(Math.max(0.1, tl.x), Math.max(0.1, tl.y)); u.uGap.value = Math.min(0.95, Math.max(0, tl.gap)); u.uStagger.value = tl.stagger || 0;
   let mesh: THREE.Mesh = uvMesh;
   if (d.proj === 'uv') { u.uProj.value = 2; u.uUV.value.set(d.uv.u, d.uv.v, sz.uhw, sz.uhh); u.uAng.value = THREE.MathUtils.degToRad(d.uv.a); }
@@ -430,13 +441,16 @@ function drawDecal(d: Decal, target: RT, coverageOnly = false): boolean {
   renderUV(matDecal, target, mesh);
   if (mesh === wrapMesh) mesh.material = matDecal;
   u.uCutSide.value = 0;
-  u.uTileMode.value = 0; u.uHasOpa.value = 0; u.uOpaT.value = null; u.uSoft.value = 0; // text on paths and fills use the same shader untiled and uncut
+  u.uFlipY.value = 0; u.uTileMode.value = 0; u.uHasOpa.value = 0; u.uOpaT.value = null; u.uSoft.value = 0; // text on paths and fills use the same shader untiled and uncut
   return true;
 }
 /** Draw one of a decal's channel maps through its placement into `target` (false while the picture loads). */
 function drawDecalMap(d: Decal, m: DecalMap, ch: Ch, target: RT): boolean {
   const tex = getTex(m.url); if (!tex) return false;
-  const u = matDecal.uniforms; u.uMapMode.value = ch === 'normal' ? 2 : 1; u.uMapT.value = tex; u.uFlipG.value = m.flipG ? 1 : 0;
+  return drawThrough(d, tex, ch === 'normal', target, !!m.flipG);
+}
+function drawThrough(d: Decal, tex: THREE.Texture, normal: boolean, target: RT, flipG = false): boolean {
+  const u = matDecal.uniforms; u.uMapMode.value = normal ? 2 : 1; u.uMapT.value = tex; u.uFlipG.value = flipG ? 1 : 0;
   // written as is (not blended over the cleared target, which would darken the values at soft edges)
   matDecal.blending = THREE.NoBlending;
   try { fillRT(target, [0, 0, 0, 0]); return drawDecal(d, target); } finally { u.uMapMode.value = 0; u.uMapT.value = null; matDecal.blending = THREE.NormalBlending; }
@@ -453,8 +467,18 @@ function renderDecals(L: PaintLayer, holder: Partial<Record<Ch, RT>>, list: Deca
     // channel by channel: the picture (its colors, or its brightness between the dark and light values), one color,
     // the channel's own map, or nothing (an opacity map cuts the shape in drawDecal; decals paint no opacity)
     const chans = decalChans(d);
+    // a sticker or embroidery has its own relief and roughness (a picture of its own for a channel still wins)
+    const detail = d.fx ? decalPicture(d)?.detail : undefined;
     for (const ch of DECAL_CH) {
-      const c = chans[ch]; if (!c || c.src === 'off') continue;
+      const c = chans[ch];
+      if (detail && (ch === 'height' || ch === 'rough' || ch === 'metal') && c?.src !== 'map') {
+        const old = holder[ch]; if (!old || !drawThrough(d, detail, false, mapRT)) continue;
+        const nu = layerRT(ch); a.uOld.value = old.texture; a.uM.value = mapRT.texture; a.uUseColor.value = 0; a.uMapMode.value = 6; a.uLo.value = ch === 'height' ? 0 : ch === 'rough' ? 1 : 2;
+        // a decal set to stand out (or sink in) keeps doing so, with its threads or creases on top
+        a.uHi.value = ch === 'height' && c && c.src !== 'off' ? c.hi - 0.5 : 0;
+        pass(matDecalApply, nu); old.dispose(); holder[ch] = nu; a.uMapMode.value = 0; a.uM.value = null; continue;
+      }
+      if (!c || c.src === 'off') continue;
       const map = c.src === 'map' ? decalMaps(d)?.[ch] : undefined;
       if (c.src === 'map' && !map) continue;
       let mode = 0; let useColor = 0;
@@ -537,7 +561,7 @@ pathHooks2.fill = (L, ps: PathStroke, target: RT) => {
   const center = c.clone().addScaledVector(t, cx).addScaledVector(b, cy); const reach = z + Math.max(hw, hh) * 0.6;
   const u = matDecal.uniforms;
   u.uProj.value = 0; u.uC.value.copy(center); u.uT.value.copy(t); u.uB.value.copy(b); u.uN.value.copy(n); u.uHalf.value.set(hw, hh);
-  u.uDepth.value = reach; u.uCos.value = 0.02; u.uTex.value = tex; u.uUseA.value = 1; u.uFlipX.value = 0; u.uOutCov.value = 1; u.uOcc.value = 1;
+  u.uDepth.value = reach; u.uCos.value = 0.02; u.uTex.value = tex; u.uUseA.value = 1; u.uFlipX.value = 0; u.uFlipY.value = 0; u.uOutCov.value = 1; u.uOcc.value = 1;
   const dt = projectorDepth(center, n, b, hw, hh, reach); u.uDepthT.value = dt.texture; u.uDV.value.copy(ortho.matrixWorldInverse); u.uDP.value.copy(ortho.projectionMatrix); u.uFar.value = ortho.far;
   maxCoverage(() => renderUV(matDecal, target, uvMesh, true));
   tex.dispose();
@@ -545,7 +569,7 @@ pathHooks2.fill = (L, ps: PathStroke, target: RT) => {
 };
 
 // ---------------------------------------------------------------- data, selection, history
-export function cloneDecal(d: Decal): Decal { return { ...d, id: uid(), c: d.c.clone(), n: d.n.clone(), t: d.t.clone(), uv: { ...d.uv }, ch: JSON.parse(JSON.stringify(d.ch)), src: JSON.parse(JSON.stringify(d.src)), tile: d.tile ? { ...d.tile } : undefined, _wrap: undefined }; }
+export function cloneDecal(d: Decal): Decal { return { ...d, id: uid(), c: d.c.clone(), n: d.n.clone(), t: d.t.clone(), uv: { ...d.uv }, ch: JSON.parse(JSON.stringify(d.ch)), src: JSON.parse(JSON.stringify(d.src)), tile: d.tile ? { ...d.tile } : undefined, fx: d.fx ? JSON.parse(JSON.stringify(d.fx)) : undefined, _wrap: undefined }; }
 export function decalJSON(d: Decal) { const { _wrap, ...o } = d; void _wrap; return { ...o, c: d.c.toArray(), n: d.n.toArray(), t: d.t.toArray() }; }
 export function decalFromJSON(o: any): Decal {
   return { ...o, id: uid(), c: new THREE.Vector3().fromArray(o.c), n: new THREE.Vector3().fromArray(o.n), t: new THREE.Vector3().fromArray(o.t), uv: { ...o.uv }, ch: o.ch, src: o.src, maps: undefined,
@@ -597,7 +621,9 @@ export function decalFromSmart(o: any, pairs: Map<string, string>): Decal | null
   if (rest.pairAxis !== undefined) (d as any).pairPlane = bb.getCenter(new THREE.Vector3()).getComponent(rest.pairAxis);
   return d;
 }
-function restore(d: Decal, json: string) { if (!json) return; const o = JSON.parse(json); const id = d.id; Object.assign(d, decalFromJSON(o), { id }); d._wrap = undefined; }
+function restore(d: Decal, json: string) { if (!json) return; const o = JSON.parse(json); const id = d.id;
+  for (const k of Object.keys(d)) if (!(k in o) && k !== '_wrap') delete (d as any)[k];   // what it didn't have yet goes away again
+  Object.assign(d, decalFromJSON(o), { id }); d._wrap = undefined; }
 export const decalOwner = (d: Decal): Layer | undefined => decalHomeOf(d)?.L;
 
 /** Select a decal without telling anyone (the layer's Properties showing its decal layer's decal). */
@@ -732,7 +758,7 @@ export function makeDecal(at: { local?: THREE.Vector3; n?: THREE.Vector3; uv?: {
     id: uid(), name: nm, visible: true, src: JSON.parse(JSON.stringify(D.src)), proj: at.uv ? 'uv' : D.proj === 'uv' ? 'planar' : D.proj,
     c: (at.local || new THREE.Vector3()).clone(), n, t, w, h: w,
     uv: { u: at.uv?.u ?? 0.5, v: at.uv?.v ?? 0.5, w: D.size * 1.2, h: D.size * 1.2, a: 0 },
-    depth: D.depth, hard: D.hard, occlude: D.occlude, opacity: D.opacity, flipX: D.flipX, keepAspect: D.keepAspect,
+    depth: D.depth, hard: D.hard, occlude: D.occlude, opacity: D.opacity, flipX: D.flipX, flipY: D.flipY || undefined, keepAspect: D.keepAspect, fx: D.fx ? JSON.parse(JSON.stringify(D.fx)) : undefined,
     ch: JSON.parse(JSON.stringify(DEC.once?.ch || S.ch)), useImageColor: DEC.once?.useImageColor ?? D.useImageColor, tile: D.tile ? { ...D.tile } : undefined,
     // shows right away: a picture as a sticker (its colors and its own surface), text as paint (its colors only);
     // a picture dropped as one channel keeps that channel (worked out from `once`)
@@ -740,7 +766,7 @@ export function makeDecal(at: { local?: THREE.Vector3; n?: THREE.Vector3; uv?: {
     ...(DEC.once ? { fullShape: DEC.once.fullShape, mapsBy: DEC.once.mapsBy ? JSON.parse(JSON.stringify(DEC.once.mapsBy)) : undefined, ...(DEC.once.name ? { name: DEC.once.name } : {}) } : {}),
   };
 }
-export const _dbg = { text: (st: TextStyle) => textCanvas(st).toDataURL(), move: (d: Decal, L: Layer | null) => moveDecalTo(d, L), opa: (url: string) => [transp.get(url), !!getTex(url)], grow: growCoords, graph, depth: () => depthRT, ortho, cover: (d: Decal) => { const rt = makeRT(256, 256); drawDecal(d, rt, true); const px = new Uint8Array(256 * 256 * 4); renderer.readRenderTargetPixels(rt, 0, 0, 256, 256, px); let n = 0; for (let i = 0; i < px.length; i += 4) if (px[i] > 0) n++; rt.dispose(); return n; }, mat: matDecal };
+export const _dbg = { pic: (d: Decal, detail = false) => (decalPicture(d) ? lastFxPixels(detail) : null), text: (st: TextStyle) => textCanvas(st).toDataURL(), move: (d: Decal, L: Layer | null) => moveDecalTo(d, L), opa: (url: string) => [transp.get(url), !!getTex(url)], grow: growCoords, graph, depth: () => depthRT, ortho, cover: (d: Decal) => { const rt = makeRT(256, 256); drawDecal(d, rt, true); const px = new Uint8Array(256 * 256 * 4); renderer.readRenderTargetPixels(rt, 0, 0, 256, 256, px); let n = 0; for (let i = 0; i < px.length; i += 4) if (px[i] > 0) n++; rt.dispose(); return n; }, mat: matDecal };
 
 // ---------------------------------------------------------------- orientation that does not drift
 /** The decal's "right" direction at zero rotation: model up laid into the surface, turned a quarter. */
@@ -793,14 +819,17 @@ export function foldPairs(list: Decal[]) {
     } else { delete (d as any).pair; delete (d as any).pairAxis; delete (d as any).pairPlane; }
   }
 }
+/** The mirror plane across an axis, where the symmetry settings put it. */
+export function mirrorPlane(axis: number): number {
+  const bb = M.model!.bbox!; return bb.getCenter(new THREE.Vector3()).getComponent(axis) + S.sym.off[axis] * bb.getSize(new THREE.Vector3()).getComponent(axis) * 0.5;
+}
 /** Symmetry switched on (or a mirror axis added) with a layer selected: its decals that are not mirrored yet start
  *  painting their reflection too (one undo step). Returns how many. */
 export function mirrorUnpaired(axis: number): number {
   const home = currentDecalHome(); const md = M.model; if (!home || !md?.bbox) return 0;
   foldPairs(home.list);
   const lone = home.list.filter((d) => d.proj !== 'uv' && !(d as any).mir); if (!lone.length) return 0;
-  const c = md.bbox.getCenter(new THREE.Vector3()); const sz = md.bbox.getSize(new THREE.Vector3());
-  const plane = c.getComponent(axis) + S.sym.off[axis] * sz.getComponent(axis) * 0.5;
+  const plane = mirrorPlane(axis);
   const doIt = () => { for (const d of lone) (d as any).mir = { axis, plane }; schedulePaths(home.L); bus.emit('decal-sel'); bus.emit('layer-props'); };
   const undoIt = () => { for (const d of lone) delete (d as any).mir; schedulePaths(home.L); bus.emit('decal-sel'); bus.emit('layer-props'); };
   doIt(); pushHistory(structEntry(lone.length === 1 ? 'mirror decal' : `mirror ${lone.length} decals`, doIt, undoIt));

@@ -1256,7 +1256,7 @@ export const mat2D = new THREE.ShaderMaterial({
 export const matDecal = new THREE.ShaderMaterial({
   vertexShader: `attribute vec3 dcoord; attribute vec4 tangent; varying vec3 vPos; varying vec3 vNrm; varying vec4 vTan; varying vec2 vUv; varying vec2 vD; varying float vOk;
   void main(){ vPos = position; vNrm = normal; vTan = tangent; vUv = uv; vD = dcoord.xy; vOk = dcoord.z; gl_Position = vec4(uv*2.0-1.0, 0.0, 1.0); }`,
-  fragmentShader: `uniform int uProj; uniform vec3 uC, uT, uB, uN; uniform vec2 uHalf; uniform float uBiasD, uDepth, uCos, uOcc, uFar, uAng, uUseA, uFlipX, uOutCov;
+  fragmentShader: `uniform int uProj; uniform vec3 uC, uT, uB, uN; uniform vec2 uHalf; uniform float uBiasD, uDepth, uCos, uOcc, uFar, uAng, uUseA, uFlipX, uFlipY, uOutCov;
   uniform float uSoft;   // 1 - hardness: how far in from the edges (and the ends of the depth) the decal fades out
   // a channel map drawn through the same placement: 1 its color, 2 a normal map turned into the mesh's tangent space
   uniform int uMapMode; uniform sampler2D uMapT; uniform float uFlipG; varying vec4 vTan;
@@ -1280,7 +1280,7 @@ export const matDecal = new THREE.ShaderMaterial({
     }
     if(abs(q.x) > 1.0 || abs(q.y) > 1.0) discard;
     if(uSoft > 0.0) fade *= smoothstep(0.0, uSoft, 1.0 - abs(q.x)) * smoothstep(0.0, uSoft, 1.0 - abs(q.y));
-    vec2 tuv = q*0.5 + 0.5; if(uFlipX > 0.5) tuv.x = 1.0 - tuv.x;
+    vec2 tuv = q*0.5 + 0.5; if(uFlipX > 0.5) tuv.x = 1.0 - tuv.x; if(uFlipY > 0.5) tuv.y = 1.0 - tuv.y;
     vec4 t;
     if(uTileMode > 0){
       // tile / repeat: the picture repeats uTile times across the decal (mirrored every other tile in mode 2),
@@ -1301,7 +1301,7 @@ export const matDecal = new THREE.ShaderMaterial({
       // the channel map at the same spot; the main picture (and the opacity map) give the shape
       vec4 m = texture2D(uMapT, muv);
       if(uMapMode == 1){ gl_FragColor = vec4(m.rgb, a); return; }
-      vec3 nd = m.xyz*2.0 - 1.0; if(uFlipG > 0.5) nd.y = -nd.y; if(uFlipX > 0.5) nd.x = -nd.x;
+      vec3 nd = m.xyz*2.0 - 1.0; if(uFlipG > 0.5) nd.y = -nd.y; if(uFlipX > 0.5) nd.x = -nd.x; if(uFlipY > 0.5) nd.y = -nd.y;
       vec3 N = normalize(vNrm);
       vec3 T = vTan.xyz; float tl = length(T);
       T = tl > 1e-6 ? T/tl : normalize(abs(N.y) < 0.99 ? cross(vec3(0,1,0), N) : cross(vec3(1,0,0), N));
@@ -1320,7 +1320,7 @@ export const matDecal = new THREE.ShaderMaterial({
   }`,
   uniforms: {
     uProj: { value: 0 }, uC: { value: new THREE.Vector3() }, uT: { value: new THREE.Vector3(1, 0, 0) }, uB: { value: new THREE.Vector3(0, 1, 0) }, uN: { value: new THREE.Vector3(0, 0, 1) },
-    uHalf: { value: new THREE.Vector2(1, 1) }, uBiasD: { value: 0.004 }, uDepth: { value: 1 }, uCos: { value: 0.05 }, uOcc: { value: 0 }, uFar: { value: 1 }, uAng: { value: 0 }, uUseA: { value: 1 }, uFlipX: { value: 0 }, uOutCov: { value: 0 }, uSoft: { value: 0 },
+    uHalf: { value: new THREE.Vector2(1, 1) }, uBiasD: { value: 0.004 }, uDepth: { value: 1 }, uCos: { value: 0.05 }, uOcc: { value: 0 }, uFar: { value: 1 }, uAng: { value: 0 }, uUseA: { value: 1 }, uFlipX: { value: 0 }, uFlipY: { value: 0 }, uOutCov: { value: 0 }, uSoft: { value: 0 },
     uMapMode: { value: 0 }, uMapT: { value: null }, uFlipG: { value: 0 }, uOpaT: { value: null }, uHasOpa: { value: 0 }, uCut: { value: new THREE.Vector4() }, uCutSide: { value: 0 },
     uUV: { value: new THREE.Vector4(0.5, 0.5, 0.1, 0.1) }, uTileMode: { value: 0 }, uTile: { value: new THREE.Vector2(1, 1) }, uGap: { value: 0 }, uStagger: { value: 0 }, uDV: { value: new THREE.Matrix4() }, uDP: { value: new THREE.Matrix4() }, uDepthT: { value: null }, uTex: { value: null },
   },
@@ -1331,11 +1331,11 @@ export const matDecalApply = passMat(`${GLSL_STROKE}
 uniform sampler2D uOld, uD, uM; uniform vec4 uVal; uniform float uUseColor, uOpacity, uLo, uHi; uniform int uMapMode; varying vec2 vUv;
 // uMapMode: 0 the channel's value, 1 the map's color (base color, normal), 2 the map's gray (roughness, metal…),
 // 3 height: white raises by the channel's value, black stays flat, 4 the decal picture's brightness between uLo (dark)
-// and uHi (light), 5 the same from the channel's own map
+// and uHi (light), 5 the same from the channel's own map, 6 one component of the map (uLo: 0 red, 1 green, 2 blue) plus uHi
 void main(){ vec4 d = texture2D(uD, vUv); vec4 v = uUseColor > 0.5 ? vec4(d.rgb, 1.0) : uVal;
   if(uMapMode == 4){ float g = dot(d.a > 1e-4 ? d.rgb/d.a : d.rgb, vec3(0.2126, 0.7152, 0.0722)); v = vec4(vec3(mix(uLo, uHi, clamp(g, 0.0, 1.0))), 1.0); }
   else if(uMapMode > 0){ vec3 m = texture2D(uM, vUv).rgb; float g = dot(m, vec3(0.2126, 0.7152, 0.0722));
-    v = uMapMode == 1 ? vec4(m, 1.0) : uMapMode == 2 ? vec4(vec3(g), 1.0) : uMapMode == 5 ? vec4(vec3(mix(uLo, uHi, g)), 1.0) : vec4(vec3(0.5 + g*(uVal.r - 0.5)), 1.0); }
+    v = uMapMode == 1 ? vec4(m, 1.0) : uMapMode == 2 ? vec4(vec3(g), 1.0) : uMapMode == 5 ? vec4(vec3(mix(uLo, uHi, g)), 1.0) : uMapMode == 6 ? vec4(vec3(clamp((uLo < 0.5 ? m.r : uLo < 1.5 ? m.g : m.b) + uHi, 0.0, 1.0)), 1.0) : vec4(vec3(0.5 + g*(uVal.r - 0.5)), 1.0); }
   gl_FragColor = applyStroke(texture2D(uOld, vUv), clamp(d.a*uOpacity, 0.0, 1.0), 0, v); }`,
 { uOld: { value: null }, uD: { value: null }, uM: { value: null }, uMapMode: { value: 0 }, uVal: { value: new THREE.Vector4() }, uUseColor: { value: 0 }, uOpacity: { value: 1 }, uLo: { value: 0 }, uHi: { value: 1 }, ...srcU() });
 /** A decal's outline as relief: its coverage as a height, the slope in texture space giving a tangent-space normal

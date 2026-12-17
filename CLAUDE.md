@@ -44,7 +44,7 @@ not create releases: don't look for a way around it. The last message says which
 
 - Servers: `npx vite preview --port 4198` in `apps/VectorForge` and `--port 4199` in `apps/MotionForge` (build first, with `npx vite build`), and SurfacePaint's on
   7420: `cargo build --release -p spserver` in `apps/SurfacePaint/desktop`, then `SURFACEPAINT_ROOT=$PWD desktop/target/release/spserver` in `apps/SurfacePaint`.
-  Then `CHROME=/path/to/chrome node tests/e2e-<controls|drag|color|gradient|text|layers|start|exchange|hub>.mjs`; each file's first lines say more.
+  Then `CHROME=/path/to/chrome node tests/e2e-<controls|drag|color|gradient|text|layers|start|exchange|hub|decals>.mjs`; each file's first lines say more.
 - They are slow on software 3D (controls: about 8 minutes). Run one at a time, and stop leftover Chrome and server processes first: a test that hangs or finds
   nothing is usually one of those, or SurfacePaint's `ui_state.json` from the last run (delete it).
 - A shared part that moves into `packages/` gets such a test, with a real mouse, in all three apps.
@@ -101,6 +101,14 @@ not create releases: don't look for a way around it. The last message says which
 - The look: `theme.ts` has the themes, their math and `FORGE`, the one dark gray (the same numbers as SurfacePaint's `:root` and the launcher's). Each app's accent: VectorForge and
   MotionForge `brand/brand.json` `accentColor`, SurfacePaint `--accent`. VectorForge and MotionForge give their variables (`LEVELS`) in `ui/theme.ts`; `suiteLook` in their settings
   marks that an old default theme was swapped for `forge` once.
+- Grids are shared: `packages/drawing/src/grid.ts` (`GRID_TYPES`, `gridView` = what shows at a zoom, `gridSnap`, `gridCell` for the paint bucket, `drawGrid`; a new kind is an entry
+  there) and `packages/controls/src/gridsettings.ts` (`gridSettings`, `checkRow`: the settings rows). A document keeps its own in `doc.grid`, `desk*`, `check*`. VectorForge:
+  `core/docgrid.ts`, `ui/canvassettings.ts`; MotionForge: `view/grid.ts`, `ui/canvas-settings.ts`, `render/backdrop.ts`. A grid snaps only while it shows. MotionForge has no paint bucket.
+- MotionForge strokes each have a trim of their own: `trimStart2`, `trimEnd2`, `trimOffset2`… (the first one's have no number) (`ownTrims`, `isTrimmed` in core/model/paints.ts; a paint's `trim: true`). Old files share one trim.
+- VectorForge CMYK: `core/color/cmyk.ts` (`CMYK_PROFILES`, `loadCmykProfile`), grids in `core/color/luts/` made by `scripts/build_cmyk_luts.py` from colord's CC0 profiles.
+- Ctrl+W closes nothing in any app (the user's decision): it is swallowed in the exes; a browser tab can't stop it.
+- Where Rust's downloads are blocked (cloud): `npm run exe` needs the `library/` folder of rust-lang/rust at the installed version's tag (with the `library/backtrace` submodule) in
+  `$(rustc --print sysroot)/lib/rustlib/src/rust/library`, plus `apt install mingw-w64`.
 - Between apps (`packages/drawing/src/exchange.ts`): an SVG with a `NodeBundle` in its metadata. An app's own original rides in
   `node.data.<app>` together with how it left, and `keepChanges(original, was, now)` merges it back. MotionForge: `io/drawing-export.ts`
   (layers → objects), `io/vforge-convert.ts` (objects → layers; `comeBack`, `L.vforge` = the VectorForge object a layer came from when it

@@ -5,7 +5,7 @@
 .vsec-h { display: flex; align-items: center; gap: 6px; width: 100%; box-sizing: border-box; height: 24px; min-height: 24px; padding: 0 4px 0 6px; background: var(--sec-head); color: var(--text-hi); font-size: 12px; font-weight: 600; text-align: left; letter-spacing: .01em; border: 0; cursor: pointer; user-select: none; outline: none; }
 .vsec-t { flex: 1 0 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vsec-h .act { font-weight: 400; display: flex !important; gap: 4px; align-items: center; justify-content: flex-end; flex: 0 1 auto; min-width: 0; }
-.vsec-h .act .dd { height: 19px; width: 92px; flex: 0 1 auto; min-width: 0; font-size: 11px; }
+.vsec-h .act .dd { height: 22px; width: 92px; flex: 0 1 auto; min-width: 0; font-size: 11px; }
 .vsec-h .act .btn { height: 19px; line-height: 17px; padding-top: 0; padding-bottom: 0; }
 .sec-grip { flex: none; display: grid; place-items: center; width: 16px; height: 16px; margin-left: 2px; color: var(--faint); opacity: 0; cursor: grab; border-radius: 3px; }
 .vsec-h .sec-grip:hover { opacity: 1; color: var(--text-hi); background: var(--hover); }
@@ -42,7 +42,15 @@
 .paintx.off b{color:var(--dim)}
 .cgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:4px 0 2px 40px}
 .cgrid label{display:flex;flex-direction:column;gap:1px;color:var(--dim);font-size:10px;min-width:0}
-.cgrid .nb{width:100%;min-width:0}
+/* (flex: none, or the label's column stretches the box) */
+.cgrid .nb{flex:none;width:100%;min-width:0}
+/* Where a stroke starts and ends */
+.tr-bar{position:relative;flex:1;height:22px;margin:0 6px;touch-action:none}
+.tr-bar::before{content:'';position:absolute;left:0;right:0;top:9px;height:4px;border-radius:2px;background:var(--field);box-shadow:0 0 0 1px var(--line)}
+.tr-part{position:absolute;top:6px;height:10px;border-radius:2px;background:color-mix(in srgb,var(--accent) 70%,transparent);cursor:grab;min-width:2px}
+.tr-part:active{cursor:grabbing}
+.tr-grip{position:absolute;top:3px;width:9px;height:16px;margin-left:-4.5px;box-sizing:border-box;border-radius:2px;background:var(--text-hi,#fff);border:1px solid rgba(0,0,0,.55);cursor:ew-resize;z-index:1}
+.tr-grip:hover{background:var(--accent)}
 /* curve editor */
 .curvewrap{display:flex;flex-direction:column;gap:8px;padding:10px}
 .presets{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}

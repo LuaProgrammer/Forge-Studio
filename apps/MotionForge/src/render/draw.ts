@@ -10,7 +10,7 @@ import { BLENDS } from '../core/model/schema';
 import { clamp, cx, lerp, mkCanvas, scratch } from '../core/util';
 import { compositeFx, drawLayerBody, fxActive, lumaFilter } from './effects';
 import { drawOverTime, hasTimeFx, needsTime } from './timefx';
-import { fillsOf, strokesOf } from '../core/model/paints';
+import { fillsOf, isTrimmed, strokesOf, type Trim } from '../core/model/paints';
 import { layerShape, layerWorld, measureCtx, srcBounds, textFont, textLayout, textPieces } from './geometry';
 import { makePaint } from './paint';
 import { applyPaintPixels, paintAlpha, paintGeometryChanges, paintSubs } from './vf-fx';
@@ -92,14 +92,24 @@ function textPaints(ctx, L, ev, b) {
     effects of its own (VectorForge's) is drawn on its own outline. */
 function drawShape(ctx, L, ev, subs) {
   const rule = L.fillRule === 'evenodd' ? 'evenodd' : 'nonzero', b = subsBounds(subs);
-  const ts = clamp(ev.trimStart / 100, 0, 1), te = clamp(ev.trimEnd / 100, 0, 1), trimmed = Math.abs(ev.trimEnd - ev.trimStart) < 99.999;
   const build = (list) => {
     const P2 = pathTo2D(list), closed = list.filter(s => s.c);
     const closedPath = closed.length === list.length ? P2 : pathTo2D(closed);
-    const polys = trimmed ? trimPolys(flatten(list), ts, te, ev.trimOffset / 360) : null;
-    let line = P2;
-    if (polys) { line = new Path2D(); for (const pl of polys) { line.moveTo(pl[0][0], pl[0][1]); for (let i = 1; i < pl.length; i++) line.lineTo(pl[i][0], pl[i][1]); } }
-    return { subs: list, closedPath, polys, line };
+    // Each stroke covers its own part of the outline; strokes with the same part share it.
+    const cuts = new Map<string, { polys: any[] | null; line: Path2D }>();
+    let flat: any[] | null = null;
+    const cut = (t: Trim) => {
+      if (!isTrimmed(t)) return { polys: null, line: P2 };
+      const key = `${t.start}|${t.end}|${t.offset}`;
+      let c = cuts.get(key);
+      if (!c) {
+        const polys = trimPolys((flat ??= flatten(list)), clamp(t.start / 100, 0, 1), clamp(t.end / 100, 0, 1), t.offset / 360), line = new Path2D();
+        for (const pl of polys) { line.moveTo(pl[0][0], pl[0][1]); for (let i = 1; i < pl.length; i++) line.lineTo(pl[i][0], pl[i][1]); }
+        cuts.set(key, (c = { polys, line }));
+      }
+      return c;
+    };
+    return { subs: list, closedPath, cut };
   };
   const own = build(subs), hasClosed = subs.some(s => s.c);
   const shapeFor = (fx) => paintGeometryChanges(fx) ? build(paintSubs(subs, fx, rule === 'evenodd')) : own;
@@ -112,14 +122,14 @@ function drawShape(ctx, L, ev, subs) {
     const set = c => { c.lineWidth = side === 'center' ? s.width : s.width * 2; c.lineJoin = s.join; c.lineCap = s.cap; c.miterLimit = s.miter; c.setLineDash(s.dash); c.lineDashOffset = -(ev.dashOffset || 0); };
     ctx.save();
     ctx.globalAlpha *= paintAlpha(s.paint); applyPaintPixels(ctx, s.fx);
-    if (warpGradOn(L, ev, s.paint)) warpStroke(ctx, s.paint, sb, ev.warp, sx => { sx.strokeStyle = '#000'; set(sx); if (side !== 'center') clipSide(sx, g.closedPath, side); sx.stroke(g.line); });
-    else { if (side !== 'center') clipSide(ctx, g.closedPath, side); ctx.strokeStyle = style; set(ctx); ctx.stroke(g.line); }
+    if (warpGradOn(L, ev, s.paint)) warpStroke(ctx, s.paint, sb, ev.warp, sx => { sx.strokeStyle = '#000'; set(sx); if (side !== 'center') clipSide(sx, g.closedPath, side); sx.stroke(g.cut(s.trim).line); });
+    else { if (side !== 'center') clipSide(ctx, g.closedPath, side); ctx.strokeStyle = style; set(ctx); ctx.stroke(g.cut(s.trim).line); }
     ctx.restore();
   };
   const main = (s) => {
     const g = shapeFor(s.fx);
     drawStroke(s, g);
-    if (!s.id && (L.arrowStart || L.arrowEnd)) drawArrows(ctx, L, ev, g.polys || flatten(g.subs.filter(s2 => !s2.c)).map(f => f.pts), makePaint(ctx, s.paint, b));
+    if (!s.id && (L.arrowStart || L.arrowEnd)) drawArrows(ctx, L, ev, g.cut(s.trim).polys || flatten(g.subs.filter(s2 => !s2.c)).map(f => f.pts), makePaint(ctx, s.paint, b));
   };
   for (const s of strokes) if (s.under) main(s);
   for (const f of fills) {

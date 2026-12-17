@@ -21,7 +21,7 @@ export const MOD_ACTIONS: ModAction[] = [
   { id: 'wheel.rotate', cat: 'Mouse wheel', label: 'Rotate the view', combo: 'Ctrl+Shift', gesture: 'wheel', group: 'wheel' },
   { id: 'wheel.hscroll', cat: 'Mouse wheel', label: 'Scroll sideways', combo: 'Shift', gesture: 'wheel', group: 'wheel' },
   { id: 'wheel.step', cat: 'Mouse wheel', label: 'Step the selection up or down', combo: 'Alt', gesture: 'wheel', group: 'wheel' },
-  { id: 'node.type', cat: 'Nodes and corners', label: 'Switch a node (or all selected nodes) between sharp and smooth', combo: 'Ctrl', gesture: 'click', group: 'node' },
+  { id: 'node.type', cat: 'Nodes and corners', label: 'Switch a node (or all selected nodes) between sharp and smooth', combo: 'Ctrl', gesture: 'double-click', group: 'node' },
   { id: 'node.delete', cat: 'Nodes and corners', label: 'Delete a node', combo: 'Ctrl+Alt', gesture: 'click', group: 'node' },
   { id: 'node.both', cat: 'Nodes and corners', label: 'Lengthen both handles together', combo: 'Shift', gesture: 'drag a handle' },
   { id: 'node.break', cat: 'Nodes and corners', label: 'Move one handle on its own', combo: 'Alt', gesture: 'drag a handle' },

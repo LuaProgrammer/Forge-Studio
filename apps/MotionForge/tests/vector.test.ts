@@ -123,7 +123,7 @@ describe('VectorForge drawings', () => {
     expect(rect.props.anchor.v).toEqual([-100, -60]);
     expect(rect.props.fill.v.type).toBe('linear');
     expect(rect.props.fill.v.p1).toEqual([100, -60]);
-    expect(rect.strokes).toEqual([{ id: 2, under: true }]);
+    expect(rect.strokes).toEqual([{ id: 2, trim: true, under: true }]);
     expect(rect.props.strokeWidth2.v).toBe(16);
     expect(named(v, 'Star').kind).toBe('star');
     expect(named(v, 'Rotated ellipse').dash).toEqual([12, 6]);

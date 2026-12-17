@@ -72,6 +72,8 @@ export function renderUV(mat: THREE.Material, target: THREE.WebGLRenderTarget, m
 
 export function readRT(rt: THREE.WebGLRenderTarget, w = rt.width, h = rt.height): Uint8Array {
   const px = new Uint8Array(w * h * 4);
+  // a background read that is still waiting leaves its buffer bound, and then a direct read gives nothing but zeros
+  const gl = renderer.getContext() as WebGL2RenderingContext; gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
   renderer.readRenderTargetPixels(rt, 0, 0, w, h, px);
   return px;
 }

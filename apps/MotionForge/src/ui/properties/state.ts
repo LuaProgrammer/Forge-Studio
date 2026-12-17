@@ -37,7 +37,7 @@ export const NORM: Record<string, { c: (i: any, v: any, L?: any) => any; f: (i: 
 for (const n of ['radius', 'outer', 'inner', 'roundness', 'iroundness', 'strokeWidth', 'width', 'amplitude', 'wavelength', 'glowSize', 'iglowSize', 'shBlur', 'blurAmt', 'repRadius', 'ptSize', 'ptSizeEnd', 'ptEmit']) NORM[n] = { c: (i, v) => v / P.w, f: (i, u) => u * P.w };
 for (const n of ['depth', 'fontSize']) NORM[n] = { c: (i, v) => v / P.h, f: (i, u) => u * P.h };
 /** Extra strokes' widths (strokeWidth2…) read like the main width. */
-export const normFor = (name: string) => NORM[name] || (/^strokeWidth\d+$/.test(name) ? NORM.strokeWidth : undefined);
+export const normFor = (name: string) => NORM[name] || (/^(strokeWidth|trimStart|trimEnd)\d+$/.test(name) ? NORM[name.replace(/\d+$/, '')] : undefined);
 export const normOn = name => Prefs.units !== 'px' && !!normFor(name);
 export function dispVal(L, name, v, i = 0) { return normOn(name) ? normFor(name).c(i, v, L) : v; }
 export function fmtProp(L, name, v) { const d = PD[name]; if (d.type === 'num') return normOn(name) ? fmtNum(dispVal(L, name, v), 3) : fmtNum(v, 1) + (d.unit || ''); if (d.type === 'vec2') return normOn(name) ? fmtNum(dispVal(L, name, v[0], 0), 3) + ', ' + fmtNum(dispVal(L, name, v[1], 1), 3) : fmtNum(v[0], 0) + ', ' + fmtNum(v[1], 0); return ''; }

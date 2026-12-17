@@ -6,15 +6,17 @@ import { Dialog } from '../components/dialog';
 import { sectionize } from '../sortsections';
 import { shortcutsPane } from '../dialogs/shortcuts';
 import { cachePane } from './cache';
+import { canvasPane } from './canvas';
 import { editingPane } from './editing';
 import { filesPane } from './files';
 import { interfacePane } from './interface';
 
 /** Rows a search can match, one level each. */
-const ROWS = '.pf-row, .pslider, label.chkl, .krow, .theme-sw';
+const ROWS = '.pf-row, .gset-row, .gset-check, .pslider, label.chkl, .krow, .theme-sw';
 
 const CATEGORIES: { id: string; name: string; build: () => HTMLElement[] }[] = [
   { id: 'interface', name: 'Interface', build: interfacePane },
+  { id: 'canvas', name: 'Canvas', build: canvasPane },
   { id: 'editing', name: 'Editing', build: editingPane },
   { id: 'keyboard', name: 'Keyboard', build: () => [shortcutsPane()] },
   { id: 'files', name: 'Files', build: filesPane },

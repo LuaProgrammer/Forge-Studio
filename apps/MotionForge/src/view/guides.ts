@@ -6,7 +6,9 @@ import { S } from '../state/app-state';
 import { Prefs } from '../state/prefs';
 import { Menu } from '../ui/components/menu';
 import { accentA, cssVar } from '../ui/theme';
-import { Grid } from './grid';
+import { gridAxis } from '@forge/drawing/grid';
+import { snapO } from './aids-settings';
+import { shownGrid } from './grid';
 import { Snap, worldBox } from './snap';
 import { View } from './viewport';
 
@@ -26,8 +28,10 @@ export const Guides = {
     return false;
   },
   move(e, p, D) {
-    const g = P.guides[D.i]; if (!g) return; let v = g.a === 'x' ? p.c[0] : p.c[1];
-    if (Snap.active(e)) { const th = Snap.th(), cands = [0, g.a === 'x' ? P.w / 2 : P.h / 2, g.a === 'x' ? P.w : P.h]; if (Prefs.grid) { const gv = Grid.axisNear(v, g.a === 'x' ? 0 : 1); if (gv != null) cands.push(gv); } for (const l of P.layers) if (l.visible) { const b = worldBox(l); cands.push(...(g.a === 'x' ? [b.x0, b.cx, b.x1] : [b.y0, b.cy, b.y1])); } let bd = th; for (const c of cands) if (Math.abs(c - v) < bd) { bd = Math.abs(c - v); v = c; } }
+    const g = P.guides[D.i]; if (!g) return; const v0 = g.a === 'x' ? p.c[0] : p.c[1]; let v = v0;
+    if (Snap.active(e)) { const th = Snap.th(), cands = [0, g.a === 'x' ? P.w / 2 : P.h / 2, g.a === 'x' ? P.w : P.h]; for (const l of P.layers) if (l.visible) { const b = worldBox(l); cands.push(...(g.a === 'x' ? [b.x0, b.cx, b.x1] : [b.y0, b.cy, b.y1])); } let bd = th; for (const c of cands) if (Math.abs(c - v0) < bd) { bd = Math.abs(c - v0); v = c; }
+      const grid = snapO().grid ? shownGrid() : null;
+      if (grid) { const c = gridAxis(grid, { x: p.c[0], y: p.c[1] }, g.a), d = Math.abs(c - v0); if (v === v0 ? snapO().gridAlways !== false || d <= th * 1.75 : d < bd) v = c; } }
     g.v = Math.round(v * 100) / 100; D.out = g.a === 'x' ? p.sx < RUL : p.sy < RUL; D.tip = () => D.out ? 'Release to delete the guide' : `${g.a === 'x' ? 'X' : 'Y'}: ${fmtNum(g.v, 1)} px`; View.request();
   },
   up(D) { if (D.out) { P.guides.splice(D.i, 1); commit('Delete guide'); } else commit(D.isNew ? 'Add guide' : 'Move guide'); View.request(); },

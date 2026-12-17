@@ -336,8 +336,35 @@ export type VNode = LayerNode | GroupNode | PathNode | RectNode | StarNode | Ell
 export type NodeType = VNode['type'];
 export type ContainerNode = LayerNode | GroupNode | BooleanNode | RadialNode;
 
-/** Rectangular or isometric (axonometric, 30°) grid; spacing in px. */
-export interface DocGrid { type: 'rect' | 'iso'; spacing: number; show: boolean; color?: string; major?: number }
+/** The document grid (grid.ts has its kinds, math and drawing). Anything left out takes the app's default. */
+export interface DocGrid {
+  type: import('../grid').GridType; show: boolean;
+  /** The length of a cell's side, px. */
+  spacing: number;
+  /** The other side of the cell, for the kinds that have one (the same as `spacing` when left out). */
+  spacingY?: number;
+  /** Every `major`th line is a major one (0 or 1: none). */
+  major?: number;
+  /** Colors (hex), strengths (0…1) and thickness (screen px) of the minor and major lines. */
+  color?: string; alpha?: number; width?: number;
+  majorColor?: string; majorAlpha?: number; majorWidth?: number;
+  /** Lines, dots where they cross, or both. */
+  marks?: 'lines' | 'dots' | 'both';
+  /** The two line directions of the slanted and custom grids, degrees. */
+  angle?: number; angle2?: number;
+  /** Where the grid starts (from the page's corner, or from its middle for rings and spirals) and its turn, degrees. */
+  x?: number; y?: number; rotation?: number;
+  /** Lines from the middle out (rings and spirals). */
+  spokes?: number;
+  /** Uneven grid: the column widths and row heights, repeated. */
+  cols?: number[]; rows?: number[];
+  /** Fine-center grid: how many cells from the middle are fine, and how many parts each is cut into. */
+  nest?: number; cut?: number;
+  /** Golden ratio: draw its spiral, from this corner. */
+  spiral?: boolean; corner?: 'tl' | 'tr' | 'bl' | 'br';
+  /** Drawn over the page only instead of the whole canvas. */
+  pageOnly?: boolean;
+}
 
 export interface Guide { id: string; axis: 'x' | 'y'; pos: number; locked?: boolean }
 
@@ -375,6 +402,10 @@ export interface VDocument {
   background: { color: string; alpha: number };
   /** This document's own transparency checks (two colors), over the preference. */
   checker?: [string, string];
+  /** This document's own canvas around the page (over the preference): the theme's gray, checks or a color. */
+  desk?: { mode: 'theme' | 'checker' | 'color'; color: string };
+  /** This document's own checks for the canvas around the page, and how big a check is there and on the page (screen px). */
+  deskChecker?: [string, string]; deskCheckSize?: number; checkSize?: number;
   nodes: Record<string, VNode>;
   root: string[];
   guides: Guide[];

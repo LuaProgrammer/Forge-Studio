@@ -23,7 +23,8 @@
 .dtab .x:hover{background:var(--hover);opacity:1}
 .dtab.add{padding:0 10px;justify-content:center;cursor:pointer}
 .modeseg{display:flex;flex:none;gap:2px;margin:0 8px;padding:2px;background:var(--input);border:1px solid var(--border);border-radius:calc(var(--r) * 1.5)}
-.modeseg .mtab{height:28px;min-width:76px;justify-content:center;padding:0 16px;border:1px solid transparent;border-radius:var(--r);background:none;box-shadow:none;font:inherit;font-size:12px}
+/* A fifth wider than they are high. */
+.modeseg .mtab{height:28px;width:34px;justify-content:center;padding:0;border:1px solid transparent;border-radius:var(--r);background:none;box-shadow:none;font:inherit;font-size:12px}
 .modeseg .mtab:hover:not(.on){background:var(--hover)}
 .modeseg .mtab.on{background:var(--on-fill);color:var(--on-text);border-color:var(--on-line);box-shadow:none}
 #tabs .hint{margin-left:0;padding:0 10px;flex:none}
@@ -186,3 +187,12 @@ kbd{display:inline-block;padding:0 5px;border:1px solid var(--line);border-botto
 /* The sheet panel's one Export button */
 .xp-bar{padding:10px 12px;border-top:1px solid var(--border);background:var(--panel)}
 .xp-open{width:100%;height:36px;font-size:14px;display:flex;align-items:center;justify-content:center;gap:8px}
+
+/* Grid and checkerboard settings (ui/canvas-settings.ts) */
+.gset{padding:4px 2px}
+.gset-color{display:flex;align-items:center;gap:4px;flex:1 1 0;min-width:0}
+.gset-color .cswatch{flex:1 1 auto;width:auto;min-width:18px;height:20px}
+.gset-color .nb{flex:0 0 46px}
+.gset input.gset-list{background:var(--field);border:1px solid var(--vf-line);border-radius:var(--r);color:var(--text);padding:2px 6px;height:22px}
+.gridpop{width:280px}
+.comp-more{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}.comp-more summary{cursor:pointer;color:var(--text)}.comp-more .gset{margin-top:8px}.comp-more h4{margin:10px 0 0;font-size:12px}

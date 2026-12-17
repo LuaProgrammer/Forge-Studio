@@ -2,6 +2,7 @@ import { Docs } from '../core/documents';
 import { parseModel, type SideFile } from '../model3d/load';
 import { Assets, P, newProject } from '../core/model/project';
 import { PD, layerPropNames } from '../core/model/schema';
+import { ownTrims } from '../core/model/paints';
 import { deep, store, uid } from '../core/util';
 import { toast } from '../ui/components/toast';
 import { loadFonts, packFonts, type ProjectFont } from './project-fonts';
@@ -89,7 +90,7 @@ export function addAsset(data, name, id = uid('a'), w0?: any, h0?: any) {
 }
 export function normalizeProject(p) {
   p = Object.assign(newProject(), p);
-  for (const L of p.layers) { if (L.parent === undefined) L.parent = null; for (const n of layerPropNames(L)) if (!L.props[n]) L.props[n] = { v: deep(PD[n].def) }; }
+  for (const L of p.layers) { if (L.parent === undefined) L.parent = null; ownTrims(L); for (const n of layerPropNames(L)) if (!L.props[n]) L.props[n] = { v: deep(PD[n].def) }; }
   // Before 0.11 the shutter was the composition's: its blurred layers take it over.
   if (p.shutter != null || p.blurSamples != null) {
     for (const L of p.layers) if (L.mblur) { if (p.shutter != null && !L.props.mbAngle?.k) L.props.mbAngle = { v: p.shutter }; if (p.blurSamples != null) L.mb = { ...(L.mb || {}), samples: p.blurSamples }; }

@@ -100,6 +100,11 @@ import { askText, askYesNo, cornerDialog, nineSlicePreview, projectsDialog, shor
 import { preferencesDialog } from './prefs-dialog';
 import type { Paint } from '@forge/drawing/model/types';
 import { h, svgIcon, toast } from './dom';
+import { docChecks, docGridSettings } from './canvassettings';
+import { modal } from './dialogs';
+import { deskOf } from './page-backdrop';
+import { patchGrid } from '../core/docgrid';
+import type { DocGrid } from '@forge/drawing/model/types';
 import { evalMath, installSliderGlide, syncRangesSoon } from '@forge/controls/mathfield';
 import { installDropdowns } from '@forge/controls/dropdown';
 import { DropButton } from './components/dropbutton';
@@ -151,7 +156,6 @@ const SAME_MENU: (string | null)[] = [
   'select.sameOpacity', 'select.sameBlend', null, 'select.sameType', 'select.sameSize', 'select.sameCorners', 'select.sameEffects', 'select.sameFont', null,
   'select.sameTag', 'select.sameOriginal',
 ];
-interface InstallPrompt extends Event { prompt(): Promise<void> }
 
 /** Application shell: Illustrator-style layout, Inkscape-style keys, SurfacePaint-style themes. */
 export class App {
@@ -187,7 +191,6 @@ export class App {
   private engineBadge!: HTMLSpanElement;
   private toolLabel!: HTMLSpanElement;
   private clipboard: ClipboardData | null = null;
-  private installPrompt: InstallPrompt | null = null;
   private autosaveTimer = 0;
   private home!: StartPage;
   /** When each open document was last edited (by uid), for "Edited … ago" on the Home tab. */
@@ -398,6 +401,7 @@ export class App {
     const pf = (op: Parameters<typeof pathfinder>[1], label: string) => A(`path.pf.${op}`, label, 'Path', () => pathfinder(s, op), two);
     const al = (m: cmd.AlignMode, label: string) => A(`align.${m}`, label, 'Object', () => alignNow(ed, m), sel);
     const snap = ed.snapper.settings;
+    const showGrid = (p: Partial<DocGrid>) => { patchGrid(s.doc, p); s.emit('change'); ed.requestRender(); this.statusBar?.refresh(); };
     const snapToggle = (k: 'enabled' | 'smart' | 'pixel' | 'point' | 'grid', label: string) => () => { snap[k] = !snap[k]; setPrefs({ snap: { ...snap } }); toast(`${label} ${snap[k] ? 'on' : 'off'}`); this.control.schedule(); if (k === 'enabled') this.commandBar.render(); ed.requestRender(); };
     this.keys.registerAll([
       ...tools,
@@ -422,7 +426,6 @@ export class App {
       A('file.docProps', 'Document Setup…', 'File', () => this.documentSetup()),
       A('file.prefs', 'Preferences…', 'Edit', () => preferencesDialog(this.keys, () => this.keysChanged())),
       A('file.motion', 'Copy for Motion (JSON)', 'File', () => this.copyMotion()),
-      A('file.install', 'Install app…', 'File', () => this.install()),
       A('file.svgApp', 'Open SVG Files with VectorForge…', 'File', () => void this.makeSvgApp()),
       A('window.nextDoc', 'Next Document', 'Window', () => this.docs.next(1)),
       A('window.prevDoc', 'Previous Document', 'Window', () => this.docs.next(-1)),
@@ -594,15 +597,16 @@ export class App {
         for (const id of cmd.topLevelSelection(s)) { if (!s.get(id)?.persp) continue; for (const leaf of perspLeaves(s, id)) if (cmd.bakeNode(s, leaf)) n++; s.update(id, { persp: undefined } as Partial<VNode>, true); }
         if (n) { s.commit('Expand perspective'); ed.requestRender(); }
       }, () => cmd.topLevelSelection(s).some((id) => !!s.get(id)?.persp)),
-      A('view.showGrid', 'Grid', 'View', () => { const d = s.doc; d.grid = { type: 'rect', spacing: 10, ...(d.grid ?? {}), show: !(d.grid?.show) }; s.emit('change'); ed.requestRender(); }),
-      A('view.isoGrid', 'Isometric Grid', 'View', () => { const d = s.doc; const iso = d.grid?.type !== 'iso'; d.grid = { spacing: 10, ...(d.grid ?? {}), type: iso ? 'iso' : 'rect', show: true }; s.emit('change'); ed.requestRender(); }),
+      A('view.showGrid', 'Grid', 'View', () => showGrid({ show: !s.doc.grid?.show })),
+      A('view.isoGrid', 'Isometric Grid', 'View', () => showGrid({ type: s.doc.grid?.show && s.doc.grid.type === 'iso' ? 'rect' : 'iso', show: true })),
+      A('view.gridSettings', 'Grid Settings…', 'View', () => { const el = docGridSettings(ed); modal('Grid', h('div', { class: 'gset-win' }, el)); }),
       A('view.rulers', 'Rulers', 'View', () => { setPrefs({ rulers: PREFS.rulers === false }); setRulersVisible(PREFS.rulers !== false); ed.requestRender(); }),
       A('view.guides', 'Guides', 'View', () => { snap.guides = !snap.guides; setPrefs({ snap: { ...snap } }); ed.requestRender(); }),
       A('view.snapping', 'Snapping', 'View', snapToggle('enabled', 'Snapping')),
       A('view.snapControls', 'Snapping controls', 'View', () => { if (!this.commandBar.items().includes('view.snapControls')) this.commandBar.setSnap(true); this.host.setFlag('commandBar', true); setTimeout(() => document.querySelector<HTMLElement>('.cb-snap .cb-snapdrop')?.click(), 0); }),
       A('view.smartGuides', 'Smart Guides', 'View', snapToggle('smart', 'Smart guides')),
       A('view.pointSnap', 'Snap to Point', 'View', snapToggle('point', 'Snap to point')),
-      A('view.grid', 'Snap to Grid', 'View', snapToggle('grid', 'Snap to grid')),
+      A('view.grid', 'Snap to Grid', 'View', () => { snapToggle('grid', 'Snap to grid')(); if (snap.grid && !s.doc.grid?.show) showGrid({ show: true }); }),
       A('view.pixelSnap', 'Snap to Pixel', 'View', snapToggle('pixel', 'Snap to pixel')),
       ...Object.entries({ fillStroke: 'color', layers: 'layers', align: 'align', transform: 'transform', swatches: 'swatches', pathfinder: 'pathfinder', stroke: 'stroke', gradient: 'gradient', symbols: 'symbols', effects: 'effects' })
         .map(([k, id]) => A(`panel.${k}`, `${{ color: 'Fill and Stroke', layers: 'Layers', align: 'Align and Distribute', transform: 'Transform', swatches: 'Swatches', pathfinder: 'Pathfinder', stroke: 'Stroke', gradient: 'Gradient', symbols: 'Symbols', effects: 'Path Effects' }[id]} panel`, 'Window', () => this.openPanel(id))),
@@ -637,7 +641,7 @@ export class App {
       'object.clipSet': 'clipMask', 'object.maskSet': 'clipMask', 'edit.repeatTransform': 'duplicate',
       'align.left': 'alignL', 'align.hcenter': 'alignHC', 'align.right': 'alignR', 'align.top': 'alignT', 'align.vcenter': 'alignVC', 'align.bottom': 'alignB',
       'view.zoomIn': 'zoomT', 'view.outline': 'outline', 'view.guides': 'guides', 'view.snapping': 'magnet', 'view.grid': 'snapGrid', 'view.pixelSnap': 'snapPixel', 'view.pointSnap': 'snapNodes', 'view.smartGuides': 'snapSmart',
-      'help.shortcuts': 'keyboard', 'help.about': 'info', 'view.snapControls': 'magnet', 'file.motion': 'motion',
+      'help.shortcuts': 'keyboard', 'help.about': 'info', 'view.snapControls': 'magnet', 'view.gridSettings': 'snapGrid', 'file.motion': 'motion',
       'ext.dynamicOffset': 'outset', 'ext.linkedOffset': 'link', 'ext.traceBitmap': 'image', 'ext.fillBetween': 'combine', 'ext.radial': 'radial', 'ext.nineSlice': 'slice', 'ext.spriteSheet': 'tileGrid', 'ext.iconBoxes': 'iconBox', 'ext.manage': 'extensions', 'effect.colorHalftone': 'halftone', 'effect.extrude': 'solidExtrude', 'effect.revolve': 'solidRevolve', 'effect.inflate': 'solidInflate', 'effect.rotate3d': 'solidPlane', 'effect.materials': 'solidMaterials', 'panel.solid3d': 'solid3d', 'ext.lorem': 'lorem', 'ext.cmyk': 'cmyk', 'ext.import3d': 'model3d', 'ext.hueChanger': 'hueShift', 'ext.stickerOutline': 'sticker', 'ext.longShadow': 'longShadow',
     };
   }
@@ -653,7 +657,7 @@ export class App {
     };
     const chk = (id: string, check: () => boolean): MenuItem => ({ label: this.keys.actions.get(id)!.label, run: () => this.keys.run(id), check, key: this.keys.label(id) });
     return [
-      ['File', ['file.new', 'file.open', { label: 'Open Recent', get sub() { return recentMenu(); } }, 'file.close', null, 'file.save', 'file.saveAs', 'file.download', { label: 'Template', sub: ['file.saveTemplate', 'file.clearTemplate'] }, null, 'file.import', null, 'file.export', 'file.exportPNG', 'file.exportSVG', 'file.exportPDF', 'file.exportInkscape', 'file.motion', null, { label: 'Snapshots', sub: ['file.takeSnapshot', 'file.snapshots'] }, null, 'file.docProps', 'file.install', 'file.svgApp']],
+      ['File', ['file.new', 'file.open', { label: 'Open Recent', get sub() { return recentMenu(); } }, 'file.close', null, 'file.save', 'file.saveAs', 'file.download', { label: 'Template', sub: ['file.saveTemplate', 'file.clearTemplate'] }, null, 'file.import', null, 'file.export', 'file.exportPNG', 'file.exportSVG', 'file.exportPDF', 'file.exportInkscape', 'file.motion', null, { label: 'Snapshots', sub: ['file.takeSnapshot', 'file.snapshots'] }, null, 'file.docProps', 'file.svgApp']],
       ['Edit', ['edit.undo', 'edit.redo', 'panel.history', null, 'edit.cut', 'edit.copy', 'edit.paste', 'edit.pasteInPlace', 'edit.pasteStyle', 'edit.pasteEffects', 'edit.duplicate', { label: 'Clone', sub: ['edit.clone', 'edit.unlinkClone', 'edit.selectOriginal'] }, 'edit.repeatTransform', 'edit.delete', null, { label: 'Edit Colors', sub: ['edit.recolor'] }, 'edit.find', null, 'paint.swap', 'paint.default', null, 'file.prefs']],
       ['Object', ['object.group', 'object.ungroup', null, { label: 'Blend', sub: ['object.blendMake', 'object.blendRelease', 'object.blendExpand'] }, { label: 'Intertwine', sub: ['object.intertwineMake', 'object.intertwineEdit', 'object.intertwineRelease'] }, { label: 'Order', sub: ['object.top', 'object.raise', 'object.lower', 'object.bottom'] }, 'object.arrange', 'object.toSymbol', 'object.toMarker', { label: 'Pattern', sub: ['object.toPattern', 'object.patternToObjects'] },
         { label: 'Align', sub: ['align.left', 'align.hcenter', 'align.right', null, 'align.top', 'align.vcenter', 'align.bottom'] },
@@ -667,7 +671,7 @@ export class App {
       ['Select', ['select.all', 'select.allLayers', 'select.none', 'select.invert', null, 'select.next', 'select.prev', null, { label: 'Same', sub: SAME_MENU }]],
       ['Effect', [{ label: '3D and Materials', sub: ['effect.extrude', 'effect.revolve', 'effect.inflate', 'effect.rotate3d', null, 'effect.materials'] }, null, 'effect.release3d', 'effect.remove3d']],
       ['View', ['view.zoomIn', 'view.zoomOut', 'view.zoom100', 'view.zoomSelection', 'object.goTo', 'view.zoomDrawing', 'view.zoomPage', null,
-        chk('view.outline', () => ed.outlineMode), chk('view.seamless', () => !!this.store.doc.seamless), chk('view.rulers', () => PREFS.rulers !== false), chk('view.showGrid', () => !!this.store.doc.grid?.show), chk('view.isoGrid', () => this.store.doc.grid?.type === 'iso'), chk('view.pixelGrid', () => ed.showPixelGrid), chk('view.guides', () => sn.guides),
+        chk('view.outline', () => ed.outlineMode), chk('view.seamless', () => !!this.store.doc.seamless), chk('view.rulers', () => PREFS.rulers !== false), chk('view.showGrid', () => !!this.store.doc.grid?.show), chk('view.isoGrid', () => !!this.store.doc.grid?.show && this.store.doc.grid.type === 'iso'), 'view.gridSettings', chk('view.pixelGrid', () => ed.showPixelGrid), chk('view.guides', () => sn.guides),
         { label: 'Perspective Grid', sub: [chk('view.perspGrid', () => !!this.store.doc.perspective?.show), null, chk('view.persp1', () => this.store.doc.perspective?.mode === 1), chk('view.persp2', () => this.store.doc.perspective?.mode === 2), chk('view.persp3', () => this.store.doc.perspective?.mode === 3), null, chk('view.perspLock', () => !!this.store.doc.perspective?.locked), 'tool.perspgrid', null, 'object.perspAttach', 'object.perspRelease', 'object.perspExpand'] }, null,
         chk('view.snapping', () => sn.enabled), chk('view.smartGuides', () => sn.smart), chk('view.pointSnap', () => sn.point), chk('view.grid', () => sn.grid), chk('view.pixelSnap', () => sn.pixel)]],
       ['Extensions', [{ label: 'Offsets', sub: ['ext.dynamicOffset', 'ext.linkedOffset'] }, { label: 'Pixelate', sub: ['effect.colorHalftone'] }, null, 'ext.traceBitmap', null, { label: 'Generate from Path', sub: ['ext.fillBetween'] }, { label: '3D', sub: ['ext.import3d'] }, { label: 'Text', sub: ['ext.lorem'] }, { label: 'Color', sub: ['ext.hueChanger', 'ext.cmyk'] }, { label: 'Stylize', sub: ['ext.stickerOutline', 'ext.longShadow'] }, { label: 'Roblox', sub: ['ext.iconBoxes', 'ext.nineSlice', 'ext.spriteSheet', 'ext.radial'] }, null, { label: 'Custom', get sub() { return customMenu(); } }]],
@@ -890,8 +894,9 @@ export class App {
   /** Status bar: the canvas desk around the page (theme gray, Inkscape's checkerboard, or any color). */
   private deskButton() {
     type Desk = NonNullable<typeof PREFS.desk>;
-    const cur = (): Desk => PREFS.desk ?? { mode: 'theme', color: '#3c3c3c' };
-    const set = (mode: Desk['mode'], color = cur().color) => { setPrefs({ desk: { mode, color } }); dd.sync(); this.editor.requestRender(); };
+    const cur = (): Desk => deskOf(this.store.doc);
+    // A document with its own canvas background (Properties › Checkerboard) keeps it: the change goes there.
+    const set = (mode: Desk['mode'], color = cur().color) => { if (this.store.doc.desk) { this.store.doc.desk = { mode, color }; this.store.emit('change'); this.store.commit('Canvas background'); } else setPrefs({ desk: { mode, color } }); dd.sync(); this.editor.requestRender(); };
     const names: Record<Desk['mode'], string> = { theme: 'Theme', checker: 'Checkerboard', color: 'Color' };
     // The same kind of list as the focused artboard: pick the desk around the page.
     const dd = new DropButton({
@@ -1037,7 +1042,6 @@ export class App {
   }
 
   private async boot() {
-    window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); this.installPrompt = e as InstallPrompt; });
     const session = await loadSession().catch(() => null);
     if (session && !session.docs.length) {
       // Everything was closed last time: Home, with an empty document kept out of sight.
@@ -1101,7 +1105,7 @@ export class App {
   /** Open a file from the Home tab: its tab if it's open, else its file, else the copy kept with the recents. */
   /** File › Open SVG Files with VectorForge: register the file types, then Windows' Default apps page to confirm. */
   private async makeSvgApp() {
-    if (!native()) { toast('In the browser, install the app (File › Install app…): it then offers to open SVG files.'); return; }
+    if (!native()) { toast('This works in the installed program (VectorForge.exe), not in a browser tab.'); return; }
     const ok = await native()!.types.register(true).catch(() => false);
     toast(ok ? 'VectorForge is now offered for SVG files. In the Settings page that opened, set it as the default for .svg (or right-click an SVG › Open with › VectorForge › Always).' : 'Couldn’t register VectorForge for SVG files.', ok ? 'info' : 'error');
   }
@@ -1162,7 +1166,7 @@ export class App {
       if (spec.unit) { d.unit = spec.unit; this.editor.unit = spec.unit; }
       s.emit('change'); s.commit('Document setup');
       this.docs.render();
-    });
+    }, { title: 'Grid and Checkerboard', make: () => { const checks = h('div'); const draw = () => checks.replaceChildren(docChecks(this.editor, draw)); draw(); return h('div', { class: 'gset' }, docGridSettings(this.editor), h('div', { class: 'ndx-h' }, 'CHECKERBOARD'), checks); } });
   }
 
   /** Preferences › Interface: how big the commands bar and the tool controls are. */
@@ -1545,10 +1549,6 @@ export class App {
     if (!Number.isNaN(d) && d !== 0) cmd.offsetSelection(this.store, d);
   }
 
-  private async install() {
-    if (this.installPrompt) { await this.installPrompt.prompt(); this.installPrompt = null; }
-    else toast('Use your browser’s “Install app” menu (the app is already installable offline).');
-  }
 
   private zoomTo(z: number) {
     const vp = this.editor.viewport;

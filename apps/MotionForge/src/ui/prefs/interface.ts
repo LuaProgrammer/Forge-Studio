@@ -51,10 +51,6 @@ export function interfacePane(): HTMLElement[] {
   };
   draw();
 
-  const checker = h('div', { class: 'cswatch', title: 'Checkerboard color' }, h('i', { style: `background:${checkerColors()[0]}` }));
-  const redrawChecks = () => { (checker.firstChild as HTMLElement).style.background = checkerColors()[0]; View.request(); Sheet.draw(); UI.statusChips(); };
-  checker.onclick = () => pickColor(Prefs.checker, (c) => { Prefs.checker = c; redrawChecks(); }, () => savePrefs());
-
   return [
     heading('Theme'), grid, editorBox,
     sliderRow('Brightness', -1, 1, 0.01, () => Prefs.uiBrightness, (v) => setPrefs({ uiBrightness: Math.abs(v) < 0.02 ? 0 : v }), { scale: 100, def: 0 }),
@@ -63,9 +59,6 @@ export function interfacePane(): HTMLElement[] {
     sliderRow('Drop snapping', 0, 100, 5, () => Prefs.dropSnap, (v) => setPrefs({ dropSnap: v }), { suffix: '%', decimals: 0, def: DROP_SNAP_DEFAULT }),
     hint('How strongly dragged panels, tools and layers snap into place: higher, and places catch them from farther away and hold on longer.'),
     check('Look for new versions (reads a list on GitHub; nothing is sent or downloaded)', () => Prefs.updateCheck, (v) => setPrefs({ updateCheck: v })),
-    check('Canvas around the composition matches the interface brightness', () => Prefs.pasteboardMatchesUI, (v) => setPrefs({ pasteboardMatchesUI: v })),
-    heading('Checkerboard'),
-    row('Color', checker, h('span', { class: 'unit' }, 'behind a transparent composition (preview only)')),
     hint('Shift+F1 / Shift+F2 also step through the themes.'),
   ];
 }

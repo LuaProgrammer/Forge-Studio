@@ -16,6 +16,7 @@ import { Tip } from './components/tips';
 import { contextMenu } from './ctxmenu';
 import { renderToolbox } from './toolbox';
 import { openStatusPop } from './dialogs/grid';
+import { compGrid } from '../view/grid';
 import { EaseUI } from './easing/ease-panel';
 import { icon } from './icons';
 import { ControlBar } from './control-bar';
@@ -71,7 +72,7 @@ export const UI = {
       applyStatusItems(); return;
     }
     host.append(item('transparent', chip(!P.bg, 'Transparent', 'Checkerboard on = transparent export. Off = solid background color (Composition › Background color).', () => toggleTransparent(), ck), sw, h('span', { class: 'ob-sep', style: 'height:14px' })),
-      item('grid', splitChip(Prefs.grid, 'Grid', 'gridI', { t: 'Grid', k: KeyMap.label('view.grid'), d: 'Show or hide the grid. The **▴ arrow** opens the grid settings: type, size, color.' }, () => runCmd('view.grid'), 'grid')),
+      item('grid', splitChip(compGrid().show, 'Grid', 'gridI', { t: 'Grid', k: KeyMap.label('view.grid'), d: 'Show or hide the grid. The **▴ arrow** opens the grid settings: type, size, color.' }, () => runCmd('view.grid'), 'grid')),
       item('snap', splitChip(Prefs.snap, 'Snap', 'magnet', { t: 'Snapping', k: KeyMap.label('view.snap'), d: 'Things you drag stick to edges, centers, nodes, guides and the grid.', b: ['Hold **Alt** while dragging to ignore it', 'The **▴ arrow** picks what snaps and how strongly'] }, () => runCmd('view.snap'), 'snap')),
       item('rulers', splitChip(Prefs.rulers !== false, 'Rulers', 'ruler', { t: 'Rulers & guides', k: KeyMap.label('view.rulers'), d: 'Rulers on the canvas edges. **Drag out of a ruler** to make a guide; drag a guide back onto the ruler to delete it.' }, () => runCmd('view.rulers'))),
       item('onion', splitChip(onionO().on, 'Onion', 'onion', { t: 'Onion skin', k: KeyMap.label('view.onion'), d: 'Shows faint ghosts of nearby frames — [[red]] before, {{green}} after — so you can judge spacing while animating.' }, () => runCmd('view.onion'), 'onion')));

@@ -40,6 +40,7 @@ const BUILTIN: Record<Exclude<Cat, 'recent' | 'saved'>, Preset[]> = {
   textures: [64, 128, 256, 512, 1024, 2048].map((n) => ({ name: `Seamless ${n}`, w: n, h: n, seamless: true })).concat([{ name: 'Seamless strip', w: 512, h: 128, seamless: true }]),
 };
 
+export interface ExtraPart { title: string; make: () => HTMLElement }
 export interface DocSpecX extends DocSpec {
   bleed?: { top: number; right: number; bottom: number; left: number };
   colorMode?: 'rgb' | 'cmyk';
@@ -71,7 +72,7 @@ export interface FilesHooks {
 let appFiles: FilesHooks | undefined;
 export function provideFiles(f: FilesHooks) { appFiles = f; }
 
-export function newDocView(mode: 'new' | 'setup', spec: DocSpecX, o: { variant: 'page' | 'dialog'; inPage?: boolean; done: (s: DocSpecX) => void; close?: () => void; files?: FilesHooks }) {
+export function newDocView(mode: 'new' | 'setup', spec: DocSpecX, o: { variant: 'page' | 'dialog'; inPage?: boolean; done: (s: DocSpecX) => void; close?: () => void; files?: FilesHooks; extra?: ExtraPart }) {
   if (!o.files && mode === 'new') o = { ...o, files: appFiles };
   const page = o.variant === 'page' && !!o.files;
   const recentFiles = () => (mode === 'new' && !page ? o.files?.recent() ?? [] : []);
@@ -183,6 +184,7 @@ export function newDocView(mode: 'new' | 'setup', spec: DocSpecX, o: { variant: 
     new Dropdown({ options: opts.map(([value, label]) => ({ value, label })), value: get(), editable: false, cls: 'ndx-dd', onChange: (v) => { set(v as T); paintSide(); } }).el;
   const lab = (t: string) => h('div', { class: 'ndx-lab' }, t);
 
+  let extraOpen = false;
   const paintSide = () => {
     const name = h('input', { type: 'text', value: st.name, class: 'ndx-name', spellcheck: 'false' });
     name.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') ok(); };
@@ -226,6 +228,10 @@ export function newDocView(mode: 'new' | 'setup', spec: DocSpecX, o: { variant: 
         lab('Preview Mode'), sel([['default', 'Default'], ['pixel', 'Pixel'], ['outline', 'Outline']], () => st.preview!, (v) => { st.preview = v; }),
         h('label', { class: 'check ndx-seam', title: 'Seamless pattern: the page is shown tiled around itself' }, (() => { const c = h('input', { type: 'checkbox' }); c.checked = !!st.seamless; c.onchange = () => { st.seamless = c.checked; }; return c; })(), h('span', {}, 'Seamless texture (show the page tiled)')),
       ] : []));
+    if (o.extra) {
+      const head = h('button', { class: `ndx-adv${extraOpen ? ' open' : ''}`, onclick: () => { extraOpen = !extraOpen; paintSide(); } }, svgIcon(ICONS.caret, 9), o.extra.title);
+      details.append(head, ...(extraOpen ? [o.extra.make()] : []));
+    }
     // The buttons stay put at the bottom; only the details scroll when they don't fit.
     const btns = h('div', { class: 'ndx-btns' }, h('button', { class: 'btn primary', onclick: ok }, mode === 'new' ? 'Create' : 'Apply'),
       page ? h('button', { class: 'btn', onclick: () => o.files!.openFile() }, 'Open…') : o.inPage ? null : h('button', { class: 'btn', onclick: () => o.close?.() }, 'Close'));
@@ -249,9 +255,10 @@ export function newDocView(mode: 'new' | 'setup', spec: DocSpecX, o: { variant: 
   return { el, refresh: () => { void paintGrid(); }, setName: (n: string) => { st.name = n; paintSide(); } };
 }
 
-export function documentDialog(mode: 'new' | 'setup', spec: DocSpecX, done: (s: DocSpecX) => void) {
+/** `extra`: a part that folds open under the details and changes the document right away (its grid and checkerboard). */
+export function documentDialog(mode: 'new' | 'setup', spec: DocSpecX, done: (s: DocSpecX) => void, extra?: ExtraPart) {
   let close: () => void = () => {};
-  const v = newDocView(mode, spec, { variant: 'dialog', done, close: () => close() });
+  const v = newDocView(mode, spec, { variant: 'dialog', done, close: () => close(), extra });
   close = modal(mode === 'new' ? 'New Document' : 'Document Setup', v.el, { wide: true, dock: false });
 }
 

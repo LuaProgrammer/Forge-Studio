@@ -55,7 +55,7 @@ export function setupAlignBar() {
   Props.alignBar = function (Ls) {
     const rel = Prefs.alignRel || 'selection';
     const b = (id, tip) => { const e = h('div', { class: 'ibtn albtn', html: icon(id, 16) }); e.onclick = () => alignLayers(id, Prefs.alignRel || 'selection'); Tip.attach(e, tip); return e; };
-    const relDD = dd(ALIGN_TO, rel, v => { Prefs.alignRel = v; savePrefs(); }, { style: 'width:112px;min-width:0;flex:0 1 112px;height:20px;font-size:11px', title: 'Align to… (one layer always aligns to the canvas)' });
+    const relDD = dd(ALIGN_TO, rel, v => { Prefs.alignRel = v; savePrefs(); }, { style: 'width:112px;min-width:0;flex:0 1 112px;height:22px;font-size:11px', title: 'Align to… (one layer always aligns to the canvas)' });
     return h('div', { class: 'alignbar' },
       b('alL', { t: 'Align left edges', d: 'Lines up the left edges.' }), b('alCH', { t: 'Align horizontal centers', d: 'Centers on a vertical line.' }), b('alR', { t: 'Align right edges' }), h('span', { class: 'ob-sep', style: 'height:14px' }),
       b('alT', { t: 'Align top edges' }), b('alCV', { t: 'Align vertical centers', d: 'Centers on a horizontal line.' }), b('alB', { t: 'Align bottom edges' }), h('span', { class: 'ob-sep', style: 'height:14px' }),

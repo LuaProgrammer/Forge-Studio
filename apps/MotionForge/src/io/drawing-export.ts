@@ -6,7 +6,7 @@ import { rgba2hex } from '../core/color';
 import { toVF } from '../core/geometry/corners';
 import { flatten, trimPolys } from '../core/geometry/path';
 import { evalLayer } from '../core/model/interp';
-import { extras, paintProp, widthProp, type PaintKind } from '../core/model/paints';
+import { extras, isTrimmed, paintProp, strokesOf, widthProp, type PaintKind } from '../core/model/paints';
 import { Assets, P } from '../core/model/project';
 import { alive } from '../core/groups';
 import { cx, deep, mkCanvas } from '../core/util';
@@ -117,7 +117,10 @@ export function layersToDrawing(all: any[], t: number): DrawingOut {
 
   /* ---------- one layer ---------- */
   function shapeNode(L: any, ev: any): VNode {
-    const trimmed = Math.abs(ev.trimEnd - ev.trimStart) < 99.999, sourced = L.pathFx?.some((e: any) => e.on && e.source);
+    // Objects have no start and end: the outline itself is cut, when every stroke covers the same part of it.
+    const parts = strokesOf(L, ev).map((s) => s.trim), alike = parts.every((t) => JSON.stringify(t) === JSON.stringify(parts[0]));
+    if (!alike) notes.add('Strokes with a start and end of their own are shown whole');
+    const part = parts[0], trimmed = alike && !!part && isTrimmed(part), sourced = L.pathFx?.some((e: any) => e.on && e.source);
     const plain = !trimmed && !warpOn(L, ev) && !ev.skew && !sourced;
     const effects = L.pathFx?.length ? { effects: deep(L.pathFx) } : {};
     if (plain && L.type === 'shape') {
@@ -135,7 +138,7 @@ export function layersToDrawing(all: any[], t: number): DrawingOut {
       let subs = layerShape(L, ev) ?? [];
       if (trimmed) {
         if (subs.some((s: any) => s.c) && ev.fill?.type !== 'none') notes.add('A trimmed outline with a fill is shown whole');
-        else subs = trimPolys(flatten(subs), ev.trimStart / 100, ev.trimEnd / 100, ev.trimOffset / 360).map((pl: any) => ({ c: false, p: pl.map((q: any) => [q[0], q[1], 0, 0, 0, 0]) }));
+        else subs = trimPolys(flatten(subs), part.start / 100, part.end / 100, part.offset / 360).map((pl: any) => ({ c: false, p: pl.map((q: any) => [q[0], q[1], 0, 0, 0, 0]) }));
       }
       d = toVF(subs);
     }

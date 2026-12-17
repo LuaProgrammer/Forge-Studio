@@ -50,7 +50,7 @@ export function secLinks(Ls) {
     const T = src ? null : other.find((l) => l.props[n]) || other.find((l) => linkNames(l).some((q) => linkable(PD[q].type, PD[n].type)));
     if (!src && !T) return toast('Add another layer to follow first');
     setLink(Ls, n, src || { layer: T.id, prop: T.props[n] ? n : linkNames(T).find((q) => linkable(PD[q].type, PD[n].type))! });
-  }, { style: 'width:120px;height:20px;font-size:11px', title: 'Make a property of this layer follow another property' });
+  }, { style: 'width:120px;height:22px;font-size:11px', title: 'Make a property of this layer follow another property' });
   add.onclick = (e) => e.stopPropagation();
   if (Ls.length === 1) for (const [n, lk] of Object.entries<PropLink>(L.links || {})) {
     if (!PD[n]) continue;

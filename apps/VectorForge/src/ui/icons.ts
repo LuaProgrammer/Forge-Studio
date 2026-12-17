@@ -374,6 +374,10 @@ export const ICONS = {
   alignStrokeI: P_(rr(2.5, 2.5, 19, 19, 1.5) + rr(9.5, 9.5, 5, 5, 0.5), EO + SOFT) + shapeEdge(2.5, 19),
   alignStrokeO: P_(rr(2.5, 2.5, 19, 19, 1.5) + rr(9.5, 9.5, 5, 5, 0.5), EO + SOFT) + shapeEdge(9.5, 5),
   // Caps and corners like Inkscape's: the outlined stroke, its path dashed down the middle, the end node marked.
+  // Where a stroke sits on its shape's edge (the pale square): the solid ring inside it, over it or around it.
+  strokeInside: '<path d="M5.2 3h13.6A2.2 2.2 0 0 1 21 5.2v13.6a2.2 2.2 0 0 1-2.2 2.2H5.2A2.2 2.2 0 0 1 3 18.8V5.2A2.2 2.2 0 0 1 5.2 3Z" opacity=".45"/><path d="M6.6 5h10.8A1.6 1.6 0 0 1 19 6.6v10.8a1.6 1.6 0 0 1-1.6 1.6H6.6A1.6 1.6 0 0 1 5 17.4V6.6A1.6 1.6 0 0 1 6.6 5ZM7.6 7.6v8.8h8.8V7.6Z" fill-rule="evenodd"/>',
+  strokeCenter: '<path d="M7.6 7.6h8.8v8.8H7.6Z" opacity=".45"/><path d="M4.8 1.8h14.4a3 3 0 0 1 3 3v14.4a3 3 0 0 1-3 3H4.8a3 3 0 0 1-3-3V4.8a3 3 0 0 1 3-3ZM4.9 3.8a1.1 1.1 0 0 0-1.1 1.1v14.2a1.1 1.1 0 0 0 1.1 1.1h14.2a1.1 1.1 0 0 0 1.1-1.1V4.9a1.1 1.1 0 0 0-1.1-1.1ZM6.6 5.2h10.8a1.4 1.4 0 0 1 1.4 1.4v10.8a1.4 1.4 0 0 1-1.4 1.4H6.6a1.4 1.4 0 0 1-1.4-1.4V6.6a1.4 1.4 0 0 1 1.4-1.4ZM7.4 7.4v9.2h9.2V7.4Z" fill-rule="evenodd"/>',
+  strokeOutside: '<path d="M6.8 5.4h10.4a1.4 1.4 0 0 1 1.4 1.4v10.4a1.4 1.4 0 0 1-1.4 1.4H6.8a1.4 1.4 0 0 1-1.4-1.4V6.8a1.4 1.4 0 0 1 1.4-1.4Z" opacity=".45"/><path d="M4.8 1.8h14.4a3 3 0 0 1 3 3v14.4a3 3 0 0 1-3 3H4.8a3 3 0 0 1-3-3V4.8a3 3 0 0 1 3-3ZM5.3 4.2a1.1 1.1 0 0 0-1.1 1.1v13.4a1.1 1.1 0 0 0 1.1 1.1h13.4a1.1 1.1 0 0 0 1.1-1.1V5.3a1.1 1.1 0 0 0-1.1-1.1Z" fill-rule="evenodd"/>',
   capButt: sBand('M6 22V12H18V22') + sNode(12, 12),
   capRound: sBand('M6 22V12A6 6 0 0 1 18 12V22') + sNode(12, 12),
   capSquare: sBand('M6 22V4H18V22') + sNode(12, 12),

@@ -40,7 +40,7 @@ import { exportSingle, MAPS } from '../io/export';
 import { openMeshFiles, MESH_EXT, meshFromFiles } from '../io/meshio';
 import { addHighPoly } from '../baking/bake';
 import { PREFS, setPrefs, keepPrefs } from '../core/prefs';
-import { GZ, setGizmoMode, setGizmoSpace, toggleGizmo, mirrorDecal, resetDecalTransform } from '../decals/decalgizmo';
+import { GZ, setGizmoMode, setGizmoSpace, toggleGizmo, flipDecal, resetDecalTransform } from '../decals/decalgizmo';
 import { openProjectBlob } from '../io/project';
 import { bus, h, esc, clamp, fmtAgo, randKey } from '../util';
 import { embedBlobs } from '../core/textures';
@@ -218,7 +218,7 @@ export function buildApp(root: HTMLElement) {
   // symmetry: only the toolbar's buttons change (a moving plane does not need the bar rebuilt)
   bus.on('sym', () => { const k = JSON.stringify([S.sym.on, S.sym.x, S.sym.y, S.sym.z, S.sym.radial, S.sym.rCount, S.sym.rAxis]); if (k !== symKey) { symKey = k; buildVpBars(vpBars); } });
   bus.on('paths', () => { if (S.tool === 'path') buildToolprops(toolprops); });
-  bus.on('decal-sel', () => { if (S.tool === 'decal') buildToolprops(toolprops); });
+  bus.on('decal-sel', () => { if (S.tool === 'decal') { buildToolprops(toolprops); buildVpBars(vpBars); } });
   bus.on('gizmo', () => { if (S.tool === 'decal') buildToolprops(toolprops); });
   bus.on('sun', () => refreshWidgets());
   for (const ev of ['geo', 'layers', 'texset-switch']) bus.on(ev, () => { if (S.tool === 'geo') buildToolprops(toolprops); });
@@ -488,8 +488,8 @@ function buildToolprops(el: HTMLElement) {
         el.append(h('div.sep'),
           seg([{ v: 'surface', l: 'Surface', icon: 'gzSurface', title: 'Drag the decal over the model: it hugs the surface' }, { v: 'translate', l: 'Move', icon: 'gzMove', title: 'Arrows: move along X, Y or Z, or freely from the middle (Shift: grid steps)' }, { v: 'rotate', l: 'Rotate', icon: 'gzRotate', title: 'Rings: turn around X, Y or Z, or freely (Shift: angle steps)' }, { v: 'scale', l: 'Scale', icon: 'gzScale', title: 'Handles: stretch along X, Y or Z (Z is the projection depth), or all at once (Shift: grid steps)' }], () => GZ.mode, (v) => setGizmoMode(v)),
           h('button.btn.small.ibtn' + (GZ.space === 'world' ? '.on' : ''), { type: 'button', html: icon(GZ.space === 'world' ? 'env' : 'gzLocal', 14) + `<span>${GZ.space === 'world' ? 'World' : 'Local'}</span>`, title: 'Gizmo axes: the decal’s own (local) or the world’s (keeps decals level with the floor or square to the front)', onclick: () => setGizmoSpace(GZ.space === 'world' ? 'local' : 'world') }),
-          iconBtn('mirrorH', 'Mirror horizontally', () => mirrorDecal(false)),
-          iconBtn('mirrorV', 'Mirror vertically', () => mirrorDecal(true)),
+          iconBtn('mirrorH', 'Flip left to right, where it is', () => flipDecal(false)),
+          iconBtn('mirrorV', 'Flip upside down, where it is', () => flipDecal(true)),
           iconBtn('refresh', 'Reset: lie flat on the surface again, upright, with the picture’s proportions', () => resetDecalTransform()),
           h('button.ib' + (GZ.show ? '' : '.off'), { type: 'button', 'aria-pressed': String(GZ.show), title: GZ.show ? 'Hide the gizmo' : 'Show the gizmo', html: icon(GZ.show ? 'eye' : 'eyeOff', 15), onclick: () => toggleGizmo() }),
           h('button.ib.mini', { type: 'button', title: 'Gizmo settings: what shows, snapping steps, size', 'aria-haspopup': 'dialog', html: icon('chevronDown', 10), onclick: (ev: MouseEvent) => gizmoSettings(ev.currentTarget as HTMLElement) }));
@@ -534,7 +534,12 @@ function symSnapControls(): HTMLElement[] {
     const master = h('button.tp-symon', { type: 'button', 'aria-pressed': String(sy.on), title: 'Symmetry on / off (L)', 'aria-label': 'Symmetry', html: icon('sym', 15) + '<span>Symmetry</span>' });
     master.addEventListener('click', () => C.toggleSymmetry());
     const sym = h('div.tp-sym' + (sy.on ? '' : '.dimmed'), {}, master,
-      ...(['x', 'y', 'z'] as const).map((a) => h('button.axis.' + a, { type: 'button', 'aria-pressed': String(sy[a]), title: `Mirror across ${a.toUpperCase()}`, text: a.toUpperCase(), onclick: () => C.toggleSym(a) })),
+      ...(['x', 'y', 'z'] as const).map((a) => {
+        // with a decal selected X and Y flip that decal where it is; the Symmetry button (or Placement) is what paints a reflection
+        const d = S.tool === 'decal' && a !== 'z' ? DEC.sel : null;
+        if (d) return h('button.axis.flip.' + a, { type: 'button', 'aria-pressed': String(!!(a === 'x' ? d.flipX : d.flipY)), title: a === 'x' ? 'Flip the selected decal left to right, where it is' : 'Flip the selected decal upside down, where it is', text: a.toUpperCase(), onclick: () => flipDecal(a === 'y') });
+        return h('button.axis.' + a, { type: 'button', 'aria-pressed': String(sy[a]), title: `Mirror across ${a.toUpperCase()}`, text: a.toUpperCase(), onclick: () => C.toggleSym(a) });
+      }),
       h('button.axis.r', { type: 'button', 'aria-pressed': String(sy.radial), title: `Radial symmetry: ${sy.rCount} copies around ${sy.rAxis.toUpperCase()} (wheels, gears, buttons)`, text: '✳', onclick: () => C.toggleRadial() }),
       h('button.ib.mini.tp-symmore', { type: 'button', title: 'Symmetry settings: plane offsets, radial axis, copies and angle, display', 'aria-haspopup': 'dialog', html: icon('chevronDown', 10), onclick: (ev: MouseEvent) => openSymPanel(ev.currentTarget as HTMLElement) }));
     // snapping: one magnet for brush, paths, decals and text (Shift+Tab); its menu picks what to snap to
