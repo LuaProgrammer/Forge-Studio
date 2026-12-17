@@ -823,12 +823,14 @@ export function foldPairs(list: Decal[]) {
 export function mirrorPlane(axis: number): number {
   const bb = M.model!.bbox!; return bb.getCenter(new THREE.Vector3()).getComponent(axis) + S.sym.off[axis] * bb.getSize(new THREE.Vector3()).getComponent(axis) * 0.5;
 }
+/** The selected layer's decals that have no mirrored copy (2D ones can't have one), and those that have. */
+export const unmirroredDecals = (): Decal[] => { const home = currentDecalHome(); if (!home) return []; foldPairs(home.list); return home.list.filter((d) => d.proj !== 'uv' && !(d as any).mir); };
+export const mirroredDecals = (axis: number | null): Decal[] => { const home = currentDecalHome(); if (!home) return []; foldPairs(home.list); return home.list.filter((d) => (d as any).mir && (axis === null || (d as any).mir.axis === axis)); };
 /** Symmetry switched on (or a mirror axis added) with a layer selected: its decals that are not mirrored yet start
  *  painting their reflection too (one undo step). Returns how many. */
 export function mirrorUnpaired(axis: number): number {
   const home = currentDecalHome(); const md = M.model; if (!home || !md?.bbox) return 0;
-  foldPairs(home.list);
-  const lone = home.list.filter((d) => d.proj !== 'uv' && !(d as any).mir); if (!lone.length) return 0;
+  const lone = unmirroredDecals(); if (!lone.length) return 0;
   const plane = mirrorPlane(axis);
   const doIt = () => { for (const d of lone) (d as any).mir = { axis, plane }; schedulePaths(home.L); bus.emit('decal-sel'); bus.emit('layer-props'); };
   const undoIt = () => { for (const d of lone) delete (d as any).mir; schedulePaths(home.L); bus.emit('decal-sel'); bus.emit('layer-props'); };
@@ -840,8 +842,7 @@ export function mirrorUnpaired(axis: number): number {
  *  reflection (one undo step). `axis` null: every one. Returns how many. */
 export function unmirrorDecals(axis: number | null): number {
   const home = currentDecalHome(); if (!home) return 0;
-  foldPairs(home.list);
-  const hit = home.list.filter((d) => (d as any).mir && (axis === null || (d as any).mir.axis === axis));
+  const hit = mirroredDecals(axis);
   if (!hit.length) return 0;
   const was = hit.map((d) => ({ ...(d as any).mir }));
   const doIt = () => { for (const d of hit) delete (d as any).mir; schedulePaths(home.L); bus.emit('decal-sel'); bus.emit('layer-props'); };

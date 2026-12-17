@@ -1,4 +1,5 @@
-// SurfacePaint's decals with a real mouse: X and Y flip one where it is, and it can be a sticker or embroidery. Server on 7420 as
+// SurfacePaint's decals with a real mouse: the flips turn one over where it is, symmetry asks before it mirrors a placed one, and it
+// can be a sticker or embroidery. Server on 7420 as
 // for e2e-exchange.mjs.   CHROME=/path/to/chrome node tests/e2e-decals.mjs     SHOTS=/some/folder
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -34,11 +35,29 @@ const start = v, same = (a, c) => a.box.every((q, i) => Math.abs(q - c.box[i]) <
 check('a decal is placed', v?.n > 1000 && v.right && v.top, JSON.stringify(v));
 const press = async (t) => { const r = await p.evaluate((t) => { const x = [...document.querySelectorAll('button')].find((q) => (q.title || '').startsWith(t) && q.getClientRects().length); x?.scrollIntoView({ block: 'center' }); const c = x?.getBoundingClientRect(); return c && [c.x + c.width / 2, c.y + c.height / 2]; }, t); if (!r) { check('the button ' + t, false); return; } await p.mouse.click(...r); await wait(300); await p.mouse.move(5, 500); await wait(2700); };   // (a button under the pointer lends its title to the tip)
 const shot = async (n) => { if (process.env.SHOTS) await p.screenshot({ path: join(process.env.SHOTS, `decals-${n}.png`) }); };
-const X = 'Flip the selected decal left', Y = 'Flip the selected decal upside';
-await press(X); v = await look(); check('X flips it left to right, where it is', !v.right && v.top && same(v, start), JSON.stringify(v)); await shot('x');
-await press(X); await press(Y); v = await look(); check('Y flips it upside down, where it is', v.right && !v.top && same(v, start), JSON.stringify(v));
-check('the Y button shows it', await p.evaluate(() => document.querySelector('.axis.flip.y')?.getAttribute('aria-pressed') === 'true'));
-await press(Y); v = await look(); check('and back', v.right && v.top && same(v, start));
+const U = 'Flip horizontal (U)', V = 'Flip vertical (V)';
+await press(U); v = await look(); check('Flip horizontal (U) turns it over where it is', !v.right && v.top && same(v, start), JSON.stringify(v)); await shot('flip-u');
+await press(U); await press(V); v = await look(); check('Flip vertical (V) turns it upside down, where it is', v.right && !v.top && same(v, start), JSON.stringify(v));
+const pressed = () => p.evaluate(() => [...document.querySelectorAll('.fliprow .flipbtn')].filter((x) => !/layer/.test(x.textContent)).map((x) => x.getAttribute('aria-pressed')).join());
+check('its Placement shows it', await pressed() === 'false,true', await pressed());
+await press(V); v = await look(); check('and back', v.right && v.top && same(v, start));
+await press('Turns the picture over left'); v = await look(); check('the same from Placement', !v.right && same(v, start) && await pressed() === 'true,false'); await p.mouse.move(700, 500); await press('Turns the picture over left'); v = await look(); check('and back again', v.right && v.top && same(v, start) && await pressed() === 'false,false');
+// symmetry is for what comes next; a placed decal only changes when you say so
+const sym = () => p.evaluate(() => ({ on: __sp.S.sym.on, x: __sp.S.sym.x, y: __sp.S.sym.y, mir: __sp.DEC.sel?.mir?.axis ?? null, flip: [!!__sp.DEC.sel?.flipX, !!__sp.DEC.sel?.flipY].join(), ask: !!document.querySelector('.symask'), pref: JSON.parse(localStorage.getItem('sp.prefs') || '{}').symDecals }));
+const answer = async (t, remember) => { if (remember) await p.click('.symask input'); const r = await p.evaluate((t) => { const x = [...document.querySelectorAll('.modal-acts button')].find((q) => q.textContent === t); const c = x?.getBoundingClientRect(); return c && [c.x + c.width / 2, c.y + c.height / 2]; }, t); if (!r) return check('the answer ' + t, false); await p.mouse.click(...r); await wait(900); };
+await p.evaluate(() => { const S = __sp.S.sym; S.on = S.x = S.y = S.z = false; __sp.setPrefs({ symDecals: 'ask' }); }); let q;
+await press('Symmetry across Y'); q = await sym(); check('Y in the viewport is symmetry, not a flip, and it asks about the decal', q.on && q.y && q.flip === 'false,false' && q.ask && q.mir === null, JSON.stringify(q)); await shot('ask');
+await answer('Leave it as it is'); q = await sym(); v = await look(); check('left as it is', q.mir === null && !q.ask && v.n === start.n, JSON.stringify(q));
+await press('Symmetry across Y'); await press('Symmetry across X'); await answer('Add the copy'); q = await sym(); check('or it gets its copy, across the axis that was pressed', q.mir === 0 && q.x && !q.y, JSON.stringify(q));
+await press('Symmetry across X'); q = await sym(); check('turning symmetry off leaves the copy', !q.x && q.mir === 0 && !q.ask, JSON.stringify(q)); await shot('kept');
+await press('No copy on the other side'); q = await sym(); check('Mirror across 3D axis: Off takes it away', q.mir === null);
+await press('Also paints a copy on the other side of the model, across Y'); q = await sym(); check('and Y adds one, without symmetry', q.mir === 1 && !q.y, JSON.stringify(q)); await shot('mirror-y');
+await press('No copy on the other side');
+await press('Symmetry across X'); await answer('Leave it as it is', true); q = await sym(); check('the answer can be remembered', q.pref === 'never' && q.mir === null, JSON.stringify(q));
+await press('Symmetry across X'); await press('Symmetry across X'); q = await sym(); check('then it no longer asks', q.x && !q.ask && q.mir === null, JSON.stringify(q)); await press('Symmetry across X');
+await p.evaluate(() => __sp.setPrefs({ symDecals: 'always' }));
+await press('Symmetry across X'); q = await sym(); check('Always: it gets a copy without asking', q.x && !q.ask && q.mir === 0, JSON.stringify(q)); await press('Symmetry across X'); q = await sym(); check('and loses it with symmetry', !q.x && q.mir === null, JSON.stringify(q)); await p.evaluate(() => __sp.setPrefs({ symDecals: 'ask' }));
+v = await look(); check('the decal is as it was', v.right && v.top && same(v, start), JSON.stringify(v));
 const relief = () => p.evaluate(() => { const L = __sp.DEC.layer, rt = (L.prt || L.rt).height, w = rt.width, px = new Uint16Array(w * w * 4); __sp.R.readRenderTargetPixels(rt, 0, 0, w, w, px);   // half floats, in percent
   const f = (v) => (v & 0x7c00 ? 2 ** (((v >> 10) & 31) - 15) * (1 + (v & 1023) / 1024) : 0) * 100; let a = 1e9, z = 0; for (let i = 0; i < px.length; i += 4) if (f(px[i + 3]) > 90) { const q = f(px[i]); a = Math.min(a, q); z = Math.max(z, q); } return Math.round(z - a); });
 await press('A sticker with a border'); await press('A corner coming off'); v = await look(); check('a peeling sticker: a corner is gone and the height changes', v.fx === 'sticker' && v.n < start.n * .97 && await relief() > 3, JSON.stringify(v) + ' ' + await relief()); await shot('sticker');

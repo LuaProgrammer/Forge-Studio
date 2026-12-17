@@ -106,8 +106,9 @@ function pairUp(A: Upd, B: Upd, name: string) {
     a.set = (v) => { aSet(v); if (isLocked()) { bSet(fit(v, b)); B.update?.(); } };
     b.set = (v) => { bSet(v); if (isLocked()) { aSet(fit(v, a)); A.update?.(); } };
   }
+  const axes = /\sU$/.test(a.label) ? 'U and V' : 'X and Y';
   const lk = h('button.sl2-lock', { type: 'button' }) as HTMLButtonElement;
-  const paint = () => { const on = isLocked(); lk.classList.toggle('on', on); lk.innerHTML = icon(on ? 'lock' : 'unlock', 13); lk.title = on ? 'X and Y are locked together: click to set them apart' : 'Lock X and Y together'; lk.setAttribute('aria-pressed', String(on)); };
+  const paint = () => { const on = isLocked(); lk.classList.toggle('on', on); lk.innerHTML = icon(on ? 'lock' : 'unlock', 13); lk.title = on ? `${axes} are locked together: click to set them apart` : `Lock ${axes} together`; lk.setAttribute('aria-pressed', String(on)); };
   lk.addEventListener('pointerdown', (e) => e.stopPropagation());
   lk.addEventListener('click', (e) => {
     e.preventDefault(); e.stopPropagation(); const on = !isLocked();
@@ -120,7 +121,7 @@ function pairUp(A: Upd, B: Upd, name: string) {
     if (lk.isConnected) { paint(); A.update?.(); B.update?.(); }
   });
   const row = h('div.sl2-row');
-  const wrap = track(h('div.sl2', { title: a.title || '' }, h('div.sl2-lab', {}, h('span.sl-t', { text: name })), row)) as Upd;
+  const wrap = track(h('div.sl2', { title: a.title || '' }, h('div.sl2-lab', {}, h('span.sl-t', { text: axes === 'U and V' ? name + ' U / V' : name })), row)) as Upd;
   wrap.update = paint;
   A.classList.add('pair'); B.classList.add('pair');
   A.replaceWith(wrap); row.append(A, lk, B);
@@ -218,6 +219,17 @@ export function section(title: string, body: (HTMLElement | null | false)[], o: 
 /** Sections of this list can be dragged into another order: put them in the one that was chosen. */
 export function sortSections(box: HTMLElement) { box.dataset.sorts = ''; applyOrder(box, 'sp'); }
 
+/** The two flips of a picture or layer, in its own 2D space: buttons that stay pressed. (A copy on the other side of the
+ *  model is Mirror, a 3D setting: never mix the two words.) */
+export function flipRow(get: (axis: 'u' | 'v') => boolean, set: (axis: 'u' | 'v', on: boolean) => void, what = 'picture', name = 'Flip'): Upd {
+  const mk = (a: 'u' | 'v') => h('button.btn.small.ibtn.flipbtn', { type: 'button', 'data-flip': a,
+    title: a === 'u' ? `Turns the ${what} over left to right, right where it is. Nothing is added on the other side of the model` : `Turns the ${what} over top to bottom, right where it is. Nothing is added on the other side of the model`,
+    html: icon(a === 'u' ? 'flipU' : 'flipV', 14) + `<span>${name} ${a === 'u' ? 'horizontal (U)' : 'vertical (V)'}</span>`, onclick: () => { set(a, !get(a)); el.update!(); } });
+  const bs = { u: mk('u'), v: mk('v') };
+  const el = track(h('div.row.wrap.fliprow', {}, bs.u, bs.v)) as Upd;
+  el.update = () => { for (const a of ['u', 'v'] as const) { const on = get(a); bs[a].classList.toggle('on', on); bs[a].setAttribute('aria-pressed', String(on)); } };
+  el.update(); return el;
+}
 export function iconBtn(name: string, title: string, onclick: (e: MouseEvent) => void, cls = '') {
   return h('button.ib' + (cls ? '.' + cls.trim().split(/[\s.]+/).join('.') : ''), { type: 'button', title, 'aria-label': title, html: icon(name), onclick });
 }

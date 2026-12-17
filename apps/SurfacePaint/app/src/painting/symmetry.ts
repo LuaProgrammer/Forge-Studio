@@ -100,16 +100,21 @@ const handlePx = () => Math.max(6, PREFS.symGizmo || 14);
 
 let interKey = ''; let pending = false;
 /** Redraw the planes, cut lines, axis and handles (call after any symmetry or preference change). */
+/** A mirror plane shown for a moment (the pointer is over a decal's Mirror across 3D axis), whatever symmetry is set to. */
+let peek: number | null = null;
+export function peekPlane(axis: number | null) { if (peek === axis) return; peek = axis; updateSymVisuals(); }
+// a click redraws the panel, so the button goes without the pointer ever leaving it: look where the pointer really is
+window.addEventListener('pointermove', (e) => { if (peek !== null && !(e.target as HTMLElement).closest?.('.mir3d')) peekPlane(null); }, true);
 export function updateSymVisuals() { if (pending) return; pending = true; requestAnimationFrame(() => { pending = false; rebuild(); }); }
 function rebuild() {
   const b = bounds(); const sym = S.sym; const on = !!b && sym.on !== false && S.mode !== 'bake';
   const col = new THREE.Color(PREFS.symColor || '#4f8fe6');
   for (const m of [interFront, interBack, axisMat]) m.color.copy(col);
   AXES.forEach((a, i) => {
-    const pl = planes[i]; const show = on && !!sym[a] && PREFS.symPlane !== false;
+    const pl = planes[i]; const show = (on && !!sym[a] && PREFS.symPlane !== false) || (!!b && peek === i);
     pl.visible = show; (pl.material as THREE.MeshBasicMaterial).color.copy(col); ((pl.children[0] as THREE.LineSegments).material as THREE.LineBasicMaterial).color.copy(col);
     const hd = handles[i]; hd.visible = on && !!sym[a] && PREFS.symHandles !== false;
-    if (!b || !sym[a]) return;
+    if (!b || (!sym[a] && peek !== i)) return;
     const p = b.c.clone(); p.setComponent(i, planePos(i)); const s = b.sz.clone().multiplyScalar(1.15);
     pl.position.copy(p); pl.rotation.set(0, 0, 0);
     if (i === 0) { pl.rotation.y = Math.PI / 2; pl.scale.set(s.z, s.y, 1); }

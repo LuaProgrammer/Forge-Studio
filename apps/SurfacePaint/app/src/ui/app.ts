@@ -488,12 +488,12 @@ function buildToolprops(el: HTMLElement) {
         el.append(h('div.sep'),
           seg([{ v: 'surface', l: 'Surface', icon: 'gzSurface', title: 'Drag the decal over the model: it hugs the surface' }, { v: 'translate', l: 'Move', icon: 'gzMove', title: 'Arrows: move along X, Y or Z, or freely from the middle (Shift: grid steps)' }, { v: 'rotate', l: 'Rotate', icon: 'gzRotate', title: 'Rings: turn around X, Y or Z, or freely (Shift: angle steps)' }, { v: 'scale', l: 'Scale', icon: 'gzScale', title: 'Handles: stretch along X, Y or Z (Z is the projection depth), or all at once (Shift: grid steps)' }], () => GZ.mode, (v) => setGizmoMode(v)),
           h('button.btn.small.ibtn' + (GZ.space === 'world' ? '.on' : ''), { type: 'button', html: icon(GZ.space === 'world' ? 'env' : 'gzLocal', 14) + `<span>${GZ.space === 'world' ? 'World' : 'Local'}</span>`, title: 'Gizmo axes: the decal’s own (local) or the world’s (keeps decals level with the floor or square to the front)', onclick: () => setGizmoSpace(GZ.space === 'world' ? 'local' : 'world') }),
-          iconBtn('mirrorH', 'Flip left to right, where it is', () => flipDecal(false)),
-          iconBtn('mirrorV', 'Flip upside down, where it is', () => flipDecal(true)),
           iconBtn('refresh', 'Reset: lie flat on the surface again, upright, with the picture’s proportions', () => resetDecalTransform()),
           h('button.ib' + (GZ.show ? '' : '.off'), { type: 'button', 'aria-pressed': String(GZ.show), title: GZ.show ? 'Hide the gizmo' : 'Show the gizmo', html: icon(GZ.show ? 'eye' : 'eyeOff', 15), onclick: () => toggleGizmo() }),
           h('button.ib.mini', { type: 'button', title: 'Gizmo settings: what shows, snapping steps, size', 'aria-haspopup': 'dialog', html: icon('chevronDown', 10), onclick: (ev: MouseEvent) => gizmoSettings(ev.currentTarget as HTMLElement) }));
       }
+      if (DEC.sel) { const f = (k: 'flipU' | 'flipV', t: string, on: boolean, v: boolean) => { const b = iconBtn(k, t, () => flipDecal(v)); b.setAttribute('aria-pressed', String(on)); return b; };
+        el.append(h('div.sep'), f('flipU', 'Flip horizontal (U): turn the picture over left to right, where it is', !!DEC.sel.flipX, false), f('flipV', 'Flip vertical (V): turn the picture over top to bottom, where it is', !!DEC.sel.flipY, true)); }
       el.append(h('span.dim.tp-hint', { text: !DEC.sel ? 'Click the model or the 2D view to place one' : d3 && GZ.mode !== 'surface' ? 'Drag the gizmo’s arrows, rings or handles · Shift snaps · click off the decal to let go' : 'Drag inside to move · corners scale (Shift: free, Alt: from center) · just outside a corner rotates' }));
       if (DEC.sel) el.append(h('button.btn.small.ibtn', { type: 'button', html: icon('bake', 14) + '<span>Bake into layer</span>', onclick: () => C.bakeSelectedDecal() }), h('button.btn.small.ibtn', { type: 'button', html: icon('check', 14) + '<span>Done</span>', onclick: () => C.deselectDecal() }));
     } else if (S.tool === 'cfill') {
@@ -535,10 +535,7 @@ function symSnapControls(): HTMLElement[] {
     master.addEventListener('click', () => C.toggleSymmetry());
     const sym = h('div.tp-sym' + (sy.on ? '' : '.dimmed'), {}, master,
       ...(['x', 'y', 'z'] as const).map((a) => {
-        // with a decal selected X and Y flip that decal where it is; the Symmetry button (or Placement) is what paints a reflection
-        const d = S.tool === 'decal' && a !== 'z' ? DEC.sel : null;
-        if (d) return h('button.axis.flip.' + a, { type: 'button', 'aria-pressed': String(!!(a === 'x' ? d.flipX : d.flipY)), title: a === 'x' ? 'Flip the selected decal left to right, where it is' : 'Flip the selected decal upside down, where it is', text: a.toUpperCase(), onclick: () => flipDecal(a === 'y') });
-        return h('button.axis.' + a, { type: 'button', 'aria-pressed': String(sy[a]), title: `Mirror across ${a.toUpperCase()}`, text: a.toUpperCase(), onclick: () => C.toggleSym(a) });
+        return h('button.axis.' + a, { type: 'button', 'aria-pressed': String(sy[a]), title: `Symmetry across ${a.toUpperCase()}: what you paint or place next is mirrored to the other side of the model`, text: a.toUpperCase(), onclick: () => C.toggleSym(a) });
       }),
       h('button.axis.r', { type: 'button', 'aria-pressed': String(sy.radial), title: `Radial symmetry: ${sy.rCount} copies around ${sy.rAxis.toUpperCase()} (wheels, gears, buttons)`, text: '✳', onclick: () => C.toggleRadial() }),
       h('button.ib.mini.tp-symmore', { type: 'button', title: 'Symmetry settings: plane offsets, radial axis, copies and angle, display', 'aria-haspopup': 'dialog', html: icon('chevronDown', 10), onclick: (ev: MouseEvent) => openSymPanel(ev.currentTarget as HTMLElement) }));
@@ -959,10 +956,12 @@ function setupShortcuts(canvas: HTMLCanvasElement) {
     { id: 'brush.smaller', label: 'Brush smaller', group: 'Tools', keys: ['['], run: () => { S.brush.size = clamp(Math.round(S.brush.size / 1.15), 2, 400); refreshWidgets(); } },
     { id: 'brush.bigger', label: 'Brush bigger', group: 'Tools', keys: [']'], run: () => { S.brush.size = clamp(Math.round(S.brush.size * 1.15), 2, 400); refreshWidgets(); } },
     { id: 'brush.maskswap', label: 'Swap mask paint black / white', group: 'Tools', keys: ['X'], run: () => { S.brush.maskValue = 1 - S.brush.maskValue; bus.emit('brush-material'); refreshWidgets(); }, when: paint },
+    { id: 'decal.flipu', label: 'Flip decal horizontal (U)', group: 'Tools', keys: [], run: () => flipDecal(false), when: () => paint() && S.tool === 'decal' && !!DEC.sel },
+    { id: 'decal.flipv', label: 'Flip decal vertical (V)', group: 'Tools', keys: [], run: () => flipDecal(true), when: () => paint() && S.tool === 'decal' && !!DEC.sel },
     { id: 'sym.toggle', label: 'Symmetry on / off', group: 'Tools', keys: ['L'], run: () => C.toggleSymmetry(), when: paint },
-    { id: 'sym.x', label: 'Symmetry: mirror X', group: 'Tools', keys: [], run: () => C.toggleSym('x'), when: paint },
-    { id: 'sym.y', label: 'Symmetry: mirror Y', group: 'Tools', keys: [], run: () => C.toggleSym('y'), when: paint },
-    { id: 'sym.z', label: 'Symmetry: mirror Z', group: 'Tools', keys: [], run: () => C.toggleSym('z'), when: paint },
+    { id: 'sym.x', label: 'Symmetry across X', group: 'Tools', keys: [], run: () => C.toggleSym('x'), when: paint },
+    { id: 'sym.y', label: 'Symmetry across Y', group: 'Tools', keys: [], run: () => C.toggleSym('y'), when: paint },
+    { id: 'sym.z', label: 'Symmetry across Z', group: 'Tools', keys: [], run: () => C.toggleSym('z'), when: paint },
     { id: 'sym.radial', label: 'Symmetry: radial', group: 'Tools', keys: [], run: () => C.toggleRadial(), when: paint },
     { id: 'snap.toggle', label: 'Snapping on / off', group: 'Tools', keys: ['Shift+Tab'], run: () => C.toggleSnap(), when: paint },
     { id: 'brush.lazy', label: 'Lazy mouse on / off', group: 'Tools', keys: ['D'], run: () => C.toggleLazy(), when: paint },

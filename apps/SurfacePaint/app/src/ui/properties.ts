@@ -31,7 +31,7 @@ import { M } from '../core/model';
 import { bus, h, hexToRgb, rgbToHex, randKey } from '../util';
 import { panelSearch, filterPanel } from './panelsearch';
 import { paletteStrip } from './palettes';
-import { sortSections, textRow, slider, colorRow, selectRow, toggleRow, seg, section, iconBtn, btn, note, tips, keyRows, emptyState, refreshWidgets, dial, sub, soloable, showMenu, helpTip, showMenuBeside, iconDropdown } from './widgets';
+import { flipRow, sortSections, textRow, slider, colorRow, selectRow, toggleRow, seg, section, iconBtn, btn, note, tips, keyRows, emptyState, refreshWidgets, dial, sub, soloable, showMenu, helpTip, showMenuBeside, iconDropdown } from './widgets';
 import { ASSET_MIME } from '../layers/layerspanel';
 import { icon } from './icons';
 import { toast } from './toast';
@@ -955,21 +955,23 @@ function transformSection(L: Layer) {
     editLayer(L, label); const x = xfOf(L); fn(x); (L as any).xf = xfIsIdentity(x) && x.wrap === 'repeat' && x.mask ? undefined : x;
     L.thumbDirty = true; markAll(); if (rerender) { commitParamEdit(); schedule(); }
   };
-  const S1 = (label: string, k: keyof LayerXf, o: { min: number; max: number; step?: number; softMin?: number; softMax?: number; fmt: (v: number) => string }) =>
-    slider({ label, ...o, def: (XF0 as any)[k], get: () => (xfOf(L) as any)[k], set: (v: number) => set(label.toLowerCase(), (x) => { const both = k === 'sx' && x.sx === x.sy; (x as any)[k] = v; if (both) x.sy = v; }),
-      // the scale pair's lock: closed while X and Y are the same
-      lock: k === 'sx' ? { get: lockOn, set: (on: boolean) => set('scale lock', (y) => { y.sy = on ? y.sx : y.sx + 1e-6; }, true) } : undefined });
-  const lockOn = () => { const t = xfOf(L); return t.sx === t.sy; };
+  // the sizes are kept signed (below zero: flipped); the sliders show the size, the flip buttons the sign
+  const size = (k: 'sx' | 'sy') => Math.abs(xfOf(L)[k]); const signed = (was: number, v: number) => (v < 0 ? v : was < 0 ? -v : v);
+  const S1 = (label: string, k: 'ox' | 'oy' | 'rot', o: { min: number; max: number; step?: number; fmt: (v: number) => string }) =>
+    slider({ label, ...o, def: XF0[k], get: () => xfOf(L)[k], set: (v: number) => set(label.toLowerCase(), (x) => { x[k] = v; }) });
+  const lockOn = () => Math.abs(size('sx') - size('sy')) < 1e-9;
+  const S2 = (label: string, k: 'sx' | 'sy') => slider({ label, min: 0.05, max: 10, softMax: 4, hardMin: -10, step: 0.01, def: 1, fmt: (v) => v.toFixed(2) + '×', get: () => size(k), onEnd: () => refreshWidgets(),
+    set: (v: number) => set(label.toLowerCase(), (x) => { const both = k === 'sx' && lockOn(); x[k] = signed(x[k], v); if (both) x.sy = signed(x.sy, Math.abs(v)); }),
+    // the scale pair's lock: closed while U and V are the same size
+    lock: k === 'sx' ? { get: lockOn, set: (on: boolean) => set('scale lock', (y) => { y.sy = signed(y.sy, Math.abs(y.sx) + (on ? 0 : 1e-6)); }, true) } : undefined });
   const x = xfOf(L); const moved = !xfIsIdentity(x);
   const uv = (v: number) => (v >= 0 ? '+' : '') + v.toFixed(3);
-  return section('Transform', [
-    S1('Offset X', 'ox', { min: -1, max: 1, step: 0.001, fmt: uv }),
-    S1('Offset Y', 'oy', { min: -1, max: 1, step: 0.001, fmt: uv }),
-    S1('Rotation', 'rot', { min: -180, max: 180, step: 0.5, fmt: (v) => v.toFixed(1) + '°' }),
-    S1('Scale X', 'sx', { min: -10, max: 10, softMin: 0.05, softMax: 4, step: 0.01, fmt: (v) => v.toFixed(2) + '×' }),
-    S1('Scale Y', 'sy', { min: -10, max: 10, softMin: 0.05, softMax: 4, step: 0.01, fmt: (v) => v.toFixed(2) + '×' }),
-    h('div.row.wrap', {},
-      btn('Mirror X', () => set('mirror', (y) => { y.sx = -y.sx; }, true), 'small ghost'), btn('Mirror Y', () => set('mirror', (y) => { y.sy = -y.sy; }, true), 'small ghost')),
+  return section('Layer UV transform', [
+    S1('Layer offset U', 'ox', { min: -1, max: 1, step: 0.001, fmt: uv }),
+    S1('Layer offset V', 'oy', { min: -1, max: 1, step: 0.001, fmt: uv }),
+    S1('Layer UV rotation', 'rot', { min: -180, max: 180, step: 0.5, fmt: (v) => v.toFixed(1) + '°' }),
+    S2('Layer scale U', 'sx'), S2('Layer scale V', 'sy'),
+    flipRow((a) => xfOf(L)[a === 'u' ? 'sx' : 'sy'] < 0, (a) => set(a === 'u' ? 'flip layer' : 'flip layer upside down', (y) => { const k = a === 'u' ? 'sx' : 'sy'; y[k] = -y[k]; }, true), L.type === 'folder' ? 'folder' : 'layer', 'Flip layer'),
     seg([{ v: 'repeat', l: 'Repeat', title: 'Where the content moves away, it comes back from the other side (tiled)' }, { v: 'none', l: 'Empty', title: 'Where the content moves away, nothing shows' }], () => x.wrap, (v) => set('transform edges', (y) => { y.wrap = v; }, true), 'Edges'),
     L.mask ? toggleRow('Move the mask too', () => xfOf(L).mask, (v) => set('transform mask', (y) => { y.mask = v; }, true), 'The layer’s mask moves, turns and scales with its content') : null,
     h('div.row.wrap', {},

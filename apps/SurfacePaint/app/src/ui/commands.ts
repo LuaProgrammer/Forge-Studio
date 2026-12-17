@@ -24,7 +24,7 @@ import { api, LibMaterial, LibImage, LibSmart } from '../io/api';
 import { applySmart, missingMeshMaps, smartFromLayer, SmartDoc } from '../layers/smart';
 import { renderAllPaths, bakePaths, bakeMaskDecals } from '../paths/paths';
 import { mirrorLayerPaint } from '../painting/mirrorpaint';
-import { DEC, Decal, DecalSrc, DecalProj, decalEdit, commitDecalEdit, selectDecal, decalHomeOf, decalMaps, mirrorUnpaired, unmirrorDecals, type DecalChans, DECAL_STYLES } from '../decals/decals';
+import { DEC, Decal, DecalSrc, DecalProj, decalEdit, commitDecalEdit, selectDecal, decalHomeOf, decalMaps, mirrorUnpaired, unmirrorDecals, unmirroredDecals, mirroredDecals, type DecalChans, DECAL_STYLES } from '../decals/decals';
 import { faceAtUV } from '../painting/stroke';
 import { decalDown, decalUp } from '../decals/decaltool';
 import * as THREE from 'three';
@@ -37,6 +37,7 @@ import { saveProject, saveProjectAs } from '../io/project';
 import { exportGLB } from '../io/export';
 import { reloadMesh, regenerateUVs } from '../io/meshio';
 import { bus, randKey, rgbToHex, h } from '../util';
+import { PREFS, setPrefs } from '../core/prefs';
 import { useToolProfile } from '../painting/toolprofiles';
 import { hideSnapDot } from '../painting/snap';
 import { raycastAt, readAt } from '../painting/stroke';
@@ -501,15 +502,30 @@ export { frameModel, setViewMode, frame2D, updateSymPlane, applyDisplay, swapVie
 export function setWireframe(v: boolean) { S.disp.wire = v; S.disp.uvWire = v; applyDisplay(); requestRenderNow(); bus.emit('display'); bus.emit('display-panel'); bus.emit('tool'); }
 const requestRenderNow = () => markDirty([]);
 /** X / Y / Z: switch that mirror plane (turning one on also switches symmetry on). */
-export function toggleSym(axis: 'x' | 'y' | 'z') { S.sym[axis] = !S.sym[axis]; if (S.sym[axis]) S.sym.on = true; symChanged(); if (S.sym[axis]) mirrorSelected(); else unmirrorSelected(['x', 'y', 'z'].indexOf(axis)); }
-/** Mirroring taken away: the selected layer's mirrored decal copies go (the originals stay). */
-function unmirrorSelected(axis: number | null) {
-  const n = unmirrorDecals(axis); if (n) toast(`Removed ${n === 1 ? 'the mirrored copy of the decal' : n + ' mirrored decal copies'} (Ctrl+Z to undo)`, 'ok');
-}
-/** The selected layer's decals without a mirrored copy get one (pressing symmetry after placing them). */
-function mirrorSelected() {
-  const ax = (['x', 'y', 'z'] as const).findIndex((a) => S.sym[a]); if (ax < 0) return;
-  const n = mirrorUnpaired(ax); if (n) toast(`Mirrored ${n === 1 ? 'the decal' : n + ' decals'} across ${'XYZ'[ax]} (Ctrl+Z to undo)`, 'ok');
+export function toggleSym(axis: 'x' | 'y' | 'z') { S.sym[axis] = !S.sym[axis]; if (S.sym[axis]) S.sym.on = true; symChanged(); void symmetryMeetsDecals(['x', 'y', 'z'].indexOf(axis), S.sym[axis]); }
+// Symmetry is for what comes next. Decals already placed on the selected layer only change when you say so: Preferences ›
+// Editing › Symmetry (PREFS.symDecals) asks, always mirrors them along with symmetry, or never touches them.
+let asking = false;
+async function symmetryMeetsDecals(axis: number | null, on: boolean) {
+  const rule = PREFS.symDecals;
+  if (!on) {
+    if (rule === 'always') { const n = unmirrorDecals(axis); if (n) toast(`Removed ${n === 1 ? 'the mirrored copy of the decal' : n + ' mirrored decal copies'} (Ctrl+Z to undo)`, 'ok'); return; }
+    const n = rule === 'ask' ? mirroredDecals(axis).length : 0;
+    if (n) toast(n === 1 ? 'The decal keeps its mirrored copy' : `${n} decals keep their mirrored copies`, '', { label: n === 1 ? 'Remove the copy' : 'Remove the copies', run: () => { unmirrorDecals(axis); } });
+    return;
+  }
+  const n = axis === null || rule === 'never' || asking ? 0 : unmirroredDecals().length; if (!n || axis === null) return;
+  if (rule === 'ask') {
+    const keep = h('input', { type: 'checkbox' }) as HTMLInputElement; const A = 'XYZ'[axis]; const name = n === 1 ? `“${unmirroredDecals()[0].name}”` : `${n} decals on this layer`;
+    asking = true;
+    const v = await modal(n === 1 ? 'Mirror this decal too?' : 'Mirror these decals too?', h('div', {}, h('p', { text: `Symmetry is on across ${A}: what you paint and place next is mirrored. Should ${name} also get a copy on the other side of the model? ${n === 1 ? 'It stays' : 'They stay'} in place either way.` }),
+      h('label.check.symask', { title: 'You can change this in Preferences › Editing › Symmetry' }, keep, h('span', { text: 'Remember my answer' }))),
+      [{ label: n === 1 ? 'Leave it as it is' : 'Leave them as they are', value: 'never' }, { label: n === 1 ? 'Add the copy' : 'Add the copies', value: 'always', primary: true }], { width: 460 });
+    asking = false;
+    if (v && keep.checked) setPrefs({ symDecals: v });
+    if (v !== 'always') return;
+  }
+  const m = mirrorUnpaired(axis); if (m) toast(`Mirrored ${m === 1 ? 'the decal' : m + ' decals'} across ${'XYZ'[axis]} (Ctrl+Z to undo)`, 'ok');
 }
 /** Radial copies on or off. */
 export function toggleRadial() { S.sym.radial = !S.sym.radial; if (S.sym.radial) S.sym.on = true; symChanged(); }
@@ -518,7 +534,7 @@ export function toggleSymmetry() {
   S.sym.on = !S.sym.on;
   if (S.sym.on && !S.sym.x && !S.sym.y && !S.sym.z && !S.sym.radial) S.sym.x = true;
   symChanged(); toast(S.sym.on ? 'Symmetry on' : 'Symmetry off');
-  if (S.sym.on) mirrorSelected(); else unmirrorSelected(null);
+  const ax = (['x', 'y', 'z'] as const).findIndex((a) => S.sym[a]); void symmetryMeetsDecals(S.sym.on && ax >= 0 ? ax : null, S.sym.on);
 }
 // ---------------------------------------------------------------- preview like Roblox
 // An approximation of a default Roblox place with Future lighting: the sun where ClockTime puts it, gray outdoor

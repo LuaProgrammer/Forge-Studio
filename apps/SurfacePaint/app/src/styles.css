@@ -2377,3 +2377,9 @@ body.home .ws-switch { display: none; }
 .cpk { width: 262px; }
 .cpk-foot { display: flex; gap: 8px; align-items: center; }
 .cpk .cs-fields .cs-hex { background: var(--field); border: 1px solid var(--line-2); border-radius: var(--r); color: var(--text-hi); padding: 0 6px; }
+
+/* ---- flips (2D, the picture itself) and the mirrored copy (3D, across the model): never the same control */
+.toolprops .ib[aria-pressed="true"]:not(.axis) { background: var(--accent-soft); color: var(--accent-hi); }
+.fliprow { gap: 4px; }
+.fliprow .flipbtn { flex: 1 1 130px; justify-content: center; }
+.symask { display: inline-flex; align-items: center; gap: 7px; margin-top: 6px; cursor: pointer; }

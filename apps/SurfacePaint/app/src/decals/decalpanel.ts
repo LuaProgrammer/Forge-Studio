@@ -19,7 +19,8 @@ import { fontField } from '../ui/fontfield';
 import { library } from '../io/library';
 import { api } from '../io/api';
 import { bus, h, esc } from '../util';
-import { slider, colorRow, toggleRow, seg, section, iconBtn, btn, note, sub, selectRow, helpTip, showMenuBeside } from '../ui/widgets';
+import { peekPlane } from '../painting/symmetry';
+import { flipRow, slider, colorRow, toggleRow, seg, section, iconBtn, btn, note, sub, selectRow, helpTip, showMenuBeside } from '../ui/widgets';
 import { icon } from '../ui/icons';
 import * as C from '../ui/commands';
 import { chanControl, pictureSlot, alphaGrid, channelTargets, pickAnyImage, droppedImage, type ChannelImage } from '../ui/properties';
@@ -113,6 +114,17 @@ function moveMenu(x: Decal) {
   return [{ label: 'New layer of its own', icon: 'plus', run: () => moveDecalTo(x, null) }, { sep: true },
     ...allLayers().filter((L) => L.type === 'paint' && L !== here).map((L) => ({ label: L.name, icon: 'paintLayer', run: () => moveDecalTo(x, L) }))];
 }
+/** Mirror across 3D axis: the decal also paints its reflection on the other side of the model; it stays where it is itself.
+ *  Pointing at an axis shows that mirror plane on the model before anything changes. */
+function mirrorRow(d: Decal, rerender: () => void): HTMLElement {
+  const mir = () => (d as any).mir as { axis: number; plane: number } | undefined;
+  const t = (a: string) => `Also paints a copy on the other side of the model, across ${a}. This decal stays where it is`;
+  const el = seg([{ v: -1, l: 'Off', title: 'No copy on the other side of the model' }, { v: 0, l: 'X', title: t('X') }, { v: 1, l: 'Y', title: t('Y') }, { v: 2, l: 'Z', title: t('Z') }], () => mir()?.axis ?? -1,
+    (v) => edit(v < 0 ? 'remove decal mirror' : 'mirror decal', (x) => { if (!x) return; if (v < 0) delete (x as any).mir; else (x as any).mir = { axis: v, plane: mirrorPlane(v) }; }, true, rerender), 'Mirror across 3D axis');
+  el.classList.add('mir3d');
+  el.querySelectorAll('button').forEach((b, i) => { if (i) { b.addEventListener('pointerenter', () => peekPlane(i - 1)); b.addEventListener('pointerleave', () => peekPlane(null)); } });
+  return el;
+}
 export function decalSections(rerender: () => void): HTMLElement[] {
   const out: HTMLElement[] = [];
   const home = currentDecalHome(); const inMask = !!home?.e; const P = home;
@@ -181,12 +193,8 @@ export function decalSections(rerender: () => void): HTMLElement[] {
   const D: any = d || DEC.def;
   pk.push(
     toggleRow('Keep proportions', () => D.keepAspect, (v) => edit('decal proportions', (x) => { if (x) { if (!v) { const a = decalAspect(x, decalPicture(x)?.aspect ?? 1); x.h = x.w / a; x.uv.h = x.uv.w / a; } x.keepAspect = v; } else DEC.def.keepAspect = v; }, true, rerender)),
-    toggleRow('Flip left to right', () => !!D.flipX, (v) => edit('flip decal', (x) => { (x || DEC.def).flipX = v; }), 'Mirrors the picture in its place'),
-    toggleRow('Flip upside down', () => !!D.flipY, (v) => edit('flip decal upside down', (x) => { (x || DEC.def).flipY = v; }), 'Turns the picture over in its place'),
-    d && d.proj !== 'uv' ? selectRow('Also paint on', [{ v: '', l: 'This side only' }, { v: '0', l: 'The other side of X' }, { v: '1', l: 'The other side of Y' }, { v: '2', l: 'The other side of Z' }], () => ((d as any).mir ? String((d as any).mir.axis) : ''),
-      (v) => edit(v === '' ? 'remove decal mirror' : 'mirror decal', (x) => { if (!x) return; if (v === '') delete (x as any).mir; else (x as any).mir = { axis: +v, plane: mirrorPlane(+v) }; }, true, rerender), 'Paints a reflection of the decal across the model’s middle as well. The decal itself stays where it is.') : null,
-    d && (d as any).mir ? h('div.row.between.dec-mir', {}, h('span.dim', { html: `${icon('sym', 13)} Also paints its reflection across ${'XYZ'[(d as any).mir.axis]} (it follows this decal)` }),
-      btn('Stop mirroring', () => edit('remove decal mirror', (x) => { if (x) delete (x as any).mir; }, true, rerender), 'small ghost', 'The reflection goes; this decal stays')) : null,
+    flipRow((a) => !!(a === 'u' ? D.flipX : D.flipY), (a, v) => edit(a === 'u' ? 'flip decal' : 'flip decal upside down', (x) => { const o = x || DEC.def; if (a === 'u') o.flipX = v; else o.flipY = v; })),
+    d && d.proj !== 'uv' ? mirrorRow(d, rerender) : null,
     slider({ label: 'Opacity', min: 0, max: 1, def: DEC0.opacity, get: () => D.opacity, set: (v) => edit('decal opacity', (x) => { (x || DEC.def).opacity = v; }), fmt: pct }),
     slider({ label: 'Hardness', min: 0, max: 1, def: 1, get: () => D.hard ?? 1, set: (v) => edit('decal hardness', (x) => { (x || DEC.def).hard = v; }), fmt: pct, title: '100%: sharp edges. Lower fades the decal out softly towards its edges' + (proj === 'planar' ? ' and the ends of its depth' : '') }),
   );
@@ -198,7 +206,7 @@ export function decalSections(rerender: () => void): HTMLElement[] {
   // ---- tiling: one picture repeated across the decal (grilles, rivet rows, patterns)
   const T = tileOf(D); const setT = (label: string, k: keyof DecalTile, v: any, re = false) => edit(label, (x) => { const o = x || DEC.def; o.tile = { ...tileOf(o), [k]: v } as DecalTile; }, re, re ? rerender : undefined);
   const tk: (HTMLElement | null)[] = [
-    seg([{ v: 'once', l: 'Once', icon: 'tileOnce' }, { v: 'repeat', l: 'Repeat', icon: 'tileRepeat' }, { v: 'mirror', l: 'Mirror', icon: 'tileMirror' }], () => T.mode, (v) => setT('decal tiling', 'mode', v, true), 'Picture'),
+    seg([{ v: 'once', l: 'Once', icon: 'tileOnce' }, { v: 'repeat', l: 'Repeat', icon: 'tileRepeat' }, { v: 'mirror', l: 'Alternate flip', icon: 'tileMirror', title: 'Repeats the picture, with every other tile flipped' }], () => T.mode, (v) => setT('decal tiling', 'mode', v, true), 'Picture'),
   ];
   if (T.mode !== 'once') tk.push(
     slider({ label: 'Across', min: 1, max: 20, step: 1, def: 1, get: () => tileOf(D).x, set: (v) => setT('decal tiles', 'x', v), fmt: (v) => String(v), title: 'How many times the picture repeats from side to side (type more than 20 if you need)' }),

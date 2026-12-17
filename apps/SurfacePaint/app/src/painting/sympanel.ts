@@ -29,7 +29,7 @@ function body(): HTMLElement {
     wrap.appendChild(sub('Mirror'));
     for (const a of AXES) {
       const i = AXES.indexOf(a);
-      const tg = h('button.axis.' + a, { type: 'button', 'aria-pressed': String(sym[a]), text: a.toUpperCase(), title: `Mirror across ${a.toUpperCase()}` });
+      const tg = h('button.axis.' + a, { type: 'button', 'aria-pressed': String(sym[a]), text: a.toUpperCase(), title: `Symmetry across ${a.toUpperCase()}: what you paint or place next is mirrored` });
       tg.addEventListener('click', () => { C.toggleSym(a); fill(); });
       const row = h('div.sym-row', {}, tg,
         slider({ label: `${a.toUpperCase()} plane`, min: -half(i) * 1.5, max: half(i) * 1.5, step: half(i) / 400, def: 0, get: () => (sym.off[i] || 0) * half(i), set: (v) => { sym.off[i] = v / half(i); changed(); }, fmt: unitFmt, title: 'Where the mirror plane sits, in model units from the model center. You can also drag its handle in the viewport (Shift: finer).' }));
@@ -55,7 +55,7 @@ function body(): HTMLElement {
     wrap.append(h('div.row', {},
       btn(`+${ax} → −${ax}`, () => C.mirrorPaint(1), 'small', `Copy the selected paint layer's + side onto its − side (across the ${ax} plane above)`),
       btn(`−${ax} → +${ax}`, () => C.mirrorPaint(-1), 'small', `Copy the selected paint layer's − side onto its + side`)),
-      note('For paint already on the selected layer. Decals and text mirror on their own when you turn symmetry on.', 'dim'));
+      note('For paint already on the selected layer. A decal has its own mirror: Placement › Mirror across 3D axis. Preferences › Editing › Symmetry sets what happens to placed decals when you turn symmetry on.', 'dim'));
     // ---------------- display
     wrap.appendChild(sub('Display'));
     wrap.append(

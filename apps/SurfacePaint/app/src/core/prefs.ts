@@ -62,6 +62,8 @@ export const PREFS = {
   /** Status bar items shown (ui/app.ts STATUS); unset = the default set. */
   statusItems: undefined as string[] | undefined,
   loopAngle: 0,
+  /** Symmetry switched on with a placed decal on the selected layer: ask whether it gets a mirrored copy, or always / never. */
+  symDecals: 'ask' as 'ask' | 'always' | 'never',
   /** The start screen (recent projects, samples) in the empty viewport at start; off: the New project window opens. */
   startScreen: true,
   // symmetry display

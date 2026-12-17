@@ -114,7 +114,12 @@ Run the server from `desktop/target/release/spserver` with `SURFACEPAINT_ROOT` s
   (distance to its edge, thread colors, a label per pixel); `fxPicture()` draws color + detail (R height, G roughness, B metal) in two passes and keeps the last 12.
   `decalPicture` returns them, `renderDecals` lays the detail on height / rough / metal (`matDecalApply` mode 6) unless the channel has an image of its own.
   Lengths are shares of the picture's shorter side. UI: `decalFinish` in decalpanel.ts. Test: `tests/e2e-decals.mjs` at the top of the repository.
-- `flipDecal` (decalgizmo.ts) only sets `flipX` / `flipY`; X and Y in the viewport call it while a decal is selected, `mir` (a reflection across the model) is Placement › Also paint on.
+- Flip and mirror never share a control or a word (the user's decision, Dec 2026). Flip = 2D, U / V, in place: `flipRow` (widgets.ts; icons `flipU` / `flipV`) for a decal
+  (`flipX` / `flipY`; `flipDecal` from the tool bar) and for Layer UV transform (the sign of `xf.sx` / `sy`; the sliders show the size without it). Mirror = 3D, X / Y / Z, a copy on
+  the other side: `mir`, set by `mirrorRow` in decalpanel.ts (`peekPlane` in symmetry.ts shows the plane while pointing at an axis). The viewport's X / Y / Z are only symmetry.
+- Symmetry and placed decals: `symmetryMeetsDecals` (commands.ts) follows `PREFS.symDecals` ('ask' | 'always' | 'never'). Only 'always' takes copies away when symmetry goes off.
+- Planned with the user: one Properties panel whose sections follow the selection, with filter tabs that hide the rest; Texture / UV (2D) apart from 3D Projection / Transform; then rotation
+  for 3D fills and position for cylindrical and spherical ones, no scale. Untangling flip and mirror (0.13) was its first step.
 - `restore()` in decals.ts drops keys the older state didn't have: a new optional field on `Decal` needs nothing else for undo.
 - `readRT` unbinds PIXEL_PACK first: three's background read leaves it bound while it waits, and a direct read then gives zeros.
 - SVG decals: `decals/svgdecal.ts` (`renderSvg` draws at `SVG_PX` 4096 with `src.svg.colors` swapped into an embedded PNG, `svgColors`, `normColor`); `DecalSrc.svg`; commands `importSvgDecal`, `dropSvgDecal`, `setSvgColor`; decal Properties section *SVG colors*.
