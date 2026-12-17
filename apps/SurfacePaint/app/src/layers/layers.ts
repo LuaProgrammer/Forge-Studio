@@ -128,10 +128,18 @@ export function channelHasMap(L: FillLayer, ch: Ch) { return !!(L.fill.ch[ch]?.a
 export function materialUrls(mat: MaterialSource | null) { return mat ? Object.values(mat.maps).map((m) => m!.url) : []; }
 const channelImageUrls = (L: FillLayer) => CH.map((c) => L.fill.ch[c]?.img?.url).filter(Boolean) as string[];
 
+/** Before 0.14 a fill's picture was flipped by a tiling below zero. The same look with the size above zero and the flip
+ *  said outright (a flip that comes first turns the other way round: the rotation and offset change sign). Nothing to do: null. */
+export function plainTiling(f: any): { scale: number; scaleY?: number; rotation: number; offsetU: number; offsetV: number; flipU?: boolean; flipV?: boolean } | null {
+  const sx = f.scale, sy = f.scaleY ?? f.scale; if (!(sx < 0) && !(sy < 0)) return null;
+  const u = sx < 0, v = sy < 0;
+  return { scale: Math.abs(sx), scaleY: f.scaleY == null || Math.abs(sx) === Math.abs(sy) ? undefined : Math.abs(sy), rotation: u !== v ? -f.rotation : f.rotation, offsetU: u ? -f.offsetU : f.offsetU, offsetV: v ? -f.offsetV : f.offsetV, flipU: u !== !!f.flipU, flipV: v !== !!f.flipV };
+}
 /** Set the projection uniforms shared by material fills and mask fills. */
 export function setProjection(u: any, f: { projection: string; scale: number; rotation: number; offsetU: number; offsetV: number; sharpness: number }) {
   const md = M.model!; const bb = md.bbox!; const size = new THREE.Vector3(); bb.getSize(size);
   u.uProj.value = ({ uv: 0, tri: 1, planar: 2, spherical: 3, cylindrical: 4 } as Record<string, number>)[f.projection] ?? 0; u.uPAxis.value = (f as any).projAxis ?? 1; bb.getCenter(u.uCtr.value); u.uScale.value = f.scale; if (u.uScaleY) u.uScaleY.value = (f as any).scaleY ?? f.scale; u.uRot.value = THREE.MathUtils.degToRad(f.rotation);
+  if (u.uFl) u.uFl.value.set((f as any).flipU ? 1 : 0, (f as any).flipV ? 1 : 0);
   u.uOff.value.set(f.offsetU, f.offsetV); u.uSharp.value = f.sharpness; if (u.uStoch) u.uStoch.value = (f as any).stoch ?? 0; u.uMin.value.copy(bb.min); u.uSize.value = Math.max(size.x, size.y, size.z, 1e-5);
 }
 

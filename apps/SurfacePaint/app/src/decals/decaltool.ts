@@ -36,6 +36,8 @@ export function initDecalTool(c: Ctx) {
   // double-click a text decal: type its words right there
   ctx.canvas.addEventListener('dblclick', (e) => { if (S.tool !== 'decal') return; const h = pick(e.clientX, e.clientY, ctx.in2D(e.clientX, e.clientY)); if (h && h.d.src.kind === 'text') { e.preventDefault(); editTextInPlace(h.d, e.clientX, e.clientY); } });
   for (const ev of ['decal-sel', 'tool', 'layers', 'paths', 'layer-props', 'prefs', 'texset-switch', 'mode', 'gizmo']) bus.on(ev, rebuild);
+  // its picture (or font) has arrived: only now is its height known
+  for (const ev of ['tex-loaded', 'font-loaded']) bus.on(ev, () => { if (S.tool === 'decal' && DEC.sel) rebuild(); });
 }
 
 // corners: (-,-) (+,-) (+,+) (-,+); edges: bottom, right, top, left

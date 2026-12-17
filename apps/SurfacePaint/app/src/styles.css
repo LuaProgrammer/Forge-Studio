@@ -2383,3 +2383,14 @@ body.home .ws-switch { display: none; }
 .fliprow { gap: 4px; }
 .fliprow .flipbtn { flex: 1 1 130px; justify-content: center; }
 .symask { display: inline-flex; align-items: center; gap: 7px; margin-top: 6px; cursor: pointer; }
+
+/* numbers side by side (position, rotation, size): X, Y and Z wear the gizmo's colors, U and V never do */
+.numrow { container-type: inline-size; }
+.numrow-lab { display: flex; align-items: center; justify-content: space-between; min-height: 20px; }
+.numrow-in { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 5px; }
+.numrow-in .nb { min-width: 0; width: 100%; }
+.numrow-in .nb-lab { font-weight: 700; }
+.nv-x .nb-lab { color: var(--x); } .nv-y .nb-lab { color: var(--y); } .nv-z .nb-lab { color: var(--z); }
+@container (max-width: 190px) { .numrow-in { grid-auto-flow: row; } }
+.spacetag { display: inline-flex; align-items: center; gap: 4px; }
+.spacetag b { font-size: 10px; letter-spacing: .04em; padding: 1px 5px; border-radius: var(--r); background: rgba(255, 255, 255, .08); color: var(--muted); }

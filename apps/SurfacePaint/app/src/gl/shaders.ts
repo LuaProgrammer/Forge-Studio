@@ -1092,7 +1092,8 @@ varying vec3 vPos; varying vec3 vNrm; varying vec4 vTan; varying vec2 vUv;
 
 vec2 rot2(vec2 v, float a){ float c=cos(a), s=sin(a); return vec2(c*v.x - s*v.y, s*v.x + c*v.y); }
 uniform float uScaleY;   // tiling across Y (the same as uScale unless the pair's lock is open)
-vec2 xf(vec2 uv){ return rot2(uv*vec2(uScale, uScaleY), uRot) + uOff; }
+uniform vec2 uFl;   // 1: every tile turned over in its own place (left to right, top to bottom)
+vec2 xf(vec2 uv){ vec2 t = rot2(uv*vec2(uScale, uScaleY), uRot) + uOff; return mix(t, 1.0 - t, uFl); }
 
 vec3 rgb2hsv(vec3 c){ vec4 K=vec4(0.,-1./3.,2./3.,-1.); vec4 p=mix(vec4(c.bg,K.wz),vec4(c.gb,K.xy),step(c.b,c.g)); vec4 q=mix(vec4(p.xyw,c.r),vec4(c.r,p.yzx),step(p.x,c.r)); float d=q.x-min(q.w,q.y); float e=1e-10; return vec3(abs(q.z+(q.w-q.y)/(6.*d+e)),d/(q.x+e),q.x); }
 vec3 hsv2rgb(vec3 c){ vec4 K=vec4(1.,2./3.,1./3.,3.); vec3 p=abs(fract(c.xxx+K.xyz)*6.-K.www); return c.z*mix(K.xxx,clamp(p-K.xxx,0.,1.),c.y); }
@@ -1140,7 +1141,7 @@ vec4 sampleAny(sampler2D t, vec3 N){ return uProj==0 ? sampleUV(t, vUv) : uProj=
 
 float pick(vec4 t){ return uSel==0?t.r:uSel==1?t.g:uSel==2?t.b:uSel==4?t.a:dot(t.rgb,vec3(.2126,.7152,.0722)); }
 
-vec3 tnormal(vec4 t){ vec3 n = t.xyz*2.0-1.0; if(uFlipY>0.5) n.y = -n.y; n.xy *= uNStr; return n; }
+vec3 tnormal(vec4 t){ vec3 n = t.xyz*2.0-1.0; if(uFlipY>0.5) n.y = -n.y; n.xy *= uNStr*(1.0 - 2.0*uFl); return n; }
 
 void main(){
   vec3 N = normalize(vNrm);
@@ -1186,7 +1187,7 @@ void main(){
   uTex: { value: null }, uAO: { value: null }, uCh: { value: 0 }, uSel: { value: 0 }, uProj: { value: 0 }, uPAxis: { value: 1 }, uCtr: { value: new THREE.Vector3() }, uHasAO: { value: 0 }, uAOAmt: { value: 0 },
   uScale: { value: 1 }, uScaleY: { value: 1 }, uRot: { value: 0 }, uSharp: { value: 4 }, uInvert: { value: 0 }, uMul: { value: 1 }, uAdd: { value: 0 }, uFlipY: { value: 0 }, uNStr: { value: 1 },
   uHue: { value: 0 }, uSat: { value: 1 }, uBright: { value: 0 }, uContrast: { value: 1 }, uWorld: { value: 0 }, uStoch: { value: 0 },
-  uOff: { value: new THREE.Vector2() }, uMin: { value: new THREE.Vector3() }, uTint: { value: new THREE.Vector3(1, 1, 1) }, uSize: { value: 1 },
+  uFl: { value: new THREE.Vector2() }, uOff: { value: new THREE.Vector2() }, uMin: { value: new THREE.Vector3() }, uTint: { value: new THREE.Vector3(1, 1, 1) }, uSize: { value: 1 },
 }, {}, VS_UV_T);
 
 export const matPick = passMat(`uniform sampler2D uSrc; uniform vec2 uAt; varying vec2 vUv; void main(){ gl_FragColor = vec4(texture2D(uSrc, uAt).rgb, 1.0); }`,
@@ -1263,6 +1264,7 @@ export const matDecal = new THREE.ShaderMaterial({
   uniform sampler2D uOpaT; uniform float uHasOpa;   // an opacity map: cuts the shape
   uniform vec4 uCut;   // a mirrored decal stops at the mirror plane: xyz the plane's axis (0 = no cut), w the plane; uCutSide the side it keeps
   uniform float uCutSide;
+  uniform vec4 uTurn;   // the picture turned inside its frame: cos, sin, the frame's width / height, and how much smaller it gets to fit
   uniform vec4 uUV; uniform mat4 uDV, uDP; uniform sampler2D uDepthT, uTex; uniform int uTileMode; uniform vec2 uTile; uniform float uGap, uStagger; varying vec3 vPos; varying vec3 vNrm; varying vec2 vUv; varying vec2 vD; varying float vOk;
   void main(){
     vec2 q; float fade = 1.0;
@@ -1280,6 +1282,7 @@ export const matDecal = new THREE.ShaderMaterial({
     }
     if(abs(q.x) > 1.0 || abs(q.y) > 1.0) discard;
     if(uSoft > 0.0) fade *= smoothstep(0.0, uSoft, 1.0 - abs(q.x)) * smoothstep(0.0, uSoft, 1.0 - abs(q.y));
+    if(uTurn.y != 0.0 || uTurn.x < 0.0){ vec2 k = vec2(q.x*uTurn.z, q.y); k = vec2(uTurn.x*k.x + uTurn.y*k.y, -uTurn.y*k.x + uTurn.x*k.y); q = vec2(k.x/uTurn.z, k.y)*uTurn.w; if(uTileMode == 0 && (abs(q.x) > 1.0 || abs(q.y) > 1.0)) discard; }
     vec2 tuv = q*0.5 + 0.5; if(uFlipX > 0.5) tuv.x = 1.0 - tuv.x; if(uFlipY > 0.5) tuv.y = 1.0 - tuv.y;
     vec4 t;
     if(uTileMode > 0){
@@ -1301,7 +1304,7 @@ export const matDecal = new THREE.ShaderMaterial({
       // the channel map at the same spot; the main picture (and the opacity map) give the shape
       vec4 m = texture2D(uMapT, muv);
       if(uMapMode == 1){ gl_FragColor = vec4(m.rgb, a); return; }
-      vec3 nd = m.xyz*2.0 - 1.0; if(uFlipG > 0.5) nd.y = -nd.y; if(uFlipX > 0.5) nd.x = -nd.x; if(uFlipY > 0.5) nd.y = -nd.y;
+      vec3 nd = m.xyz*2.0 - 1.0; if(uFlipG > 0.5) nd.y = -nd.y; if(uFlipX > 0.5) nd.x = -nd.x; if(uFlipY > 0.5) nd.y = -nd.y; nd.xy = vec2(uTurn.x*nd.x - uTurn.y*nd.y, uTurn.y*nd.x + uTurn.x*nd.y);
       vec3 N = normalize(vNrm);
       vec3 T = vTan.xyz; float tl = length(T);
       T = tl > 1e-6 ? T/tl : normalize(abs(N.y) < 0.99 ? cross(vec3(0,1,0), N) : cross(vec3(1,0,0), N));
@@ -1321,7 +1324,7 @@ export const matDecal = new THREE.ShaderMaterial({
   uniforms: {
     uProj: { value: 0 }, uC: { value: new THREE.Vector3() }, uT: { value: new THREE.Vector3(1, 0, 0) }, uB: { value: new THREE.Vector3(0, 1, 0) }, uN: { value: new THREE.Vector3(0, 0, 1) },
     uHalf: { value: new THREE.Vector2(1, 1) }, uBiasD: { value: 0.004 }, uDepth: { value: 1 }, uCos: { value: 0.05 }, uOcc: { value: 0 }, uFar: { value: 1 }, uAng: { value: 0 }, uUseA: { value: 1 }, uFlipX: { value: 0 }, uFlipY: { value: 0 }, uOutCov: { value: 0 }, uSoft: { value: 0 },
-    uMapMode: { value: 0 }, uMapT: { value: null }, uFlipG: { value: 0 }, uOpaT: { value: null }, uHasOpa: { value: 0 }, uCut: { value: new THREE.Vector4() }, uCutSide: { value: 0 },
+    uMapMode: { value: 0 }, uMapT: { value: null }, uFlipG: { value: 0 }, uOpaT: { value: null }, uHasOpa: { value: 0 }, uCut: { value: new THREE.Vector4() }, uCutSide: { value: 0 }, uTurn: { value: new THREE.Vector4(1, 0, 1, 1) },
     uUV: { value: new THREE.Vector4(0.5, 0.5, 0.1, 0.1) }, uTileMode: { value: 0 }, uTile: { value: new THREE.Vector2(1, 1) }, uGap: { value: 0 }, uStagger: { value: 0 }, uDV: { value: new THREE.Matrix4() }, uDP: { value: new THREE.Matrix4() }, uDepthT: { value: null }, uTex: { value: null },
   },
   depthTest: false, depthWrite: false, side: THREE.DoubleSide,

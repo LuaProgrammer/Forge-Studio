@@ -38,6 +38,8 @@ export interface Decal {
   c: THREE.Vector3; n: THREE.Vector3; t: THREE.Vector3;  // center, surface normal, right axis (model space, unit)
   w: number; h: number;                                    // size in model units (h ignored while keepAspect)
   uv: { u: number; v: number; w: number; h: number; a: number }; // 2D placement in the UV square (a in degrees)
+  /** The picture turned inside its frame, in degrees (planar and wrap; a 2D decal turns as a whole: uv.a). */
+  uvRot?: number;
   depth: number; occlude: boolean; opacity: number; flipX: boolean; /** Turned upside down in its place (flipX: left to right). */ flipY?: boolean; keepAspect: boolean;
   /** What it is made of: a sticker (peeling, torn, faded…) or embroidery. Undefined: just the picture. */
   fx?: DecalFx;
@@ -220,7 +222,7 @@ bus.on('font-loaded', () => { for (const L of allLayers()) if (L.type === 'paint
 export const shapeOf = (d: Pick<Decal, 'src' | 'fullShape'>): 'alpha' | 'bright' | 'all' => (d.fullShape ? 'all' : d.src.kind === 'text' || d.src.useAlpha !== false ? 'alpha' : 'bright');
 /** The decal's picture and its width / height ratio, or null while the image loads. A sticker or embroidery also has
  *  `detail`: its relief (red), roughness (green) and metal (blue). */
-export function decalPicture(d: Decal): { tex: THREE.Texture; aspect: number; detail?: THREE.Texture } | null {
+export function decalPicture(d: Decal): { tex: THREE.Texture; aspect: number; detail?: THREE.Texture; normal?: THREE.Texture | null } | null {
   const p = plainPicture(d);
   return p && d.fx ? fxPicture(d.fx, p.tex, shapeOf(d)) : p;
 }
@@ -417,6 +419,8 @@ function drawDecal(d: Decal, target: RT, coverageOnly = false): boolean {
   if (om && (!ot || oa === null)) return false;
   u.uHasOpa.value = ot ? (oa ? 2 : 1) : 0; u.uOpaT.value = ot;
   u.uTex.value = pic.tex; u.uUseA.value = d.fx ? 1 : { all: 2, alpha: 1, bright: 0 }[shapeOf(d)]; u.uFlipX.value = d.flipX ? 1 : 0; u.uFlipY.value = d.flipY ? 1 : 0; u.uSoft.value = Math.max(0, Math.min(1, 1 - (d.hard ?? 1))); u.uOutCov.value = coverageOnly ? 1 : 0;
+  const turn = d.proj === 'uv' ? 0 : THREE.MathUtils.degToRad(d.uvRot || 0);
+  if (turn) { const c = Math.cos(turn), s = Math.sin(turn), as = sz.hw / Math.max(1e-9, sz.hh), tiled = tileOf(d).mode !== 'once'; u.uTurn.value.set(c, s, as, tiled ? 1 : Math.max(Math.abs(c) + Math.abs(s) / as, Math.abs(s) * as + Math.abs(c))); }
   const tl = tileOf(d); u.uTileMode.value = tl.mode === 'repeat' ? 1 : tl.mode === 'mirror' ? 2 : 0; u.uTile.value.set(Math.max(0.1, tl.x), Math.max(0.1, tl.y)); u.uGap.value = Math.min(0.95, Math.max(0, tl.gap)); u.uStagger.value = tl.stagger || 0;
   let mesh: THREE.Mesh = uvMesh;
   if (d.proj === 'uv') { u.uProj.value = 2; u.uUV.value.set(d.uv.u, d.uv.v, sz.uhw, sz.uhh); u.uAng.value = THREE.MathUtils.degToRad(d.uv.a); }
@@ -441,7 +445,7 @@ function drawDecal(d: Decal, target: RT, coverageOnly = false): boolean {
   renderUV(matDecal, target, mesh);
   if (mesh === wrapMesh) mesh.material = matDecal;
   u.uCutSide.value = 0;
-  u.uFlipY.value = 0; u.uTileMode.value = 0; u.uHasOpa.value = 0; u.uOpaT.value = null; u.uSoft.value = 0; // text on paths and fills use the same shader untiled and uncut
+  u.uTurn.value.set(1, 0, 1, 1); u.uFlipY.value = 0; u.uTileMode.value = 0; u.uHasOpa.value = 0; u.uOpaT.value = null; u.uSoft.value = 0; // text on paths and fills use the same shader untiled and uncut
   return true;
 }
 /** Draw one of a decal's channel maps through its placement into `target` (false while the picture loads). */
@@ -460,7 +464,7 @@ function renderDecals(L: PaintLayer, holder: Partial<Record<Ch, RT>>, list: Deca
   if (!decalRT || decalRT.width !== RES) { decalRT?.dispose(); decalRT = makeRT(RES, RES); }
   if (!mapRT || mapRT.width !== RES) { mapRT?.dispose(); mapRT = makeRT(RES, RES, { type: HF }); }
   // a normal texture only while some decal paints normals
-  if (list.some((d) => (decalChans(d).normal?.src ?? 'off') !== 'off') && !holder.normal) { holder.normal = layerRT('normal'); fillRT(holder.normal, [0, 0, 0, 0]); }
+  if (list.some((d) => (decalChans(d).normal?.src ?? 'off') !== 'off' || d.fx?.kind === 'embroider') && !holder.normal) { holder.normal = layerRT('normal'); fillRT(holder.normal, [0, 0, 0, 0]); }
   for (const d of list) {
     if (!drawDecal(d, decalRT)) { waiting.add(L); continue; }
     const a = matDecalApply.uniforms; a.uD.value = decalRT.texture; a.uOpacity.value = d.opacity;
@@ -468,9 +472,15 @@ function renderDecals(L: PaintLayer, holder: Partial<Record<Ch, RT>>, list: Deca
     // the channel's own map, or nothing (an opacity map cuts the shape in drawDecal; decals paint no opacity)
     const chans = decalChans(d);
     // a sticker or embroidery has its own relief and roughness (a picture of its own for a channel still wins)
-    const detail = d.fx ? decalPicture(d)?.detail : undefined;
+    const own = d.fx ? decalPicture(d) : undefined, detail = own?.detail;
     for (const ch of DECAL_CH) {
       const c = chans[ch];
+      // embroidery's threads have normals of their own
+      if (own?.normal && ch === 'normal' && c?.src !== 'map') {
+        const old = holder.normal; if (!old || !drawThrough(d, own.normal, true, mapRT)) continue;
+        const nu = layerRT('normal'); a.uOld.value = old.texture; a.uM.value = mapRT.texture; a.uUseColor.value = 0; a.uMapMode.value = 1;
+        pass(matDecalApply, nu); old.dispose(); holder.normal = nu; a.uMapMode.value = 0; a.uM.value = null; continue;
+      }
       if (detail && (ch === 'height' || ch === 'rough' || ch === 'metal') && c?.src !== 'map') {
         const old = holder[ch]; if (!old || !drawThrough(d, detail, false, mapRT)) continue;
         const nu = layerRT(ch); a.uOld.value = old.texture; a.uM.value = mapRT.texture; a.uUseColor.value = 0; a.uMapMode.value = 6; a.uLo.value = ch === 'height' ? 0 : ch === 'rough' ? 1 : 2;
@@ -774,6 +784,15 @@ export function refAxis(n: THREE.Vector3) { const up = new THREE.Vector3(0, 1, 0
 /** Rotation of a 3D decal against the model's up direction, in degrees. */
 export function angleOf(d: Decal) { const t0 = refAxis(d.n); const b0 = new THREE.Vector3().crossVectors(d.n, t0); return THREE.MathUtils.radToDeg(Math.atan2(d.t.dot(b0), d.t.dot(t0))); }
 export function setAngle(d: Decal, deg: number) { const t0 = refAxis(d.n); const b0 = new THREE.Vector3().crossVectors(d.n, t0); const a = THREE.MathUtils.degToRad(deg); d.t.copy(t0.multiplyScalar(Math.cos(a)).addScaledVector(b0, Math.sin(a))).normalize(); }
+
+/** A 3D decal's rotation about X, Y and Z in degrees: Z spins it on the surface, X tilts it, Y turns it round the model. */
+export function rotationOf(d: Decal): [number, number, number] {
+  const e = new THREE.Euler().setFromRotationMatrix(new THREE.Matrix4().makeBasis(d.t.clone().normalize(), decalB(d), d.n.clone().normalize()), 'YXZ');
+  return [e.x, e.y, e.z].map((v) => +THREE.MathUtils.radToDeg(v).toFixed(3)) as [number, number, number];
+}
+export function setRotation(d: Decal, deg: [number, number, number]) {
+  const m = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...(deg.map(THREE.MathUtils.degToRad) as [number, number, number]), 'YXZ')); const b = new THREE.Vector3(); m.extractBasis(d.t, b, d.n); d._wrap = undefined;
+}
 
 // ---------------------------------------------------------------- mirrored twins (symmetry)
 /** Mirror a decal across the symmetry plane on an axis; the copy keeps reading the right way round. */

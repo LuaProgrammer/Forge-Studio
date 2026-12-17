@@ -33,7 +33,7 @@ function controls(scene: THREE.Scene) {
 let sceneRef: THREE.Scene | null = null;
 export function initDecalGizmo(scene: THREE.Scene) {
   sceneRef = scene;
-  for (const ev of ['decal-sel', 'decal-moved', 'tool', 'layers', 'layer-props', 'prefs', 'texset-switch', 'mode', 'gizmo']) bus.on(ev, () => { if (!dragging) sync(); });
+  for (const ev of ['decal-sel', 'decal-moved', 'tool', 'layers', 'layer-props', 'prefs', 'texset-switch', 'mode', 'gizmo', 'tex-loaded', 'font-loaded']) bus.on(ev, () => { if (!dragging) sync(); });
 }
 const aspectOf = (d: Decal) => decalPicture(d)?.aspect ?? 1;
 /** Is the gizmo on screen for this decal? */

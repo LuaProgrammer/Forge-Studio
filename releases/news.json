@@ -4,8 +4,14 @@
     "date": "2026-12-17",
     "notes": {
       "SurfacePaint": [
+        "Embroidery looks sewn: threads, cords and edges with strong normals of their own, at any decal size. Nine stitches to choose from: rows, satin columns, braids, ropes, chain stitch, fishbone, basket weave, cross stitch and French knots.",
+        "Every color of an embroidery can have a satin, braid, rope or chain edge that follows its outline, in a color of its own if you like. Twelve presets to start from. Embroidery in your projects takes on the new look.",
+        "Settings are split in two, so the picture and its place are never confused: Texture / UV (2D) flips, tiles, offsets and turns the picture; 3D Projection / Transform (3D) holds where it is on the model. The same for decals, fill layers and pictures in masks.",
+        "Fill layers can flip their picture: Flip horizontal (U) and Flip vertical (V).",
+        "A decal's position, rotation and size can be typed as numbers, and its picture can be turned inside its frame.",
+        "A new decal's frame fits its picture from the start.",
         "Flip and mirror no longer get mixed up. Flip horizontal (U) and Flip vertical (V) turn a decal's picture over where it is; Mirror across 3D axis adds a copy on the other side of the model, and shows the mirror plane when you point at X, Y or Z.",
-        "The viewport's X, Y and Z are always symmetry. The decal flips have their own buttons in the tool bar and in Placement.",
+        "The viewport's X, Y and Z are always symmetry. The decal flips have their own buttons in the tool bar and in Texture / UV.",
         "Turning symmetry on asks before it mirrors a decal you already placed. Preferences › Editing › Symmetry can make that Always or Never.",
         "Turning symmetry off leaves mirrored copies in place, with a button to remove them.",
         "The layer's Transform is now called Layer UV transform, with U and V, flip buttons that show when they are on, and a scale lock that stays closed when you flip."

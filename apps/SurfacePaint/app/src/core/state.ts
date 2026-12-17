@@ -58,6 +58,8 @@ export interface FillParams {
   scale: number; rotation: number; offsetU: number; offsetV: number; sharpness: number;
   /** Tiling across Y when it differs from `scale` (the X / Y lock open); unset: the same as `scale`. */
   scaleY?: number;
+  /** The picture turned over in every tile, where it is: left to right, top to bottom. */
+  flipU?: boolean; flipV?: boolean;
   ch: Record<Ch, FillChannel>;
   adj: {
     tint: string; hue: number; sat: number; bright: number; contrast: number; ao: number;

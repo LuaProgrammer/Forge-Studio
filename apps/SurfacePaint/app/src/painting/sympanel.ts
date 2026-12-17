@@ -55,7 +55,7 @@ function body(): HTMLElement {
     wrap.append(h('div.row', {},
       btn(`+${ax} → −${ax}`, () => C.mirrorPaint(1), 'small', `Copy the selected paint layer's + side onto its − side (across the ${ax} plane above)`),
       btn(`−${ax} → +${ax}`, () => C.mirrorPaint(-1), 'small', `Copy the selected paint layer's − side onto its + side`)),
-      note('For paint already on the selected layer. A decal has its own mirror: Placement › Mirror across 3D axis. Preferences › Editing › Symmetry sets what happens to placed decals when you turn symmetry on.', 'dim'));
+      note('For paint already on the selected layer. A decal has its own mirror: 3D Projection / Transform › Mirror across 3D axis. Preferences › Editing › Symmetry sets what happens to placed decals when you turn symmetry on.', 'dim'));
     // ---------------- display
     wrap.appendChild(sub('Display'));
     wrap.append(

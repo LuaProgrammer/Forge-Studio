@@ -1,4 +1,5 @@
 // Panel widgets in the Substance style: label | slider track | value box, collapsible sections, modals, menus.
+import { NumberBox } from '@forge/controls/numbox';
 import { PREFS, keepPrefs } from '../core/prefs';
 import { applyOrder, foldSection, setSectionMemory } from '@forge/controls/sections';
 import { menuKey } from './shortcuts';
@@ -219,6 +220,23 @@ export function section(title: string, body: (HTMLElement | null | false)[], o: 
 /** Sections of this list can be dragged into another order: put them in the one that was chosen. */
 export function sortSections(box: HTMLElement) { box.dataset.sorts = ''; applyOrder(box, 'sp'); }
 
+export interface NumCell { l: string; title: string; get: () => number; set: (v: number) => void; min?: number; max?: number; step?: number; decimals?: number; suffix?: string; disabled?: () => boolean }
+/** Two or three numbers on one row under their shared name: X / Y / Z (in the gizmo's colors) or W / H / D, with a lock when given. */
+export function numRow(name: string, cells: NumCell[], o: { title?: string; onStart?: () => void; onEnd?: () => void; lock?: { get: () => boolean; set: (on: boolean) => void; title: string } } = {}): Upd {
+  let open = false;
+  const boxes = cells.map((c) => new NumberBox({ label: c.l, title: c.title, prop: null, min: c.min, max: c.max, step: c.step ?? 0.1, decimals: c.decimals ?? 2, suffix: c.suffix, disabled: c.disabled, get: c.get, cls: 'nv-' + c.l.toLowerCase(),
+    set: (v, final) => { if (!open) { open = true; o.onStart?.(); } c.set(v); for (const b of boxes) if (b !== boxes[cells.indexOf(c)]) b.sync(); if (final) { open = false; o.onEnd?.(); } } }));
+  const lk = o.lock ? h('button.sl2-lock', { type: 'button', onclick: () => { o.lock!.set(!o.lock!.get()); el.update!(); } }) : null;
+  const el = track(h('div.numrow', { title: o.title || '' }, h('div.numrow-lab', {}, h('span.sl-t', { text: name }), lk), h('div.numrow-in', {}, ...boxes.map((b) => b.el)))) as Upd;
+  el.update = () => { for (const b of boxes) b.sync(); if (lk) { const on = o.lock!.get(); lk.classList.toggle('on', on); lk.innerHTML = icon(on ? 'lock' : 'unlock', 13); lk.title = o.lock!.title; lk.setAttribute('aria-pressed', String(on)); } };
+  el.update(); return el;
+}
+/** The end of a Texture / UV or 3D Projection heading: which space it works in, and a reset that shows once something differs. */
+export function spaceTag(space: '2D' | '3D', changed: () => boolean, reset: () => void, what: string): HTMLElement {
+  const rs = iconBtn('refresh', what, (e) => { e.stopPropagation(); reset(); }, 'mini');
+  const el = track(h('span.spacetag.s' + space.toLowerCase(), {}, rs, h('b', { text: space, title: space === '2D' ? 'Works on the picture itself, in its own space (U and V)' : 'Works in the 3D scene (X, Y and Z)' }))) as any as Upd;
+  el.update = () => { rs.hidden = !changed(); }; el.update(); return el;
+}
 /** The two flips of a picture or layer, in its own 2D space: buttons that stay pressed. (A copy on the other side of the
  *  model is Mirror, a 3D setting: never mix the two words.) */
 export function flipRow(get: (axis: 'u' | 'v') => boolean, set: (axis: 'u' | 'v', on: boolean) => void, what = 'picture', name = 'Flip'): Upd {

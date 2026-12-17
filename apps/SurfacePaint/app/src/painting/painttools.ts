@@ -40,7 +40,7 @@ function stencilSections(rerender: () => void): HTMLElement[] {
     sub: cur ? 'Painted through the brush, as you see it on screen · click to change' : 'Click to pick one from the Library, or load a file',
     onPick: (id) => { const im = images().find((x) => x.id === id); if (im) setStencilImage(im); }, onClear: () => setStencilImage(null) });
   return [
-    section('Projection', [
+    section('Screen projection', [
       tips(['Base color comes from the image; the other channels from the material tab.'], 'The image sits over the 3D view; painting puts it on the model where the brush goes.'), keyRows([['S+left drag', 'Move the image'], ['S+right drag', 'Scale it'], ['S+middle drag', 'Turn it']]),
       slot, h('div.row', {}, btn('Load an image file…', () => file.click(), 'small'), file),
       sub('Placement'),

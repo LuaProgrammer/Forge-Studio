@@ -496,18 +496,23 @@ With the pointer over the list, F2 or Enter renames the selected layer (Tab goes
 - **Particle brush**: an elapsed timer shows at the top of the 3D view while particles run. **Ctrl+Z** while it runs stops it; what it painted so far stays as one undo step (Ctrl+Z again removes it).
 - **Colors** are one compact row like Substance's: the color bar, its hex, pick from the model, pick from the screen, and the palettes behind their own button.
 - **Ctrl+Alt+click** a texture set on the model also turns the camera to it.
-- **Flip and mirror are two different things.** **Flip horizontal (U)** and **Flip vertical (V)** (in *Placement*, and in the tool bar while a decal is
-  selected) turn the picture over inside its frame: nothing moves and nothing is added. **Mirror across 3D axis** (*Placement*: Off, X, Y or Z) paints a copy on
+- **Flip and mirror are two different things.** **Flip horizontal (U)** and **Flip vertical (V)** (in *Texture / UV*, and in the tool bar while a decal is
+  selected) turn the picture over inside its frame: nothing moves and nothing is added. **Mirror across 3D axis** (*3D Projection / Transform*: Off, X, Y or Z) paints a copy on
   the other side of the model; pointing at an axis shows its mirror plane first. The viewport's **X**, **Y** and **Z** are always symmetry, with a decal selected too.
 - **Finish** (a decal's settings): what it is made of. **Sticker**: border, **Corner Fold** Intensity, Angle and Curl, **Sticker Damage** with Intensity
   and Scale, edge wear, scratches, torn edges, wrinkles, creases, bubbles, thickness, roughness, sun fading, yellowing, dirt, paper color and a random seed.
-  **Embroidery**: the picture sewn with up to 12 threads (each color can be swapped): Thread Thickness, Length and Angle, satin edges, Smooth Areas,
-  Imperfections, twist, fuzz, relief, puff, sheen, and a cloth patch with a sewn rim behind it. Both paint real height and roughness, work on pictures,
+  **Embroidery**: the picture sewn with up to 12 threads (each color can be swapped), in nine **stitches** (rows, satin columns, three-strand *braids*, *ropes*, chain stitch,
+  fishbone, basket weave, cross stitch, French knots) with a satin, braid, rope or chain **edge** that follows the outline of every color, in a color of its own if you like.
+  Thread Thickness, Length or Stitch Size, Angle, Smooth Areas, Imperfections, twist, fuzz, relief, puff, sheen, and a cloth patch with a thick sewn rim behind it. The threads
+  have **normals** of their own, equally strong at any decal size. Both finishes paint real height and roughness, work on pictures,
   drawings and text, have presets to start from, and can be changed at any time.
 - **Mirrored decals** (placed with symmetry on) are one decal that also paints its reflection in the same layer, like Substance: the reflection can't be selected or edited, it follows the decal. *Mirror across 3D axis › Off* in the decal's settings takes it away. Mirrored pairs from older projects are folded into one when they are opened.
+- **Two sections, two spaces** (decals, fill layers and pictures in masks alike). **Texture / UV** (marked *2D*) is the picture itself, in U and V: its slot, the flips,
+  tiling, offset, *UV rotation* and shape. **3D Projection / Transform** (marked *3D*) is how it is laid on the model, in X, Y and Z: the mode, and for a decal its **Position**,
+  **Rotation** and **Size** as numbers (Rotation Z spins it on the surface) and *Mirror across 3D axis*. Each has a reset in its heading once something differs.
 - **Fill normal as a color**: with no normal map, a fill layer's Normal channel is one color (#8080FF is flat; more red tilts it right, more green up), like Substance's uniform normal.
 - **Layer effects** (right-click › *Add layer effect*, or the Effects tab): Hue / saturation, Levels, Brightness / contrast, Blur, Sharpen, Warp and Invert on the layer's own paint or fill, before it blends. Layers with effects show a purple **fx**.
-- **Fill projection**: UV, tri-planar, planar, spherical or cylindrical (with the axis). **Tiling** X and Y (like Substance's UV transformations: with the lock closed Y follows X; open it to stretch a material one way; typed negative values mirror it), rotation and offset X / Y.
+- **Fill projection**: UV, tri-planar, planar, spherical or cylindrical (with the axis). **Tiling U / V** (like Substance's UV transformations: with the lock closed V follows U; open it to stretch a material one way), offset U / V, UV rotation, and the flips, which turn over every tile in its own place. Older projects that flipped with a tiling below zero look the same and show the flip.
 - **New generators**: Light (the lit side), Edge wear chipped / soft, Sun bleach, Grime streaks and **Ink lines** (toon outline on creases and part borders). Right-click the empty layer list › *Add ink outline layer* sets one up in one click.
 - **Opacity channel / holes**: tick *Opacity* in the brush or fill material and paint or fill it below 50%: the model gets a hole there. Ticking it switches **Texture set settings › Alpha mode** to Transparency (Roblox's SurfaceAppearance.AlphaMode). The viewport cuts clean holes (alpha clip, threshold *Clip below*) and draws the inside of the mesh, slightly darker. Export puts opacity into the alpha of the _ALB (ColorMap) PNG.
 - **4K**: texture sets go up to 4096 × 4096. SurfacePaint shows roughly how much graphics memory that needs; if the graphics card runs out, it says so and your autosave is safe.
@@ -679,7 +684,7 @@ It handles like an image layer in Photoshop:
 - **Text in a mask**: click a layer's mask thumbnail first, then place text or an image. It stays editable (and movable) in the mask, painting white or black, until you bake it.
 - With symmetry on (L), a new decal also paints its mirrored copy, which follows every edit. A decal stays live on its paint layer (brush strokes on that layer go over it, the eraser removes it) until you **Bake** it. Del removes the selected decal, Esc lets go of it.
 
-**Tiling:** set *Picture* to **Repeat** (or **Alternate flip**, which turns every other tile over) to repeat one image across the decal: *Across* and *Down* set the number of tiles, *Gap* the space between them, and *Row shift* moves every other row (50% gives a brick or honeycomb layout). One round hole tiled this way makes a car grille; a rivet makes a row of rivets. With proportions kept, the frame grows so each tile keeps the image's shape.
+**Tiling** (*Texture / UV*): set it to **Repeat** (or **Alternate flip**, which turns every other tile over) to repeat one image across the decal: *Tiles U* and *Tiles V* set the number of tiles, *Gap* the space between them, and *Row shift* moves every other row (50% gives a brick or honeycomb layout). One round hole tiled this way makes a car grille; a rivet makes a row of rivets. With proportions kept, the frame grows so each tile keeps the image's shape.
 
 **Text along a path:** in the Path tool, tick *Write text along the path*. The brush size sets the letter height and the material its color.
 

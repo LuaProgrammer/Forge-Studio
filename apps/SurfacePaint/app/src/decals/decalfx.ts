@@ -17,7 +17,12 @@ export interface StickerFx {
   wrinkles: number; wrinkleScale: number; creases: number; creaseAngle: number; bubbles: number; bubbleSize: number;
   fade: number; yellow: number; dirt: number; thickness: number; rough: number; seed: number;
 }
+/** How the areas are sewn, and what runs along the edge of each color. */
+export type Stitch = 'fill' | 'satin' | 'braid' | 'rope' | 'chain' | 'herring' | 'basket' | 'cross' | 'knots';
+export type EdgeStitch = 'none' | 'satin' | 'braid' | 'rope' | 'chain';
 export interface EmbroiderFx {
+  /** Older embroidery has neither: filled rows with a satin edge. */
+  stitch: Stitch; edge: EdgeStitch; edgeColor: string | null;
   thickness: number; length: number; angle: number; variety: number; satin: number; smooth: number; imperfections: number;
   relief: number; puff: number; twist: number; sheen: number; shade: number; fuzz: number;
   colors: number; cols: (string | null)[];
@@ -32,7 +37,8 @@ export const STICKER0: StickerFx = {
   fade: 0, yellow: 0, dirt: 0, thickness: 0.2, rough: 0.35, seed: 1,
 };
 export const EMBROIDER0: EmbroiderFx = {
-  thickness: 0.3, length: 0.5, angle: 20, variety: 0.5, satin: 0.5, smooth: 0, imperfections: 0.25, relief: 0.5, puff: 0.35, twist: 0.4, sheen: 0.45, shade: 0.6, fuzz: 0.15,
+  stitch: 'fill', edge: 'satin', edgeColor: null,
+  thickness: 0.22, length: 0.5, angle: 20, variety: 0.5, satin: 0.3, smooth: 0, imperfections: 0.25, relief: 0.5, puff: 0.35, twist: 0.4, sheen: 0.45, shade: 0.6, fuzz: 0.15,
   colors: 6, cols: [], backing: false, backColor: '#2b2b33', rim: 0.04, rimColor: '#1c1c22', seed: 1,
 };
 /** One-click starting points. */
@@ -44,10 +50,17 @@ export const STICKER_PRESETS: { id: string; label: string; title: string; v: Par
   { id: 'old', label: 'Sun-bleached', title: 'Years outside: faded, yellow and cracked', v: { fade: 0.65, yellow: 0.45, creases: 0.5, wrinkles: 0.3, damage: 0.3, damageIntensity: 0.4, damageScale: 0.25, dirt: 0.3, rough: 0.7 } },
 ];
 export const EMBROIDER_PRESETS: { id: string; label: string; title: string; v: Partial<EmbroiderFx> }[] = [
-  { id: 'fill', label: 'Stitched', title: 'Sewn straight onto the cloth', v: {} },
-  { id: 'patch', label: 'Patch', title: 'On a cloth patch of its own with a sewn rim', v: { backing: true, rim: 0.06, thickness: 0.28, puff: 0.5 } },
-  { id: 'satin', label: 'Satin', title: 'Long shiny threads: letters and badges', v: { length: 1, satin: 1, variety: 0, imperfections: 0.1, sheen: 0.75, puff: 0.6, thickness: 0.2 } },
-  { id: 'chunky', label: 'Chunky wool', title: 'Thick soft yarn', v: { thickness: 0.65, length: 0.3, twist: 0.9, sheen: 0.05, fuzz: 0.6, imperfections: 0.3, relief: 0.8 } },
+  { id: 'fill', label: 'Stitched', title: 'Rows of thread sewn straight onto the cloth, with a satin edge', v: {} },
+  { id: 'satin', label: 'Satin', title: 'Columns of long shiny threads: letters and badges', v: { stitch: 'satin', length: 0.5, satin: 0.4, variety: 0.35, imperfections: 0.12, sheen: 0.75, puff: 0.6, thickness: 0.16 } },
+  { id: 'braid', label: 'Braided', title: 'Three-strand braids side by side, with a braid along every edge', v: { stitch: 'braid', edge: 'braid', satin: 0.45, length: 0.5, variety: 0.2, puff: 0.5, relief: 0.65, thickness: 0.2 } },
+  { id: 'rope', label: 'Rope', title: 'Twisted cord laid down in rows, with a rope edge', v: { stitch: 'rope', edge: 'rope', satin: 0.35, length: 0.4, variety: 0.25, puff: 0.5, relief: 0.65, thickness: 0.2 } },
+  { id: 'chain', label: 'Chain stitch', title: 'Rows of linked loops, as on varsity jackets', v: { stitch: 'chain', edge: 'chain', satin: 0.3, length: 0.35, variety: 0.15, thickness: 0.26, relief: 0.6 } },
+  { id: 'herring', label: 'Fishbone', title: 'Slanted threads meeting in a middle line', v: { stitch: 'herring', edge: 'rope', satin: 0.28, length: 0.45, variety: 0.3, sheen: 0.6, thickness: 0.2 } },
+  { id: 'basket', label: 'Basket', title: 'Bundles of thread woven over and under', v: { stitch: 'basket', satin: 0.3, length: 0.4, variety: 0, thickness: 0.2, relief: 0.6 } },
+  { id: 'cross', label: 'Cross stitch', title: 'One X for every square of the cloth', v: { stitch: 'cross', edge: 'none', length: 0.1, variety: 0, angle: 0, thickness: 0.13, backing: true, rim: 0.05, sheen: 0.2 } },
+  { id: 'knots', label: 'French knots', title: 'Packed little knots, rough and dense', v: { stitch: 'knots', edge: 'rope', satin: 0.26, length: 0.35, variety: 0, sheen: 0.15, thickness: 0.22, relief: 0.6 } },
+  { id: 'patch', label: 'Patch', title: 'On a cloth patch of its own with a thick sewn rim', v: { backing: true, rim: 0.06, puff: 0.5 } },
+  { id: 'chunky', label: 'Chunky wool', title: 'Thick soft yarn', v: { thickness: 0.6, length: 0.3, twist: 0.9, sheen: 0.05, fuzz: 0.6, imperfections: 0.3, relief: 0.8 } },
   { id: 'worn', label: 'Worn', title: 'Old, with loose and missing threads', v: { imperfections: 0.9, fuzz: 0.5, sheen: 0.15, relief: 0.4 } },
 ];
 
@@ -55,7 +68,7 @@ export const EMBROIDER_PRESETS: { id: string; label: string; title: string; v: P
 /** Room around the picture (share of its shorter side) for a border or a rim to grow into. */
 const PAD = 0.2;
 const SIZE = 1024;
-interface Prep { pic: THREE.CanvasTexture; field: THREE.DataTexture; W: number; H: number; pw: number; ph: number; palette: [number, number, number][] }
+interface Prep { pic: THREE.CanvasTexture; field: THREE.DataTexture; along: THREE.DataTexture | null; W: number; H: number; pw: number; ph: number; palette: [number, number, number][] }
 const preps = new Map<string, Prep>();
 const ids = new WeakMap<object, number>(); let nextId = 1;
 const idOf = (o: object) => { let i = ids.get(o); if (!i) ids.set(o, (i = nextId++)); return i; };
@@ -79,6 +92,83 @@ function distance(on: Uint8Array, W: number, H: number): Float32Array {
   for (let y = 0; y < H; y++) line(y * W, 1, W);
   for (let i = 0; i < d.length; i++) d[i] = Math.sqrt(d[i]);
   return d;
+}
+
+// ---- along the outlines: what runs round an edge (satin, rope, braid, chain) needs to know how far along it is
+interface Trace { x: number[]; y: number[]; s: number[]; next: number[]; prev: number[]; len: number[] }
+/** Closed outlines of a mask, smoothed, with the length run so far at every point. */
+function traceInto(T: Trace, on: Uint8Array, W: number, H: number, blur: number) {
+  const C = W + 1, bits = new Uint8Array(C * (H + 1)), DX = [1, 0, -1, 0], DY = [0, 1, 0, -1];
+  const starts: number[] = [], bit = (at: number, b: number) => { if (!bits[at]) starts.push(at); bits[at] |= b; };
+  for (let y = 0; y < H; y++) {
+    const R = y * W, B = y * C;
+    for (let x = 0; x < W; x++) {
+      const i = R + x; if (!on[i]) continue;
+      if (y === 0 || !on[i - W]) bit(B + x, 1);
+      if (x === W - 1 || !on[i + 1]) bit(B + x + 1, 2);
+      if (y === H - 1 || !on[i + W]) bit(B + C + x + 1, 4);
+      if (x === 0 || !on[i - 1]) bit(B + C + x, 8);
+    }
+  }
+  for (const at of starts) while (bits[at]) {
+    let x = at % C, y = (at / C) | 0, d = bits[at] & 1 ? 0 : bits[at] & 2 ? 1 : bits[at] & 4 ? 2 : 3; const px: number[] = [], py: number[] = [];
+    for (;;) {
+      bits[y * C + x] &= ~(1 << d); px.push(x + DX[d] / 2); py.push(y + DY[d] / 2); x += DX[d]; y += DY[d];
+      const b = bits[y * C + x]; if (!b) break; const r = (d + 1) & 3, l = (d + 3) & 3; d = b & (1 << r) ? r : b & (1 << d) ? d : b & (1 << l) ? l : (d + 2) & 3;
+    }
+    const n = px.length; if (n < 40) continue;
+    // three running averages round the loop come close to a soft (Gaussian) smoothing
+    const rad = Math.max(1, Math.min(Math.round(blur), (n / 10) | 0));
+    for (let k = 0; k < 3; k++) for (const a of [px, py]) { const o = a.slice(); let sum = 0; for (let q = -rad; q <= rad; q++) sum += o[(q + n) % n]; for (let q = 0; q < n; q++) { a[q] = sum / (2 * rad + 1); sum += o[(q + rad + 1) % n] - o[(q - rad + n) % n]; } }
+    const base = T.x.length; let s = 0;
+    for (let q = 0; q < n; q++) { const e = (q + 1) % n; T.x.push(px[q]); T.y.push(py[q]); T.s.push(s); T.next.push(base + e); T.prev.push(base + ((q - 1 + n) % n)); s += Math.hypot(px[e] - px[q], py[e] - py[q]); }
+    for (let q = 0; q < n; q++) T.len.push(s);
+  }
+}
+/** The nearest seed of every cell (its number, -1: none at all). */
+function nearest(seed: Int32Array, W: number, H: number): Int32Array {
+  const INF = 1e9, up = new Int32Array(W * H), out = new Int32Array(W * H).fill(-1), f = new Float64Array(W), v = new Int32Array(W), z = new Float64Array(W + 1);
+  for (let x = 0; x < W; x++) {
+    let last = -INF; for (let y = 0; y < H; y++) { if (seed[y * W + x] >= 0) last = y; up[y * W + x] = last; }
+    last = INF; for (let y = H - 1; y >= 0; y--) { if (seed[y * W + x] >= 0) last = y; const a = up[y * W + x]; up[y * W + x] = y - a <= last - y ? a : last; }
+  }
+  for (let y = 0; y < H; y++) {
+    const R = y * W; let k = -1;
+    for (let q = 0; q < W; q++) {
+      const g = up[R + q]; if (Math.abs(g) >= INF) continue; f[q] = (g - y) ** 2;
+      let s = -Infinity; while (k >= 0 && (s = (f[q] + q * q - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k])) <= z[k]) k--;
+      if (k < 0) s = -Infinity; k++; v[k] = q; z[k] = s; z[k + 1] = Infinity;
+    }
+    if (k < 0) continue;
+    k = 0; for (let q = 0; q < W; q++) { while (z[k + 1] < q) k++; out[R + q] = seed[up[R + v[k]] * W + v[k]]; }
+  }
+  return out;
+}
+/** For every second pixel: how far along its color's outline, that outline's whole length, the distance to it, and the color.
+ *  Colors lie on top of each other as they are sewn, the commonest lowest, so an edge belongs to the upper color only.
+ *  Outside the shape it follows the shape grown a little (a patch's rim runs round there). */
+function alongEdges(label: Uint8Array, colors: number, toSolid: Float32Array, W: number, H: number, unit: number): THREE.DataTexture {
+  const GW = W >> 1, GH = H >> 1, out = new Float32Array(GW * GH * 4), lab = new Uint8Array(GW * GH);
+  for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) { const l = label[y * 2 * W + x * 2]; lab[y * GW + x] = l; out[((GH - 1 - y) * GW + x) * 4 + 3] = l; }
+  const on = new Uint8Array(W * H), far = unit * 0.2;
+  const run = (l: number, blur: number) => {
+    const T: Trace = { x: [], y: [], s: [], next: [], prev: [], len: [] }; traceInto(T, on, W, H, blur); if (!T.x.length) return;
+    const seed = new Int32Array(GW * GH).fill(-1); for (let i = 0; i < T.x.length; i++) { const x = Math.min(GW - 1, Math.max(0, (T.x[i] / 2) | 0)), y = Math.min(GH - 1, Math.max(0, (T.y[i] / 2) | 0)); seed[y * GW + x] = i; }
+    const near = nearest(seed, GW, GH);
+    for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+      const c = y * GW + x; if (lab[c] !== l) continue; let k = near[c]; if (k < 0) continue; const X = x * 2 + 0.5, Y = y * 2 + 0.5;
+      // the cell only knows roughly: walk to the closest point of the line itself
+      const d2 = (i: number) => (T.x[i] - X) ** 2 + (T.y[i] - Y) ** 2; let best = d2(k); if (best > far * far) continue;   // nothing is sewn that far from an edge
+      for (const dir of [T.next, T.prev]) { let m = k, b = k; for (let q = 0; q < 5; q++) { m = dir[m]; const e = d2(m); if (e < best) { best = e; b = m; } } k = b; }
+      let bd = Infinity, bs = 0;
+      for (const a of [T.prev[k], k]) { const b = T.next[a], ex = T.x[b] - T.x[a], ey = T.y[b] - T.y[a], L = Math.hypot(ex, ey) || 1e-6, t = Math.max(0, Math.min(1, ((X - T.x[a]) * ex + (Y - T.y[a]) * ey) / (L * L))), q = Math.hypot(T.x[a] + ex * t - X, T.y[a] + ey * t - Y); if (q < bd) { bd = q; bs = T.s[a] + L * t; } }
+      const o = ((GH - 1 - y) * GW + x) * 4; out[o] = bs / unit; out[o + 1] = T.len[k] / unit; out[o + 2] = bd / unit;
+    }
+  };
+  const used = new Uint8Array(256); for (const l of label) used[l] = 1;
+  for (let l = 0; l < colors; l++) if (used[l]) { for (let i = 0; i < on.length; i++) on[i] = label[i] >= l && label[i] !== 255 ? 1 : 0; run(l, 2); }
+  const grown = unit * 0.075; for (let i = 0; i < on.length; i++) on[i] = toSolid[i] < grown ? 1 : 0; run(255, 5);
+  const t = new THREE.DataTexture(out, GW, GH, THREE.RGBAFormat, THREE.FloatType); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t;
 }
 
 /** The few colors a picture comes down to (k-means from its most different ones, commonest first). */
@@ -171,8 +261,9 @@ function prepare(tex: THREE.Texture, shape: 'alpha' | 'bright' | 'all', colors: 
   fg.filter = 'none'; fg.drawImage(c, 0, 0);
   const fi = fg.getImageData(0, 0, W, H); for (let i = 3; i < fi.data.length; i += 4) fi.data[i] = 255; fg.putImageData(fi, 0, 0);
   const pic = new THREE.CanvasTexture(flat); pic.colorSpace = THREE.NoColorSpace; pic.generateMipmaps = true; pic.minFilter = THREE.LinearMipmapLinearFilter;
-  const p = { pic, field, W, H, pw, ph, palette }; preps.set(key, p);
-  if (preps.size > 8) { const [k, v] = preps.entries().next().value!; v.pic.dispose(); v.field.dispose(); preps.delete(k); }
+  const along = colors > 0 ? alongEdges(label, palette.length, toSolid, W, H, unit) : null;
+  const p = { pic, field, along, W, H, pw, ph, palette }; preps.set(key, p);
+  if (preps.size > 6) { const [k, v] = preps.entries().next().value!; v.pic.dispose(); v.field.dispose(); v.along?.dispose(); preps.delete(k); }
   return p;
 }
 
@@ -253,66 +344,156 @@ void main(){
   if(uOut == 0){ gl_FragColor = vec4(clamp(c, 0.0, 1.0), a); return; }
   gl_FragColor = vec4(clamp(0.5 + (uThick*0.12)*h + 0.06*lift*(0.4 + uThick), 0.0, 1.0), clamp(rough, 0.04, 1.0), 0.0, 1.0);
 }`;
+// Threads: every way of sewing answers the same questions about a point (T). m is the single thread under it, 0 at its
+// side to 1 on its back; z how high the cord, column or knot it belongs to stands there (0 to 1) and wide how wide that is.
 const THREADS = `${HEAD}
-uniform vec3 uCols[12]; uniform vec3 uClothC, uRimC; uniform float uTh, uLen, uAng, uVar, uSatin, uSmooth, uImp, uRel, uPuff, uTwist, uSheen, uShade, uFuzz, uBack, uRim, uPx;
-struct T { float h; float k; float tone; vec2 at; };   // height across the thread, how whole it is, its own shade, and the point of its middle line
-/** Threads running along angle a: rows th wide, cut into stitches len long, each row shifted. */
-T sew(vec2 p, float a, float th, float len, float id){
-  vec2 q = turn(p, a); q.y += (vn(vec2(q.x/(th*9.0), id*3.1 + floor(q.y/th))) - 0.5)*th*uImp*0.7;
-  float row = floor(q.y/th), f = fract(q.y/th)*2.0 - 1.0, off = fract(row*0.381966 + h1(vec2(row, id))*(0.12 + uImp*0.5));
-  float s = q.x/len + off, k = floor(s), g = abs(fract(s)*2.0 - 1.0); vec2 r = h2(vec2(k + id*17.0, row));
-  T t; float round_ = sqrt(max(0.0, 1.0 - f*f)); float ends = sqrt(max(0.0, 1.0 - pow(g, 2.0 + len/th)));
-  // plies twisted round each other
-  float ply = 0.5 + 0.5*sin((q.x/th*1.5 + f*1.3)*6.2832*0.5);
-  t.h = round_*mix(0.55, 1.0, ends)*(1.0 - uTwist*0.28*ply); t.h *= 1.0 - uImp*0.35*r.x;
-  t.k = 1.0 - step(1.0 - 0.2*pow(max(0.0, uImp - 0.3), 1.6), r.y); t.tone = 1.0 + (r.x - 0.5)*(0.10 + 0.22*uImp);
-  t.at = turn(vec2(q.x + (r.y - 0.5)*th*uImp*1.5, (row + 0.5)*th), -a); return t;
+uniform highp sampler2D uAlong; uniform vec3 uCols[12]; uniform vec3 uClothC, uRimC, uEdgeC; uniform int uStitch, uEdge;
+uniform float uTh, uLen, uAng, uVar, uSatin, uSmooth, uImp, uRel, uPuff, uTwist, uSheen, uShade, uFuzz, uBack, uRim, uPx, uEdgeOwn;
+struct T { float m; float z; float wide; float k; float tone; float ang; vec2 at; };
+const float PI = 3.14159265;
+/** Along the outline of color lab: x how far, y its whole length (0: there is none), z the distance to it. */
+vec3 along(vec2 p, float lab){
+  vec2 q = clamp(toUv(p), 0.0, 0.9999)*uCells*0.5 - 0.5; ivec2 i = ivec2(floor(q)), top = ivec2(uCells*0.5) - 1; vec2 f = fract(q); vec4 a = vec4(0.0); float s = 0.0, d = 0.0, w = 0.0;
+  for(int y = 0; y < 2; y++) for(int x = 0; x < 2; x++){
+    vec4 b = texelFetch(uAlong, clamp(i + ivec2(x, y), ivec2(0), top), 0); if(b.y <= 0.0 || abs(b.w - lab) > 0.5) continue;
+    float k = (x == 1 ? f.x : 1.0 - f.x)*(y == 1 ? f.y : 1.0 - f.y) + 1e-4; if(w == 0.0) a = b;
+    // round the loop's start, and never across the line where two sides meet
+    float e = b.x - a.x; e -= a.y*floor(e/a.y + 0.5); if(abs(b.y - a.y) > 1e-3 || abs(e) > 0.02) continue; s += e*k; d += b.z*k; w += k; }
+  return w == 0.0 ? vec3(0.0) : vec3(a.x + s/w, a.y, d/w);
 }
+/** One thread: v across it (-1 to 1), u along it in thread widths. Round, with its plies twisted round each other. */
+float strand(float v, float u){ float g = fract(u*0.42 + v*0.36), ply = smoothstep(0.0, 0.24, g)*smoothstep(1.0, 0.76, g); return sqrt(max(0.0, 1.0 - v*v))*(1.0 - uTwist*0.42*(1.0 - ply)); }
+/** n threads side by side in a strand: v across the strand (-1 to 1). */
+float threads(float v, float u, float n, out float no){ float x = (v*0.5 + 0.5)*n; no = min(floor(x), n - 1.0); return strand(fract(x)*2.0 - 1.0, u + no*0.37); }
+
+/** Where a band fans out round a corner its threads would grow fat: there, twice (four times…) as many, as a sewer adds short stitches. */
+float extra(vec2 p, float lab){ float e = uPx*2.0 + uTh*0.3; vec3 a = along(p + vec2(e, 0.0), lab), b = along(p - vec2(e, 0.0), lab), c = along(p + vec2(0.0, e), lab), d = along(p - vec2(0.0, e), lab); if(min(min(a.y, b.y), min(c.y, d.y)) <= 0.0) return 1.0;
+  vec2 g = vec2(a.x - b.x, c.x - d.x); g -= a.y*floor(g/a.y + 0.5); float k = length(g)/(2.0*e); return exp2(clamp(floor(-log2(max(k, 0.03)) + 0.35), 0.0, 4.0)); }
+// ---- cords: u along in half widths, v across (-1 to 1), n how many threads wide half a cord is
+T rope(float u, float v, float n){
+  T t; float ph = u*0.5 + v*0.62, k = floor(ph), f = fract(ph)*2.0 - 1.0, body = sqrt(max(0.0, 1.0 - v*v)), s = sqrt(max(0.0, 1.0 - f*f*0.94)), no;
+  t.z = body*(0.50 + 0.50*s); t.m = threads(f, (v*1.4 - u*0.3)*n*0.8, max(2.0, floor(n*0.8 + 0.5)), no); t.m *= (0.35 + 0.65*s)*(0.30 + 0.70*smoothstep(0.0, 0.55, body)); t.tone = h1(vec2(k, 3.0)) + no*0.11; t.ang = atan(-0.5, 0.62); t.k = 1.0; t.wide = 1.0; t.at = vec2(0.0); return t; }
+T braid(float u, float v, float n){
+  // a flat plait: three strands swing from side to side, each passing over one and under the next
+  T t; t.z = -1.0; t.m = 0.0; t.tone = 0.5; t.ang = 0.0; t.k = -1.0; t.wide = 1.0; t.at = vec2(0.0); const float P = 4.4, R = 0.44, A = 0.56;
+  for(int i = 0; i < 3; i++){ float a = (u/P + float(i)/3.0)*2.0*PI, y = A*sin(a), dy = A*2.0*PI/P*cos(a), d = (v - y)/sqrt(1.0 + dy*dy)/R; if(abs(d) >= 1.0) continue;
+    float dome = sqrt(1.0 - d*d), z = 0.62*dome + 0.30*sin(2.0*a) + 0.30; if(z <= t.z) continue; float no;
+    t.z = z; t.m = threads(d, u*n*0.5, max(2.0, floor(n*R + 0.5)), no)*(0.45 + 0.55*dome); t.tone = h1(vec2(float(i), 7.0)) + no*0.13; t.ang = atan(dy, 1.0); t.k = 1.0; }
+  t.z = max(t.z, 0.0); return t; }
+T chain(float u, float v, float n){
+  // loops, each coming up through the one before it
+  T t; t.z = -1.0; t.m = 0.0; t.tone = 0.5; t.ang = 0.0; t.k = -1.0; t.wide = 1.0; t.at = vec2(0.0); const float P = 1.9; float c = floor(u/P);
+  for(int i = -1; i <= 1; i++){ float id = c + float(i), x = (u - (id + 0.5)*P)/1.42, b = 0.69*(0.84 + 0.26*x); vec2 g = vec2(x, v/b); float e = length(g); vec2 gr = vec2(g.x/1.42, g.y/b); float d = (e*(e - 1.0))/max(length(gr), 1e-3)/0.28; if(abs(d) >= 1.0) continue;
+    float dome = sqrt(1.0 - d*d), z = 0.66*dome - 0.30*clamp(x, -1.0, 1.0) + 0.28; if(z <= t.z) continue; float no;
+    t.z = z; t.m = threads(d, atan(g.y, g.x)*n*0.55, max(1.0, floor(n*0.28 + 0.5)), no)*(0.45 + 0.55*dome); t.tone = h1(vec2(id, 11.0)) + no*0.2; t.ang = atan(gr.x, -gr.y); t.k = 1.0; }
+  t.z = max(t.z, 0.0); return t; }
+
+// ---- the ways to fill an area: q the point turned to the thread's direction
+T fillRows(vec2 q, float len, float id){
+  q.y += (vn(vec2(q.x/(uTh*9.0), id*3.1 + floor(q.y/uTh))) - 0.5)*uTh*uImp*0.5;
+  float row = floor(q.y/uTh), f = fract(q.y/uTh)*2.0 - 1.0, off = fract(row*0.381966 + h1(vec2(row, id))*(0.05 + uImp*0.5)), s = q.x/len + off, k = floor(s), e = (0.5 - abs(fract(s) - 0.5))*len/uTh; vec2 r = h2(vec2(k + id*17.0, row));
+  // each stitch comes up out of the cloth and goes down again through the next one's hole
+  T t; float dip = smoothstep(0.0, 1.1, e); t.m = strand(f, q.x/uTh)*(0.20 + 0.80*dip); t.z = (0.45 + 0.55*dip)*(0.9 + 0.1*r.x); t.wide = uTh*0.5; t.tone = r.x; t.ang = 0.0;
+  t.k = r.y; t.at = vec2(q.x + (r.y - 0.5)*uTh*uImp*1.5, (row + 0.5)*uTh); return t; }
+T fillSatin(vec2 q, float size, float id){
+  float W = uTh*mix(6.0, 26.0, size); float c = floor(q.y/W), X = fract(q.y/W)*2.0 - 1.0; q.x += h1(vec2(c, id))*uTh; q.x += X*X*uTh*0.6; float row = floor(q.x/uTh); vec2 r = h2(vec2(row, c + id*31.0));
+  T t; t.z = pow(max(0.0, 1.0 - X*X), 0.42); t.m = strand(fract(q.x/uTh)*2.0 - 1.0, q.y/uTh)*(0.35 + 0.65*smoothstep(0.0, 0.3, 1.0 - abs(X))); t.wide = W*0.20; t.tone = r.x; t.ang = PI*0.5; t.k = r.y; t.at = vec2((row + 0.5)*uTh, q.y); return t; }
+T fillCord(vec2 q, float size, float id){
+  float n = floor(mix(2.5, 7.0, size) + 0.5), w = uTh*n*0.5*(uStitch == 4 ? 1.25 : 1.0), c = floor(q.y/(2.0*w)), v = fract(q.y/(2.0*w))*2.0 - 1.0, u = q.x/w + h1(vec2(c, id))*7.0;
+  T t; if(uStitch == 2) t = braid(u, v, n); else if(uStitch == 3) t = rope(u, v, n); else t = chain(u, v, n); t.wide = w; t.at = q; return t; }
+T fillHerring(vec2 q, float size, float id){
+  float W = uTh*mix(6.0, 26.0, size), c = floor(q.y/W), X = fract(q.y/W)*2.0 - 1.0, sl = q.x + abs(X)*W*0.42, row = floor(sl/(uTh*1.25)), f = fract(sl/(uTh*1.25))*2.0 - 1.0; vec2 r = h2(vec2(row, c*2.0 + step(0.0, X) + id*31.0)); float over = mod(row, 2.0) > 0.5 ? 1.0 : -1.0; float mid = smoothstep(0.16, 0.0, abs(X + over*0.05));
+  T t; float e = 1.0 - abs(X); t.z = pow(max(0.0, 1.0 - X*X), 0.5)*(0.86 + 0.14*mid); t.m = strand(f, q.y/uTh)*(0.4 + 0.6*smoothstep(0.0, 0.25, e))*(1.0 - 0.35*mid*step(over*X, 0.0)); t.wide = W*0.26; t.tone = r.x; t.ang = atan(1.0, -0.84*sign(X)); t.k = r.y; t.at = q; return t; }
+T fillBasket(vec2 q, float size, float id){
+  float n = floor(mix(3.0, 8.0, size) + 0.5), C = uTh*n; vec2 c = floor(q/C), g = fract(q/C); bool up = mod(c.x + c.y, 2.0) > 0.5; if(up) g = g.yx; float no, e = 1.0 - abs(g.x*2.0 - 1.0); vec2 r = h2(c + id*13.0);
+  T t; float v = g.y*2.0 - 1.0; t.m = threads(v, g.x*n, n, no); float arch = sqrt(max(0.0, 1.0 - pow(1.0 - e, 2.6))); t.m *= 0.25 + 0.75*smoothstep(0.0, 0.35, e); t.z = arch*(0.8 + 0.2*sqrt(max(0.0, 1.0 - v*v))); t.wide = C*0.22; t.tone = h1(c*7.0 + no) ; t.ang = up ? PI*0.5 : 0.0; t.k = r.y; t.at = q; return t; }
+T fillCross(vec2 q, float size, float id){
+  float n = floor(mix(2.0, 5.0, size) + 0.5), C = uTh*n*1.75; vec2 c = floor(q/C), g = fract(q/C)*2.0 - 1.0, r = h2(c + 5.0); T t; t.z = 0.0; t.m = 0.0; t.k = -1.0; t.tone = r.x; t.ang = 0.0; t.wide = C*0.16; t.at = (c + 0.5)*C; float no;
+  for(int i = 0; i < 2; i++){ float s = i == 0 ? 1.0 : -1.0, d = (g.x - s*g.y)*0.7071/0.46, a = (g.x + s*g.y)*0.7071, e = 1.34 - abs(a); if(abs(d) >= 1.0 || e <= 0.0) continue; float dome = sqrt(1.0 - d*d), end = smoothstep(0.0, 0.45, e);
+    // the second thread lies over the first
+    float lie = i == 1 ? 0.45*exp(-a*a*5.0) : 0.0; t.z = (0.20 + 0.40*dome)*end + lie; t.m = threads(d, a*n*1.2, n, no)*(0.3 + 0.7*end); t.k = 1.0; t.tone = h1(c + float(i)*9.0) + no*0.1; t.ang = s*PI*0.25; }
+  return t; }
+T fillKnots(vec2 q, float size, float id){
+  float C = uTh*mix(2.2, 5.5, size); T t; t.z = -1.0; t.m = 0.0; t.k = -1.0; t.tone = 0.5; t.ang = 0.0; t.wide = C*0.62; t.at = q; vec2 b = floor(vec2(q.x/C - 0.5*mod(floor(q.y/(C*0.87)), 2.0), q.y/(C*0.87)));
+  for(int y = -1; y <= 1; y++) for(int x = -1; x <= 1; x++){ float ry = b.y + float(y); vec2 c = vec2(b.x + float(x) + 0.5 + 0.5*mod(ry, 2.0), ry + 0.5), r = h2(c + 3.0); vec2 m = c*vec2(C, C*0.87) + (r - 0.5)*C*0.30, d = (q - m)/(C*0.66); float l = length(d); if(l >= 1.0) continue;
+    float z = sqrt(1.0 - l*l)*(0.8 + 0.2*r.x); if(z <= t.z) continue; t.z = z; float th = atan(d.y, d.x), tn = C*0.66/uTh, sp = l*tn - (th + r.x*6.283)/(2.0*PI); float hole = smoothstep(0.05, 0.28, l); t.m = strand(fract(sp)*2.0 - 1.0, th*l*tn)*(0.35 + 0.65*hole)*(0.35 + 0.65*z); t.z *= 0.72 + 0.28*hole; t.k = 1.0; t.tone = r.y; t.ang = th + PI*0.5; t.at = m; }
+  t.z = max(t.z, 0.0); return t; }
+
 void main(){
   vec2 p = (vUv - 0.5)*uWin2(); float aa = uPx;
   // stray fibers: the outline itself wavers a little
-  vec2 w = (vec2(vn(p/uTh*1.7), vn(p/uTh*1.7 + 31.0)) - 0.5)*uTh*(uFuzz*0.5);
-  vec4 f = F(p); float lab = label(p + w); bool ink = lab < 200.0; float e = uTh*0.8;
-  float id = ink ? lab : 0.0; float wide = uSatin*0.11;
-  float ang = uAng + (h1(vec2(id, 5.5)) - 0.5)*3.1416*uVar; float len = uTh*mix(2.2, 26.0, uLen*uLen);
-  bool edge = ink && f.y < wide;
-  if(edge){ // satin: the threads run straight in from the edge of their color, in steps of 15 degrees so they stay parallel
-    float q = uPx*3.0 + uTh*0.6; vec2 g = vec2(F(p + vec2(q, 0.0)).y - F(p - vec2(q, 0.0)).y, F(p + vec2(0.0, q)).y - F(p - vec2(0.0, q)).y);
-    if(dot(g, g) > 1e-9){ ang = floor(atan(g.y, g.x)/0.2618 + 0.5)*0.2618; len = max(wide*2.2, uTh*4.0); } else edge = false; }
-  T t = sew(p, ang, uTh, len, id); vec2 at = t.at + w; float l2 = label(at); bool on = l2 < 200.0;
-  // a thread keeps the color it has in its middle line, so colors meet in little steps as sewn ones do
-  vec3 c = vec3(0.0); float h = 0.0, a = 0.0, rough = mix(0.92, 0.30, uSheen), flatness = uSmooth*(edge ? 0.5 : 1.0);
-  float lift = (1.0 - exp(-max(f.x, 0.0)/0.05))*uPuff + (1.0 - exp(-max(f.y, 0.0)/0.04))*uPuff*0.6;
-  if(on){
-    float hh = mix(t.h, 0.82, flatness); int i = int(l2 + 0.5); c = uCols[i < 11 ? i : 11];
-    // light along the thread: bright on its back, dark between threads
-    c *= t.tone*mix(1.0, mix(0.34, 1.12, smoothstep(0.0, 0.95, hh)), uShade); c += uSheen*0.16*pow(hh, 6.0)*(0.6 + 0.4*cos(2.0*(ang - 0.6)))*(0.4 + c);
-    h = 0.45 + 0.55*hh*uRel*1.6 + lift*0.9; a = t.k; rough += (1.0 - hh)*0.12;
+  vec2 w = (vec2(vn(p/uTh*1.3), vn(p/uTh*1.3 + 31.0)) - 0.5)*uTh*(0.18 + uFuzz*0.6);
+  vec4 f = F(p); float lab = label(p + w); bool ink = lab < 200.0; float id = ink ? lab : 0.0; int ci = int(min(id, 11.0) + 0.5);
+  float wide = uEdge > 0 ? 0.004 + uSatin*0.107 : 0.0; vec3 al = ink ? along(p, lab) : vec3(0.0); bool edge = ink && uEdge > 0 && al.y > 0.0 && al.z < wide;
+  float ang = uAng + (h1(vec2(id, 5.5)) - 0.5)*PI*uVar; T t; vec2 q; vec3 c = vec3(0.0); float a = 0.0, geo = 0.0, hi = 0.0, rough = mix(0.90, 0.34, uSheen); bool on = ink; float missing = 0.2*pow(max(0.0, uImp - 0.3), 1.6);
+  if(edge){
+    // straight across the band, or a cord running along it; a whole number of turns fits the loop, so nothing shows where it closes
+    float X = al.z/wide*2.0 - 1.0, hw = wide*0.5;
+    if(uEdge == 1){ float n = max(8.0, floor(al.y/uTh + 0.5))*extra(p, lab), x = al.x/al.y*n + X*X*0.5, row = floor(x); vec2 r = h2(vec2(mod(row, n), id + 71.0)); t.m = strand(fract(x)*2.0 - 1.0, al.z/uTh)*(0.3 + 0.7*smoothstep(0.0, 1.2, al.z/uTh)); t.z = pow(max(0.0, 1.0 - X*X), 0.40); t.wide = wide*0.34; t.tone = r.x; t.k = r.y; t.ang = PI*0.5; }
+    else { float per = uEdge == 2 ? 4.4 : uEdge == 3 ? 2.0 : 1.9, n = max(3.0, floor(al.y/(per*hw) + 0.5)), u = al.x/al.y*n*per, nt = clamp(wide/uTh, 2.0, 9.0); if(uEdge == 2) t = braid(u, X, nt); else if(uEdge == 3) t = rope(u, X, nt); else t = chain(u, X, nt); t.wide = hw; }
+    float e = uPx*3.0 + uTh*0.5; vec3 gx = along(p + vec2(e, 0.0), lab), gx2 = along(p - vec2(e, 0.0), lab), gy = along(p + vec2(0.0, e), lab), gy2 = along(p - vec2(0.0, e), lab); vec2 g = vec2(gx.z - gx2.z, gy.z - gy2.z); ang = atan(g.y, g.x) - PI*0.5;
+    c = uEdgeOwn > 0.5 ? uEdgeC : uCols[ci];
+  } else {
+    q = turn(p, ang); float size = uLen;
+    if(uStitch == 1) t = fillSatin(q, size, id); else if(uStitch >= 2 && uStitch <= 4) t = fillCord(q, size, id); else if(uStitch == 5) t = fillHerring(q, size, id); else if(uStitch == 6) t = fillBasket(q, size, id);
+    else if(uStitch == 7){ q = turn(p, uAng); ang = uAng; t = fillCross(q, size, 0.0); } else if(uStitch == 8) t = fillKnots(q, size, id); else t = fillRows(q, uTh*mix(3.0, 26.0, uLen*uLen), id);
+    float l2 = lab;
+    // a whole X or knot has one color; rows of thread change color in little steps, as sewn ones do, where no edge is sewn over it
+    if(uStitch == 7 || (uEdge == 0 && (uStitch == 8 || uStitch <= 1))){ l2 = label(turn(t.at, -ang) + (uStitch >= 7 ? vec2(0.0) : w*0.5)); on = l2 < 200.0; }
+    c = uCols[int(min(on ? l2 : 0.0, 11.0) + 0.5)];
   }
-  if(uBack > 0.5){ // the patch under it: twill cloth, and a rim sewn over its edge
-    float out_ = F(p).x + 0.045 + uRim; float ac = smoothstep(-aa, aa, out_); vec2 q = p/(uTh*0.75); float tw = fract((q.x + q.y)*0.5), we = 0.5 + 0.5*sin((q.x - q.y)*3.1416);
-    vec3 cl = uClothC*(0.72 + 0.36*smoothstep(0.1, 0.5, tw)*smoothstep(1.0, 0.6, tw))*(0.93 + 0.14*we)*(0.94 + 0.12*vn(p*70.0)); float ch = 0.16 + 0.12*smoothstep(0.0, 0.5, tw)*smoothstep(1.0, 0.5, tw);
-    if(out_ < uRim*1.15 && uRim > 0.001){ float qd = uPx*3.0 + uTh*0.6; vec2 g = vec2(F(p + vec2(qd, 0.0)).x - F(p - vec2(qd, 0.0)).x, F(p + vec2(0.0, qd)).x - F(p - vec2(0.0, qd)).x); float ra = floor(atan(g.y, g.x)/0.1745 + 0.5)*0.1745;
-      T r = sew(p, ra, uTh*1.15, uRim*4.0 + uTh*4.0, 40.0); float dome = sqrt(max(0.0, 1.0 - pow(abs(out_/(uRim*1.15)*2.0 - 1.0), 2.5))); cl = uRimC*r.tone*mix(1.0, mix(0.36, 1.12, r.h), uShade)*(0.55 + 0.5*dome); ch = 0.35 + (0.5*r.h*uRel*1.4 + 0.8)*dome; ac *= smoothstep(-0.1, 0.12, dome + 0.2*r.h); }
-    c = mix(cl, c, a); h = mix(ch, h + 0.22, a); rough = mix(out_ < uRim*1.15 ? rough : 0.95, rough, a); a = max(a, ac);
-  } else if(!on && uFuzz > 0.0 && f.x > -uTh*1.4){ // loose fibers just outside the stitching
-    vec2 q = turn(p, 0.9 + 2.0*vn(p/uTh*0.35)); float fib = smoothstep(0.80, 0.97, vn(vec2(q.x/uTh*0.9, q.y/uTh*7.0)))*smoothstep(-uTh*1.4, 0.0, f.x)*uFuzz; if(fib > 0.02){ c = uCols[0]; vec2 n = normalize(vec2(F(p + vec2(0.01, 0.0)).x - F(p - vec2(0.01, 0.0)).x, F(p + vec2(0.0, 0.01)).x - F(p - vec2(0.0, 0.01)).x) + 1e-6); float ln = label(p + n*uTh*1.8); if(ln < 200.0) c = uCols[int(ln + 0.5) < 11 ? int(ln + 0.5) : 11]; a = fib*0.8; h = 0.3; rough = 0.95; } }
+  if(on && (uStitch != 7 || edge || t.k > -0.5)){
+    bool gap = t.k < 1.0 - 1e-5 && t.k > 1.0 - missing && (edge ? uEdge == 1 : uStitch <= 1 || uStitch == 5); bool hole = t.k < -0.5; float flat_ = uSmooth*(edge ? 0.5 : 1.0);
+    float m = mix(hole ? 0.0 : t.m, 0.85, flat_), z = mix(hole ? 0.0 : t.z, 0.8, flat_*0.7); if(gap){ m *= 0.25; z *= 0.4; }
+    float tone = 1.0 + (fract(t.tone) - 0.5)*(0.12 + 0.24*uImp);
+    // dark where threads meet and deep between cords; a little lighter on their backs, more so where they catch the light
+    float open = smoothstep(0.0, 0.75, m)*mix(0.45, 1.0, smoothstep(0.0, 0.7, z)); c *= tone*mix(1.0, mix(0.22, 1.10, open), uShade);
+    float dir = ang + t.ang; c += uSheen*0.20*pow(m, 4.0)*z*(0.5 + 0.5*cos(2.0*(dir - 0.9)))*(0.35 + c);
+    // the upper color's edge throws a soft shadow on what lies under it
+    c *= mix(1.0, smoothstep(-uTh*0.6, uTh*1.6, f.y), edge ? 0.0 : 0.55*uShade);
+    float puff = (1.0 - exp(-max(f.x, 0.0)/0.05))*uPuff;
+    hi = 0.45 + (0.35*z + 0.25*m)*uRel*1.5 + puff*0.8 + (edge ? 0.22 : 0.0); geo = m*uTh*0.5 + z*t.wide*0.85 + (edge ? uTh*0.8 : 0.0) + puff*0.02; a = 1.0; rough += (1.0 - m)*0.14;
+  }
+  if(uBack > 0.5){ // the patch under it: twill cloth, and a rim sewn thickly over its edge
+    float out_ = f.x + 0.045 + uRim, ac = smoothstep(-aa, aa, out_); vec2 k = p/(uTh*0.85); float row = fract((k.x + k.y)*0.5), tw = sqrt(max(0.0, 1.0 - pow(row*2.0 - 1.0, 2.0))), we = 0.5 + 0.5*sin((k.x - k.y)*PI);
+    vec3 cl = uClothC*(0.55 + 0.5*tw)*(0.90 + 0.18*we)*(0.92 + 0.16*vn(p*70.0)); float ch = 0.10 + 0.10*tw, cg = uTh*0.22*(tw + 0.4*we*tw); cl *= mix(1.0, smoothstep(-uTh*2.5, 0.0, -abs(f.x)) < 0.0 ? 1.0 : 0.62 + 0.38*smoothstep(0.0, uTh*2.5, -f.x), uShade*(1.0 - a));
+    float rw = uRim*1.12; vec3 ro = along(p, 255.0);
+    if(out_ < rw && uRim > 0.001 && ro.y > 0.0){ float X = clamp(out_/rw*2.0 - 1.0, -1.0, 1.0), th = uTh*1.2, n = max(12.0, floor(ro.y/th + 0.5))*extra(p, 255.0), x = ro.x/ro.y*n + X*1.3, no = mod(floor(x), n), tn = h1(vec2(no, 40.0)), dome = pow(max(0.0, 1.0 - X*X), 0.45), m = strand(fract(x)*2.0 - 1.0, out_/th);
+      cl = uRimC*(1.0 + (tn - 0.5)*(0.14 + 0.2*uImp))*mix(1.0, mix(0.22, 1.10, smoothstep(0.0, 0.75, m)), uShade)*(0.62 + 0.42*dome); cl += uSheen*0.12*pow(m, 4.0)*dome*(0.35 + cl); ch = 0.3 + 0.9*dome + 0.25*m*uRel; cg = dome*rw*0.42 + m*th*0.5; }
+    c = mix(cl, c, a); hi = mix(ch, hi + 0.12, a); geo = mix(cg, geo + uTh*0.6, a); rough = mix(out_ < rw ? rough : 0.94, rough, a); a = max(a, ac);
+  } else if(a < 0.5){
+    float near = smoothstep(-uTh*2.2, 0.0, f.x);
+    if(uFuzz > 0.0 && f.x > -uTh*1.4){ // loose fibers just outside the stitching
+      vec2 k = turn(p, 0.9 + 2.0*vn(p/uTh*0.35)); float fib = smoothstep(0.80, 0.97, vn(vec2(k.x/uTh*0.9, k.y/uTh*7.0)))*smoothstep(-uTh*1.4, 0.0, f.x)*uFuzz; if(fib > 0.02){ vec2 n = normalize(vec2(F(p + vec2(0.01, 0.0)).x - F(p - vec2(0.01, 0.0)).x, F(p + vec2(0.0, 0.01)).x - F(p - vec2(0.0, 0.01)).x) + 1e-6); float ln = label(p + n*uTh*1.8); c = uCols[ln < 200.0 ? int(min(ln, 11.0) + 0.5) : 0]; a = fib*0.8; hi = 0.2; rough = 0.95; } }
+    // the cloth it is sewn into, pulled in and in shadow along the edge
+    float sh = near*near*0.55*uShade*(1.0 - a); if(sh > 0.004){ c = c*a/(a + sh); a += sh; hi = hi*a - 0.10*sh; rough = 0.9; }
+  }
   if(uOut == 0){ gl_FragColor = vec4(clamp(c, 0.0, 1.0), a); return; }
-  gl_FragColor = vec4(clamp(0.5 + 0.17*h, 0.0, 1.0), clamp(rough, 0.04, 1.0), 0.0, 1.0);
+  gl_FragColor = vec4(clamp(0.5 + 0.17*hi, 0.0, 1.0), clamp(rough, 0.04, 1.0), 0.0, geo);
 }`;
+// The threads' own normals, from how high they really stand (the detail's alpha, in the same units as the picture): the same
+// slope at any decal size, so a small badge has as much relief as a big one.
+const matFxNormal = passMat(`uniform sampler2D t; uniform vec2 uTexel; uniform float uPx, uK; varying vec2 vUv;
+float H(vec2 o){ return texture2D(t, vUv + o*uTexel).a; }
+void main(){
+  vec2 g = vec2(H(vec2(1,0)) - H(vec2(-1,0)), H(vec2(0,1)) - H(vec2(0,-1)))*2.0 + vec2(H(vec2(1,1)) + H(vec2(1,-1)) - H(vec2(-1,1)) - H(vec2(-1,-1)), H(vec2(1,1)) + H(vec2(-1,1)) - H(vec2(1,-1)) - H(vec2(-1,-1)));
+  g *= uK/(8.0*uPx); float l = length(g); g *= l > 0.0 ? (3.2*l/(l + 3.2))/l : 0.0;
+  gl_FragColor = vec4(normalize(vec3(-g, 1.0))*0.5 + 0.5, 1.0);
+}`, { t: { value: null }, uTexel: { value: new THREE.Vector2() }, uPx: { value: 0.001 }, uK: { value: 1 } });
 const common = () => ({ uPic: { value: null as any }, uField: { value: null as any }, uWin: { value: new THREE.Vector4() }, uSz: { value: new THREE.Vector2() }, uCells: { value: new THREE.Vector2() }, uView: { value: new THREE.Vector2() }, uOut: { value: 0 }, uSeed: { value: 1 }, uPx: { value: 0.002 } });
 const num = (names: string) => Object.fromEntries(names.split(' ').map((n) => [n, { value: 0 }]));
 // the size of what is drawn, in shares of the picture's shorter side (the picture and its border or rim)
 const size = (fs: string) => fs.replace('varying vec2 vUv;', 'varying vec2 vUv; uniform vec2 uView;').replace(/uWin2\(\)/g, 'uView');
 const matSticker = passMat(size(STICKER), { ...common(), uBorderC: { value: new THREE.Color() }, uBackC: { value: new THREE.Color() }, ...num('uBorder uFoldI uFoldA uFoldS uDmg uDmgI uDmgS uDmgE uScr uTear uWr uWrS uCr uCrA uBub uBubS uFade uYel uDirt uThick uRough uReach') });
-const matThreads = passMat(size(THREADS), { ...common(), uCols: { value: Array.from({ length: 12 }, () => new THREE.Vector3()) }, uClothC: { value: new THREE.Color() }, uRimC: { value: new THREE.Color() }, ...num('uTh uLen uAng uVar uSatin uSmooth uImp uRel uPuff uTwist uSheen uShade uFuzz uBack uRim') });
+const matThreads = passMat(size(THREADS), { ...common(), uCols: { value: Array.from({ length: 12 }, () => new THREE.Vector3()) }, uClothC: { value: new THREE.Color() }, uRimC: { value: new THREE.Color() }, ...num('uTh uLen uAng uVar uSatin uSmooth uImp uRel uPuff uTwist uSheen uShade uFuzz uBack uRim uEdgeOwn'), uAlong: { value: null as any }, uEdgeC: { value: new THREE.Color() }, uStitch: { value: 0 }, uEdge: { value: 1 } });
 const rgb = (c: THREE.Color, hex: string) => { const v = parseInt(hex.slice(1), 16); c.setRGB(((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255, THREE.LinearSRGBColorSpace); };
 
 const matSee = passMat('uniform sampler2D t; varying vec2 vUv; void main(){ gl_FragColor = texture2D(t, vUv); }', { t: { value: null } });
 
-export interface FxPicture { tex: THREE.Texture; detail: THREE.Texture; aspect: number }
-interface Made { color: RT; detail: RT; aspect: number; src: string }
-const made = new Map<string, Made>(); const KEEP = 12;
+export interface FxPicture { tex: THREE.Texture; detail: THREE.Texture; normal: THREE.Texture | null; aspect: number }
+interface Made { color: RT; detail: RT; normal: RT | null; aspect: number; src: string }
+const made = new Map<string, Made>(); const KEEP = 10;
+const STITCHES: Stitch[] = ['fill', 'satin', 'braid', 'rope', 'chain', 'herring', 'basket', 'cross', 'knots'], EDGES: EdgeStitch[] = ['none', 'satin', 'braid', 'rope', 'chain'];
 /** What each slot on screen holds while its settings change: the old pictures are drawn over instead of piling up. */
 export const stickerOf = (fx?: DecalFx) => ({ ...STICKER0, ...fx?.sticker });
 export const embroiderOf = (fx?: DecalFx) => ({ ...EMBROIDER0, ...fx?.embroider });
@@ -326,11 +507,11 @@ export function threadColors(tex: THREE.Texture | null, shape: 'alpha' | 'bright
 export function fxPicture(fx: DecalFx, tex: THREE.Texture, shape: 'alpha' | 'bright' | 'all'): FxPicture | null {
   const st = fx.kind === 'sticker' ? stickerOf(fx) : null, em = fx.kind === 'embroider' ? embroiderOf(fx) : null;
   const src = `${idOf(tex)}:${(tex as any).version}:${shape}`, key = `${src}:${fx.kind}:${JSON.stringify(st ?? em)}`;
-  const was = made.get(key); if (was) { made.delete(key); made.set(key, was); return { tex: was.color.texture, detail: was.detail.texture, aspect: was.aspect }; }
+  const was = made.get(key); if (was) { made.delete(key); made.set(key, was); return { tex: was.color.texture, detail: was.detail.texture, normal: was.normal?.texture ?? null, aspect: was.aspect }; }
   const p = prepare(tex, shape, em ? Math.max(1, Math.min(12, Math.round(em.colors))) : 0); if (!p) return null;
   // the part of the padded picture that is drawn: the picture and whatever grows out of it
   const im = tex.image as { width: number; height: number }, a = im.width / im.height, sx = Math.max(1, a), sy = Math.max(1, 1 / a);
-  const grow = Math.min(PAD - 0.01, st ? Math.max(0, st.border) + 0.005 : em!.backing ? 0.05 + em!.rim : em!.fuzz * 0.02);
+  const grow = Math.min(PAD - 0.01, st ? Math.max(0, st.border) + 0.005 : em!.backing ? 0.05 + em!.rim : 0.02 + em!.fuzz * 0.02);
   const vx = sx + 2 * grow, vy = sy + 2 * grow, aspect = vx / vy, long = 1536, W = aspect >= 1 ? long : Math.round(long * aspect), H = aspect >= 1 ? Math.round(long / aspect) : long;
   const m = st ? matSticker : matThreads, u = m.uniforms as any;
   u.uPic.value = p.pic; u.uField.value = p.field; u.uSz.value.set(sx, sy); u.uView.value.set(vx, vy); u.uCells.value.set(p.W, p.H); u.uPx.value = vx / W;
@@ -344,17 +525,19 @@ export function fxPicture(fx: DecalFx, tex: THREE.Texture, shape: 'alpha' | 'bri
       uReach: Math.abs(Math.cos(rad(st.foldAngle))) * sx / 2 + Math.abs(Math.sin(rad(st.foldAngle))) * sy / 2 + st.border });
   } else {
     const e = em!; p.palette.forEach((c, i) => { const hex = e.cols[i]; if (hex) { const v = parseInt(hex.slice(1), 16); u.uCols.value[i].set(((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255); } else u.uCols.value[i].set(c[0] / 255, c[1] / 255, c[2] / 255); });
+    u.uAlong.value = p.along; u.uStitch.value = Math.max(0, STITCHES.indexOf(e.stitch)); u.uEdge.value = Math.max(0, EDGES.indexOf(e.edge)); rgb(u.uEdgeC.value, e.edgeColor || '#ffffff');
     rgb(u.uClothC.value, e.backColor); rgb(u.uRimC.value, e.rimColor);
-    set({ uTh: 0.004 + 0.026 * e.thickness * e.thickness + 0.006 * e.thickness, uLen: e.length, uAng: rad(e.angle), uVar: e.variety, uSatin: e.satin, uSmooth: e.smooth, uImp: e.imperfections, uRel: e.relief, uPuff: e.puff, uTwist: e.twist, uSheen: e.sheen, uShade: e.shade, uFuzz: e.fuzz, uBack: e.backing ? 1 : 0, uRim: e.rim });
+    set({ uTh: 0.004 + 0.026 * e.thickness * e.thickness + 0.006 * e.thickness, uLen: e.length, uAng: rad(e.angle), uVar: e.variety, uSatin: e.satin, uSmooth: e.smooth, uImp: e.imperfections, uRel: e.relief, uPuff: e.puff, uTwist: e.twist, uSheen: e.sheen, uShade: e.shade, uFuzz: e.fuzz, uBack: e.backing ? 1 : 0, uRim: e.rim, uEdgeOwn: e.edgeColor ? 1 : 0 });
   }
   // reuse the oldest pictures of the same size once there are enough
   let o: Made | null = null;
-  if (made.size >= KEEP) { const [k, v] = made.entries().next().value!; made.delete(k); if (v.color.width === W && v.color.height === H) o = v; else { v.color.dispose(); v.detail.dispose(); } }
-  o ??= { color: makeRT(W, H, { mip: true }), detail: makeRT(W, H, { mip: true, type: HF }), aspect, src };
+  if (made.size >= KEEP) { const [k, v] = made.entries().next().value!; made.delete(k); if (v.color.width === W && v.color.height === H && !!v.normal === !!em) o = v; else { v.color.dispose(); v.detail.dispose(); v.normal?.dispose(); } }
+  o ??= { color: makeRT(W, H, { mip: true }), detail: makeRT(W, H, { mip: true, type: HF }), normal: em ? makeRT(W, H, { mip: true }) : null, aspect, src };
   o.aspect = aspect; o.src = src;
   u.uOut.value = 0; pass(m, o.color); u.uOut.value = 1; pass(m, o.detail);
+  if (o.normal && em) { const n = matFxNormal.uniforms; n.t.value = o.detail.texture; n.uTexel.value.set(1 / W, 1 / H); n.uPx.value = vx / W; n.uK.value = 0.25 + 2.1 * em.relief; pass(matFxNormal, o.normal); }
   made.set(key, o);
-  return { tex: o.color.texture, detail: o.detail.texture, aspect };
+  return { tex: o.color.texture, detail: o.detail.texture, normal: o.normal?.texture ?? null, aspect };
 }
 /** For the tests: the pixels of the newest picture made (colors, then relief / roughness). */
 export function lastFxPixels(detail = false): { w: number; h: number; px: Uint8Array } | null {

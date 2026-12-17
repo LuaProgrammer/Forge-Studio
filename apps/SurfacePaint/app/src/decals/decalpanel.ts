@@ -12,7 +12,8 @@ import { moveDecalTo } from './decals';
 import { allLayers } from '../core/state';
 import { decalChans, DECAL_CH, DECAL_STYLES, type ChanSrc, type DecalChan } from './decals';
 import { isDecalLayer } from './decals';
-import { DEC, DEC0, Decal, DecalSrc, DecalTile, TextStyle, defaultText, currentDecalHome, selectDecal, decalEdit, commitDecalEdit, deleteDecal, toggleDecalVisible, decalPicture, decalAspect, tileOf, angleOf, setAngle } from './decals';
+import { DEC, DEC0, Decal, DecalSrc, DecalTile, TextStyle, defaultText, currentDecalHome, selectDecal, decalEdit, commitDecalEdit, deleteDecal, toggleDecalVisible, decalPicture, decalAspect, tileOf, decalSize, decalHomeOf, rotationOf, setRotation } from './decals';
+import { resetDecalTransform } from './decalgizmo';
 import { bakePaths } from '../paths/paths';
 import { ensureFont, cssFamily } from '../core/fonts';
 import { fontField } from '../ui/fontfield';
@@ -20,7 +21,7 @@ import { library } from '../io/library';
 import { api } from '../io/api';
 import { bus, h, esc } from '../util';
 import { peekPlane } from '../painting/symmetry';
-import { flipRow, slider, colorRow, toggleRow, seg, section, iconBtn, btn, note, sub, selectRow, helpTip, showMenuBeside } from '../ui/widgets';
+import { flipRow, numRow, spaceTag, slider, colorRow, toggleRow, seg, section, iconBtn, btn, note, sub, selectRow, helpTip, showMenuBeside } from '../ui/widgets';
 import { icon } from '../ui/icons';
 import * as C from '../ui/commands';
 import { chanControl, pictureSlot, alphaGrid, channelTargets, pickAnyImage, droppedImage, type ChannelImage } from '../ui/properties';
@@ -114,6 +115,8 @@ function moveMenu(x: Decal) {
   return [{ label: 'New layer of its own', icon: 'plus', run: () => moveDecalTo(x, null) }, { sep: true },
     ...allLayers().filter((L) => L.type === 'paint' && L !== here).map((L) => ({ label: L.name, icon: 'paintLayer', run: () => moveDecalTo(x, L) }))];
 }
+/** Keep proportions on or off: the height is kept as it looks when they are let go. */
+const keepProportions = (rerender: () => void) => (v: boolean) => edit('decal proportions', (x) => { if (x) { if (!v) { const a = decalAspect(x, decalPicture(x)?.aspect ?? 1); x.h = x.w / a; x.uv.h = x.uv.w / a; } x.keepAspect = v; } else DEC.def.keepAspect = v; }, true, rerender);
 /** Mirror across 3D axis: the decal also paints its reflection on the other side of the model; it stays where it is itself.
  *  Pointing at an axis shows that mirror plane on the model before anything changes. */
 function mirrorRow(d: Decal, rerender: () => void): HTMLElement {
@@ -162,59 +165,57 @@ export function decalSections(rerender: () => void): HTMLElement[] {
     kids.push(pictureSlot({ url: src.url, name: src.name, empty: 'No image yet', sub: src.url ? (decalPicture(d || ({ src } as any)) ? 'Ready · click to change' : 'Loading…') : 'Click to pick one from the Library, or import your own',
       onPick: (id) => { const im = [...(library.index?.decals || []), ...(library.index?.alphas || [])].find((x) => x.id === id); if (im) C.setDecalImage({ url: api.libUrl(im.path), rel: im.path, name: im.name, useAlpha: im.id.startsWith('decal') }, C.decalKit(im)); },
       onClear: () => edit('decal image', (x) => { const sr = x ? x.src : DEC.def.src; sr.url = undefined; sr.rel = undefined; sr.name = undefined; sr.svg = undefined; }, true, rerender) }));
-    kids.push(h('div.row', {}, btn('Import image…', () => C.importDecalImage(), 'small'), btn('Import drawing…', () => { void C.importSvgDecal(); }, 'small ghost', 'A VectorForge drawing or an SVG: drawn crisp at 4096 px, its colors swappable. Objects copied in VectorForge or MotionForge can be pasted too (Ctrl+V)')),
-      d ? toggleRow('Shaped by the picture', () => !d.fullShape, (v) => edit('decal shape', (x) => { if (x) x.fullShape = !v; }, true, rerender), 'Off: the decal fills its whole box (for a height, normal or roughness picture that should cover the area, not follow its outline)') : null,
-      toggleRow('Shape from the alpha channel', () => src.useAlpha !== false, (v) => edit('decal alpha', (x) => { (x ? x.src : DEC.def.src).useAlpha = v; }), 'Off: brightness shapes it (for black and white images)'));
+    kids.push(h('div.row', {}, btn('Import image…', () => C.importDecalImage(), 'small'), btn('Import drawing…', () => { void C.importSvgDecal(); }, 'small ghost', 'A VectorForge drawing or an SVG: drawn crisp at 4096 px, its colors swappable. Objects copied in VectorForge or MotionForge can be pasted too (Ctrl+V)')));
   } else {
     const st = src.text || (src.text = defaultText());
     kids.push(...textControls(st, (label, fn) => edit(label, (x) => { fn(); if (x && label === 'text') x.name = (st.text.split('\n')[0] || 'Text').slice(0, 24); })));
   }
-  // a cut-out: an opacity picture that trims the shape (white shows, black cuts away)
-  out.push(section('Source', kids, { id: 'decal-src' }));
+  // ---- Texture / UV: the picture itself, inside its frame. Nothing here moves the decal on the model.
+  const proj = d ? d.proj : DEC.def.proj, D: any = d || DEC.def;
+  const T = tileOf(D); const setT = (label: string, k: keyof DecalTile, v: any, re = false) => edit(label, (x) => { const o = x || DEC.def; o.tile = { ...tileOf(o), [k]: v } as DecalTile; }, re, re ? rerender : undefined);
+  const tile = (label: string, k: 'x' | 'y', title: string) => slider({ label, min: 1, max: 20, step: 1, def: 1, get: () => tileOf(D)[k], set: (v) => setT('decal tiles', k, v), fmt: (v) => String(v), title });
+  kids.push(flipRow((a) => !!(a === 'u' ? D.flipX : D.flipY), (a, v) => edit(a === 'u' ? 'flip decal' : 'flip decal upside down', (x) => { const o = x || DEC.def; if (a === 'u') o.flipX = v; else o.flipY = v; })));
+  if (d && d.proj === 'uv') kids.push(
+    slider({ label: 'Offset U', min: -0.5, max: 1.5, step: 0.001, def: 0.5, get: () => d.uv.u, set: (v) => edit('move decal', (x) => { x!.uv.u = v; }), title: 'Where its middle sits in the UV square, from left to right' }),
+    slider({ label: 'Offset V', min: -0.5, max: 1.5, step: 0.001, def: 0.5, get: () => d.uv.v, set: (v) => edit('move decal', (x) => { x!.uv.v = v; }), title: 'Where its middle sits in the UV square, from bottom to top' }),
+    slider({ label: 'Width (U)', min: 0.005, max: 2, step: 0.001, def: DEC0.size * 1.2, get: () => d.uv.w, set: (v) => edit('scale decal', (x) => { x!.uv.w = v; }) }),
+    d.keepAspect ? null : slider({ label: 'Height (V)', min: 0.005, max: 2, step: 0.001, def: () => d.uv.w, get: () => d.uv.h, set: (v) => edit('scale decal', (x) => { x!.uv.h = v; }) }),
+    toggleRow('Keep proportions', () => d.keepAspect, keepProportions(rerender)),
+    slider({ label: 'UV rotation', min: -180, max: 180, step: 0.5, def: 0, get: () => d.uv.a, set: (v) => edit('rotate decal', (x) => { x!.uv.a = v; }), fmt: (v) => v + '°', title: 'Turns the decal in the UV square' }));
+  else if (d) kids.push(slider({ label: 'UV rotation', min: -180, max: 180, step: 0.5, def: 0, get: () => d.uvRot || 0, set: (v) => edit('turn the picture', (x) => { x!.uvRot = v || undefined; }), fmt: (v) => v + '°', title: 'Turns the picture inside its frame; the frame stays as it is. To turn the whole decal, use Rotation Z under 3D Projection' }));
+  // one picture repeated across the decal (grilles, rivet rows, patterns)
+  kids.push(selectRow('Tiling', [{ v: 'once', l: 'Once' }, { v: 'repeat', l: 'Repeat' }, { v: 'mirror', l: 'Alternate flip' }], () => T.mode, (v) => setT('decal tiling', 'mode', v, true), 'The picture once, repeated across the decal, or repeated with every other tile flipped'));
+  if (T.mode !== 'once') kids.push(tile('Tiles U', 'x', 'How many times the picture repeats from side to side (type more than 20 if you need)'), tile('Tiles V', 'y', 'How many rows'),
+    slider({ label: 'Gap', min: 0, max: 0.9, def: 0, get: () => tileOf(D).gap, set: (v) => setT('decal gap', 'gap', v), fmt: pct, title: 'Space between the tiles, as a share of each tile' }),
+    slider({ label: 'Row shift', min: 0, max: 1, def: 0, get: () => tileOf(D).stagger, set: (v) => setT('decal row shift', 'stagger', v), fmt: pct, title: '50% shifts every other row by half a tile, like bricks or a honeycomb grille' }));
+  if (src.kind === 'image') kids.push(selectRow('Shape', [{ v: 'alpha', l: 'From transparency' }, { v: 'bright', l: 'From brightness' }, ...(d ? [{ v: 'all', l: 'The whole box' }] : [])], () => (d?.fullShape ? 'all' : src.useAlpha !== false ? 'alpha' : 'bright'),
+    (v) => edit('decal shape', (x) => { if (x) x.fullShape = v === 'all'; if (v !== 'all') (x ? x.src : DEC.def.src).useAlpha = v === 'alpha'; }, true, rerender), 'What gives the decal its outline: the picture’s transparency, its brightness (black and white pictures), or nothing (a height, normal or roughness picture that should cover the whole box)'));
+  out.push(section('Texture / UV', kids, { id: 'decal-src', right: spaceTag('2D', () => !!(D.flipX || D.flipY || D.uvRot || tileOf(D).mode !== 'once'), () => edit('reset decal texture', (x) => { const o: any = x || DEC.def; o.flipX = false; o.flipY = false; o.tile = undefined; delete o.uvRot; }, true, rerender), 'Reset: no flips, turns or tiles') }));
+
+  // ---- 3D Projection / Transform: the frame, on or around the model. The picture in it stays as it is.
+  const pk: (HTMLElement | null)[] = [seg([{ v: 'planar', l: 'Planar', icon: 'projPlanar', title: 'Projected straight along the surface, like a stencil' }, { v: 'wrap', l: 'Wrap', icon: 'projWrap', title: 'Follows the surface like a sticker, around curves and corners' }, { v: 'uv', l: 'UV (2D)', icon: 'proj2D', title: 'Placed in the UV square; move it in the 2D view' }], () => proj, (v) => C.setDecalProj(v), 'Mode')];
+  if (!d) pk.push(slider({ label: 'Size', min: 0.01, max: 1, step: 0.005, def: DEC0.size, get: () => DEC.def.size, set: (v) => (DEC.def.size = v), fmt: pct, title: 'Width of new decals as a share of the model size' }), toggleRow('Keep proportions', () => D.keepAspect, keepProportions(rerender)));
+  else if (d.proj !== 'uv') {
+    const mid = () => M.model!.bbox!.getCenter(new THREE.Vector3()), P = (i: 0 | 1 | 2) => ({ l: 'XYZ'[i], title: `Position along ${'XYZ'[i]}: 0 is the model’s center, 100% its whole size`, step: 0.1, suffix: '%', get: () => ((d.c.getComponent(i) - mid().getComponent(i)) / diag()) * 100,
+      set: (v: number) => edit('move decal', (x) => { x!.c.setComponent(i, mid().getComponent(i) + (v / 100) * diag()); x!._wrap = undefined; }) });
+    // straight up or down Y and Z mean the same turn: the other two numbers are held while one changes
+    let held: [number, number, number] | null = null;
+    const R = (i: 0 | 1 | 2) => ({ l: 'XYZ'[i], title: ['Rotation X: tilts it up or down', 'Rotation Y: turns it round the model', 'Rotation Z: spins it on the surface'][i], step: 1, decimals: 1, suffix: '°', get: () => (held || rotationOf(d))[i],
+      set: (v: number) => edit('rotate decal', (x) => { held ||= rotationOf(x!); held[i] = v; setRotation(x!, held); }) });
+    const high = () => decalSize(d, decalPicture(d)?.aspect ?? 1).hh * 2;
+    pk.push(numRow('Position', [P(0), P(1), P(2)], { title: 'Where the decal’s middle is. Dragging it on the model keeps it on the surface' }),
+      numRow('Rotation', [R(0), R(1), R(2)], { onStart: () => { held = rotationOf(d); }, onEnd: () => { held = null; } }),
+      numRow('Size', [{ l: 'W', title: 'Width as a share of the model size', step: 0.5, min: 0.1, suffix: '%', get: () => (d.w / diag()) * 100, set: (v) => edit('scale decal', (x) => { x!.w = (v / 100) * diag(); }) },
+        { l: 'H', title: 'Height as a share of the model size', step: 0.5, min: 0.1, suffix: '%', get: () => (high() / diag()) * 100, set: (v) => edit('scale decal', (x) => { const nu = (v / 100) * diag(); if (x!.keepAspect) x!.w *= nu / Math.max(1e-9, high()); else x!.h = nu; }) },
+        ...(proj === 'planar' ? [{ l: 'D', title: 'Depth: how far in and out of the surface it reaches, in decal sizes', step: 0.01, min: 0.02, max: 8, suffix: '×', get: () => d.depth, set: (v: number) => edit('decal depth', (x) => { x!.depth = v; }) }] : [])],
+        { lock: { get: () => d.keepAspect, set: keepProportions(rerender), title: 'Keep the picture’s proportions: width and height change together' } }),
+      mirrorRow(d, rerender));
+  }
+  pk.push(slider({ label: 'Edge hardness', min: 0, max: 1, def: 1, get: () => D.hard ?? 1, set: (v) => edit('decal hardness', (x) => { (x || DEC.def).hard = v; }), fmt: pct, title: '100%: sharp edges. Lower fades the decal out softly towards its edges' }));
+  if (proj === 'planar') pk.push(toggleRow('Only the first surface', () => D.occlude, (v) => edit('decal occlusion', (x) => { (x || DEC.def).occlude = v; }), 'Off: it also lands on surfaces hidden behind the first one'));
+  out.push(section('3D Projection / Transform', pk, { id: 'decal-place', right: spaceTag('3D', () => !!d && d.proj !== 'uv' && (!d.keepAspect || Math.abs(rotationOf(d)[2]) > 0.05), () => { resetDecalTransform(); rerender(); }, 'Reset: lie flat on the surface again, upright, with the picture’s proportions') }));
 
   out.push(decalFinish(d, rerender));
-
-  // ---- placement
-  const proj = d ? d.proj : DEC.def.proj;
-  const pk: (HTMLElement | null)[] = [seg([{ v: 'planar', l: 'Planar', icon: 'projPlanar' }, { v: 'wrap', l: 'Wrap', icon: 'projWrap' }, { v: 'uv', l: '2D (UV)', icon: 'proj2D' }], () => proj, (v) => C.setDecalProj(v), 'Projection'),
-    note(proj === 'planar' ? 'Planar: projected straight along the surface, like a stencil.' : proj === 'wrap' ? 'Wrap: follows the surface like a sticker, around curves and corners.' : '2D: placed in the UV square. Move it in the 2D view.', 'dim')];
-  if (d) {
-    if (d.proj === 'uv') pk.push(
-      slider({ label: 'U', min: -0.5, max: 1.5, step: 0.001, def: 0.5, get: () => d.uv.u, set: (v) => edit('move decal', (x) => { x!.uv.u = v; }) }),
-      slider({ label: 'V', min: -0.5, max: 1.5, step: 0.001, def: 0.5, get: () => d.uv.v, set: (v) => edit('move decal', (x) => { x!.uv.v = v; }) }),
-      slider({ label: 'Width', min: 0.005, max: 2, step: 0.001, def: DEC0.size * 1.2, get: () => d.uv.w, set: (v) => edit('scale decal', (x) => { x!.uv.w = v; }) }),
-      d.keepAspect ? null : slider({ label: 'Height', min: 0.005, max: 2, step: 0.001, def: () => d.uv.w, get: () => d.uv.h, set: (v) => edit('scale decal', (x) => { x!.uv.h = v; }) }),
-      slider({ label: 'Rotation', min: -180, max: 180, step: 0.5, def: 0, get: () => d.uv.a, set: (v) => edit('rotate decal', (x) => { x!.uv.a = v; }), fmt: (v) => v + '°' }));
-    else pk.push(
-      slider({ label: 'Size', min: 0.005, max: 1.5, step: 0.001, def: DEC0.size, get: () => d.w / diag(), set: (v) => edit('scale decal', (x) => { x!.w = v * diag(); }), fmt: pct, title: 'Width as a share of the model size' }),
-      d.keepAspect ? null : slider({ label: 'Height', min: 0.005, max: 1.5, step: 0.001, def: () => d.w / diag(), get: () => d.h / diag(), set: (v) => edit('scale decal', (x) => { x!.h = v * diag(); }), fmt: pct }),
-      slider({ label: 'Rotation', min: -180, max: 180, step: 0.5, def: 0, get: () => angleOf(d), set: (v) => edit('rotate decal', (x) => setAngle(x!, v)), fmt: (v) => v.toFixed(1) + '°' }));
-  } else pk.push(slider({ label: 'Size', min: 0.01, max: 1, step: 0.005, def: DEC0.size, get: () => DEC.def.size, set: (v) => (DEC.def.size = v), fmt: pct, title: 'Width of new decals as a share of the model size' }));
-  const D: any = d || DEC.def;
-  pk.push(
-    toggleRow('Keep proportions', () => D.keepAspect, (v) => edit('decal proportions', (x) => { if (x) { if (!v) { const a = decalAspect(x, decalPicture(x)?.aspect ?? 1); x.h = x.w / a; x.uv.h = x.uv.w / a; } x.keepAspect = v; } else DEC.def.keepAspect = v; }, true, rerender)),
-    flipRow((a) => !!(a === 'u' ? D.flipX : D.flipY), (a, v) => edit(a === 'u' ? 'flip decal' : 'flip decal upside down', (x) => { const o = x || DEC.def; if (a === 'u') o.flipX = v; else o.flipY = v; })),
-    d && d.proj !== 'uv' ? mirrorRow(d, rerender) : null,
-    slider({ label: 'Opacity', min: 0, max: 1, def: DEC0.opacity, get: () => D.opacity, set: (v) => edit('decal opacity', (x) => { (x || DEC.def).opacity = v; }), fmt: pct }),
-    slider({ label: 'Hardness', min: 0, max: 1, def: 1, get: () => D.hard ?? 1, set: (v) => edit('decal hardness', (x) => { (x || DEC.def).hard = v; }), fmt: pct, title: '100%: sharp edges. Lower fades the decal out softly towards its edges' + (proj === 'planar' ? ' and the ends of its depth' : '') }),
-  );
-  if (proj === 'planar') pk.push(
-    slider({ label: 'Depth', min: 0.02, max: 3, step: 0.01, def: DEC0.depth, get: () => D.depth, set: (v) => edit('decal depth', (x) => { (x || DEC.def).depth = v; }), fmt: (v) => v.toFixed(2) + '×', title: 'How far in and out of the surface it reaches, in decal sizes' }),
-    toggleRow('Only the surface it sees first', () => D.occlude, (v) => edit('decal occlusion', (x) => { (x || DEC.def).occlude = v; }), 'Off: it also lands on surfaces hidden behind the first one'));
-  out.push(section('Placement', pk, { id: 'decal-place' }));
-
-  // ---- tiling: one picture repeated across the decal (grilles, rivet rows, patterns)
-  const T = tileOf(D); const setT = (label: string, k: keyof DecalTile, v: any, re = false) => edit(label, (x) => { const o = x || DEC.def; o.tile = { ...tileOf(o), [k]: v } as DecalTile; }, re, re ? rerender : undefined);
-  const tk: (HTMLElement | null)[] = [
-    seg([{ v: 'once', l: 'Once', icon: 'tileOnce' }, { v: 'repeat', l: 'Repeat', icon: 'tileRepeat' }, { v: 'mirror', l: 'Alternate flip', icon: 'tileMirror', title: 'Repeats the picture, with every other tile flipped' }], () => T.mode, (v) => setT('decal tiling', 'mode', v, true), 'Picture'),
-  ];
-  if (T.mode !== 'once') tk.push(
-    slider({ label: 'Across', min: 1, max: 20, step: 1, def: 1, get: () => tileOf(D).x, set: (v) => setT('decal tiles', 'x', v), fmt: (v) => String(v), title: 'How many times the picture repeats from side to side (type more than 20 if you need)' }),
-    slider({ label: 'Down', min: 1, max: 20, step: 1, def: 1, get: () => tileOf(D).y, set: (v) => setT('decal tiles', 'y', v), fmt: (v) => String(v), title: 'How many rows' }),
-    slider({ label: 'Gap', min: 0, max: 0.9, def: 0, get: () => tileOf(D).gap, set: (v) => setT('decal gap', 'gap', v), fmt: pct, title: 'Space between the tiles, as a share of each tile' }),
-    slider({ label: 'Row shift', min: 0, max: 1, def: 0, get: () => tileOf(D).stagger, set: (v) => setT('decal row shift', 'stagger', v), fmt: pct, title: '50% shifts every other row by half a tile, like bricks or a honeycomb grille' }),
-    note('With proportions kept, the decal grows to fit the tiles, so each tile keeps the picture’s shape. Scale the frame to make the whole pattern bigger or smaller.', 'dim'));
-  out.push(section('Tiling', tk, { id: 'decal-tile' }));
 
   // ---- material: a decal on its own decal layer keeps it in that layer's Properties (each layer its own)
   if (!inMask && d && isDecalLayer(DEC.layer as any)) { out.push(section('Material', [note('This decal’s material is in the layer’s Properties (Properties – Decal layer), like a fill layer’s.', 'dim')], { id: 'decal-mat' })); return out; }
@@ -259,12 +260,17 @@ function decalFinish(d: Decal | null, rerender: () => void): HTMLElement {
     const s = (label: string, k: keyof EmbroiderFx, title: string, o: { max?: number; min?: number; step?: number; fmt?: (v: number) => string; re?: boolean } = {}) => slider({ label, min: o.min ?? 0, max: o.max ?? 1, step: o.step ?? 0.01, def: b[k] as number, get: () => em()[k] as number, set: (v) => write(label, { [k]: v }), onEnd: o.re ? rerender : undefined, fmt: o.fmt, title });
     const deg = (v: number) => Math.round(v) + '°';
     const src = d || ({ src: DEC.def.src } as Decal), found = threadColors(plainPicture(src)?.tex ?? null, shapeOf(src), Math.round(em().colors));
-    rows.push(preset<EmbroiderFx>(EMBROIDER_PRESETS, b, em(), (v) => put('embroidery preset', (fx) => { fx.embroider = v; }, true), ['colors', 'cols', 'backColor', 'rimColor', 'seed']),
+    rows.push(preset<EmbroiderFx>(EMBROIDER_PRESETS, b, em(), (v) => put('embroidery preset', (fx) => { fx.embroider = v; }, true), ['colors', 'cols', 'edgeColor', 'backColor', 'rimColor', 'seed']),
+      selectRow('Stitch', [{ v: 'fill', l: 'Rows (fill stitch)' }, { v: 'satin', l: 'Satin columns' }, { v: 'braid', l: 'Braids' }, { v: 'rope', l: 'Ropes' }, { v: 'chain', l: 'Chain stitch' }, { v: 'herring', l: 'Fishbone' }, { v: 'basket', l: 'Basket weave' }, { v: 'cross', l: 'Cross stitch' }, { v: 'knots', l: 'French knots' }], () => em().stitch, (v) => write('stitch', { stitch: v }, true), 'How each color is filled in'),
+      selectRow('Edge Stitch', [{ v: 'none', l: 'None' }, { v: 'satin', l: 'Satin' }, { v: 'braid', l: 'Braid' }, { v: 'rope', l: 'Rope' }, { v: 'chain', l: 'Chain' }], () => em().edge, (v) => write('edge stitch', { edge: v }, true), 'What is sewn along the edge of every color. Thin parts, such as letters, are sewn with it alone'),
+      ...(em().edge === 'none' ? [] : [s('Edge Width', 'satin', 'How wide the edge is'),
+        toggleRow('Edge in a color of its own', () => !!em().edgeColor, (v) => write('edge color', { edgeColor: v ? '#f2e6c8' : null }, true), 'Off: each edge has the color it goes round'),
+        em().edgeColor ? colorRow('Edge Color', () => em().edgeColor || '#f2e6c8', (v) => write('edge color', { edgeColor: v }), { def: '#f2e6c8' }) : null]),
       sub('Threads'),
-      s('Thread Thickness', 'thickness', 'Fine silk at 0, thick yarn at 1'), s('Thread Length', 'length', 'Short stitches at 0, long satin ones at 1'), s('Thread Angle', 'angle', 'The way the stitches run', { min: -90, max: 90, step: 1, fmt: deg }), s('Angle Variety', 'variety', 'Each color is sewn in a direction of its own'), s('Satin Edges', 'satin', 'A band along every edge sewn straight across it, as real badges have'),
+      s('Thread Thickness', 'thickness', 'Fine silk at 0, thick yarn at 1'), em().stitch === 'fill' ? s('Thread Length', 'length', 'Short stitches at 0, long ones at 1') : s('Stitch Size', 'length', 'How many threads wide each column, braid, loop, square or knot is'), s('Thread Angle', 'angle', 'The way the stitches run', { min: -90, max: 90, step: 1, fmt: deg }), s('Angle Variety', 'variety', 'Each color is sewn in a direction of its own'),
       s('Smooth Areas', 'smooth', 'Flattens the threads into smooth cloth'), s('Imperfections', 'imperfections', 'Uneven, shifted and missing threads'), s('Thread Twist', 'twist', 'The plies each thread is twisted from'), s('Fuzz', 'fuzz', 'Loose fibers and a soft outline'),
       sub('Depth and shine'),
-      s('Relief', 'relief', 'How strongly single threads stand out'), s('Puff', 'puff', 'How far the stitching bulges in the middle of each color'), s('Sheen', 'sheen', 'Wool at 0, silk at 1'), s('Shading', 'shade', 'Darkness painted between the threads'),
+      s('Relief', 'relief', 'How strongly threads and cords stand out (their normals)'), s('Puff', 'puff', 'How far the stitching bulges in the middle of each color'), s('Sheen', 'sheen', 'Wool at 0, silk at 1'), s('Shading', 'shade', 'Darkness painted between the threads'),
       sub('Thread colors'),
       s('Colors', 'colors', 'How many threads the picture is sewn with', { min: 1, max: 12, step: 1, re: true }),
       ...found.map((c, i) => colorRow(`Color ${i + 1}`, () => em().cols[i] || c, (v) => { const cols = em().cols.slice(); while (cols.length < i) cols.push(null); cols[i] = v.toLowerCase() === c ? null : v; write(`color ${i + 1}`, { cols }); }, { def: c, title: 'This thread’s color (the arrow: back to the picture’s)' })),
@@ -273,7 +279,7 @@ function decalFinish(d: Decal | null, rerender: () => void): HTMLElement {
       ...(em().backing ? [s('Rim', 'rim', 'The sewn edge around the patch', { max: 0.13, fmt: pct }), colorRow('Rim Color', () => em().rimColor, (v) => write('rim color', { rimColor: v }), { def: b.rimColor }), colorRow('Cloth Color', () => em().backColor, (v) => write('cloth color', { backColor: v }), { def: b.backColor })] : []),
       s('Random Seed', 'seed', 'Another arrangement of the same threads', { min: 1, max: 100, step: 1 }));
   }
-  if (kind !== 'none') rows.push(note('Its relief and roughness are painted with its colors. Switch Height or Roughness to an image of its own under Material to replace them.', 'dim'));
+  if (kind !== 'none') rows.push(note(kind === 'embroider' ? 'Its relief, normals and roughness are painted with its colors. Give Normal, Height or Roughness an image of its own under Material to replace them.' : 'Its relief and roughness are painted with its colors. Switch Height or Roughness to an image of its own under Material to replace them.', 'dim'));
   return section('Finish', rows, { id: 'decal-finish' });
 }
 
@@ -291,6 +297,8 @@ export function decalMaterial(d: Decal | null, inMask: boolean, rerender: () => 
     void esc; void sub; void selectRow; void iconBtn; void bakePaths;
     return out;
   }
+  // a decal on its own layer is as see-through as the layer; its own opacity only shows where several share one, or when it is set
+  if (d && (d.opacity < 1 || (decalHomeOf(d)?.list.length ?? 1) > 1)) mk.push(slider({ label: 'Decal opacity', min: 0, max: 1, def: DEC0.opacity, get: () => d.opacity, set: (v) => edit('decal opacity', (x) => { if (x) x.opacity = v; }), fmt: pct, title: 'This decal only. The layer’s own opacity is in the Layers panel' }));
   if (d) {
     // like the Fill properties: channel switches at the top, then a block for each channel that is on (where its
     // value comes from, and the value). "op" is the cut-out: an opacity picture that trims the decal's shape.

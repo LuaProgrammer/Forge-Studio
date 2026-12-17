@@ -13,7 +13,7 @@ import { SEL, selectAll, deselect, invertSelection, growSelection, fillSelection
 import { S, S0, CH, Ch, CH_LABEL, CH_DOT, FillLayer, FolderLayer, Layer, MaskEffect, BLENDS, MASK_BLEND_MENU, maskBlendValue, EFFECT_LABEL, activeLayer, activeEffect, allLayers, findLayer, type PathMode , toolLock } from '../core/state';
 import { markAll, meshMaps, G } from '../core/core';
 import { bakeSelected } from '../baking/bake';
-import { editLayer, commitParamEdit, channelHasMap, markMaskDirty, defaultFill, EFFECT_DEFAULTS, syncLayerTextures, channelMapUrl, colorLinkOf, fillColorHex } from '../layers/layers';
+import { editLayer, commitParamEdit, channelHasMap, markMaskDirty, defaultFill, EFFECT_DEFAULTS, syncLayerTextures, channelMapUrl, colorLinkOf, fillColorHex, plainTiling } from '../layers/layers';
 const FILL0 = defaultFill();
 const PROJ0 = { scale: FILL0.scale, rotation: FILL0.rotation, offsetU: FILL0.offsetU, offsetV: FILL0.offsetV, sharpness: FILL0.sharpness };
 import { needsMeshMap, GEN_INPUTS } from '../layers/masks';
@@ -31,7 +31,7 @@ import { M } from '../core/model';
 import { bus, h, hexToRgb, rgbToHex, randKey } from '../util';
 import { panelSearch, filterPanel } from './panelsearch';
 import { paletteStrip } from './palettes';
-import { flipRow, sortSections, textRow, slider, colorRow, selectRow, toggleRow, seg, section, iconBtn, btn, note, tips, keyRows, emptyState, refreshWidgets, dial, sub, soloable, showMenu, helpTip, showMenuBeside, iconDropdown } from './widgets';
+import { flipRow, spaceTag, sortSections, textRow, slider, colorRow, selectRow, toggleRow, seg, section, iconBtn, btn, note, tips, keyRows, emptyState, refreshWidgets, dial, sub, soloable, showMenu, helpTip, showMenuBeside, iconDropdown } from './widgets';
 import { ASSET_MIME } from '../layers/layerspanel';
 import { icon } from './icons';
 import { toast } from './toast';
@@ -339,7 +339,7 @@ function brushSections() {
       S1('Flow jitter', { min: 0, max: 1, def: S0.brush.flowJitter, get: () => B.flowJitter, set: (v: number) => (B.flowJitter = v), fmt: pct }),
       S1('Angle jitter', { min: 0, max: 180, step: 1, def: S0.brush.angleJitter, get: () => B.angleJitter, set: (v: number) => (B.angleJitter = v), fmt: (v: number) => v + '°' }),
       S1('Position jitter', { min: 0, max: 2, def: S0.brush.posJitter, get: () => B.posJitter, set: (v: number) => (B.posJitter = v), fmt: pct }),
-      sub('Projection'),
+      sub('Surface'),
       selectRow('Alignment', [{ v: 'wrap', l: 'Tangent | Wrap' }, { v: 'camera', l: 'Camera' }], () => (B.occlusion ? 'wrap' : 'camera'), (v) => { B.occlusion = v === 'wrap'; }, 'Wrap paints only what the camera sees and follows the surface'),
       slider({ label: 'Backface culling', min: 30, max: 180, step: 1, def: S0.brush.wrap, get: () => B.wrap, set: (v) => (B.wrap = v), fmt: (v) => v + '°', title: 'How far paint wraps around edges. Lower it to stop paint reaching the back of thin parts.' }),
       ...edgeRows(),
@@ -924,10 +924,10 @@ function fillSections(L: FillLayer) {
   const chSlots = CH_ORDER.filter((ch) => F.ch[ch].on).map((ch) => channelSlot(L, ch, changed, S1, start));
   const hasAO = !!(m && (m.maps.ao || m.maps.arm));
   return [
-    section('Material', [toggles, slot, h('div.or-sep', { text: 'Or' }), ...chSlots,
-      chSlots.length ? note('Drop an image from the Assets panel on a channel, or click it to pick one. <b>Projection</b> below tiles, turns and moves it like a pattern.', 'dim') : note('Switch on the channels this layer should change.', 'dim')], { id: 'fillmat' }),
+    ...projectionSections(F, (lbl) => editLayer(L, lbl), changed, () => render(), [slot], !!m || CH.some((c) => F.ch[c].img && F.ch[c].on)),
+    section('Material', [toggles, ...chSlots,
+      chSlots.length ? note('Drop an image from the Assets panel on a channel, or click it to pick one. <b>Texture / UV</b> above flips, tiles, turns and moves it.', 'dim') : note('Switch on the channels this layer should change.', 'dim')], { id: 'fillmat' }),
     isProc(m) ? procSection(L, start, changed, S1) : null,
-    m || CH.some((c) => F.ch[c].img && F.ch[c].on) ? projectionSection(F, (lbl) => editLayer(L, lbl), changed, () => render()) : null,
     section('Adjustments', [
       colorRow('Tint', () => A.tint, (v) => { A.tint = v; changed(); }, { onStart: start('tint'), def: FILL0.adj.tint }),
       S1('Hue', { min: -180, max: 180, step: 1, def: FILL0.adj.hue, get: () => A.hue, set: (v: number) => (A.hue = v), fmt: (v: number) => v + '°' }),
@@ -981,21 +981,34 @@ function transformSection(L: Layer) {
   ].filter(Boolean) as HTMLElement[], { id: 'xform', startCollapsed: !moved });
 }
 
-function projectionSection(F: { projection: string; scale: number; rotation: number; offsetU: number; offsetV: number; sharpness: number }, start: (l: string) => void, changed: () => void, rerender: () => void) {
-  const S1 = (label: string, o: any) => slider({ ...o, label, onStart: () => start(label.toLowerCase()), set: (v: number) => { o.set(v); changed(); } });
-  return section('Projection', [
-    selectRow('Mode', [{ v: 'uv', l: 'UV' }, { v: 'tri', l: 'Tri-planar' }, { v: 'planar', l: 'Planar' }, { v: 'spherical', l: 'Spherical' }, { v: 'cylindrical', l: 'Cylindrical' }], () => F.projection, (v) => { start('projection'); F.projection = v; if (v === 'tri' && F.scale === 1) F.scale = 2; commitParamEdit(); changed(); rerender(); }, 'UV follows the model’s UVs. Tri-planar projects from three sides and blends. Planar projects straight along one axis, spherical and cylindrical wrap around the model center.'),
-    ['planar', 'spherical', 'cylindrical'].includes(F.projection) ? seg([{ v: 0, l: 'X' }, { v: 1, l: 'Y' }, { v: 2, l: 'Z' }], () => (F as any).projAxis ?? 1, (v) => { start('projection axis'); (F as any).projAxis = v; commitParamEdit(); changed(); }, F.projection === 'planar' ? 'Along' : 'Axis') : null,
-    // Tiling X and Y (like Substance's UV transformations): one row with a lock; closed, Y follows X
-    S1('Tiling X', { min: 0.05, max: 40, step: 0.05, softMax: 12, hardMin: -40, def: PROJ0.scale, get: () => F.scale, set: (v: number) => (F.scale = v), fmt: (v: number) => v.toFixed(2) + '×', title: 'How many times the material repeats (typed negative values mirror it)',
-      lock: { get: () => (F as any).scaleY == null, set: (on: boolean) => { start('tiling lock'); if (on) delete (F as any).scaleY; else (F as any).scaleY = F.scale; commitParamEdit(); changed(); rerender(); } } }),
-    S1('Tiling Y', { min: 0.05, max: 40, step: 0.05, softMax: 12, hardMin: -40, get: () => (F as any).scaleY ?? F.scale, set: (v: number) => ((F as any).scaleY = v), fmt: (v: number) => v.toFixed(2) + '×' }),
-    S1('Rotation', { min: -180, max: 180, step: 1, def: PROJ0.rotation, get: () => F.rotation, set: (v: number) => (F.rotation = v), fmt: (v: number) => v + '°' }),
-    S1('Offset U', { min: -1, max: 1, step: 0.005, def: PROJ0.offsetU, get: () => F.offsetU, set: (v: number) => (F.offsetU = v) }),
-    S1('Offset V', { min: -1, max: 1, step: 0.005, def: PROJ0.offsetV, get: () => F.offsetV, set: (v: number) => (F.offsetV = v) }),
-    F.projection === 'uv' || F.projection === 'tri' ? S1('Hide repetition', { min: 0, max: 1, step: 0.01, def: 0, get: () => (F as any).stoch ?? 0, set: (v: number) => ((F as any).stoch = v), fmt: (v: number) => (v ? Math.round(v * 100) + '%' : 'off'), title: 'Gives every repeat of the tile its own random shift and blends them at the joins, so a repeating texture stops showing a grid' }) : null,
-    F.projection === 'tri' ? S1('Blend sharpness', { min: 1, max: 24, step: 0.5, def: PROJ0.sharpness, get: () => F.sharpness, set: (v: number) => (F.sharpness = v), fmt: (v: number) => v.toFixed(1) }) : null,
-  ], { id: 'projection' });
+/** A projected picture's two sections, for fill layers and pictures in masks alike. Texture / UV (2D): the picture itself, turned
+ *  over, repeated, moved and turned in its own space. 3D Projection / Transform: how it is laid round the model. `head` (the slot)
+ *  comes first in Texture / UV; without a picture (`on` false) there is nothing else to set. */
+function projectionSections(F: FillLayer['fill'], start: (l: string) => void, changed: () => void, rerender: () => void, head: (HTMLElement | null)[] = [], on = true): (HTMLElement | null)[] {
+  const X = F as any;
+  // older projects flip by a tiling below zero: shown as a flip, and written down as one with the first edit (the look stays)
+  const V = () => (plainTiling(F) ?? F) as any; const begin = (l: string) => { start(l); const n = plainTiling(F); if (n) Object.assign(F, n); };
+  const S1 = (label: string, o: any) => slider({ ...o, label, onStart: () => begin(label.toLowerCase()), set: (v: number) => { o.set(v); changed(); } });
+  const once = (label: string, fn: () => void, again = true) => { begin(label); fn(); commitParamEdit(); changed(); if (again) rerender(); };
+  // a size typed below zero is a flip too
+  const size = (k: 'flipU' | 'flipV', v: number) => { if (v < 0) X[k] = true; return Math.abs(v) || 0.05; };
+  const tex = section('Texture / UV', [...head, ...(!on ? [] : [
+    flipRow((a) => !!V()[a === 'u' ? 'flipU' : 'flipV'], (a, v) => once(a === 'u' ? 'flip texture' : 'flip texture upside down', () => { X[a === 'u' ? 'flipU' : 'flipV'] = v; }, false)),
+    S1('Tiling U', { min: 0.05, max: 40, step: 0.05, softMax: 12, hardMin: -40, def: PROJ0.scale, get: () => V().scale, set: (v: number) => (F.scale = size('flipU', v)), fmt: (v: number) => v.toFixed(2) + '×', title: 'How many times the picture repeats',
+      lock: { get: () => V().scaleY == null, set: (shut: boolean) => once('tiling lock', () => { if (shut) delete X.scaleY; else X.scaleY = F.scale; }) } }),
+    S1('Tiling V', { min: 0.05, max: 40, step: 0.05, softMax: 12, hardMin: -40, get: () => V().scaleY ?? V().scale, set: (v: number) => (X.scaleY = size('flipV', v)), fmt: (v: number) => v.toFixed(2) + '×' }),
+    S1('Offset U', { min: -1, max: 1, step: 0.005, def: PROJ0.offsetU, get: () => V().offsetU, set: (v: number) => (F.offsetU = v) }),
+    S1('Offset V', { min: -1, max: 1, step: 0.005, def: PROJ0.offsetV, get: () => V().offsetV, set: (v: number) => (F.offsetV = v) }),
+    S1('UV rotation', { min: -180, max: 180, step: 1, def: PROJ0.rotation, get: () => V().rotation, set: (v: number) => (F.rotation = v), fmt: (v: number) => v + '°', title: 'Turns the picture in its own space' }),
+    F.projection === 'uv' || F.projection === 'tri' ? S1('Hide repetition', { min: 0, max: 1, step: 0.01, def: 0, get: () => X.stoch ?? 0, set: (v: number) => (X.stoch = v), fmt: (v: number) => (v ? Math.round(v * 100) + '%' : 'off'), title: 'Gives every repeat of the tile its own random shift and blends them at the joins, so a repeating texture stops showing a grid' }) : null,
+  ])], { id: 'texuv', right: !on ? undefined : spaceTag('2D', () => { const v = V(); return !!(v.flipU || v.flipV || v.scaleY != null || v.scale !== PROJ0.scale || v.rotation || v.offsetU || v.offsetV || X.stoch); },
+    () => once('reset texture', () => { Object.assign(F, PROJ0, { sharpness: F.sharpness }); for (const k of ['scaleY', 'flipU', 'flipV', 'stoch']) delete X[k]; }), 'Reset: no flips, one tile, no offset or turn') });
+  if (!on) return [tex];
+  return [tex, section('3D Projection / Transform', [
+    selectRow('Mode', [{ v: 'uv', l: 'UV (no projection)' }, { v: 'tri', l: 'Tri-planar' }, { v: 'planar', l: 'Planar' }, { v: 'spherical', l: 'Spherical' }, { v: 'cylindrical', l: 'Cylindrical' }], () => F.projection, (v) => once('projection', () => { F.projection = v; if (v === 'tri' && F.scale === 1) F.scale = 2; }), 'UV follows the model’s UVs. Tri-planar projects from three sides and blends. Planar projects straight along one axis, spherical and cylindrical wrap around the model center.'),
+    ['planar', 'spherical', 'cylindrical'].includes(F.projection) ? seg([{ v: 0, l: 'X' }, { v: 1, l: 'Y' }, { v: 2, l: 'Z' }], () => X.projAxis ?? 1, (v) => once('projection axis', () => { X.projAxis = v; }, false), 'Projection axis') : null,
+    F.projection === 'tri' ? S1('Blend sharpness', { min: 1, max: 24, step: 0.5, def: PROJ0.sharpness, get: () => F.sharpness, set: (v: number) => (F.sharpness = v), fmt: (v: number) => v.toFixed(1), title: 'How hard the edge is where two of the three sides meet' }) : null,
+  ], { id: 'projection', right: spaceTag('3D', () => F.projection !== 'uv', () => once('reset projection', () => { F.projection = 'uv'; F.sharpness = PROJ0.sharpness; delete X.projAxis; }), 'Reset: back to the model’s UVs') })];
 }
 
 // ---------------------------------------------------------------- folders + masks
@@ -1144,7 +1157,7 @@ function effectSections(L: Layer, e: MaskEffect): HTMLElement[] {
     } else kids.push(toggleRow('Use the picture’s alpha', () => p.useAlpha, (x) => { editLayer(L, 'fill image'); p.useAlpha = x; changed(); }));
     kids.push(toggleRow('Invert', () => p.invert, (x) => { editLayer(L, 'fill'); p.invert = x; changed(); }));
     out.push(section('Fill', kids, { id: 'fx-fill' }));
-    if (mode === 'image') out.push(projectionSection(p as any, (l) => editLayer(L, l), () => changed(), () => render()));
+    if (mode === 'image') out.push(...(projectionSections(p as any, (l) => editLayer(L, l), () => changed(), () => render()) as HTMLElement[]));
   } else if (e.type === 'anchor') {
     const anchors = C.anchorsBelow(L);
     const A = anchors.find((x) => x.id === p.layer); const ast = C.anchorState(p.layer, L);
