@@ -1,12 +1,12 @@
 import { BRAND } from '../brand';
 // Every user-facing action, shared by menus, toolbar buttons, shortcuts and drag-and-drop.
 import { DRAWING_ACCEPT, decalToSvg, drawingSvg, drawingText, isDrawingFile } from '../decals/drawing';
-import { renderSvg, svgColors } from '../decals/svgdecal';
+import { renderSvg, trimSvg, svgColors } from '../decals/svgdecal';
 import { layerHooks } from '../paths/paths';
 import { anchorLayers, anchorsBelow, anchorLabel } from '../layers/anchors';
 import { procAlpha, procFromUrl, type ProcBrush } from '../painting/procbrush';
 import { genDefaults } from '../layers/generators';
-import { findLayer , liveHooks, toolLock } from '../core/state';
+import { findLayer , liveHooks, toolLock, pick, pickTool } from '../core/state';
 import { S, ToolId, activeLayer, activeEffect, FillLayer, PaintLayer, Layer, MaterialSource, EffectType, EFFECT_LABEL, allLayers, Ch, CH, MaskEffect, CH_LABEL } from '../core/state';
 import { RES, allocResolution, markAll, markDirty, meshMaps, updateAOPreview, bindDisplayMat, display, G } from '../core/core';
 import { M, checkHealth, renderMask } from '../core/model';
@@ -53,7 +53,7 @@ import { TS, forEachSet, resizeAllGpu, resizeActiveGpu, switchSet, setVisible, f
 import { LSel, isSelected, clearLayerSelection, multiLayers, deleteSelection, duplicateSelection, groupSelectionIntoFolder, copyLayers, pasteLayers, clipboardInfo, ungroupSelection, selectedLayers, setSelectionVisible, mergeSelection } from '../layers/multi';
 export { switchSet, setVisible };
 
-export function setTool(t: ToolId) { if (toolLock.on) { toast(toolLock.why || 'Tools are off in this mode'); return; } void path; useToolProfile(t); S.tool = t; bus.emit('tool'); }
+export function setTool(t: ToolId) { if (toolLock.on) { toast(toolLock.why || 'Tools are off in this mode'); return; } void path; useToolProfile(t); S.tool = t; pickTool(); bus.emit('tool'); }
 export function undo() {
   // a particle brush still running: Undo stops it, and what it painted so far becomes its undo step (undo again to remove it)
   if (S.tool === 'particle' && particlesBusy()) { particleFinishNow(); toast('Particles stopped: what they painted is kept (Ctrl+Z again removes it)'); return; }
@@ -99,6 +99,8 @@ async function askPresetName(title: string, name: string, desc: string): Promise
 export function select(L: Layer | null, target: 'content' | 'mask' = 'content', effect: number | null = null) {
   liveHooks.settle();
   commitParamEdit();
+  // Properties turns from the tool's settings to the layer's
+  if (pick.tool) { pick.tool = pick.fresh = false; bus.emit('layer-props'); }
   // already selected just like this: nothing changes, so nothing re-draws (a re-draw would swallow a double-click)
   if (L && S.active === L.id && S.target === target && S.effect === effect && LSel.ids.size === 1 && LSel.ids.has(L.id)) return;
   if (!L) clearLayerSelection(); else if (!isSelected(L)) LSel.ids = new Set([L.id]);
@@ -677,9 +679,9 @@ export function decalKit(im: LibImage | null | undefined): typeof DEC.kit {
   };
   return { mapsBy: { image: out }, chs };
 }
-export function setDecalImage(img: { url: string; rel?: string; embedKey?: string; name: string; useAlpha?: boolean }, kit: typeof DEC.kit = null) {
+export function setDecalImage(img: { url: string; rel?: string; embedKey?: string; name: string; useAlpha?: boolean; svg?: DecalSrc['svg'] }, kit: typeof DEC.kit = null) {
   const d = DEC.sel;
-  const src: DecalSrc = { kind: 'image', url: img.url, rel: img.rel, embedKey: img.embedKey, name: img.name, useAlpha: kit?.mapsBy?.image?.opacity ? true : img.useAlpha ?? true };
+  const src: DecalSrc = { kind: 'image', url: img.url, rel: img.rel, embedKey: img.embedKey, name: img.name, useAlpha: kit?.mapsBy?.image?.opacity ? true : img.useAlpha ?? true, ...(img.svg ? { svg: img.svg } : {}) };
   if (d) {
     decalEdit(d, 'decal image'); d.src = src; d.name = img.name; d.useImageColor = true;
     // a decal with maps brings them all (and which channel each paints); a plain picture paints only its colors:
@@ -702,10 +704,10 @@ export type DropUse = 'decal' | 'color' | 'height' | 'rough' | 'metal' | 'normal
  * material's channels); 'color' paints only its colors; the other channels fill the decal's whole box with the
  * picture as that channel's map and paint nothing else. The decal stays editable like any other.
  */
-export function dropPictureAs(img: { url: string; rel?: string; name: string; embedKey?: string; useAlpha?: boolean }, use: DropUse, x: number, y: number, kit: typeof DEC.kit = null) {
+export function dropPictureAs(img: { url: string; rel?: string; name: string; embedKey?: string; useAlpha?: boolean; svg?: DecalSrc['svg'] }, use: DropUse, x: number, y: number, kit: typeof DEC.kit = null) {
   if (S.tool !== 'decal') setTool('decal');
   selectDecal(null);
-  DEC.def.src = { kind: 'image', url: img.url, rel: img.rel, embedKey: img.embedKey, name: img.name, useAlpha: img.useAlpha ?? true };
+  DEC.def.src = { kind: 'image', url: img.url, rel: img.rel, embedKey: img.embedKey, name: img.name, useAlpha: img.useAlpha ?? true, ...(img.svg ? { svg: img.svg } : {}) };
   DEC.def.useImageColor = true; DEC.kit = use === 'decal' ? kit : null;
   if (use !== 'decal') {
     const ch = JSON.parse(JSON.stringify(S.ch)); for (const k of Object.keys(ch)) ch[k].on = false;
@@ -721,8 +723,8 @@ export function dropPictureAs(img: { url: string; rel?: string; name: string; em
     else toast('Drop it on the model (or the 2D view) to place it there.');
   } finally { DEC.once = null; }
 }
-/** A drawing (.svg, .vforge, or objects copied in another app) as a decal: drawn crisp at 4096 px and kept as vectors, so
- *  its colors can be swapped. One plain text becomes a text decal. */
+/** A drawing (.svg, .vforge, or objects copied in another app) as a decal: kept as vectors, so it stays sharp at any size
+ *  and its colors can be swapped. One plain text becomes a text decal. */
 export async function importSvgDecal(f?: File) {
   if (!f) {
     const inp = document.createElement('input'); inp.type = 'file'; inp.accept = DRAWING_ACCEPT;
@@ -741,17 +743,15 @@ async function setDrawingDecal(text: string, name: string) {
     toast(d ? `Text decal: ${label}` : `Text decal: ${label}. Click the model to place it.`, 'ok');
     return;
   }
-  const svg = { text, colors: {} as Record<string, string> }; const r = await renderSvg(svg); const placed = !!DEC.sel;
-  setDecalImage({ url: r.url, embedKey: r.embedKey, name, useAlpha: true });
-  const src = DEC.sel ? DEC.sel.src : DEC.def.src; src.svg = svg; commitDecalEdit(); bus.emit('layer-props');
+  const svg = { text: await trimSvg(text), colors: {} as Record<string, string> }; const r = await renderSvg(svg); const placed = !!DEC.sel;
+  setDecalImage({ url: r.url, embedKey: r.embedKey, name, useAlpha: true, svg });
   if (placed) toast(`Vector decal: ${name} (${svgColors(text).length} colors you can swap in its Properties)`, 'ok');
 }
 /** A drawing dropped on the model: placed there as a vector decal. */
 export async function dropSvgDecal(f: File, x: number, y: number) {
   try {
-    const svg = { text: await drawingSvg(f), colors: {} as Record<string, string> }; const r = await renderSvg(svg);
-    dropPictureAs({ url: r.url, embedKey: r.embedKey, name: f.name.replace(/\.[^.]+$/, ''), useAlpha: true }, 'decal', x, y);
-    if (DEC.sel && DEC.sel.src.url === r.url) { DEC.sel.src.svg = svg; bus.emit('layer-props'); }
+    const svg = { text: await trimSvg(await drawingSvg(f)), colors: {} as Record<string, string> }; const r = await renderSvg(svg);
+    dropPictureAs({ url: r.url, embedKey: r.embedKey, name: f.name.replace(/\.[^.]+$/, ''), useAlpha: true, svg }, 'decal', x, y);
   } catch (e) { toast('Could not read that drawing: ' + (e as Error).message, 'bad'); }
 }
 /** The decal on the clipboard, for VectorForge, MotionForge or any app that takes SVG. */

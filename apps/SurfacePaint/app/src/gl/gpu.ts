@@ -127,12 +127,14 @@ export async function encodePNG(rgba: Uint8ClampedArray | Uint8Array, w: number,
 }
 
 /** Load an image file into a raw (non color-managed) texture, row 0 = bottom. */
-export async function imageTexture(blob: Blob, maxSize = 4096, repeat = false) {
-  let bmp = await createImageBitmap(blob, { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+/** `pre`: colors multiplied by their opacity, so edges stay clean when it is drawn smaller (texture.userData.pre; only decals' vector drawings). */
+export async function imageTexture(blob: Blob | HTMLCanvasElement, maxSize = 4096, repeat = false, pre = false) {
+  const premultiplyAlpha = pre ? 'premultiply' : 'none';
+  let bmp = await createImageBitmap(blob, { imageOrientation: 'flipY', premultiplyAlpha, colorSpaceConversion: 'none' });
   if (Math.max(bmp.width, bmp.height) > maxSize) {
     const s = maxSize / Math.max(bmp.width, bmp.height);
     const w = Math.max(1, Math.round(bmp.width * s)), hh = Math.max(1, Math.round(bmp.height * s));
-    const b2 = await createImageBitmap(blob, { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none', resizeWidth: w, resizeHeight: hh, resizeQuality: 'high' });
+    const b2 = await createImageBitmap(blob, { imageOrientation: 'flipY', premultiplyAlpha, colorSpaceConversion: 'none', resizeWidth: w, resizeHeight: hh, resizeQuality: 'high' });
     bmp.close(); bmp = b2;
   }
   const t = new THREE.Texture(bmp as any);
@@ -140,7 +142,7 @@ export async function imageTexture(blob: Blob, maxSize = 4096, repeat = false) {
   t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
   t.anisotropy = Math.min(8, MAX_ANISO);
   if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; }
-  t.needsUpdate = true;
+  t.needsUpdate = true; if (pre) t.userData.pre = true;
   (t as any)._w = bmp.width; (t as any)._h = bmp.height;
   return t;
 }

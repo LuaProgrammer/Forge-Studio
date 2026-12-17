@@ -1,5 +1,6 @@
 import { BRAND } from '../brand';
-// PROPERTIES (left dock): brush + material for painting, fill settings, folder settings, and each mask effect.
+// PROPERTIES: one panel. Its sections follow what was picked last: a layer, its mask or an effect (with the brush, alpha and
+// stencil only where strokes land), a decal, or a tool with settings of its own.
 import { FILTER_CTLS, CFX_DEFAULTS } from '../layers/contentfx';
 import { NEW_MASK_FILTERS } from '../layers/masks';
 import { levelsEditor } from './levelswidget';
@@ -10,7 +11,7 @@ import { pickScreenColor } from './colorpicker';
 import { xfOf, xfIsIdentity, XF0, type LayerXf } from '../layers/layerxf';
 import { procDisplayUrl, isProc, procMaterial, procDef, procDefaults, procSize, type ProcSettings } from '../proc/procmat';
 import { SEL, selectAll, deselect, invertSelection, growSelection, fillSelection } from '../painting/selection';
-import { S, S0, CH, Ch, CH_LABEL, CH_DOT, FillLayer, FolderLayer, Layer, MaskEffect, BLENDS, MASK_BLEND_MENU, maskBlendValue, EFFECT_LABEL, activeLayer, activeEffect, allLayers, findLayer, type PathMode , toolLock } from '../core/state';
+import { S, S0, CH, Ch, CH_LABEL, CH_DOT, FillLayer, FolderLayer, Layer, MaskEffect, BLENDS, MASK_BLEND_MENU, maskBlendValue, EFFECT_LABEL, activeLayer, activeEffect, allLayers, findLayer, type PathMode, toolLock, pick, pickTool, ownTool } from '../core/state';
 import { markAll, meshMaps, G } from '../core/core';
 import { bakeSelected } from '../baking/bake';
 import { editLayer, commitParamEdit, channelHasMap, markMaskDirty, defaultFill, EFFECT_DEFAULTS, syncLayerTextures, channelMapUrl, colorLinkOf, fillColorHex, plainTiling } from '../layers/layers';
@@ -36,8 +37,8 @@ import { ASSET_MIME } from '../layers/layerspanel';
 import { icon } from './icons';
 import { toast } from './toast';
 import * as C from './commands';
-import { decalSections, textControls, decalMaterial, decalLayerSection } from '../decals/decalpanel';
-import { DEC, selectDecalQuiet } from '../decals/decals';
+import { decalSections, textControls, decalLayerSection } from '../decals/decalpanel';
+import { DEC, decalHomeOf, isDecalLayer, selectDecalQuiet, type Decal } from '../decals/decals';
 import { selectedLayers } from '../layers/multi';
 import { linkedInOtherSets } from '../layers/sets';
 import { geoSection } from '../layers/geopanel';
@@ -53,14 +54,13 @@ import { PREFS, setPrefs } from '../core/prefs';
 import { findFxAsset, fxThumb, generatorAssets, filterAssets, generatorLabel, filterLabel, generatorParams } from '../library/fxassets';
 import { hasGeoMask } from '../layers/geomask';
 
-let root: HTMLElement; let title: HTMLElement; let preview: HTMLElement;
-let lroot: HTMLElement; let ltitle: HTMLElement;
+let root: HTMLElement; let title: HTMLElement; let preview: HTMLElement;   // title: where the selection is named
 const pct = (v: number) => Math.round(v * 100) + '';
 let tab = 'brush';
 try { tab = localStorage.getItem('sp.ptab') || 'brush'; } catch { /* */ }
 
-export function mountProperties(head: HTMLElement, prev: HTMLElement, body: HTMLElement, layerHead: HTMLElement, layerBody: HTMLElement) {
-  root = body; title = head; preview = prev; lroot = layerBody; ltitle = layerHead;
+export function mountProperties(head: HTMLElement, prev: HTMLElement, body: HTMLElement) {
+  root = body; title = head; preview = prev;
   for (const ev of ['layers', 'layer-props', 'tool', 'brush', 'project', 'texset', 'mode', 'sun', 'display-panel', 'selection']) bus.on(ev, schedule);
   for (const ev of ['tex-loaded', 'library', 'mesh-maps']) bus.on(ev, scheduleIdle);
   bus.on('history', () => { refreshWidgets(); drawPreviews(); });
@@ -75,9 +75,8 @@ export function mountProperties(head: HTMLElement, prev: HTMLElement, body: HTML
   bus.on('recorder', schedule);
   render();
 }
-/** Search fields above the two panels (they filter what each shows). */
-export const toolSearch = panelSearch('Search tool settings', () => { render(); root.scrollTop = 0; });
-export const layerSearch = panelSearch('Search properties', () => { renderLayerPanel(); if (lroot) lroot.scrollTop = 0; });
+/** The search field above the sections. */
+export const propSearch = panelSearch('Search properties', () => { render(); root.scrollTop = 0; });
 const TOOL_NAMES: Record<string, string> = { select: 'Select', brush: 'Paint', eraser: 'Eraser', path: 'Paint along path', poly: 'Polygon fill', gradient: 'Gradient', cfill: 'Fill by color', hide: 'Hide parts', decal: 'Decals and text', sun: 'Sun light', geo: 'Geometry mask', picker: 'Material picker' };
 /** Tool option widgets call this after a change that alters what is shown. */
 const renderTool = () => schedule();
@@ -86,7 +85,7 @@ let t: any = 0;
 // While a control in the panels is held (a slider being dragged), rebuilding them would take the slider away from
 // under the pointer: wait until it is let go.
 let held = false; let pendingRender = false;
-window.addEventListener('pointerdown', (e) => { const el = e.target as HTMLElement; if (el?.closest && (root?.contains(el) || lroot?.contains(el))) held = true; }, true);
+window.addEventListener('pointerdown', (e) => { const el = e.target as HTMLElement; if (el?.closest && root?.contains(el)) held = true; }, true);
 const release = () => { if (!held) return; held = false; if (pendingRender) { pendingRender = false; schedule(); } };
 window.addEventListener('pointerup', release, true); window.addEventListener('pointercancel', release, true);
 function schedule() { idle = false; if (held) { pendingRender = true; return; } later(); }
@@ -95,7 +94,7 @@ function later() { clearTimeout(t); t = setTimeout(() => { t = 0; if (held) pend
 // Something that finished loading by itself (a picture, the Library) must not take a box away while someone types in it:
 // the panels wait until the box is left.
 let idleWait = false; let idle = false;   // idle: the redraw on its way is only for something that loaded
-const typing = () => { const a = document.activeElement as HTMLElement | null; return !!a && a.matches('input:not([type=checkbox]):not([type=range]), textarea, [contenteditable=true]') && !!(root?.contains(a) || lroot?.contains(a)); };
+const typing = () => { const a = document.activeElement as HTMLElement | null; return !!a && a.matches('input:not([type=checkbox]):not([type=range]), textarea, [contenteditable=true]') && !!root?.contains(a); };
 function scheduleIdle() { if (held || typing()) { idleWait = true; return; } if (!t) idle = true; later(); }
 const idleDone = () => setTimeout(() => { if (idleWait && !held && !typing()) { idleWait = false; schedule(); } }, 0);
 window.addEventListener('focusout', idleDone); window.addEventListener('pointerup', idleDone);
@@ -113,61 +112,94 @@ function context(): Ctx {
 const paintingMask = () => S.target === 'mask';
 const rerenderAll = () => schedule();
 
-// Two panels. Tool properties: the active tool's settings (for painting tools the brush, its alpha and the material
-// it paints, in one column). Layer properties: whatever is selected in the layer stack (layer, mask or effect).
-function render() { renderToolPanel(); renderLayerPanel(); }
+/** Tools that paint into whatever is selected. Their own options come first; brush, alpha and stencil only where strokes land. */
+const PAINTS = new Set(['brush', 'eraser', 'path', 'poly', 'gradient', 'cfill', 'stencil', 'clone', 'smudge', 'particle']);
+const TOOL_ICONS: Record<string, string> = { path: 'path', poly: 'poly', gradient: 'gradtool', cfill: 'cfill', stencil: 'projection', clone: 'clone', smudge: 'smudge', particle: 'particle', sun: 'sun', hide: 'eyeOff', geo: 'geomask', select: 'sLasso', decal: 'decal', picker: 'picker' };
+const LAYER_ICONS: Record<Layer['type'], string> = { paint: 'paintLayer', fill: 'fillLayer', folder: 'folder' };
 
-function renderToolPanel() {
+type Parts = (HTMLElement | null)[];
+let seen = '';
+function render() {
   const scroll = root.scrollTop;
-  root.innerHTML = ''; preview.hidden = true;
-  if (toolLock.on) { title.textContent = 'Tool properties'; root.append(h('div.empty', {}, note(toolLock.why || 'Tools are off in this mode.', 'dim'))); return; }
-  if (S.mode === 'bake') { title.textContent = 'Tool properties – Baking'; root.append(note('Baking settings are in the Baking workspace.', 'dim')); return; }
-  const L = activeLayer(); const parts: (HTMLElement | null)[] = [];
-  let name = TOOL_NAMES[S.tool] || 'Paint';
-  if (S.tool === 'decal') { name = DEC.sel ? DEC.sel.name : 'Decals and text'; parts.push(...decalSections(renderTool)); }
-  else if (S.tool === 'geo') parts.push(geoSection(L));
-  else if (S.tool === 'hide') parts.push(hideSection());
-  else if (S.tool === 'sun') parts.push(sunSection());
-  else if (S.tool === 'picker') parts.push(note('Click the model to pick up its material.', 'dim'));
-  else if (S.tool === 'select') parts.push(section('Select', selectSection(), { id: 'tool' }), paintMaterialSection());
-  else { preview.hidden = false; parts.push(...paintToolColumn()); }
-  title.textContent = 'Tool properties – ' + name;
+  root.innerHTML = ''; preview.hidden = true; title.replaceChildren();
+  if (toolLock.on) { root.append(h('div.empty', {}, note(toolLock.why || 'Tools are off in this mode.', 'dim'))); return; }
+  if (S.mode === 'bake') { root.append(note('Baking settings are in the Baking workspace. Layers are not edited while baking.', 'dim')); return; }
+  // the last thing picked wins: another selection than the one a tool was picked with turns back to the layer
+  const now = [S.active, S.target, S.effect].join();
+  if (pick.fresh) pick.fresh = false; else if (now !== seen) pick.tool = false;
+  seen = now;
+  const parts = pick.tool && ownTool() ? toolView() : layerView();
   root.append(...(parts.filter(Boolean) as HTMLElement[])); sortSections(root);
-  filterPanel(root, toolSearch.q());
+  filterPanel(root, propSearch.q());
   root.scrollTop = scroll;
   if (!preview.hidden) drawPreviews();
 }
 
-function renderLayerPanel() {
-  if (!lroot) return;
-  const scroll = lroot.scrollTop;
-  lroot.innerHTML = '';
-  const L = activeLayer(); const ctx = context(); const e = activeEffect();
-  const names: Record<Ctx, string> = { paint: paintingMask() ? 'Mask paint' : (L as any)?.decalLayer ? 'Decal layer' : 'Paint layer', fill: 'Fill layer', folder: 'Folder', mask: 'Mask', effect: e ? EFFECT_LABEL[e.type] : '', none: '' };
-  const parts: (HTMLElement | null)[] = [];
-  if (S.mode === 'bake') parts.push(note('Layers are not edited while baking.', 'dim'));
-  else if (ctx === 'paint' && !paintingMask() && L && (L as any).decalLayer) {
-    // a decal layer: its decal's material and the layer's own settings (each decal layer keeps its own)
-    const d = ((L as any).decals as any[] | undefined)?.[0] || null; if (d) selectDecalQuiet(d);
-    parts.push(...(d ? decalMaterial(d, false, schedule) : [note('This decal layer has no decal any more.', 'dim')]), decalLayerSection(L), toneSection(L), transformSection(L), ...cfxSections(L, schedule));
+/** The line over the sections: what they belong to (each step of the way selects itself) and what kind of thing it is. */
+function headline(ic: string, path: { l: string; go?: () => void }[], kind = '') {
+  title.replaceChildren(h('span.ph-ic', { html: icon(ic, 14) }), h('span.ph-path', {}, ...path.flatMap((x, i) => [i ? h('i', { text: '›' }) : null,
+    i < path.length - 1 && x.go ? h('button', { type: 'button', text: x.l, title: `Select ${x.l}`, onclick: x.go }) : h('b', { text: x.l, title: x.l })]).filter(Boolean) as HTMLElement[]), kind ? h('span.ph-kind', { text: kind }) : '');
+}
+
+/** A tool whose settings don't belong to a layer. */
+function toolView(): Parts {
+  const L = activeLayer(), t = S.tool, name = TOOL_NAMES[t] || 'Tool';
+  if (t === 'decal') {
+    if (DEC.sel) return decalView(DEC.sel);
+    headline('decal', [{ l: 'Next decal' }], S.target === 'mask' && L?.mask ? 'Goes into the mask' : 'Decals and text'); return decalSections(renderTool);
   }
-  else if (ctx === 'paint' && !paintingMask() && L) parts.push(toneSection(L), transformSection(L), ...cfxSections(L, schedule), note('Brush settings are in Tool properties.', 'dim'));
-  else if (ctx === 'paint' && L) parts.push(maskSection(L));
-  else if (ctx === 'fill') parts.push(...fillSections(L as FillLayer), toneSection(L!), transformSection(L!), ...cfxSections(L!, schedule));
-  else if (ctx === 'folder') parts.push(folderSection(L as FolderLayer), transformSection(L!));
-  else if (ctx === 'mask') parts.push(maskSection(L!));
-  else if (ctx === 'effect' && e) parts.push(...effectSections(L!, e));
-  else parts.push(emptyState('paintLayer', 'No layer selected', 'Select a layer to see its settings.'));
-  const name = names[ctx];
-  ltitle.textContent = 'Properties' + (name ? ' – ' + name : '');
-  if (L && hasGeoMask(L) && S.tool !== 'geo') parts.unshift(geoSection(L, false));
-  if (L?.anchor && (ctx === 'fill' || ctx === 'folder' || (ctx === 'paint' && !paintingMask()))) parts.unshift(anchorSection(L));
-  const nSel = selectedLayers().length; const twins = L ? linkedInOtherSets(L).length : 0;
-  if (L && (nSel > 1 || twins) && ctx !== 'none') parts.unshift(h('div.multibar', {}, h('b', { text: nSel > 1 ? `${nSel} layers selected` : 'Linked layer' }),
-    h('span', { text: [nSel > 1 ? `Changes here reach every selected layer: blend, opacity and visibility on all of them, ${L.type === 'fill' ? 'fill settings on the fill layers' : L.type === 'folder' ? 'folder settings on the folders' : 'paint settings on the paint layers'}.` : '', twins ? 'The same layer in other texture sets changes with it.' : ''].filter(Boolean).join(' ') })));
-  lroot.append(...(parts.filter(Boolean) as HTMLElement[])); sortSections(lroot);
-  filterPanel(lroot, layerSearch.q());
-  lroot.scrollTop = scroll;
+  headline(TOOL_ICONS[t] || 'tool', [{ l: name }, ...(t === 'geo' && L ? [{ l: L.name }] : [])], 'Tool');
+  return t === 'geo' ? [geoSection(L)] : t === 'hide' ? [hideSection()] : t === 'sun' ? [sunSection()]
+    : t === 'select' ? [section('Select', selectSection(), { id: 'tool' }), paintMaterialSection()] : [note('Click the model to pick up its material.', 'dim')];
+}
+/** The way back to the settings of a tool like Sun light, while a layer's are shown. */
+function toolLink(): HTMLElement | null {
+  if (!ownTool() || S.tool === 'picker') return null;
+  const b = h('button.tool-link', { type: 'button', title: 'Show the settings of the tool you are using instead of the layer’s', html: icon(TOOL_ICONS[S.tool] || 'tool', 13) + `<span>${S.tool === 'decal' ? 'Settings for the next decal' : TOOL_NAMES[S.tool] + ' settings'}</span>` });
+  b.addEventListener('click', () => { pickTool(); schedule(); }); return b;
+}
+
+/** A decal: its picture, its place, its material and finish; on a layer of its own also that layer's settings. */
+function decalView(d: Decal): Parts {
+  const home = decalHomeOf(d), L = home?.L ?? activeLayer(), own = !!L && isDecalLayer(L) && !home?.e;
+  headline(d.src.kind === 'text' ? 'text' : 'decal', [...(L && (!own || L.name !== d.name) ? [{ l: L.name, go: () => C.select(L) }] : []), ...(home?.e ? [{ l: 'Mask', go: () => C.select(L, 'mask') }] : []), { l: d.name }], home?.e ? 'Decal in the mask' : own ? 'Decal layer' : 'Decal');
+  return [...decalSections(renderTool), ...(own ? [toneSection(L!), ...cfxSections(L!, schedule), decalLayerSection(L), moved(L!), ...extras(L!)] : [])];
+}
+/** Layer UV transform where Texture / UV already does the everyday job: only once it is in use, or when it is searched for. */
+const moved = (L: Layer) => (!xfIsIdentity(xfOf(L)) || propSearch.q() ? transformSection(L) : null);
+/** What a layer may also have, folded at the end: an anchor point, parts it doesn't reach. */
+const extras = (L: Layer): Parts => [L.anchor ? anchorSection(L) : null, hasGeoMask(L) ? geoSection(L, false) : null];
+
+/** What is selected in Layers. */
+function layerView(): Parts {
+  const L = activeLayer(); const ctx = context(); const e = activeEffect(); const inMask = paintingMask();
+  if (!L || ctx === 'none') { headline('layers', [{ l: 'Nothing selected' }]); return [toolLink(), emptyState('paintLayer', 'No layer selected', 'Select a layer to see its settings.')]; }
+  // painting tools: their own options always (they decide what the next stroke does)
+  const paints = PAINTS.has(S.tool), own = paints && !(ctx === 'folder') ? toolOwn() : [];
+  const parts: Parts = [toolLink(), multiNote(L)];
+  if (ctx === 'paint' && !inMask && isDecalLayer(L)) {
+    // its decal is selected along with it (quietly: the tool stays)
+    const ds = ((L as any).decals as Decal[] | undefined) || [], d = DEC.sel && ds.includes(DEC.sel) ? DEC.sel : ds[0] ?? null;
+    if (d) { selectDecalQuiet(d); return [...parts.filter((x) => x && !x.matches('.tool-link')), ...decalView(d)]; }
+    headline('decal', [{ l: L.name }], 'Decal layer'); return [...parts, note('This decal layer has no decal any more.', 'dim'), decalLayerSection(L), toneSection(L), ...cfxSections(L, schedule), moved(L), ...extras(L)];
+  }
+  const self = { l: L.name, go: () => C.select(L) };
+  if (inMask) {
+    const kind = ctx === 'effect' ? (e!.name && e!.name !== EFFECT_LABEL[e!.type] ? EFFECT_LABEL[e!.type] : 'Mask effect') : 'Mask';
+    headline('mask', [self, { l: 'Mask', go: () => C.select(L, 'mask') }, ...(e ? [{ l: e.name || EFFECT_LABEL[e.type] }] : [])], kind);
+    if (ctx === 'effect') return [...parts, ...own, ...(own.length ? [maskValueSection()] : []), ...effectSections(L, e!)];
+    return [...parts, ...(paints ? paintColumn(own, [maskSection(L, true)], []) : [maskSection(L, false)])];
+  }
+  headline(LAYER_ICONS[L.type], [self], ctx === 'paint' ? 'Paint layer' : ctx === 'fill' ? 'Fill layer' : 'Folder');
+  if (ctx === 'paint') return [...parts, ...(paints ? paintColumn(own, [], [paintMaterialSection()]) : []), toneSection(L), ...cfxSections(L, schedule), transformSection(L), ...extras(L)];
+  if (ctx === 'fill') return [...parts, ...own, ...(own.length ? [maskValueSection()] : []), ...fillSections(L as FillLayer), toneSection(L), ...cfxSections(L, schedule), moved(L), ...extras(L)];
+  return [...parts, folderSection(L as FolderLayer), transformSection(L), ...extras(L)];
+}
+/** Several layers at once, or one that is linked to others: what a change here reaches. */
+function multiNote(L: Layer): HTMLElement | null {
+  const nSel = selectedLayers().length, twins = linkedInOtherSets(L).length; if (nSel < 2 && !twins) return null;
+  return h('div.multibar', {}, h('b', { text: nSel > 1 ? `${nSel} layers selected` : 'Linked layer' }),
+    h('span', { text: [nSel > 1 ? `Changes here reach every selected layer: blend, opacity and visibility on all of them, ${L.type === 'fill' ? 'fill settings on the fill layers' : L.type === 'folder' ? 'folder settings on the folders' : 'paint settings on the paint layers'}.` : '', twins ? 'The same layer in other texture sets changes with it.' : ''].filter(Boolean).join(' ') }));
 }
 
 /** An anchored layer's anchor point (like Substance's anchor properties): its name, and everything that reads it. */
@@ -176,7 +208,7 @@ function anchorSection(L: Layer) {
   const rows = users.map((u) => {
     const ok = C.anchorState(L.id, u.L) === 'ok';
     const r = h('button.anchor-use' + (ok ? '' : '.broken'), { type: 'button', title: ok ? 'Select it' : 'Broken: this reader is below the anchor point (anchors only feed layers above them)' },
-      h('span.au-ic', { html: icon(u.e ? 'mask' : 'fill', 13) }), h('span.au-name', { text: u.L.name }), h('em', { text: u.what + (u.ch ? ' · ' + CH_LABEL[u.ch as Ch] : '') + (ok ? '' : ' · broken') }));
+      h('span.au-ic', { html: icon(u.e ? 'mask' : 'fillLayer', 13) }), h('span.au-name', { text: u.L.name }), h('em', { text: u.what + (u.ch ? ' · ' + CH_LABEL[u.ch as Ch] : '') + (ok ? '' : ' · broken') }));
     r.addEventListener('click', () => (u.e ? C.select(u.L, 'mask', u.e.id) : C.select(u.L)));
     return r;
   });
@@ -187,16 +219,21 @@ function anchorSection(L: Layer) {
       'A reader below the anchor gets nothing (the reference breaks until it is moved back above).']),
     sub('Used by'), users.length ? h('div.anchor-uses', {}, ...rows) : note('Nothing reads it yet.', 'dim'),
     h('div.row', {}, btn('Remove anchor point', () => C.toggleAnchor(L), 'small ghost')),
-  ], { id: 'anchor' });
+  ], { id: 'anchor', startCollapsed: true });
 }
-/** Painting tools: the tool's own options, then brush, alpha and material, in one column (sections fold away). */
-function paintToolColumn(): HTMLElement[] {
-  // grouped like Substance's tabs under the brush preview: the tool's own options, brush, alpha, stencil, material
+/** The active painting tool's own options (none for the brush and the eraser: theirs is the brush itself). */
+function toolOwn(): HTMLElement[] {
+  if (S.tool === 'path' || S.tool === 'poly' || S.tool === 'gradient' || S.tool === 'cfill') return [toolSection()];
+  return ['stencil', 'clone', 'smudge', 'particle'].includes(S.tool) ? paintToolSections(render) : [];
+}
+/** Where strokes land: the tool's own options, the mask when that is what is painted, then brush, alpha, stencil and material. */
+function paintColumn(own: HTMLElement[], mask: HTMLElement[], material: HTMLElement[]): HTMLElement[] {
+  // grouped like Substance's tabs under the brush preview
   const groups: { k: ToolTab; label: string; icon: string; els: HTMLElement[] }[] = [];
-  if (S.tool === 'path' || S.tool === 'poly' || S.tool === 'gradient' || S.tool === 'cfill') groups.push({ k: 'tool', label: TOOL_NAMES[S.tool] || 'Tool', icon: S.tool === 'path' ? 'path' : S.tool === 'poly' ? 'poly' : S.tool === 'cfill' ? 'cfill' : 'gradtool', els: [toolSection()] });
-  else if (['stencil', 'clone', 'smudge', 'particle'].includes(S.tool)) groups.push({ k: 'tool', label: TOOL_NAMES[S.tool] || 'Tool', icon: ({ stencil: 'projection', clone: 'clone', smudge: 'smudge', particle: 'particle' } as any)[S.tool] || 'tool', els: paintToolSections(render) });
-  if (S.tool !== 'poly' && S.tool !== 'gradient' && S.tool !== 'cfill') groups.push({ k: 'brush', label: 'Brush', icon: 'brush', els: brushSections() }, { k: 'alpha', label: 'Alpha', icon: 'alpha', els: [alphaSection()] }, { k: 'stencil', label: 'Stencil', icon: 'projection', els: [screenStencilSection(render)] });
-  groups.push({ k: 'material', label: paintingMask() ? 'Mask value' : 'Material', icon: paintingMask() ? 'mask' : 'sphere', els: [paintingMask() ? maskValueSection() : paintMaterialSection()] });
+  if (own.length) groups.push({ k: 'tool', label: TOOL_NAMES[S.tool] || 'Tool', icon: TOOL_ICONS[S.tool] || 'tool', els: own });
+  if (mask.length) groups.push({ k: 'mask', label: 'Mask', icon: 'mask', els: mask });
+  if (S.tool !== 'poly' && S.tool !== 'gradient' && S.tool !== 'cfill') { preview.hidden = false; groups.push({ k: 'brush', label: 'Brush', icon: 'brush', els: brushSections() }, { k: 'alpha', label: 'Alpha', icon: 'alpha', els: [alphaSection()] }, { k: 'stencil', label: 'Stencil', icon: 'projection', els: [screenStencilSection(render)] }); }
+  if (material.length) groups.push({ k: 'material', label: 'Material', icon: 'sphere', els: material });
   // like Substance: every section is always there; the buttons jump down to theirs (and open it if folded)
   for (const g of groups) if (g.els[0]) g.els[0].dataset.toolgroup = g.k;
   const jump = (k: ToolTab) => {
@@ -228,7 +265,7 @@ function paintToolColumn(): HTMLElement[] {
   tabs.addEventListener('click', () => { gliding = performance.now() + 260; });
   return [tabs, ...groups.flatMap((g) => g.els)];
 }
-type ToolTab = 'all' | 'tool' | 'brush' | 'alpha' | 'stencil' | 'material';
+type ToolTab = 'tool' | 'mask' | 'brush' | 'alpha' | 'stencil' | 'material';
 
 /** Color of a paint or fill layer: as it is, in grayscale or tinted, then hue, saturation and value. */
 function toneSection(L: Layer) {
@@ -236,8 +273,8 @@ function toneSection(L: Layer) {
   const set = (label: string, fn: (x: LayerTone) => void, rerender = false) => { editLayer(L, label); const x = toneOf(L); fn(x); (L as any).tone = x; L.thumbDirty = true; markAll(); if (rerender) { commitParamEdit(); schedule(); } };
   const S1 = (label: string, k: 'hue' | 'sat' | 'val', o: { min: number; max: number; step?: number; fmt: (v: number) => string }) =>
     slider({ label, ...o, def: (TONE0 as any)[k], get: () => (toneOf(L) as any)[k], set: (v: number) => set(label.toLowerCase(), (x) => { (x as any)[k] = v; }) });
-  return section('Color', [
-    seg([{ v: 'original', l: 'Original', icon: 'toneOrig' }, { v: 'gray', l: 'Grayscale', icon: 'toneGray' }, { v: 'tint', l: 'Tint', icon: 'toneTint' }], () => t.mode, (v) => set('color mode', (x) => { x.mode = v as LayerTone['mode']; }, true), 'Color'),
+  return section('Color adjustments', [
+    seg([{ v: 'original', l: 'Original', icon: 'toneOrig' }, { v: 'gray', l: 'Grayscale', icon: 'toneGray' }, { v: 'tint', l: 'Tint', icon: 'toneTint' }], () => t.mode, (v) => set('color mode', (x) => { x.mode = v as LayerTone['mode']; }, true)),
     t.mode === 'tint' ? colorRow('Tint', () => toneOf(L).tint, (v) => set('tint', (x) => { x.tint = v; }), { def: TONE0.tint }) : null,
     S1('Hue', 'hue', { min: -180, max: 180, step: 1, fmt: (v) => Math.round(v) + '°' }),
     S1('Saturation', 'sat', { min: 0, max: 2, fmt: pct }),
@@ -403,13 +440,13 @@ function alphaSection() {
   return section('Alpha', [slot, stampRow, tabs, list], { id: 'alpha' });
 }
 
-function maskValueSection() {
-  return section('Mask value', [
-    note('Painting a mask: white shows the layer, black hides it. The eraser removes this paint effect’s strokes.', 'dim'),
-    slider({ label: 'Value', min: 0, max: 1, def: S0.brush.maskValue, get: () => S.brush.maskValue, set: (v) => { S.brush.maskValue = v; drawPreviews(); }, fmt: pct }),
-    h('div.row', {}, btn('White', () => { S.brush.maskValue = 1; refreshWidgets(); drawPreviews(); }, 'small'), btn('Black', () => { S.brush.maskValue = 0; refreshWidgets(); drawPreviews(); }, 'small'), btn('Swap (X)', () => { S.brush.maskValue = 1 - S.brush.maskValue; refreshWidgets(); drawPreviews(); }, 'small ghost')),
-  ], { id: 'maskvalue' });
-}
+/** The gray that strokes paint into a mask. */
+const paintValueRows = () => [
+  slider({ label: 'Paint value', min: 0, max: 1, def: S0.brush.maskValue, get: () => S.brush.maskValue, set: (v) => { S.brush.maskValue = v; drawPreviews(); }, fmt: pct, title: 'What painting puts into the mask: white shows the layer, black hides it. The eraser takes strokes away again' }),
+  h('div.row', {}, btn('White', () => { S.brush.maskValue = 1; refreshWidgets(); drawPreviews(); }, 'small', 'Paint white: shows the layer'), btn('Black', () => { S.brush.maskValue = 0; refreshWidgets(); drawPreviews(); }, 'small', 'Paint black: hides the layer'), btn('Swap (X)', () => { S.brush.maskValue = 1 - S.brush.maskValue; refreshWidgets(); drawPreviews(); }, 'small ghost', 'Change between painting white and black')),
+];
+/** A layer that isn't painted itself (a fill): what this tool puts into its mask. */
+const maskValueSection = () => section('Painting into the mask', [note('This layer holds no strokes: what you paint goes into its mask.', 'dim'), ...paintValueRows()], { id: 'maskvalue' });
 
 // ---- path shape: arcs (Inkscape-style) and the transform box
 const SHAPES: { k: ShapeKind; l: string; t: string }[] = [{ k: 'rect', l: 'Rectangle', t: 'Drag a box on the model (Shift: a square)' }, { k: 'ellipse', l: 'Ellipse', t: 'Drag a box (Shift: a circle)' },
@@ -1022,14 +1059,14 @@ function folderSection(F: FolderLayer) {
     F.mask ? null : h('div.row.wrap', {}, btn('Add black mask', () => C.addMask(F, 0), 'small'), btn('Add white mask', () => C.addMask(F, 1), 'small')),
   ], { id: 'folder' });
 }
-function maskSection(L: Layer) {
+function maskSection(L: Layer, paints: boolean) {
   const m = L.mask!;
   return section('Mask', [
     toggleRow('Mask enabled', () => m.enabled, () => C.toggleMaskEnabled(L)),
-    seg([{ v: 1, l: 'White', icon: 'maskWhite' }, { v: 0, l: 'Black', icon: 'maskBlack' }], () => m.base, (v) => { editLayer(L, 'mask base'); m.base = v; commitParamEdit(); markMaskDirty(L); }, 'Starts'),
+    seg([{ v: 1, l: 'White', icon: 'maskWhite', title: 'The layer shows everywhere until something hides it' }, { v: 0, l: 'Black', icon: 'maskBlack', title: 'The layer shows nowhere until something shows it' }], () => m.base, (v) => { editLayer(L, 'mask base'); m.base = v; commitParamEdit(); markMaskDirty(L); }, 'Starts'),
     toggleRow('Invert mask (double-click its thumbnail)', () => !!m.invert, () => C.invertMaskBase(L)),
-    note(`${m.effects.length} effect${m.effects.length === 1 ? '' : 's'}. Painting on the mask goes into a Paint effect; add generators for edge wear, dirt and more.`, 'dim'),
-    h('div.fxgrid', {}, ...(['generator', 'paint', 'fill', 'levels', 'filter', 'colorsel', 'compare'] as const).map((t) => btn(EFFECT_LABEL[t], () => C.addEffect(t, undefined, L), 'small ghost'))),
+    ...(paints ? paintValueRows() : []),
+    note('<b>Add effect</b> at the top of Layers adds generators, pictures, filters and more to this mask.', 'dim'),
     h('div.row', {}, btn('Remove mask', () => C.removeMask(L), 'small danger')),
   ], { id: 'mask' });
 }

@@ -4,6 +4,11 @@
     "date": "2026-12-17",
     "notes": {
       "SurfacePaint": [
+        "Fixed: decals could be missing after opening a project with several texture sets, until you deleted one and pressed Undo. They are all there now.",
+        "Drawings (SVG) and text decals stay sharp at any size: they are drawn again for the size you scale them to. Edges no longer pick up a gray fringe, and the empty page around a pasted drawing is left out.",
+        "One Properties panel instead of two. It shows what you picked last, with the path to it at the top: a layer, its mask, an effect, a decal or a tool. Your saved window arrangements open with the one panel.",
+        "Brush, Alpha and Stencil show only where strokes land: on paint layers and masks, never on a fill or decal. Painting on a fill layer goes into its mask and selects it.",
+        "Decals that share a layer or a mask are listed under it in Layers, each with its own eye and menu.",
         "Embroidery looks sewn: threads, cords and edges with strong normals of their own, at any decal size. Nine stitches to choose from: rows, satin columns, braids, ropes, chain stitch, fishbone, basket weave, cross stitch and French knots.",
         "Every color of an embroidery can have a satin, braid, rope or chain edge that follows its outline, in a color of its own if you like. Twelve presets to start from. Embroidery in your projects takes on the new look.",
         "Settings are split in two, so the picture and its place are never confused: Texture / UV (2D) flips, tiles, offsets and turns the picture; 3D Projection / Transform (3D) holds where it is on the model. The same for decals, fill layers and pictures in masks.",

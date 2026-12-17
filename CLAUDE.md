@@ -44,7 +44,7 @@ not create releases: don't look for a way around it. The last message says which
 
 - Servers: `npx vite preview --port 4198` in `apps/VectorForge` and `--port 4199` in `apps/MotionForge` (build first, with `npx vite build`), and SurfacePaint's on
   7420: `cargo build --release -p spserver` in `apps/SurfacePaint/desktop`, then `SURFACEPAINT_ROOT=$PWD desktop/target/release/spserver` in `apps/SurfacePaint`.
-  Then `CHROME=/path/to/chrome node tests/e2e-<controls|drag|color|gradient|text|layers|start|exchange|hub|decals>.mjs`; each file's first lines say more.
+  Then `CHROME=/path/to/chrome node tests/e2e-<controls|drag|color|gradient|text|layers|start|exchange|hub|decals|fills|reopen|properties>.mjs`; each file's first lines say more.
 - They are slow on software 3D (controls: about 8 minutes). Run one at a time, and stop leftover Chrome and server processes first: a test that hangs or finds
   nothing is usually one of those, or SurfacePaint's `ui_state.json` from the last run (delete it).
 - A shared part that moves into `packages/` gets such a test, with a real mouse, in all three apps.

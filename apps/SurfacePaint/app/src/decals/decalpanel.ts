@@ -1,6 +1,5 @@
-// Properties for the decal tool: the decals on this layer, what they show (an image or text), how they are
-// placed (planar, wrap, 2D) and which channels they paint. Without a selected decal it edits what the
-// next decal starts as.
+// Properties of a decal: what it shows (an image or text), how it is placed (planar, wrap, 2D) and which channels it paints.
+// Without a selected decal it edits what the next decal starts as.
 import { svgColors } from './svgdecal';
 import { EMBROIDER0, EMBROIDER_PRESETS, STICKER0, STICKER_PRESETS, embroiderOf, stickerOf, threadColors, type DecalFx, type EmbroiderFx, type StickerFx } from './decalfx';
 import { mirrorPlane, plainPicture, shapeOf } from './decals';
@@ -21,7 +20,7 @@ import { library } from '../io/library';
 import { api } from '../io/api';
 import { bus, h, esc } from '../util';
 import { peekPlane } from '../painting/symmetry';
-import { flipRow, numRow, spaceTag, slider, colorRow, toggleRow, seg, section, iconBtn, btn, note, sub, selectRow, helpTip, showMenuBeside } from '../ui/widgets';
+import { flipRow, numRow, spaceTag, slider, colorRow, toggleRow, seg, section, iconBtn, btn, note, sub, selectRow, helpTip, showMenuBeside, type MenuItem } from '../ui/widgets';
 import { icon } from '../ui/icons';
 import * as C from '../ui/commands';
 import { chanControl, pictureSlot, alphaGrid, channelTargets, pickAnyImage, droppedImage, type ChannelImage } from '../ui/properties';
@@ -128,31 +127,23 @@ function mirrorRow(d: Decal, rerender: () => void): HTMLElement {
   el.querySelectorAll('button').forEach((b, i) => { if (i) { b.addEventListener('pointerenter', () => peekPlane(i - 1)); b.addEventListener('pointerleave', () => peekPlane(null)); } });
   return el;
 }
+/** A decal's own menu, from its row in Layers. */
+export function decalMenu(x: Decal, inMask: boolean): MenuItem[] {
+  return [
+    { label: x.visible === false ? 'Show' : 'Hide', icon: x.visible === false ? 'eye' : 'eyeOff', run: () => toggleDecalVisible(x) },
+    ...(inMask ? [] : [{ label: 'Move to layer', icon: 'paintLayer', sub: () => moveMenu(x) }]),
+    { label: inMask ? 'Bake into the mask' : 'Bake into the layer', icon: 'bake', run: () => C.bakeDecals([x]) },
+    { label: 'Copy for VectorForge or MotionForge', icon: 'copy', key: 'Ctrl C', run: () => void C.copyDecal(x) },
+    { sep: true }, { label: 'Delete', icon: 'trash', run: () => deleteDecal(x) }];
+}
+/** The selected decal's settings, or (nothing selected) what the next one starts with. The decals themselves are listed in Layers. */
 export function decalSections(rerender: () => void): HTMLElement[] {
   const out: HTMLElement[] = [];
-  const home = currentDecalHome(); const inMask = !!home?.e; const P = home;
-  const d = DEC.sel; const list = home ? home.list : [];
-  void activeLayer;
-  // ---- the list
-  // a slim list (each decal has its own layer, so the Layers panel is the main list): name, and a menu for the rest
-  const howTo = P ? 'Click the model to place a decal (or the 2D view for one in UV space). Drag inside its frame to move it, a corner to scale (Shift: free, Alt: from the center), a side to stretch, just outside a corner to rotate (Shift: 15° steps). Double-click text to type in place. Click off it to let go; the next click places a new one. Space or Hand / Zoom moves the view. It stays editable until you bake it.'
-    : 'Each new decal gets a layer of its own, named after it. To put text or a picture into a mask instead, click the layer’s mask first.';
-  out.push(section('Decals', [
-    h('div.decal-maps-head', {}, h('span.dim.decal-hint', { text: inMask ? 'In the mask: they paint the gray below.' : d ? '' : 'Nothing selected: settings for the next decal.' }), helpTip(howTo + (inMask ? '<br><br>In a mask, text and images stay editable and paint the gray set below (white shows the layer, black hides it).' : ''), 'Decals')),
-    list.length ? h('div.pathlist.slim', {}, ...list.map((x) => {
-      const more = h('button.ib.mini', { type: 'button', title: 'Move, bake or delete', 'aria-haspopup': 'menu', html: icon('menu', 13) });
-      more.addEventListener('click', (e) => { e.stopPropagation(); showMenuBeside([
-        ...(inMask ? [] : [{ label: 'Move to layer', icon: 'paintLayer', sub: () => moveMenu(x) }]),
-        { label: inMask ? 'Bake into the mask' : 'Bake into the layer', icon: 'bake', run: () => C.bakeDecals([x]) },
-        { label: 'Copy for VectorForge or MotionForge', icon: 'copy', key: 'Ctrl C', run: () => void C.copyDecal(x) },
-        { sep: true }, { label: 'Delete', icon: 'trash', run: () => deleteDecal(x) }], more); });
-      return h('div.path-it' + (x === d ? '.on' : ''), { onclick: () => selectDecal(x === d ? null : x) },
-        h('button.eye', { type: 'button', title: x.visible ? 'Hide' : 'Show', html: icon(x.visible ? 'eye' : 'eyeOff', 13), onclick: (e: MouseEvent) => { e.stopPropagation(); toggleDecalVisible(x); } }),
-        h('span.decal-ic', { html: icon(x.src.kind === 'text' ? 'text' : 'decal', 13) }),
-        h('span.path-n', { text: x.name }), h('span.dim', { text: x.proj === 'uv' ? '2D' : x.proj === 'wrap' ? 'wrap' : 'planar' }), more);
-    })) : null,
-    list.length > 1 && P ? h('div.row', {}, btn(inMask ? 'Bake all into the mask' : 'Bake all', () => C.bakeDecals([...list]), 'small ghost'), d ? btn('Done', () => selectDecal(null), 'small ghost') : null) : d ? h('div.row', {}, btn('Done', () => selectDecal(null), 'small ghost')) : null,
-  ], { id: 'decals' }));
+  const home = currentDecalHome(); const inMask = !!home?.e;
+  const d = DEC.sel;
+  if (!d) out.push(h('div.next-decal', {}, h('span.dim.decal-hint', { text: 'Settings for the next decal. Click the model to place it.' }),
+    helpTip('Click the model to place a decal (or the 2D view for one in UV space). Drag inside its frame to move it, a corner to scale (Shift: free, Alt: from the center), a side to stretch, just outside a corner to rotate (Shift: 15° steps). Double-click text to type in place. Click off it to let go; the next click places a new one. It stays editable until you bake it.<br><br>'
+      + (inMask ? 'In a mask, text and images stay editable and paint the gray set below (white shows the layer, black hides it).' : 'Each new decal gets a layer of its own, named after it. To put text or a picture into a mask instead, click the layer’s mask first.'), 'Decals')));
 
   // ---- source
   const src = srcOf();
@@ -215,11 +206,7 @@ export function decalSections(rerender: () => void): HTMLElement[] {
   if (proj === 'planar') pk.push(toggleRow('Only the first surface', () => D.occlude, (v) => edit('decal occlusion', (x) => { (x || DEC.def).occlude = v; }), 'Off: it also lands on surfaces hidden behind the first one'));
   out.push(section('3D Projection / Transform', pk, { id: 'decal-place', right: spaceTag('3D', () => !!d && d.proj !== 'uv' && (!d.keepAspect || Math.abs(rotationOf(d)[2]) > 0.05), () => { resetDecalTransform(); rerender(); }, 'Reset: lie flat on the surface again, upright, with the picture’s proportions') }));
 
-  out.push(decalFinish(d, rerender));
-
-  // ---- material: a decal on its own decal layer keeps it in that layer's Properties (each layer its own)
-  if (!inMask && d && isDecalLayer(DEC.layer as any)) { out.push(section('Material', [note('This decal’s material is in the layer’s Properties (Properties – Decal layer), like a fill layer’s.', 'dim')], { id: 'decal-mat' })); return out; }
-  out.push(...decalMaterial(d, inMask, rerender));
+  out.push(...decalMaterial(d, inMask, rerender), decalFinish(d, rerender));
   return out;
 }
 
@@ -350,7 +337,7 @@ export function decalLayerSection(DL: any): HTMLElement {
     seg([{ v: 'decal', l: 'The decal', title: 'Generators in this layer’s mask follow the decal’s outline (stitches and wear run along the letters or the picture’s edge)' }, { v: 'model', l: 'The model', title: 'Generators follow the model under the decal, as on any layer' }],
       () => (DL.fxDecal === false ? 'model' : 'decal'), (v) => { DL.fxDecal = v === 'decal'; for (const e of DL.mask?.effects || []) if (e.type === 'generator') e.srcDirty = true; if (DL.mask) DL.mask.dirty = true; markAll(); S.dirty = true; bus.emit('layer-props'); }, 'Generators follow'),
     note('Brush paint never goes onto the decal itself: painting here makes a paint layer on it (drawn as its sub-layer), so the decal stays editable.', 'dim'),
-  ], { id: 'decal-layer' });
+  ], { id: 'decal-layer', startCollapsed: true });
 }
 
 const SRC_LABEL: Record<ChanSrc, string> = { pic: 'From picture', value: 'Color', map: 'Image', off: 'Off' };

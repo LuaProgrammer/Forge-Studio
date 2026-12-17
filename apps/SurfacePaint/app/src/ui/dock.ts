@@ -20,19 +20,19 @@ const g = (tabs: string[], height = 25, collapsed = false) => ({ tabs, active: t
 const col = (width: number, ...groups: ReturnType<typeof g>[]) => ({ width, groups });
 const lay = (o: Partial<Layout>): Layout => ({ left: col(320), right: col(350), strip: [], open: [], floats: [], ...o });
 const PAINT_REST = ['display', 'history', 'log'];
-/** Texture set list, layers (with the texture set's settings), the selected layer's and the tool's properties. */
-const painting = () => [g(['texsetlist'], 13), g(['layers', 'texset'], 30), g(['layerprops'], 22), g(['properties'], 35)];
+/** Texture set list, layers (with the texture set's settings), and the properties of whatever is selected. */
+const painting = () => [g(['texsetlist'], 13), g(['layers', 'texset'], 30), g(['properties'], 57)];
 const BUILTINS: Record<DockApp, Record<string, Layout>> = {
   main: {
     // Substance Painter 9/10: assets on the left; texture set list, layers, properties on the right
     'Substance default': lay({ left: col(320, g(['shelf'])), right: col(350, ...painting()), strip: PAINT_REST }),
     // Substance Painter 7/8: assets along the bottom
     'Substance classic': lay({ right: col(350, ...painting()), bottom: col(220, g(['shelf'])), strip: PAINT_REST }),
-    'Properties on the left': lay({ left: col(310, g(['properties'])), right: col(350, g(['texsetlist'], 18), g(['layers', 'texset'], 50), g(['layerprops'], 32)), bottom: col(200, g(['shelf'])), strip: PAINT_REST }),
+    'Properties on the left': lay({ left: col(310, g(['properties'])), right: col(350, g(['texsetlist'], 22), g(['layers', 'texset'], 78)), bottom: col(200, g(['shelf'])), strip: PAINT_REST }),
     // two sections on the right, everything else behind a tab or an icon
-    Compact: lay({ right: col(310, g(['layers', 'texsetlist', 'texset'], 50), g(['properties', 'layerprops'], 50)), strip: ['shelf', ...PAINT_REST] }),
+    Compact: lay({ right: col(310, g(['layers', 'texsetlist', 'texset'], 50), g(['properties'], 50)), strip: ['shelf', ...PAINT_REST] }),
     // as much viewport as possible: every panel is an icon that pops out
-    'Big viewport': lay({ strip: ['layers', 'properties', 'layerprops', 'texsetlist', 'texset', 'shelf', ...PAINT_REST] }),
+    'Big viewport': lay({ strip: ['layers', 'properties', 'texsetlist', 'texset', 'shelf', ...PAINT_REST] }),
   },
   uv: { 'UV Editing': lay({ left: col(280, g(['uvinfo'])), right: col(340, g(['texsetlist'], 22), g(['uvtools'], 78)), strip: ['display', 'log'] }) },
   lab: {
@@ -68,12 +68,33 @@ function fromBefore() {
   kept.main = { current: 'Substance default', layouts, custom: names.filter((n) => layouts[n]) };
 }
 
+/** Before 0.15 there were two panels, Tool properties (`properties`) and Properties (`layerprops`). Now there is one: it takes the
+ *  place of the first, with the room of both when they were in one column. */
+function oneProperties(L: Layout) {
+  const OLD = 'layerprops', NEW = 'properties';
+  const cols = [L.left, ...(L.leftCols ?? []), L.right, ...(L.rightCols ?? []), L.top, L.bottom].filter((c): c is NonNullable<typeof c> => !!c?.groups);
+  const boxes = [...cols.flatMap((c) => c.groups), ...(L.floats ?? [])], lists = [L.strip ?? [], L.open ?? [], L.colOpen ?? []];
+  if (![...boxes.map((b) => b.tabs), ...lists].some((t) => t.includes(OLD))) return;
+  const out = (id: string) => { for (const b of boxes) { b.tabs = b.tabs.filter((x) => x !== id); if (b.active === id) b.active = b.tabs[0] ?? ''; } for (const t of lists) while (t.includes(id)) t.splice(t.indexOf(id), 1); };
+  // only an icon, while the other one is in the open: then that one's place is the better one
+  if (!boxes.some((b) => b.tabs.includes(NEW)) && boxes.some((b) => b.tabs.includes(OLD))) {
+    out(NEW); for (const b of boxes) { b.tabs = b.tabs.map((x) => (x === OLD ? NEW : x)); if (b.active === OLD) b.active = NEW; } for (const t of lists) while (t.includes(OLD)) t.splice(t.indexOf(OLD), 1);
+    return;
+  }
+  for (const c of cols) { const was = c.groups.find((q) => q.tabs.length === 1 && q.tabs[0] === OLD), to = c.groups.find((q) => q.tabs.includes(NEW)); if (was && to) to.height = (to.height ?? 25) + (was.height ?? 25); }
+  if (!boxes.some((b) => b.tabs.includes(NEW)) && !lists[0].includes(NEW)) for (const t of lists) { const i = t.indexOf(OLD); if (i >= 0) t[i] = NEW; }
+  out(OLD);
+  for (const c of cols) c.groups = c.groups.filter((q) => q.tabs.length);
+  if (L.floats) L.floats = L.floats.filter((f) => f.tabs.length);
+}
+
 // ---------------------------------------------------------------- setup
 let app: DockApp = 'main';
 let defs = new Map<string, PanelDef>();
 export let host: PanelHost<Layout>;
 export function initDock(list: PanelDef[]) {
   defs = new Map(list.map((d) => [d.id, { fill: true, ...d }])); fromBefore();
+  for (const L of Object.values(kept.main?.layouts ?? {})) { try { oneProperties(L); } catch { /* a layout this can't read is tidied by the host */ } }
   host = new PanelHost<Layout>([...defs.values()], {
     get builtins() { return BUILTINS[app]; },
     allow: (id) => (defs.get(id)?.apps ?? ['main']).includes(app),

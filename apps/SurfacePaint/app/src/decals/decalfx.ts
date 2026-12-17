@@ -68,7 +68,7 @@ export const EMBROIDER_PRESETS: { id: string; label: string; title: string; v: P
 /** Room around the picture (share of its shorter side) for a border or a rim to grow into. */
 const PAD = 0.2;
 const SIZE = 1024;
-interface Prep { pic: THREE.CanvasTexture; field: THREE.DataTexture; along: THREE.DataTexture | null; W: number; H: number; pw: number; ph: number; palette: [number, number, number][] }
+interface Prep { pic: THREE.CanvasTexture; big?: THREE.Texture; field: THREE.DataTexture; along: THREE.DataTexture | null; W: number; H: number; pw: number; ph: number; palette: [number, number, number][] }
 const preps = new Map<string, Prep>();
 const ids = new WeakMap<object, number>(); let nextId = 1;
 const idOf = (o: object) => { let i = ids.get(o); if (!i) ids.set(o, (i = nextId++)); return i; };
@@ -263,7 +263,7 @@ function prepare(tex: THREE.Texture, shape: 'alpha' | 'bright' | 'all', colors: 
   const pic = new THREE.CanvasTexture(flat); pic.colorSpace = THREE.NoColorSpace; pic.generateMipmaps = true; pic.minFilter = THREE.LinearMipmapLinearFilter;
   const along = colors > 0 ? alongEdges(label, palette.length, toSolid, W, H, unit) : null;
   const p = { pic, field, along, W, H, pw, ph, palette }; preps.set(key, p);
-  if (preps.size > 6) { const [k, v] = preps.entries().next().value!; v.pic.dispose(); v.field.dispose(); v.along?.dispose(); preps.delete(k); }
+  if (preps.size > 6) { const [k, v] = preps.entries().next().value!; v.pic.dispose(); v.big?.dispose(); v.field.dispose(); v.along?.dispose(); preps.delete(k); }
   return p;
 }
 
@@ -503,18 +503,26 @@ export function threadColors(tex: THREE.Texture | null, shape: 'alpha' | 'bright
   return p ? p.palette.map((c) => '#' + c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')) : [];
 }
 
-/** A decal's picture made into a sticker or embroidery. */
-export function fxPicture(fx: DecalFx, tex: THREE.Texture, shape: 'alpha' | 'bright' | 'all'): FxPicture | null {
+/** A sticker's print for a large decal: the crisp picture over the small one, whose colors already reach past the edges. */
+function bigPrint(p: Prep, tex: THREE.Texture): THREE.Texture {
+  if (p.big) return p.big;
+  const im = tex.image as CanvasImageSource & { width: number; height: number }, k = Math.min(3, Math.max(1, Math.max(im.width * p.pw / p.W, im.height * p.ph / p.H))), c = document.createElement('canvas'); c.width = Math.round(p.W * k); c.height = Math.round(p.H * k);
+  const g = c.getContext('2d')!; g.imageSmoothingQuality = 'high'; g.drawImage(p.pic.image as CanvasImageSource, 0, 0, c.width, c.height); if (!tex.flipY) { g.translate(0, c.height); g.scale(1, -1); }
+  g.drawImage(im, (c.width - c.width / p.pw) / 2, (c.height - c.height / p.ph) / 2, c.width / p.pw, c.height / p.ph);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.NoColorSpace; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; return (p.big = t);
+}
+/** A decal's picture made into a sticker or embroidery. `px`: how many texels its long side covers. */
+export function fxPicture(fx: DecalFx, tex: THREE.Texture, shape: 'alpha' | 'bright' | 'all', px = 0): FxPicture | null {
   const st = fx.kind === 'sticker' ? stickerOf(fx) : null, em = fx.kind === 'embroider' ? embroiderOf(fx) : null;
-  const src = `${idOf(tex)}:${(tex as any).version}:${shape}`, key = `${src}:${fx.kind}:${JSON.stringify(st ?? em)}`;
+  const long = px > 1400 ? 3072 : 1536, src = `${idOf(tex)}:${(tex as any).version}:${shape}:${long}`, key = `${src}:${fx.kind}:${JSON.stringify(st ?? em)}`;
   const was = made.get(key); if (was) { made.delete(key); made.set(key, was); return { tex: was.color.texture, detail: was.detail.texture, normal: was.normal?.texture ?? null, aspect: was.aspect }; }
   const p = prepare(tex, shape, em ? Math.max(1, Math.min(12, Math.round(em.colors))) : 0); if (!p) return null;
   // the part of the padded picture that is drawn: the picture and whatever grows out of it
   const im = tex.image as { width: number; height: number }, a = im.width / im.height, sx = Math.max(1, a), sy = Math.max(1, 1 / a);
   const grow = Math.min(PAD - 0.01, st ? Math.max(0, st.border) + 0.005 : em!.backing ? 0.05 + em!.rim : 0.02 + em!.fuzz * 0.02);
-  const vx = sx + 2 * grow, vy = sy + 2 * grow, aspect = vx / vy, long = 1536, W = aspect >= 1 ? long : Math.round(long * aspect), H = aspect >= 1 ? Math.round(long / aspect) : long;
+  const vx = sx + 2 * grow, vy = sy + 2 * grow, aspect = vx / vy, W = aspect >= 1 ? long : Math.round(long * aspect), H = aspect >= 1 ? Math.round(long / aspect) : long;
   const m = st ? matSticker : matThreads, u = m.uniforms as any;
-  u.uPic.value = p.pic; u.uField.value = p.field; u.uSz.value.set(sx, sy); u.uView.value.set(vx, vy); u.uCells.value.set(p.W, p.H); u.uPx.value = vx / W;
+  u.uPic.value = st && long > 1536 ? bigPrint(p, tex) : p.pic; u.uField.value = p.field; u.uSz.value.set(sx, sy); u.uView.value.set(vx, vy); u.uCells.value.set(p.W, p.H); u.uPx.value = vx / W;
   // toUv: from shares of the picture to the padded texture
   u.uWin.value.set((1 - p.pw) / 2, (1 - p.ph) / 2, p.pw, p.ph); u.uSeed.value = (st ?? em)!.seed % 997;
   const set = (o: Record<string, number>) => { for (const [k, v] of Object.entries(o)) u[k].value = v; }, rad = THREE.MathUtils.degToRad;
@@ -531,6 +539,9 @@ export function fxPicture(fx: DecalFx, tex: THREE.Texture, shape: 'alpha' | 'bri
   }
   // reuse the oldest pictures of the same size once there are enough
   let o: Made | null = null;
+  // (by their pixels: a big one counts for four)
+  let sum = W * H; for (const v of made.values()) sum += v.color.width * v.color.height;
+  while (sum > KEEP * 1536 * 1536 && made.size > 1) { const [k, v] = made.entries().next().value!; made.delete(k); sum -= v.color.width * v.color.height; v.color.dispose(); v.detail.dispose(); v.normal?.dispose(); }
   if (made.size >= KEEP) { const [k, v] = made.entries().next().value!; made.delete(k); if (v.color.width === W && v.color.height === H && !!v.normal === !!em) o = v; else { v.color.dispose(); v.detail.dispose(); v.normal?.dispose(); } }
   o ??= { color: makeRT(W, H, { mip: true }), detail: makeRT(W, H, { mip: true, type: HF }), normal: em ? makeRT(W, H, { mip: true }) : null, aspect, src };
   o.aspect = aspect; o.src = src;

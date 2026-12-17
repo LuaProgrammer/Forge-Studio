@@ -175,7 +175,7 @@ export function screenStencilSection(rerender: () => void): HTMLElement {
     P.on ? slider({ label: 'Tiles across the view', min: 0.5, max: 30, step: 0.1, def: S0.brush.screen.scale, get: () => P.scale, set: (v) => { P.scale = v; bus.emit('stencil'); }, fmt: (v) => v.toFixed(1) }) : null,
     P.on ? toggleRow('Invert (paint where it is black)', () => P.invert, (v) => { P.invert = v; bus.emit('stencil'); }) : null,
     P.on ? slider({ label: 'Show on screen', min: 0, max: 1, def: S0.brush.screen.show, get: () => P.show, set: (v) => { P.show = v; bus.emit('stencil'); }, fmt: pct }) : null,
-  ].filter(Boolean) as HTMLElement[], { id: 'screenst' });
+  ].filter(Boolean) as HTMLElement[], { id: 'screenst', startCollapsed: !P.on });
 }
 let scrOv: HTMLElement | null = null;
 export function mountScreenStencil() {

@@ -1,4 +1,4 @@
-// Tool properties of Hide parts (Y): every part of the model with an eye, Show all / Invert, and the help.
+// Properties of Hide parts (Y): every part of the model with an eye, Show all / Invert, and the help.
 import { h, bus } from '../util';
 import { section, btn, tips, keyRows, helpTip } from './widgets';
 import { icon } from './icons';

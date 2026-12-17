@@ -1262,6 +1262,15 @@ export const matDecal = new THREE.ShaderMaterial({
   // a channel map drawn through the same placement: 1 its color, 2 a normal map turned into the mesh's tangent space
   uniform int uMapMode; uniform sampler2D uMapT; uniform float uFlipG; varying vec4 vTan;
   uniform sampler2D uOpaT; uniform float uHasOpa;   // an opacity map: cuts the shape
+  uniform float uPre;   // the picture's colors are multiplied by its opacity already
+  // the picture over the whole texel: 16 sharp looks averaged, colors weighted by their opacity. One look with the usual
+  // smaller copies of a picture is softer, and takes in the color of see-through parts along every edge
+  vec4 look(sampler2D t, vec2 uv, vec2 dx, vec2 dy){
+    vec2 h = 0.5/vec2(textureSize(t, 0)); vec4 s = vec4(0.0);
+    for(int i = 0; i < 16; i++){ vec2 o = (vec2(float(i & 3), float(i >> 2)) + 0.5)*0.25 - 0.5;
+      vec4 c = textureGrad(t, clamp(uv + dx*o.x + dy*o.y, h, 1.0 - h), dx*0.25, dy*0.25); if(uPre < 0.5) c.rgb *= c.a; s += c; }
+    return s.a > 0.0 ? vec4(s.rgb/s.a, s.a/16.0) : vec4(0.0);
+  }
   uniform vec4 uCut;   // a mirrored decal stops at the mirror plane: xyz the plane's axis (0 = no cut), w the plane; uCutSide the side it keeps
   uniform float uCutSide;
   uniform vec4 uTurn;   // the picture turned inside its frame: cos, sin, the frame's width / height, and how much smaller it gets to fit
@@ -1293,8 +1302,8 @@ export const matDecal = new THREE.ShaderMaterial({
       if(uTileMode == 2) f = mix(f, 1.0 - f, mod(cell, 2.0));
       if(uGap > 0.0){ f = (f - 0.5)/(1.0 - uGap) + 0.5; if(f.x < 0.0 || f.x > 1.0 || f.y < 0.0 || f.y > 1.0) discard; }
       vec2 dg = tuv*uTile/(1.0 - uGap);
-      t = textureGrad(uTex, f, dFdx(dg), dFdy(dg));
-    } else t = texture2D(uTex, tuv);
+      t = look(uTex, f, dFdx(dg), dFdy(dg));
+    } else t = look(uTex, tuv, dFdx(tuv), dFdy(tuv));
     float a = (uUseA > 1.5 ? 1.0 : uUseA > 0.5 ? t.a : dot(t.rgb, vec3(0.3333))) * fade;   // 2: the whole box
     // where a channel map is read: the same spot of the decal (tiling with it)
     vec2 muv = tuv; if(uTileMode > 0){ vec2 g = tuv*uTile; g.x += uStagger*mod(floor(g.y), 2.0); muv = fract(g); }
@@ -1324,7 +1333,7 @@ export const matDecal = new THREE.ShaderMaterial({
   uniforms: {
     uProj: { value: 0 }, uC: { value: new THREE.Vector3() }, uT: { value: new THREE.Vector3(1, 0, 0) }, uB: { value: new THREE.Vector3(0, 1, 0) }, uN: { value: new THREE.Vector3(0, 0, 1) },
     uHalf: { value: new THREE.Vector2(1, 1) }, uBiasD: { value: 0.004 }, uDepth: { value: 1 }, uCos: { value: 0.05 }, uOcc: { value: 0 }, uFar: { value: 1 }, uAng: { value: 0 }, uUseA: { value: 1 }, uFlipX: { value: 0 }, uFlipY: { value: 0 }, uOutCov: { value: 0 }, uSoft: { value: 0 },
-    uMapMode: { value: 0 }, uMapT: { value: null }, uFlipG: { value: 0 }, uOpaT: { value: null }, uHasOpa: { value: 0 }, uCut: { value: new THREE.Vector4() }, uCutSide: { value: 0 }, uTurn: { value: new THREE.Vector4(1, 0, 1, 1) },
+    uPre: { value: 0 }, uMapMode: { value: 0 }, uMapT: { value: null }, uFlipG: { value: 0 }, uOpaT: { value: null }, uHasOpa: { value: 0 }, uCut: { value: new THREE.Vector4() }, uCutSide: { value: 0 }, uTurn: { value: new THREE.Vector4(1, 0, 1, 1) },
     uUV: { value: new THREE.Vector4(0.5, 0.5, 0.1, 0.1) }, uTileMode: { value: 0 }, uTile: { value: new THREE.Vector2(1, 1) }, uGap: { value: 0 }, uStagger: { value: 0 }, uDV: { value: new THREE.Matrix4() }, uDP: { value: new THREE.Matrix4() }, uDepthT: { value: null }, uTex: { value: null },
   },
   depthTest: false, depthWrite: false, side: THREE.DoubleSide,

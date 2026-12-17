@@ -30,7 +30,7 @@ export const PREFS = {
   toolLayout: undefined as string[][] | undefined, toolHidden: undefined as string[] | undefined, allToolsPos: undefined as { x: number; y: number } | undefined,
   /** Panel sections: their order and which are folded, per panel. */
   sectionOrder: undefined as Record<string, string[]> | undefined, folds: undefined as Record<string, Record<string, boolean>> | undefined,
-  /** Tool properties: which tab under the brush preview is open ('all' shows everything in one column). */
+  /** Properties: which tab under the brush preview is open ('all' shows everything in one column). */
   toolTab: 'all' as string,
   /** The view layout last chosen (2D / 3D, 3D only, 2D only) and which side the 3D view is on: kept between sessions. */
   viewMode: 'split' as '3d' | 'split' | '2d', viewSwap: true,

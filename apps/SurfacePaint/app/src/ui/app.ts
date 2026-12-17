@@ -47,7 +47,7 @@ import { embedBlobs } from '../core/textures';
 import { icon } from './icons';
 import { slider, iconBtn, showMenu, closeMenus, MenuItem, refreshWidgets, seg, showMenuBeside, toggleRow } from './widgets';
 import { mountLayers, ASSET_MIME, renameActive } from '../layers/layerspanel';
-import { mountProperties, POLY_MODES, toolSearch, layerSearch } from './properties';
+import { mountProperties, POLY_MODES, propSearch } from './properties';
 import { mountStencilOverlay, mountScreenStencil } from '../painting/painttools';
 import { attachToolCard } from './toolcards';
 import { mountTextureSet, mountDisplay, mountTexSetList, mountHistory, mountLog } from './settingspanels';
@@ -102,13 +102,12 @@ export function buildApp(root: HTMLElement) {
   const toolprops = h('div.toolprops');
 
   // panels (each lives in the dock: tabs, columns, floating windows or the side bar)
-  const propsTitle = h('span', { text: 'Properties' });
+  const propsHead = h('div.prop-head');
   const propsPreview = h('div.pv', { hidden: true }, h('canvas.pv-stroke', { 'aria-label': 'Brush stroke preview' }), h('canvas.pv-mat', { 'aria-label': 'Material preview' }));
   const propsBody = h('div.dock-body.props');
-  const propsPanel = h('div.pcol', {}, propsPreview, toolSearch.el, propsBody);
-  const layerPropsTitle = h('span', { text: 'Properties' });
-  const layerPropsBody = h('div.dock-body.props');
-  const layerPropsPanel = h('div.pcol', {}, layerSearch.el, layerPropsBody);
+  const propsPanel = h('div.pcol.propcol', {}, h('div.prop-top', {}, propsHead, propSearch.el), propsPreview, propsBody);
+  // a low panel (docked under the viewport) gives its height to the sections: no preview, name and search on one line
+  new ResizeObserver(() => { const low = propsPanel.clientHeight > 0 && propsPanel.clientHeight < 300; if (low !== propsPanel.classList.contains('low')) propsPanel.classList.toggle('low', low); }).observe(propsPanel);
   const tslBody = h('div.tsl');
   const layersTitle = h('span', { text: 'Layers' });
   const layersBody = h('div.pane.layers-pane');
@@ -151,8 +150,7 @@ export function buildApp(root: HTMLElement) {
   bus.on('project', updEmpty); bus.on('model', updEmpty); updEmpty();
   // the frame around the viewport, as in the other apps: docks, the panel strip, the Tools panel and the tool bar, all movable
   const host = initDock([
-    { id: 'properties', title: 'Tool properties', icon: 'tool', el: propsPanel, titleEl: propsTitle },
-    { id: 'layerprops', title: 'Properties', icon: 'sliders', el: layerPropsPanel, titleEl: layerPropsTitle },
+    { id: 'properties', title: 'Properties', icon: 'sliders', el: propsPanel },
     { id: 'texsetlist', title: 'Texture sets', icon: 'texset', el: tslBody, apps: ['main', 'uv'] },
     { id: 'layers', title: 'Layers', icon: 'layers', el: layersPanel, titleEl: layersTitle },
     { id: 'texset', title: 'Set settings', icon: 'settings', el: tssBody },
@@ -187,7 +185,7 @@ export function buildApp(root: HTMLElement) {
   mountMatLab(viewport);
 
   buildMenubar(menubar, host.switcher()); buildToolprops(toolprops);
-  mountProperties(propsTitle, propsPreview, propsBody, layerPropsTitle, layerPropsBody); mountStencilOverlay(); mountScreenStencil();
+  mountProperties(propsHead, propsPreview, propsBody); mountStencilOverlay(); mountScreenStencil();
   mountTexSetList(tslBody); mountLayers(layersBody); mountTextureSet(tssBody);
   mountDisplay(flyPanes.display); mountHistory(flyPanes.history); mountLog(flyPanes.log);
   mountBake(bk);
@@ -217,6 +215,7 @@ export function buildApp(root: HTMLElement) {
   bus.on('brush', () => { buildToolprops(toolprops); if (snapShown !== S.snap.on) { snapShown = S.snap.on; buildVpBars(vpBars); } });
   // symmetry: only the toolbar's buttons change (a moving plane does not need the bar rebuilt)
   bus.on('sym', () => { const k = JSON.stringify([S.sym.on, S.sym.x, S.sym.y, S.sym.z, S.sym.radial, S.sym.rCount, S.sym.rAxis]); if (k !== symKey) { symKey = k; buildVpBars(vpBars); } });
+  bus.on('layers', () => { if (strokeGoes() !== goesShown) buildToolprops(toolprops); });
   bus.on('paths', () => { if (S.tool === 'path') buildToolprops(toolprops); });
   bus.on('decal-sel', () => { if (S.tool === 'decal') { buildToolprops(toolprops); buildVpBars(vpBars); } });
   bus.on('gizmo', () => { if (S.tool === 'decal') buildToolprops(toolprops); });
@@ -452,7 +451,14 @@ function snapMenu() {
   ];
 }
 let symKey = '';
+/** Where a stroke goes when the selected layer doesn't hold strokes itself. */
+function strokeGoes(): string {
+  const L = activeLayer(); if (!L || S.target === 'mask') return '';
+  return L.type === 'fill' ? 'Painting here goes into the mask' : L.type === 'folder' ? 'Folders hold layers: select a layer, or the folder’s mask, to paint' : (L as any).decalLayer ? 'Painting here makes a paint layer on the decal' : '';
+}
+let goesShown = '';
 function buildToolprops(el: HTMLElement) {
+  goesShown = strokeGoes();
   el.innerHTML = '';
   if (toolLock.on) { let bar: HTMLElement | null = null; try { bar = uvToolbar(); } catch (e) { console.error(e); } if (bar) { el.append(bar); return; } }
   const B = S.brush;
@@ -469,6 +475,7 @@ function buildToolprops(el: HTMLElement) {
         slider({ label: 'Spacing', min: 0.03, max: 2, compact: true, def: S0.brush.spacing, get: () => B.spacing, set: (v) => (B.spacing = v), fmt: (v) => String(Math.round(v * 100)) }),
       );
       el.appendChild(brushShapeChip());
+      { const where = strokeGoes(); if (where) el.append(h('span.dim.tp-hint', { text: where })); }
     } else if (S.tool === 'gradient') {
       el.append(seg([{ v: 'linear', l: 'Linear' }, { v: 'radial', l: 'Radial' }, { v: 'reflected', l: 'Reflected' }], () => S.grad.shape, (v) => { S.grad.shape = v as any; updateGradient(); bus.emit('layer-props'); }),
         slider({ label: 'Start opacity', min: 0, max: 100, step: 1, compact: true, def: S0.grad.from, get: () => S.grad.from, set: (v) => { S.grad.from = v; updateGradient(); }, fmt: (v) => v + '%' }),

@@ -6,12 +6,13 @@
 import { charStyles as stylesOf, type CharStyle } from '@forge/drawing/geometry/richtext';
 import type { TextRun } from '@forge/drawing/model/types';
 import * as THREE from 'three';
-import { S, PaintLayer, PathStroke, Ch, PAINT_CH, BrushMaterial, allLayers, Layer, MaskEffect, activeLayer, activeEffect, findLayer, decalPaintHook } from '../core/state';
+import { S, PaintLayer, PathStroke, Ch, PAINT_CH, BrushMaterial, allLayers, Layer, MaskEffect, activeLayer, activeEffect, findLayer, decalPaintHook, pick, pickTool } from '../core/state';
 import { RES, layerRT, uvMesh, depthScene, depthMesh, requestRender } from '../core/core';
 import { makeRT, pass, renderUV, renderer, RT, FLOAT_OK, HF } from '../gl/gpu';
 import { matDecal, matDecalApply, matDecalBump, matDepth, matCommit, HIDE_U } from '../gl/shaders';
 import { M, ensureAdjacency } from '../core/model';
-import { getTex } from '../core/textures';
+import { getTex, readyTex, texError } from '../core/textures';
+import { vectorOf, vectorUrl, wantVector } from './svgdecal';
 import { chValue, pathCurve } from '../painting/stroke';
 import { fillRT, copyInto, newPaintLayer, insertLayer, deleteLayer, multiHooks } from '../layers/layers';
 import { decalHooks, decalHooks2, pathHooks2, schedulePaths } from '../paths/paths';
@@ -116,7 +117,7 @@ export const DEC = {
 export const DEC0 = { ...DEC.def };
 
 // ---------------------------------------------------------------- pictures
-const textCache = new Map<string, { tex: THREE.CanvasTexture; aspect: number; fallback: boolean }>();
+const textCache = new Map<string, { tex: THREE.CanvasTexture; aspect: number; fallback: boolean; n: number }>();
 /** Rich text: a style for the characters s … e−1 of the text (on top of the decal's own color, bold, italic). */
 export type { TextRun };
 export interface TextShadow { on: boolean; color: string; dist: number; angle: number; blur: number; opacity: number }
@@ -127,8 +128,7 @@ export type { CharStyle };
 export const charStyles = (st: TextStyle): CharStyle[] => stylesOf(st.text, st.runs);
 /** Draw a text style onto a canvas: several lines or one bent along an arc, per character colors / bold / italic /
  *  underline, outline, letter spacing, a gradient fill, a drop shadow and a glow. */
-export function textCanvas(st: TextStyle) {
-  const px = 160;
+export function textCanvas(st: TextStyle, px = 160) {
   const fontOf = (b: boolean, it: boolean) => `${it ? 'italic ' : ''}${b ? '700 ' : ''}${px}px ${cssFamily(st.font)}, sans-serif`;
   const c = document.createElement('canvas'); let ctx = c.getContext('2d')!;
   const sp = `${st.spacing * px * 0.1}px`; const setSp = () => { (ctx as any).letterSpacing = sp; };
@@ -206,15 +206,20 @@ export function textCanvas(st: TextStyle) {
   }
   return c;
 }
-function textTexture(st: TextStyle) {
-  const key = JSON.stringify(st); let e = textCache.get(key);
+/** Words as a picture. `long`: how many texels its long side covers; big words are drawn bigger, so they stay sharp. */
+function textTexture(st: TextStyle, long = 0): { tex: THREE.Texture; aspect: number; fallback: boolean; n: number } {
+  let k = 1; const small = long ? textTexture(st) : null;
+  if (small) { const im = small.tex.image as HTMLCanvasElement, L = Math.max(im.width, im.height); while (k < 16 && L * k < long * 1.5 && L * k * 2 <= 8192 && im.width * im.height * k * k * 4 <= 17e6) k *= 2; if (k === 1) return small; }
+  const key = (k > 1 ? k + '|' : '') + JSON.stringify(st); let e = textCache.get(key);
   const ready = fontReady(st.font);
-  if (e && (!e.fallback || !ready)) return e;
+  if (e && (!e.fallback || !ready)) { textCache.delete(key); textCache.set(key, e); return e; }
   if (!ready) ensureFont(st.font).catch(() => {});
-  const cv = textCanvas(st); const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.NoColorSpace; tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.anisotropy = 4;
+  const cv = textCanvas(st, 160 * k); const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.NoColorSpace; tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.anisotropy = 4;
   e?.tex.dispose();
-  e = { tex, aspect: cv.width / cv.height, fallback: !ready }; textCache.set(key, e);
-  if (textCache.size > 40) { const [k0, v0] = textCache.entries().next().value!; v0.tex.dispose(); textCache.delete(k0); }
+  e = { tex, aspect: small?.aspect ?? cv.width / cv.height, fallback: !ready, n: cv.width * cv.height }; textCache.delete(key); textCache.set(key, e);
+  // the ones used longest ago go: 40 are kept, or fewer big ones
+  let sum = 0; for (const x of textCache.values()) sum += x.n;
+  for (const [k0, v0] of [...textCache]) { if (v0 === e || v0 === (small as unknown) || (textCache.size <= 40 && sum <= 40e6)) break; sum -= v0.n; v0.tex.dispose(); textCache.delete(k0); }
   return e;
 }
 bus.on('font-loaded', () => { for (const L of allLayers()) if (L.type === 'paint' && (layerDecals(L).some((d) => d.src.kind === 'text') || L.paths?.some((p) => (p as any).text))) schedulePaths(L); });
@@ -222,13 +227,23 @@ bus.on('font-loaded', () => { for (const L of allLayers()) if (L.type === 'paint
 export const shapeOf = (d: Pick<Decal, 'src' | 'fullShape'>): 'alpha' | 'bright' | 'all' => (d.fullShape ? 'all' : d.src.kind === 'text' || d.src.useAlpha !== false ? 'alpha' : 'bright');
 /** The decal's picture and its width / height ratio, or null while the image loads. A sticker or embroidery also has
  *  `detail`: its relief (red), roughness (green) and metal (blue). */
-export function decalPicture(d: Decal): { tex: THREE.Texture; aspect: number; detail?: THREE.Texture; normal?: THREE.Texture | null } | null {
-  const p = plainPicture(d);
-  return p && d.fx ? fxPicture(d.fx, p.tex, shapeOf(d)) : p;
+export function decalPicture(d: Decal, px = 0): { tex: THREE.Texture; aspect: number; detail?: THREE.Texture; normal?: THREE.Texture | null } | null {
+  // (a finish reads its picture at one size, so it isn't worked out again while the decal is being scaled)
+  const p = plainPicture(d, d.fx ? Math.min(px, 1300) : px);
+  return p && d.fx ? fxPicture(d.fx, p.tex, shapeOf(d), px) : p;
 }
-/** The picture itself, before it is made into anything. */
-export function plainPicture(d: Pick<Decal, 'src'>): { tex: THREE.Texture; aspect: number } | null {
-  if (d.src.kind === 'text') return textTexture(d.src.text || defaultText());
+/** Set when a smaller drawing stood in for one that is still being made: draw again when it is there. */
+let standIn = false;
+/** The picture itself, before it is made into anything. `px`: how many texels its long side covers (words and vector
+ *  drawings are drawn for that size). */
+export function plainPicture(d: Pick<Decal, 'src'>, px = 0): { tex: THREE.Texture; aspect: number } | null {
+  if (d.src.kind === 'text') return textTexture(d.src.text || defaultText(), px);
+  const v = d.src.svg ? vectorOf(d.src.svg) : null;
+  if (v) {
+    wantVector(v, px); const url = vectorUrl(v); let tex = getTex(url);
+    if (tex) v.shown = url; else if (!texError(url)) { tex = v.shown ? readyTex(v.shown) : null; if (!tex) return null; standIn = true; }
+    if (tex) return { tex, aspect: v.aspect };
+  }
   if (!d.src.url) return null;
   const tex = getTex(d.src.url); if (!tex) return null;
   const im: any = tex.image; return { tex, aspect: im?.width && im?.height ? im.width / im.height : 1 };
@@ -252,6 +267,7 @@ function hasTransparency(url: string): boolean | null {
   return null;
 }
 bus.on('tex-loaded', () => { for (const L of waiting) schedulePaths(L); waiting.clear(); });
+bus.on('sets-cleared', () => { waiting.clear(); early.clear(); });
 
 export const layerDecals = (L: Layer): Decal[] => ((L as any).decals as Decal[]) || [];
 /** Where a decal lives: on a paint layer, or in a mask's paint effect (text and images in masks stay editable). */
@@ -393,6 +409,12 @@ function pathCoords(pts: THREE.Vector3[], maxSide: number) {
 // ---------------------------------------------------------------- rendering
 let mapRT: RT | null = null;
 let decalRT: RT | null = null; let depthRT: RT | null = null; let depthFresh = false;
+/** The very first projector depth can't be read in the frame it is made: every layer drawn with it is drawn once more. */
+const early = new Set<Layer>();
+function againAfterFirstDepth(L: Layer) {
+  if (!depthFresh) return; early.add(L);
+  if (early.size === 1) setTimeout(() => { depthFresh = false; for (const x of early) schedulePaths(x); early.clear(); }, 30);
+}
 const wrapGeo = new THREE.BufferGeometry(); const wrapMesh = new THREE.Mesh(wrapGeo, matDecal); wrapMesh.frustumCulled = false;
 const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 2);
 function meshWith(attr: THREE.BufferAttribute) {
@@ -410,10 +432,31 @@ function projectorDepth(c: THREE.Vector3, n: THREE.Vector3, b: THREE.Vector3, hw
   renderer.setRenderTarget(depthRT); renderer.setClearColor(0xffffff, 1); renderer.clear(); const hideOn = HIDE_U.uHideOn.value; HIDE_U.uHideOn.value = 0; renderer.render(depthScene, ortho); HIDE_U.uHideOn.value = hideOn; renderer.setClearColor(0x000000, 0); renderer.setRenderTarget(null);
   return depthRT;
 }
+/** Texels per unit of length on the model, around a point: the mesh there, or its average where that is finer. */
+function texelDensity(c: THREE.Vector3): number {
+  const dense = (g: THREE.BufferGeometry, t0: number, t1: number) => {
+    const ix = g.index!.array, P = g.attributes.position.array, U = g.attributes.uv.array; let A = 0, B = 0; const a = new THREE.Vector3(), b = new THREE.Vector3(), o = new THREE.Vector3();
+    for (let t = t0; t < t1; t++) {
+      const i = ix[t * 3], j = ix[t * 3 + 1], k = ix[t * 3 + 2]; o.fromArray(P, i * 3); a.fromArray(P, j * 3).sub(o); b.fromArray(P, k * 3).sub(o); A += a.cross(b).length();
+      B += Math.abs((U[j * 2] - U[i * 2]) * (U[k * 2 + 1] - U[i * 2 + 1]) - (U[k * 2] - U[i * 2]) * (U[j * 2 + 1] - U[i * 2 + 1]));
+    }
+    return A > 0 ? Math.sqrt(B / A) : 0;
+  };
+  const g = uvMesh.geometry as any, all = M.model?.geometry as any; if (!g?.index || !g.attributes?.uv) return 0;
+  const avg: number = (g.userData._texels ??= dense(g, 0, g.index.count / 3)); const f = all?.boundsTree?.closestPointToPoint(c, {})?.faceIndex;
+  return Math.max(avg, f === undefined || f === null ? 0 : dense(all, f, f + 1)) * RES;
+}
+/** How many texels the long side of a decal's picture covers (one tile of it). */
+function texelsOf(d: Decal): number {
+  const uv = d.proj === 'uv', t = tileOf(d), n = t.mode === 'once' ? [1, 1] : [Math.max(0.1, t.x), Math.max(0.1, t.y)];
+  if (d.src.kind !== 'text' && !d.src.svg && !d.fx) return 0;   // a plain picture has the size it has
+  const s = d.fx || d.src.kind === 'text' || d.src.svg ? decalSize(d, decalPicture(d)?.aspect ?? 1) : null; if (!s) return 0;
+  return Math.max((uv ? s.uhw : s.hw) * 2 / n[0], (uv ? s.uhh : s.hh) * 2 / n[1]) * (uv ? RES : texelDensity(d.c));
+}
 /** Render one decal's coverage (+color) into `target`. Returns false while its picture loads. */
-function drawDecal(d: Decal, target: RT, coverageOnly = false): boolean {
-  const pic = decalPicture(d); if (!pic) return false;
-  const u = matDecal.uniforms; const sz = decalSize(d, pic.aspect);
+function drawDecal(d: Decal, target: RT, coverageOnly = false, px = texelsOf(d)): boolean {
+  standIn = false; const pic = decalPicture(d, px); if (!pic) return false;
+  const u = matDecal.uniforms; u.uPre.value = pic.tex.userData.pre ? 1 : 0; const sz = decalSize(d, pic.aspect);
   // an opacity map cuts the shape (white shows, black hides); wait for it rather than flash the uncut decal
   const om = decalMaps(d)?.opacity; const ot = om ? getTex(om.url) : null; const oa = om ? hasTransparency(om.url) : false;
   if (om && (!ot || oa === null)) return false;
@@ -449,15 +492,15 @@ function drawDecal(d: Decal, target: RT, coverageOnly = false): boolean {
   return true;
 }
 /** Draw one of a decal's channel maps through its placement into `target` (false while the picture loads). */
-function drawDecalMap(d: Decal, m: DecalMap, ch: Ch, target: RT): boolean {
+function drawDecalMap(d: Decal, m: DecalMap, ch: Ch, target: RT, px: number): boolean {
   const tex = getTex(m.url); if (!tex) return false;
-  return drawThrough(d, tex, ch === 'normal', target, !!m.flipG);
+  return drawThrough(d, tex, ch === 'normal', target, px, !!m.flipG);
 }
-function drawThrough(d: Decal, tex: THREE.Texture, normal: boolean, target: RT, flipG = false): boolean {
+function drawThrough(d: Decal, tex: THREE.Texture, normal: boolean, target: RT, px: number, flipG = false): boolean {
   const u = matDecal.uniforms; u.uMapMode.value = normal ? 2 : 1; u.uMapT.value = tex; u.uFlipG.value = flipG ? 1 : 0;
   // written as is (not blended over the cleared target, which would darken the values at soft edges)
   matDecal.blending = THREE.NoBlending;
-  try { fillRT(target, [0, 0, 0, 0]); return drawDecal(d, target); } finally { u.uMapMode.value = 0; u.uMapT.value = null; matDecal.blending = THREE.NormalBlending; }
+  try { fillRT(target, [0, 0, 0, 0]); return drawDecal(d, target, false, px); } finally { u.uMapMode.value = 0; u.uMapT.value = null; matDecal.blending = THREE.NormalBlending; }
 }
 function renderDecals(L: PaintLayer, holder: Partial<Record<Ch, RT>>, list: Decal[]) {
   list = withReflections(list);
@@ -466,23 +509,24 @@ function renderDecals(L: PaintLayer, holder: Partial<Record<Ch, RT>>, list: Deca
   // a normal texture only while some decal paints normals
   if (list.some((d) => (decalChans(d).normal?.src ?? 'off') !== 'off' || d.fx?.kind === 'embroider') && !holder.normal) { holder.normal = layerRT('normal'); fillRT(holder.normal, [0, 0, 0, 0]); }
   for (const d of list) {
-    if (!drawDecal(d, decalRT)) { waiting.add(L); continue; }
+    const px = texelsOf(d); if (!drawDecal(d, decalRT, false, px)) { waiting.add(L); continue; }
+    if (standIn) waiting.add(L);
     const a = matDecalApply.uniforms; a.uD.value = decalRT.texture; a.uOpacity.value = d.opacity;
     // channel by channel: the picture (its colors, or its brightness between the dark and light values), one color,
     // the channel's own map, or nothing (an opacity map cuts the shape in drawDecal; decals paint no opacity)
     const chans = decalChans(d);
     // a sticker or embroidery has its own relief and roughness (a picture of its own for a channel still wins)
-    const own = d.fx ? decalPicture(d) : undefined, detail = own?.detail;
+    const own = d.fx ? decalPicture(d, px) : undefined, detail = own?.detail;
     for (const ch of DECAL_CH) {
       const c = chans[ch];
       // embroidery's threads have normals of their own
       if (own?.normal && ch === 'normal' && c?.src !== 'map') {
-        const old = holder.normal; if (!old || !drawThrough(d, own.normal, true, mapRT)) continue;
+        const old = holder.normal; if (!old || !drawThrough(d, own.normal, true, mapRT, px)) continue;
         const nu = layerRT('normal'); a.uOld.value = old.texture; a.uM.value = mapRT.texture; a.uUseColor.value = 0; a.uMapMode.value = 1;
         pass(matDecalApply, nu); old.dispose(); holder.normal = nu; a.uMapMode.value = 0; a.uM.value = null; continue;
       }
       if (detail && (ch === 'height' || ch === 'rough' || ch === 'metal') && c?.src !== 'map') {
-        const old = holder[ch]; if (!old || !drawThrough(d, detail, false, mapRT)) continue;
+        const old = holder[ch]; if (!old || !drawThrough(d, detail, false, mapRT, px)) continue;
         const nu = layerRT(ch); a.uOld.value = old.texture; a.uM.value = mapRT.texture; a.uUseColor.value = 0; a.uMapMode.value = 6; a.uLo.value = ch === 'height' ? 0 : ch === 'rough' ? 1 : 2;
         // a decal set to stand out (or sink in) keeps doing so, with its threads or creases on top
         a.uHi.value = ch === 'height' && c && c.src !== 'off' ? c.hi - 0.5 : 0;
@@ -493,7 +537,7 @@ function renderDecals(L: PaintLayer, holder: Partial<Record<Ch, RT>>, list: Deca
       if (c.src === 'map' && !map) continue;
       let mode = 0; let useColor = 0;
       if (map) {
-        if (!drawDecalMap(d, map, ch, mapRT)) { waiting.add(L); continue; }
+        if (!drawDecalMap(d, map, ch, mapRT, px)) { waiting.add(L); continue; }
         mode = ch === 'color' || ch === 'normal' ? 1 : 5;
       } else if (ch === 'normal') {
         // the outline as relief
@@ -510,7 +554,7 @@ function renderDecals(L: PaintLayer, holder: Partial<Record<Ch, RT>>, list: Deca
     }
   }
   // the very first projector depth render is not ready to sample in the same frame: paint once more
-  if (depthFresh) { depthFresh = false; setTimeout(() => schedulePaths(L), 30); }
+  againAfterFirstDepth(L);
 }
 decalHooks.render = renderDecals as any;
 /** Decals in a mask: gray value (mval) where they cover, like brush strokes on the mask. */
@@ -519,11 +563,12 @@ function renderMaskDecals(L: Layer, target: RT, list: Decal[]) {
   if (!decalRT || decalRT.width !== RES) { decalRT?.dispose(); decalRT = makeRT(RES, RES); }
   for (const d of list) {
     if (!drawDecal(d, decalRT, true)) { waiting.add(L); continue; }
+    if (standIn) waiting.add(L);
     const v = d.mval ?? 1; const nu = layerRT('mask'); const u = matCommit.uniforms;
     u.uStroke.value = decalRT.texture; u.uOpacity.value = d.opacity; u.uMode.value = 0; u.uOld.value = target.texture; u.uVal.value.set(v, v, v, 1);
     pass(matCommit, nu); copyInto(nu, target); nu.dispose();
   }
-  if (depthFresh) { depthFresh = false; setTimeout(() => schedulePaths(L), 30); }
+  againAfterFirstDepth(L);
 }
 decalHooks.renderMask = renderMaskDecals as any;
 
@@ -543,12 +588,12 @@ pathHooks2.text = (_L: PaintLayer, ps: PathStroke, target: RT) => {
   // and it stays on the path: shrunk to fit its length when it would run off the end
   let len = 0; for (let i = 1; i < pts.length; i++) len += pts[i].distanceTo(pts[i - 1]);
   if (st.fit !== false && H * pic.aspect > len * 0.98) H = (len * 0.98) / Math.max(1e-6, pic.aspect);
-  const Lt = H * pic.aspect;
+  const Lt = H * pic.aspect, big = textTexture(st, Math.max(Lt, H) * texelDensity(pts[pts.length >> 1]));
   // laid along the curve texel by texel, so it bends with the path (not a flat projection)
   const total = len; const off = st.offset ?? 0;
   let s0 = st.align === 'left' ? Lt / 2 + off * total : st.align === 'right' ? total - Lt / 2 - off * total : total / 2 + off * total;
   if (st.fit !== false) s0 = Math.min(Math.max(s0, Lt / 2), Math.max(Lt / 2, total - Lt / 2));   // shifting along never pushes it off the ends
-  drawStrip(pts, !!ps.opts.closed, target, { width: H, mode: 0, s0, len: Lt, orient: st.flip ? 1 : 0, flip: false, useAlpha: true, tex: pic.tex });
+  drawStrip(pts, !!ps.opts.closed, target, { width: H, mode: 0, s0, len: Lt, orient: st.flip ? 1 : 0, flip: false, useAlpha: true, tex: big.tex });
 };
 
 /** Filled inside of a closed path: the outline is flattened onto its best plane, drawn as a shape and projected back. */
@@ -571,11 +616,11 @@ pathHooks2.fill = (L, ps: PathStroke, target: RT) => {
   const center = c.clone().addScaledVector(t, cx).addScaledVector(b, cy); const reach = z + Math.max(hw, hh) * 0.6;
   const u = matDecal.uniforms;
   u.uProj.value = 0; u.uC.value.copy(center); u.uT.value.copy(t); u.uB.value.copy(b); u.uN.value.copy(n); u.uHalf.value.set(hw, hh);
-  u.uDepth.value = reach; u.uCos.value = 0.02; u.uTex.value = tex; u.uUseA.value = 1; u.uFlipX.value = 0; u.uFlipY.value = 0; u.uOutCov.value = 1; u.uOcc.value = 1;
+  u.uDepth.value = reach; u.uCos.value = 0.02; u.uTex.value = tex; u.uPre.value = 0; u.uUseA.value = 1; u.uFlipX.value = 0; u.uFlipY.value = 0; u.uOutCov.value = 1; u.uOcc.value = 1;
   const dt = projectorDepth(center, n, b, hw, hh, reach); u.uDepthT.value = dt.texture; u.uDV.value.copy(ortho.matrixWorldInverse); u.uDP.value.copy(ortho.projectionMatrix); u.uFar.value = ortho.far;
   maxCoverage(() => renderUV(matDecal, target, uvMesh, true));
   tex.dispose();
-  if (depthFresh) { depthFresh = false; setTimeout(() => schedulePaths(L), 30); }
+  againAfterFirstDepth(L);
 };
 
 // ---------------------------------------------------------------- data, selection, history
@@ -639,6 +684,7 @@ export const decalOwner = (d: Decal): Layer | undefined => decalHomeOf(d)?.L;
 /** Select a decal without telling anyone (the layer's Properties showing its decal layer's decal). */
 export function selectDecalQuiet(d: Decal | null) { if (DEC.sel === d) return; commitDecalEdit(); DEC.sel = d; DEC.layer = d ? decalOwner(d) || null : null; requestRender(); }
 export function selectDecal(d: Decal | null) {
+  if (S.tool === 'decal') { if (!pick.tool) bus.emit('layer-props'); pickTool(); }
   if (DEC.sel === d) return;
   commitDecalEdit();
   DEC.sel = d; DEC.layer = d ? decalOwner(d) || null : null;

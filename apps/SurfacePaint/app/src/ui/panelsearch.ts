@@ -1,4 +1,4 @@
-// A search box for long panels (Tool properties, Properties): typing hides every setting whose label (or tooltip)
+// A search box for long panels (Properties, Layers): typing hides every setting whose label (or tooltip)
 // does not match. A section whose title matches shows whole; folded sections with a match open while searching.
 import { h } from '../util';
 import { icon } from './icons';
@@ -6,7 +6,7 @@ import { icon } from './icons';
 const txt = (el: HTMLElement) => (el.textContent + ' ' + (el.getAttribute('title') || '') + ' ' + [...el.querySelectorAll('[title],[aria-label],[placeholder]')]
   .map((x) => (x.getAttribute('title') || '') + ' ' + (x.getAttribute('aria-label') || '') + ' ' + (x.getAttribute('placeholder') || '')).join(' ')).toLowerCase();
 /** Elements that always stay (tabs, the multi-selection bar). */
-const KEEP = '.tooltabs, .multibar, .ps-empty';
+const KEEP = '.tooltabs, .multibar, .tool-link, .next-decal, .ps-empty';
 
 /** The search field; `onChange` runs as the text changes. Esc clears it. */
 export function panelSearch(placeholder: string, onChange: (q: string) => void) {

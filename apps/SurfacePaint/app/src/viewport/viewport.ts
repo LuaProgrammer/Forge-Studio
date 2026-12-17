@@ -838,7 +838,7 @@ function hideClick(x: number, y: number, shift: boolean) {
   hideKey = '-'; hideHover(x, y);
 }
 bus.on('hidden-parts', () => { hideKey = '-'; });
-// a part row hovered in Tool properties: red over a shown part (a click hides it), blue over a hidden one
+// a part row hovered in Properties: red over a shown part (a click hides it), blue over a hidden one
 bus.on('hide-hover', (name: string | null) => {
   if (S.tool !== 'hide') return;
   hideKey = name ? 'list:' + name : '';

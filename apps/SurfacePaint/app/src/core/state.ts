@@ -276,8 +276,17 @@ export const allLayers = () => [...walk()].map((x) => x.L);
 /** Something kept open on the layer (the Gradient tool's live gradient): settled (applied) before anything else changes the stack. */
 /** Modes that take the mouse away from painting (the UV editor): tools can't be picked and the brush cursor hides. */
 export const toolLock = { on: false, why: '' };
+/** What Properties shows: the last thing picked wins. `tool`: a tool with settings of its own that have nothing to do with the
+ *  selected layer (Sun light, Hide parts, the next decal…) was picked after the layer. `fresh`: picked just now, along with
+ *  whatever selection it makes. */
+export const pick = { tool: false, fresh: false };
+const OWN_TOOLS = new Set(['decal', 'select', 'hide', 'geo', 'sun', 'picker']);
+export const ownTool = () => OWN_TOOLS.has(S.tool);
+export const pickTool = () => { pick.tool = ownTool(); pick.fresh = true; };
 /** Set by the decal module: painting on a decal layer goes onto a paint layer of its own just above (returns true when it made or picked one). */
 export const decalPaintHook = { fn: null as null | ((L: Layer) => boolean) };
+/** Texture sets (layers/sets.ts): a layer waiting to be drawn belongs to a set that isn't the active one; that set is noted as stale. */
+export const setHooks = { elsewhere: (_L: Layer): boolean => false };
 export const liveHooks = { settle: () => {}, undo: (): boolean => false, redo: (): boolean => false };
 export function activeEffect(): MaskEffect | null {
   const L = activeLayer(); if (!L || !L.mask || S.effect == null) return null;

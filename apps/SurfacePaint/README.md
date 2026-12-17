@@ -376,12 +376,12 @@ The **picked tool** in the tool strip sits on a darker square (20 % black) with 
 the project-file icon are live; the icon built into `SurfacePaint.exe` changes the next time the desktop app is rebuilt
 on Windows (REBRAND.md). If Explorer still shows the old project-file icon, it is Windows' icon cache.
 
-The window is laid out like VectorForge's and MotionForge's, and starts arranged like Substance Painter 9/10: Assets on the left, the 3D and 2D views in the middle, and Texture sets, Layers / Set settings, Properties and Tool properties on the right. Display, History and Log are icons on the panel strip.
+The window is laid out like VectorForge's and MotionForge's, and starts arranged like Substance Painter 9/10: Assets on the left, the 3D and 2D views in the middle, and Texture sets, Layers / Set settings and Properties on the right. Display, History and Log are icons on the panel strip.
 
 - **Move any panel** by dragging its tab. Near the top or bottom of another panel the panels move apart and the lit room is where it docks; over its middle, or among its tabs, it joins as a tab. It can dock on all four sides, up to three columns deep on the left and right; on the **panel strip** it becomes an icon (click it and the panel pops out); anywhere else it floats as a window. Over the views a **compass** offers the four sides. The **≡** on a panel has the same choices as a menu.
 - **» above a column** folds it to icons and opens it again. The strip's own » shows its panels in full; drag its edge for names beside the icons. Double-click a panel's bar to fold just that panel.
 - **The Tools panel, the panel strip and the tool bar move too**: drag their grips (the dots). The Tools panel has one, two or three columns (its »); drag a tool to reorder it, or onto another to share a button (hold that button, or right-click it, for the rest). **•••** opens *All Tools*, where tools are added and taken off.
-- **The tool bar** on top has the settings you change most for the tool in hand (size, flow, opacity, spacing, shape); Tool properties has all of them.
+- **The tool bar** on top has the settings you change most for the tool in hand (size, flow, opacity, spacing, shape); Properties has all of them. With a fill or decal layer selected it says where a stroke would go.
 - **Workspaces** (the button at the right end of the menu bar, or *Window › Workspace*): *Substance default*, *Substance classic* (Assets below), *Properties on the left*, *Compact* (two sections on the right, the rest behind icons) and *Big viewport* (every panel an icon). Each remembers how you leave it; *Reset* puts it back, *New workspace…* saves your own. Texture Painting, UV Editing, Material Lab and Material Graph each have their own.
 - **Sections** inside Properties fold with a click (Ctrl+click: all of them) and move by the grip at their right end.
 - *Preferences › Interface › Drop snapping* sets how hard dragged panels, tools and layers are pulled into place.
@@ -428,7 +428,21 @@ Every value box takes typed numbers, also past the end of its slider, up to 10×
 
 ## Properties
 
-Two panels. **Tool properties** always shows the active tool: for the painting tools the stroke and material previews, the tool's own options, then **Brush** (size, flow, stroke opacity, spacing, jitter, pressure…), **Alpha** (the brush shape) and **Material** in one column (each section folds away). Decals, the geometry mask, the sun and the picker show their own options. **Layer properties** shows whatever is selected in the layer stack: a paint or fill layer's **Color** (Original, Grayscale or Tint, then Hue, Saturation and Value: it recolors the layer as it is blended in, without repainting) and its layer effects, fill settings, folders, masks and mask effects. A fill layer's **Material** section works like Substance's: the row of channel switches (color, height, rough, metal, nrm, emiss, op) picks what the layer changes, then the material slot, then one slot per channel. A channel is a plain color or value until you drop an image on its slot from the Assets panel (an alpha, a decal, or a material, whose map for that channel is used) or click the slot to pick one; the **Projection** section then tiles, turns and moves it like a pattern, and value channels get Black / White / Invert. Picking a tool never hides the layer's settings, and selecting a layer never hides the tool's. Older saved layouts get the new panel above Tool properties. Symmetry is in the top bar.
+One panel. Its sections follow **the last thing you picked**, named at the top with the way to it (*Rusty metal › Mask › Edge wear*; click a step to select it).
+
+| Picked | Sections |
+| --- | --- |
+| Paint layer | The tool's own options (Path, Clone…), Brush, Alpha, Screen stencil, Material, Color adjustments, Layer effects, Layer UV transform |
+| Fill layer | Texture / UV, 3D Projection / Transform, Material, Adjustments, Color adjustments, Layer effects |
+| Decal | Texture / UV, 3D Projection / Transform, Material, Finish, then its layer's Color adjustments and Layer effects |
+| Mask, or paint in it | The tool's own options, Mask (with the **Paint value**), Brush, Alpha, Screen stencil |
+| Mask effect | That effect's settings |
+| Folder | Folder, Layer UV transform |
+| Sun light, Hide parts, Geometry mask, Select | That tool's settings, until you pick a layer again (a button at the top goes back to them) |
+
+**Brush, Alpha and Screen stencil show only where strokes land.** A fill or decal layer holds no strokes: the first one on a fill goes into its mask, and the selection goes there too; on a decal it makes a paint layer above it. Until then the brush's size and flow are in the tool bar. A fill's or decal's *Layer UV transform* shows once it is in use, or when you search for it. The search box filters the settings of whatever is selected.
+
+A fill layer's **Material** section works like Substance's: the row of channel switches (color, height, rough, metal, nrm, emiss, op) picks what the layer changes, then one slot per channel. A channel is a plain color or value until you drop an image on its slot from the Assets panel (an alpha, a decal, or a material, whose map for that channel is used) or click the slot to pick one; **Texture / UV** then flips, tiles, turns and moves it, and value channels get Black / White / Invert. **Color adjustments** (Original, Grayscale or Tint, then Hue, Saturation and Value) recolor a layer as it is blended in, without repainting. Arrangements from before 0.15, when Tool properties was a panel of its own, open with the one panel in its place. Symmetry is in the top bar.
 
 ## Assets
 
@@ -524,7 +538,7 @@ Help › Controls lists every key. **Edit › Preferences › Shortcuts** lets y
 ## Gradient (T)
 
 Drag across the model (or the 2D view) to lay a gradient. It stays **live** until you apply it: drag its **ends** (they
-snap to the surface; Alt drags one off it) or the **middle diamond** to move it, and change everything in Tool properties:
+snap to the surface; Alt drags one off it) or the **middle diamond** to move it, and change everything in Properties:
 **Linear / Radial / Reflected**, the **colors** (the same gradient editor as the node graph: stops, smoothness, the Gradient
 Editor window) or **Brush material** (only its opacity fades), **Start / End opacity**, **Reverse**, **Smooth**. **Colors on the canvas** (like a vector program's gradient annotator): a rail runs beside the line with a swatch per
 color. Drag a swatch along it to move it, drag it away to remove it, right-click (or double-click) it to change its color, also
@@ -533,7 +547,7 @@ while you hold it; click the rail or the gradient line to add one; Delete remove
 first drops it, and Redo brings it back. **Enter**
 applies it (so does a new gradient, another tool, another layer or saving) as one undo step; **Esc** drops it. The gradient and its handles stay in the view you
 started it in: dragging past its edge (over the other view or the panels) stops at the edge. **Shift** snaps the
-angle in steps of **Snap angle** (15° by default, in Tool properties; also while dragging an end), **Ctrl** erases with it. With no layer selected a new paint layer **Gradient n** takes it. In 3D the fade runs
+angle in steps of **Snap angle** (15° by default, in Properties; also while dragging an end), **Ctrl** erases with it. With no layer selected a new paint layer **Gradient n** takes it. In 3D the fade runs
 through the whole texture set as it looks on screen (symmetry mirrors it); drawn in the 2D view it follows the UVs. On a mask
 it paints grays.
 
@@ -596,8 +610,10 @@ still paste with Ctrl+V: whichever you copied last.
 came from with your color swaps, a text as text with its outline, shadow, glow and gradient, a picture as a picture. Edit it
 there, copy, and paste it back over the decal. A bent text goes out straight.
 
-The vector is drawn at
-4096 px (crisp on a 4K texture) and kept with the decal: **SVG colors** in its Properties lists every color it uses, and each
+The vector is kept with the decal and drawn again for the size it has, so it stays as sharp as the texture can be however much
+you scale it (text decals too). What is left is the texture set's own size: on a 1024 set a small logo has few texels, so raise
+the set to 2048 or 4096 for fine print. The empty page around a new drawing is left out, so its frame fits what is drawn.
+**SVG colors** in its Properties lists every color it uses, and each
 can be swapped (the picture is drawn again; one undo step).
 
 ## Brush shapes
@@ -615,7 +631,7 @@ only** keeps it to the patch around the click (it stops at UV seams), otherwise 
 
 Click a mesh part to hide it from the view; Shift+click keeps only that part (again: all of them). Hovering a part, on the model or in the list, highlights it. Hidden parts are not drawn,
 clicks and the brush go through to what is behind, and no stroke, fill or gradient lands on them. A material dropped on the model while parts are hidden goes only onto the shown parts (a geometry mask leaves the hidden ones
-out); Ctrl + drop still puts it on one part. Your layers still reach them and exports are unchanged. **Alt+H**, the *parts hidden* chip at the top left of the 3D view, or the eyes in Tool properties bring them
+out); Ctrl + drop still puts it on one part. Your layers still reach them and exports are unchanged. **Alt+H**, the *parts hidden* chip at the top left of the 3D view, or the eyes in Properties bring them
 back; opening another model shows everything. Not saved with the project.
 
 ## Edges only (Brush)
@@ -635,7 +651,7 @@ fades in the ones just below it.
 - **Paths**: the list in Properties is gone; the list at the top left of the 3D view has each path's bake and delete buttons (and *Bake all paths*). *Remove last*, *Clear* and *New path* are gone (Delete removes points, the list deletes paths, clicking the model starts a new one).
 - The **path transform box** is the decal frame (drawn on the model in the path's plane, just above its highest point): round corner handles, white side handles, faintly visible through the model. The path's line is laid onto the surface every few millimeters and lifted off it, so no part of it hides inside the model.
 - **Polygon fill** with Rectangle or Lasso: nothing lights up under the pointer; while you drag, the faces inside the shape light up.
-- **Tool properties**: every section is always shown; the buttons under the brush preview jump down to their section (the one-column button is gone), and as you scroll the button of the section at the top lights up, like Substance's.
+- **Properties** of a painting tool: the buttons under the brush preview jump down to their section (the one-column button is gone), and as you scroll the button of the section at the top lights up, like Substance's.
 - **Text decals**: the color shows the selected letters' color (the first of them), or the first letter's with nothing selected; coloring with nothing selected recolors the whole text (resetting it too, and the text box follows).
 - **Typing past a slider's end** (like Substance): type a bigger value than the slider goes to (Scale 4 on a slider that ends at 2) and that slider then goes up to 4 for the rest of the session, also when you come back to it later. Opacity, flow and other 0–100% values stay capped.
 - **New decals**: with the decal tool, a click anywhere outside the selected decal (its frame, handles and rotate zone) places a new decal on a new layer of its own, even while a decal layer is selected.
@@ -648,8 +664,8 @@ fades in the ones just below it.
 
 ## Layer materials
 
-- **Decal layers** keep their decal's material in the layer's **Properties** (*Properties – Decal layer*: channels, quick set, SVG colors, and *Generators follow*), each decal layer its own, like a fill layer. The decal tool's own panel keeps the image or text, placement and tiling.
-- **Paint layers** keep their own **brush material**: select another paint layer and the brush takes its material; the one you left remembers what it had (saved with the project). It is edited in Tool properties as before.
+- **Decal layers** keep their decal's material in the layer's **Properties** (channels, quick set, SVG colors, and *Generators follow*), each decal layer its own, like a fill layer.
+- **Paint layers** keep their own **brush material**: select another paint layer and the brush takes its material; the one you left remembers what it had (saved with the project). It is edited in Properties.
 
 ## Polygon fill
 
@@ -679,7 +695,8 @@ It handles like an image layer in Photoshop:
 - **Rich text**: select some letters in the text box and give them their own **color**, **bold**, **italic** or **underline** (Ctrl+B / I / U); with nothing selected the buttons and the color change the whole text. **Effects**: gradient fill, drop shadow (color, distance, angle, softness, opacity) and glow (color, size, strength).
 - **Decal layers**: each decal gets a *Decal layer* (Properties says so). The brush never paints onto the decal itself: painting there makes a paint layer on it, drawn as its sub-layer, so the decal stays editable. Generators in a decal layer's mask follow **the decal** (its outline stands in for the model's curvature, so edge wear, stitches and ink lines run along the letters); the *Decal layer* section of the decal properties switches them back to **the model**.
 - The exact values are in Properties.
-- Clicking off a selected decal only lets go of it; the next click places a new one.
+- Clicking off a selected decal only lets go of it; the next click places a new one (Properties then shows what the **next decal** starts with).
+- **Several decals on one layer, or in a mask**, are rows under it in Layers: click one to select it, the eye hides it, and its menu (or a right-click) moves it to another layer, bakes, copies or deletes it.
 - **Paints into** (Material) switches the decal, or the brush, to one channel in a click: Color, Normal (relief only: it paints height, which becomes the normal map), Roughness, Metal or Glow, or back to All.
 - **Text in a mask**: click a layer's mask thumbnail first, then place text or an image. It stays editable (and movable) in the mask, painting white or black, until you bake it.
 - With symmetry on (L), a new decal also paints its mirrored copy, which follows every edit. A decal stays live on its paint layer (brush strokes on that layer go over it, the eraser removes it) until you **Bake** it. Del removes the selected decal, Esc lets go of it.

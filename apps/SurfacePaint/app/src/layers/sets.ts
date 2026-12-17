@@ -2,7 +2,8 @@
 // textures, baked mesh maps and display material. The engine works on the *active* set through the
 // usual globals (S.layers, G, meshMaps, uvMesh, pbr); switching a set swaps those.
 import * as THREE from 'three';
-import { S, Layer, MeshMap , liveHooks } from '../core/state';
+import { S, Layer, MeshMap, liveHooks, setHooks } from '../core/state';
+import { flushPathRenders, forgetPathRenders, schedulePaths } from '../paths/paths';
 import { dirty, G, RES, Gpu, DisplayMat, allocGpu, disposeGpu, setGpu, setRES, makeDisplayMat, bindDisplayMat, setDisplay, display, meshMaps, uvMesh, modelMesh, depthMesh, wireMesh, wireMat, markAll, requestRender, updateAOPreview } from '../core/core';
 import { M, MeshData, setRanges, renderMask, checkHealth } from '../core/model';
 import { disposeLayer } from './layers';
@@ -57,7 +58,7 @@ function load(i: number) {
 export function switchSet(i: number, quiet = false) {
   liveHooks.settle();
   if (i === TS.cur || !TS.sets[i]) return;
-  stash(); load(i);
+  stash(); load(i); flushPathRenders(undefined, true);
   // the UV check reads the GPU back (a full wait): not once per set while looping over all of them
   if (M.model && !TS.busy) checkHealth();
   applySetMaterials(); markAll(); requestRender();
@@ -89,7 +90,7 @@ export function setGroups(g: THREE.BufferGeometry) {
 
 /** Throw away every set (new project). */
 export function clearSets() {
-  stash();
+  stash(); forgetPathRenders(); bus.emit('sets-cleared');
   for (const t of TS.sets) {
     for (const L of t.layers) disposeLayer(L);
     for (const r of Object.values(t.meshMaps)) r?.dispose();
@@ -143,13 +144,20 @@ export function setVisible(i: number, v: boolean) { TS.sets[i].visible = v; appl
 /** Textures that finish loading while a set is inactive leave its outputs stale: recomposite those sets. */
 bus.on('tex-loaded', () => { TS.sets.forEach((t, i) => { if (i !== TS.cur) t.stale = true; }); });
 function walkAll(ls: Layer[], fn: (L: Layer) => void) { for (const L of ls) { fn(L); if (L.type === 'folder') walkAll(L.children, fn); } }
+// decals and paths waiting in a set that isn't active: that set has something to catch up on
+setHooks.elsewhere = (L) => {
+  const i = TS.sets.findIndex((t, k) => { if (k === TS.cur) return false; let hit = false; walkAll(t.layers, (X) => { hit ||= X === L; }); return hit; });
+  if (i >= 0) TS.sets[i].stale = true; return i >= 0;
+};
+// words drawn before their font was there are drawn again, in the other sets too (decals.ts sees to the active one)
+bus.on('font-loaded', () => TS.sets.forEach((t, i) => { if (i !== TS.cur) walkAll(t.layers, (L) => { if (((L as any).decals || []).some((d: any) => d.src?.kind === 'text') || ((L as any).paths || []).some((p: any) => p.text)) schedulePaths(L); }); }));
 export function refreshStaleSets() {
   if (TS.busy) return;
   const i = TS.sets.findIndex((t, k) => t.stale && k !== TS.cur); if (i < 0) return;
   const back = TS.cur; stash();
   const t = TS.sets[i]; t.stale = false;
   load(i); walkAll(S.layers, (L) => { if (L.type === 'fill') L.fillDirty = true; for (const e of L.mask?.effects || []) if (e.type === 'fill') { e.srcDirty = true; L.mask!.dirty = true; } });
-  markAll(); composite(); stash(); load(back); requestRender();
+  flushPathRenders(undefined, true); markAll(); composite(); stash(); load(back); requestRender();
 }
 
 // undo/redo jump to the set an entry belongs to

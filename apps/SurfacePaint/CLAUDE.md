@@ -127,11 +127,18 @@ Run the server from `desktop/target/release/spserver` with `SURFACEPAINT_ROOT` s
   (`uvRot` turns the picture in its frame: `uTurn` in `matDecal`; `rotationOf` / `setRotation` are Euler YXZ, so Z is the spin on the surface; `numRow` = numbers side by side). Fills and
   pictures in masks: `projectionSections` in properties.ts; `flipU` / `flipV` turn each tile over in place (`uFl` in `matFill`, normals too). Older fills flipped by a negative `scale`: the
   shader still draws them, `plainTiling` (layers.ts) is the same look written with flips, and the first edit stores it. Test: `tests/e2e-fills.mjs`.
-- Planned with the user, in this order: flip and mirror untangled (0.13), the 2D / 3D split (0.14), then one Properties panel whose sections follow the selection, filter tabs that hide
+- One Properties panel (0.15; dock id `properties`, the old `layerprops` is gone: `oneProperties` in ui/dock.ts changes saved layouts). properties.ts: `render` → `layerView` (by `context()`) or
+  `toolView` (tools with settings of their own, `ownTool()`); `pick` in core/state.ts says which was picked last (`pickTool()` in `setTool` / `selectDecal`; another selection than the one the
+  tool was picked with turns back to the layer). Brush, alpha and stencil come only from `paintColumn` (paint layers, masks): never show them for a fill or decal layer. `headline` = the path
+  at the top. `moved(L)`: Layer UV transform only when used or searched for. A stroke that lands in a mask selects it (`beginStroke`). Decals sharing a layer or mask: `decalRow` in layerspanel.ts,
+  menu `decalMenu`. A low panel gets `.propcol.low`. Test: `tests/e2e-properties.mjs`.
+- Only the active texture set can be drawn (`flushPathRenders`): a layer of another set stays in `pendingLayers` and its set is marked stale (`setHooks.elsewhere`); `switchSet` and
+  `refreshStaleSets` flush it. Opening a project loads each set's pictures (`layerPictures`) before drawing it. Before 0.15 decals vanished on reopening. Test: `tests/e2e-reopen.mjs`.
+- Planned with the user, next: filter tabs that hide
   the rest with folding sub-groups, and last rotation for 3D fills and position for cylindrical and spherical ones, no scale. No release until the user says so (Dec 17, 2026).
 - `restore()` in decals.ts drops keys the older state didn't have: a new optional field on `Decal` needs nothing else for undo.
 - `readRT` unbinds PIXEL_PACK first: three's background read leaves it bound while it waits, and a direct read then gives zeros.
-- SVG decals: `decals/svgdecal.ts` (`renderSvg` draws at `SVG_PX` 4096 with `src.svg.colors` swapped into an embedded PNG, `svgColors`, `normColor`); `DecalSrc.svg`; commands `importSvgDecal`, `dropSvgDecal`, `setSvgColor`; decal Properties section *SVG colors*.
+- SVG decals: `decals/svgdecal.ts`. What is painted is drawn from the text at the size needed: `vectorOf(src)`, `wantVector(v, px)` (texels from `texelsOf` / `texelDensity` in decals.ts; only grows, at most 33.6 MP), urls `svg:<id>@<px>` loaded by textures.ts through `vectorPicture.draw`, colors premultiplied (`userData.pre`, `uPre` in `matDecal`); the size before stands in while a new one loads (`standIn`). Text decals likewise (`textTexture(st, long)`), finishes 1536 or 3072 px. `look()` in `matDecal` = 16 sharp samples per texel. `renderSvg` makes the embedded PNG (`SVG_PX` 2048: thumbnails and older versions); `trimSvg` takes the empty page off new drawings; `svgColors`, `normColor`; `DecalSrc.svg`; commands `importSvgDecal`, `dropSvgDecal`, `setSvgColor`; decal Properties section *SVG colors*.
 - Slice (paths/slice.ts): `SL` {axis x/y/z/view, pos (−0.5…0.5 of the extent), show, count, spacing, armed, viewN (`takeView`)}; `sliceLoops(n, p0)` cuts the current set's shown triangles and chains segments into loops (longest first); `guideLoops()` (cached) drawn as cyan `LineSegments` on `modelMesh` while the Path tool is on; `makeSlicePath`, `makeSliceRings`, `sliceThrough(hit)` (viewport pointerdown when `SL.armed`). Snap: `snapHooks.lines` (snap.ts, kind 'edge'). UI `sliceControls` in properties.ts. Test hook `__sp.Slice`.
 - Gradient texture style: `S.grad.steps` and `S.grad.pat` {style none/halftone/hatch/dither/stipple/grain, shape (`SHAPE_IDS` circle…custom), image (data URL, ≤256 px), scale, angle, soft, width, invert, solid, map uv/model}; `setPattern` (gradlive.ts) fills `matGradTex` (shaders.ts: `uForm` is linear/radial/reflected, `uShape` the halftone dot, `pattern()`/`halftone()`); the custom picture becomes a mask in `customMask` (alpha, or the side unlike the border). UI `gradStyleRows` in properties.ts. Test hook `__sp.Grad`.
 - Gradient canvas stops: a click (no drag) on the rail or the line (`.gz-hit`) adds (`railClick`); right-click a swatch, also mid-drag (`contextmenu` listener in `stopDrag`), opens its picker.
@@ -212,7 +219,7 @@ Run the server from `desktop/target/release/spserver` with `SURFACEPAINT_ROOT` s
   leaving and opens it instead of setting painting aside; `sib` keeps the pair from looking parked). Dock app `'uv'`
   (dock.ts `UV_LAYOUT`, `UV_SHARED` = texsetlist/display/log, stored `sp.dock.uv`; panels `uvtools`, `uvinfo` with
   `app: 'uv'`). `body.uv-on` hides the painting tools (CSS shows `.uv-strip` only) and drop hints; `toolLock` still
-  blocks painting (setTool, viewport hover, Tool properties).
+  blocks painting (setTool, viewport hover, Properties).
 - `topo.ts`: `buildTopo` (islands by UV-joined edges, `measure`, `densities`), `welded`, `edgeKey` (seam keys = welded
   vertex ids), `charts(…, seams, keepCuts)` (`open` = open edges). `ops.ts`: `transform`, `straighten`, `matchDensity`,
   `flip`, `pack` (returns false when it does not fit; skyline / `gridTry` with `around`; `keepSize` only finds room),
@@ -257,7 +264,7 @@ Run the server from `desktop/target/release/spserver` with `SURFACEPAINT_ROOT` s
 - `ui/boxdrag.ts` `boxDraggerSvg(quad, {sides, ids, color})`: the shared transform box markup (path transform box in pathshape.ts `drawXform`, UV Editing's `drawBox` with `data-h` c0…c3).
 - Layers: `folderIcon` is a `.lfold` span (tag-colored two-tone SVG with a gradient, brightens on row hover); multi-drag `dragIds` + `moveDragged` (one history group); folders under a drag get `.drop-into`.
 - Decal handles x-ray again (dots without depth test, a faint back line); the depth arrows too.
-- Per-layer materials: decalpanel.ts `decalMaterial(d, inMask, rerender)` and `decalLayerSection(L)` are drawn by properties.ts for decal layers (after `selectDecalQuiet` picks the layer's decal); the decal tool shows a note instead. `painting/layerbrush.ts`: `brushCh` per paint layer, swapped into `S.ch` when the active layer changes; saved as `meta.brushCh` (`brushMaterialOf`). (The paint layer's Properties no longer repeat it.)
+- Per-layer materials: decalpanel.ts `decalMaterial(d, inMask, rerender)` and `decalLayerSection(L)` are drawn by properties.ts for decal layers (after `selectDecalQuiet` picks the layer's decal); the same sections show with the decal tool (`decalView`). `painting/layerbrush.ts`: `brushCh` per paint layer, swapped into `S.ch` when the active layer changes; saved as `meta.brushCh` (`brushMaterialOf`). (The paint layer's Properties no longer repeat it.)
 
 ## Interface batch 3 (Nov 2026)
 
@@ -265,14 +272,14 @@ Run the server from `desktop/target/release/spserver` with `SURFACEPAINT_ROOT` s
 - `ui/picslot.ts`: `pictureSlot` (options `items`, `pickerTitle`, `emptyIcon`), `pickLibraryPicture`, `libraryPictures`; re-exported by properties.ts; painttools.ts uses it for Projection and Screen stencil. `.slot.pick` min-height 70, 56 px thumb.
 - Path transform box: pathshape.ts `drawXform` builds THREE objects in `xg` (on `modelMesh`) like decaltool's frame, keyed by `xKey` (no redraw on camera moves); `box()` has `h1` (highest anchor height), and `screenHandles` uses it. viewport.ts `surfacePts` subdivides (≤ 0.012 / scale) and lifts 0.009 / scale.
 - Polygon fill shapes: `polyHover` shows nothing for rect/lasso; `polyShapePreview` (throttled) lights the faces inside while dragging.
-- Tool properties: tabs (`.tooltab[data-k]`, sticky `.tooltabs`) jump to `[data-toolgroup]` sections; no 'all' tab. Scrollspy `spy` in `paintToolColumn` (scroll listener on the `.dock-body`, removed once the tabs are gone; `gliding` pauses it during a jump).
+- Properties with a painting tool: tabs (`.tooltab[data-k]`, sticky `.tooltabs`) jump to `[data-toolgroup]` sections; no 'all' tab. Scrollspy `spy` in `paintColumn` (scroll listener on the `.dock-body`, removed once the tabs are gone; `gliding` pauses it during a jump).
 - richtext.ts `colorNow()` / `onSel()`; decalpanel's color row follows them.
 - widgets.ts dropdown wheel also drives `[data-wheel]` elements with `__wheelStep(dir)` (layer blend buttons).
 - Folder icon toggles on pointerdown.
 
 ## Interface batch 4 (Nov 2026)
 
-- `.dock-body::after` / `.uvp::after` add 30 px under scrolling panels. Tool tab jumps (`jump` in properties.ts `paintToolColumn`) glide with their own 170 ms ease-out rAF, not `behavior: 'smooth'`.
+- `.dock-body::after` / `.uvp::after` add 30 px under scrolling panels. Tool tab jumps (`jump` in properties.ts `paintColumn`) glide with their own 170 ms ease-out rAF, not `behavior: 'smooth'`.
 - Path list rows: `.pl-n` flexes so bake/delete (`.pl-act`) sit at the right end.
 - Decals: `decalDown` no longer stops after deselecting; a click off the selected decal (outside its frame, handles and rotate zone) places a new decal on a new layer (`targetHome`), also while a decal layer is active.
 - richtext.ts `refresh()` redraws the box from the style; decalpanel's whole-text color setter (and its reset) calls it.

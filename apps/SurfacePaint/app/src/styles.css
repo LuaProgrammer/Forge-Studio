@@ -1123,7 +1123,24 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .vp-drophint { position: absolute; pointer-events: none; display: grid; gap: 1px; padding: 6px 9px; background: rgba(28, 28, 28, .82); border: 1px solid rgba(0, 0, 0, .5); border-radius: 3px; font-size: 11px; color: var(--muted); }
 .vp-drophint .dh-row { display: grid; grid-template-columns: 138px auto; gap: 10px; }
 .vp-drophint .dh-k { color: var(--text); }
-/* Tool properties: icon tabs under the brush preview (like Substance's) */
+/* Properties: what is selected, over everything else; each step of the way selects itself */
+.prop-head { display: flex; align-items: center; gap: 6px; flex: none; min-width: 0; height: 26px; padding: 0 10px; font-size: 12px; }
+.prop-head:empty { display: none; }
+.prop-top { flex: none; min-width: 0; }
+.propcol.low .pv { display: none; }
+.propcol.low .prop-top { display: flex; align-items: center; gap: 8px; } .propcol.low .prop-top > * { flex: 1 1 0; min-width: 0; }
+.ph-ic { display: grid; place-items: center; color: var(--muted); flex: none; }
+.ph-path { display: flex; align-items: baseline; gap: 5px; min-width: 0; flex: 1; overflow: hidden; white-space: nowrap; }
+.ph-path b { font-weight: 600; color: var(--text-hi); overflow: hidden; text-overflow: ellipsis; }
+.ph-path button { border: 0; background: none; padding: 0; color: var(--muted); font: inherit; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 2ch; }
+.ph-path button:hover { color: var(--text-hi); text-decoration: underline; } .ph-path i { color: var(--muted); font-style: normal; }
+.ph-kind { color: var(--muted); flex: none; }
+.propcol { container-type: inline-size; }
+@container (max-width: 270px) { .ph-kind { display: none; } .sl.segrow { grid-template-columns: minmax(0, 1fr); } .sl.segrow .seg { grid-column: 1; } }
+.tool-link { display: flex; align-items: center; gap: 6px; width: calc(100% - 16px); margin: 6px 8px 2px; padding: 4px 8px; border: 1px solid var(--line-2); border-radius: 3px; background: none; color: var(--muted); font: inherit; font-size: 12px; text-align: left; }
+.tool-link:hover { background: var(--hover); color: var(--text-hi); }
+.next-decal { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px 4px 12px; font-size: 12px; }
+/* Properties: icon tabs over the sections of a painting tool (like Substance's) */
 .tooltabs { display: flex; gap: 2px; padding: 4px 8px 6px; border-bottom: 1px solid var(--line); margin-bottom: 4px;
   /* stays at the top of the panel while the settings under it scroll */
   position: sticky; top: 0; z-index: 4; background: var(--panel); }
@@ -1232,6 +1249,10 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .lrow.on, .lrow.folder.on { background: #284a73; }
 .lrow.on2 { background: #2b3a4c; }
 .erow.on { background: #2b4566; }
+/* a decal that shares its layer or mask with others */
+.erow.drow { grid-template-columns: 20px 14px minmax(0, 1fr) auto 20px; }
+.erow.drow .dproj { font-size: 11px; } .erow.drow .ib { opacity: .6; } .erow.drow:hover .ib { opacity: 1; }
+
 .tsl-row { border-radius: 0; background: #383838; box-shadow: inset 0 -1px 0 #262626; }
 .tsl-row:hover:not(.on) { background: #3e3e3e; }
 .tsl-row.on { background: #284a73; }

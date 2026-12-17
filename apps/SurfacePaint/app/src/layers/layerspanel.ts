@@ -16,7 +16,8 @@ import { beginGroup, endGroup } from '../core/history';
 import { clickSelect, isSelected, multiLayers, selectedLayers, soloLayer, setSelectionVisible, deleteSelection, duplicateSelection, groupSelectionIntoFolder, LSel, clipboardInfo } from './multi';
 import { multiSets, selectedSets } from './sets';
 import { hiddenParts } from './geomask';
-import { textCanvas, defaultText } from '../decals/decals';
+import { DEC, textCanvas, defaultText, selectDecal, toggleDecalVisible, type Decal } from '../decals/decals';
+import { decalMenu } from '../decals/decalpanel';
 import { DropSlot, restRect, rowAt, reach } from '@forge/controls/dragflow';
 import { dragRows, listKeys, nextRow, pastRow, RowRename, type RowAim } from '@forge/controls/layerlist';
 import { assetDragged } from '../library/assetdrag';
@@ -69,15 +70,16 @@ export function mountLayers(el: HTMLElement) {
   el.append(bar, h('div.lsearch-row', {}, layerQ.el), list);
   // a re-render between pointer down and up (a pending edit being saved, thumbnails) replaces the row, and the browser then
   // sends the click to the list: select what was pressed anyway, so Delete never hits the previously selected layer
-  let downOn: { layer: number; effect: number | null; mask: boolean; t: number } | null = null;
+  let downOn: { layer: number; effect: number | null; decal?: number; mask: boolean; t: number } | null = null;
   list.addEventListener('pointerdown', (e) => {
     const t = e.target as HTMLElement; const er = t.closest('.erow') as HTMLElement | null; const lr = t.closest('.lrow') as HTMLElement | null;
-    downOn = er ? { layer: +er.dataset.layer!, effect: +er.dataset.effect!, mask: false, t: performance.now() } : lr ? { layer: +lr.dataset.id!, effect: null, mask: !!t.closest('.lthumb.mask'), t: performance.now() } : null;
+    downOn = er ? { layer: +er.dataset.layer!, effect: er.dataset.effect ? +er.dataset.effect : null, decal: er.dataset.decal ? +er.dataset.decal : undefined, mask: false, t: performance.now() } : lr ? { layer: +lr.dataset.id!, effect: null, mask: !!t.closest('.lthumb.mask'), t: performance.now() } : null;
   }, true);
   list.addEventListener('click', (e) => {
     const t = e.target as HTMLElement; const d = downOn; downOn = null;
     if (!d || t.closest('.lrow,.erow') || performance.now() - d.t > 1500) return;
     const L = findLayer(d.layer)?.L; if (!L) return;
+    if (d.decal != null) { for (const e of [null, ...(L.mask?.effects || [])]) { const x = (((e ?? L) as any).decals as Decal[] | undefined)?.find((q) => q.id === d.decal); if (x) { pickDecal(L, e, x); return; } } return; }
     if (d.effect != null && L.mask?.effects.some((x) => x.id === d.effect)) C.select(L, 'mask', d.effect); else C.select(L, d.mask && L.mask ? 'mask' : 'content');
   });
   list.addEventListener('keydown', (e) => {
@@ -115,6 +117,7 @@ export function mountLayers(el: HTMLElement) {
     assetAim = null; light(null); assetSlot.end(); dropAsset(id, a);
   });
   list.addEventListener('contextmenu', (e) => { if (e.defaultPrevented || (e.target as HTMLElement).closest('.lrow,.erow')) return; e.preventDefault(); showMenu([{ label: 'Add paint layer', run: C.addPaintLayer }, { label: 'Add fill layer', run: () => C.addFillLayer(null) }, { label: 'Add folder', run: C.addFolder }, { sep: true }, { label: 'Add ink outline layer', run: () => C.addInkOutline() }], e.clientX, e.clientY); });
+  bus.on('decal-sel', markDecal); bus.on('tool', markDecal);
   bus.on('layers', render); bus.on('geo', render); bus.on('thumbs', updateThumbs); bus.on('project', render); bus.on('history', render);
   render();
 }
@@ -309,8 +312,9 @@ function render() {
   if (!S.layers.length) { list.appendChild(emptyState('paintLayer', 'No layers yet', 'Add a paint layer, a fill layer or a folder with the buttons above, or drag a material here.')); return; }
   const q = layerQ.q();
   const nameHit = (L: Layer) => L.name.toLowerCase().includes(q) || (!!tagOf(L) && tagOf(L)!.id.startsWith(q.replace(/^#/, '')) && q.replace(/^#/, '').length >= 2);
-  const fxHit = (L: Layer, e: MaskEffect) => effectLabel(e).toLowerCase().includes(q);
-  const hit = (L: Layer): boolean => !q || nameHit(L) || !!L.mask?.effects.some((e) => fxHit(L, e)) || (L.type === 'folder' && L.children.some(hit));
+  const decHit = (d: Decal) => d.name.toLowerCase().includes(q);
+  const fxHit = (L: Layer, e: MaskEffect) => effectLabel(e).toLowerCase().includes(q) || !!((e as any).decals as Decal[] | undefined)?.some(decHit);
+  const hit = (L: Layer): boolean => !q || nameHit(L) || !!((L as any).decals as Decal[] | undefined)?.some(decHit) || !!L.mask?.effects.some((e) => fxHit(L, e)) || (L.type === 'folder' && L.children.some(hit));
   let shown = 0;
   const rec = (layers: Layer[], depth: number) => {
     for (const L of [...layers].reverse()) {
@@ -319,7 +323,12 @@ function render() {
       const i = layers.indexOf(L); const sub = (L as any).decalSub && (layers[i - 1] as any)?.decalLayer;
       list.appendChild(layerRow(L, depth + (sub ? 1 : 0)));
       if (L.anchor && (!q || nameHit(L))) list.appendChild(anchorRow(L, depth));
-      if (L.mask && L.mask.effects.length && (q || fxOpen(L))) for (const e of [...L.mask.effects].reverse()) if (!q || nameHit(L) && fxOpen(L) || fxHit(L, e)) list.appendChild(effectRow(L, e, depth));
+      // decals: a layer made for one is its row already; where several share a layer or a mask each gets a row of its own
+      const ds: Decal[] = (L as any).decals || []; if (ds.length && !((L as any).decalLayer && ds.length === 1)) for (const d of [...ds].reverse()) if (!q || nameHit(L) || decHit(d)) list.appendChild(decalRow(L, null, d, depth));
+      if (L.mask && L.mask.effects.length && (q || fxOpen(L))) for (const e of [...L.mask.effects].reverse()) if (!q || nameHit(L) && fxOpen(L) || fxHit(L, e)) {
+        list.appendChild(effectRow(L, e, depth));
+        for (const d of [...(((e as any).decals as Decal[]) || [])].reverse()) if (!q || nameHit(L) || decHit(d) || effectLabel(e).toLowerCase().includes(q)) list.appendChild(decalRow(L, e, d, depth + 1));
+      }
       // while searching, folders with a match inside open up
       if (L.type === 'folder' && (L.open || (q && L.children.some(hit)))) rec(L.children, depth + 1);
     }
@@ -548,6 +557,27 @@ function effectRow(L: Layer, e: MaskEffect, depth: number) {
   });
   return row;
 }
+
+/** A decal that shares its layer (or a mask's paint effect) with others: pick, hide, move, bake or delete just this one. */
+function decalRow(L: Layer, e: MaskEffect | null, d: Decal, depth: number) {
+  const eye = h('button.eye', { type: 'button', title: d.visible === false ? 'Show this decal' : 'Hide this decal', html: icon(d.visible === false ? 'eyeOff' : 'eye', 13), onclick: (ev: MouseEvent) => { ev.stopPropagation(); pickDecal(L, e, d); toggleDecalVisible(d); render(); } });
+  const menu = () => { const all = e ? ((e as any).decals as Decal[]) : ((L as any).decals as Decal[]);
+    return [...decalMenu(d, !!e), ...(all.length > 1 ? [{ sep: true }, { label: e ? `Bake all ${all.length} into the mask` : `Bake all ${all.length} into the layer`, icon: 'bake', run: () => C.bakeDecals([...all]) }] : [])] as MenuItem[]; };
+  const more = h('button.ib.mini', { type: 'button', title: 'Move, bake, copy or delete this decal', 'aria-haspopup': 'menu', html: icon('menu', 12), onclick: (ev: MouseEvent) => { ev.stopPropagation(); pickDecal(L, e, d); showMenuBeside(menu(), ev.currentTarget as HTMLElement); } });
+  const row = h('div.erow.drow' + (DEC.sel === d ? '.on' : '') + (d.visible === false ? '.hid' : ''), { 'data-layer': L.id, 'data-decal': d.id, style: { '--depth': depth } as any, title: `${d.name}: ${d.src.kind === 'text' ? 'text' : 'picture'} decal ${e ? 'in this mask' : 'on this layer'}` },
+    eye, h('span.eicon', { html: icon(d.src.kind === 'text' ? 'text' : 'decal', 13) }), h('span.ename', { text: d.name }), h('span.dim.dproj', { text: d.proj === 'uv' ? '2D' : d.proj === 'wrap' ? 'wrap' : 'planar' }), more);
+  row.addEventListener('click', () => pickDecal(L, e, d));
+  row.addEventListener('contextmenu', (ev) => { ev.preventDefault(); pickDecal(L, e, d); showMenu(menu(), ev.clientX, ev.clientY); });
+  return row;
+}
+/** Select a decal from its row: its layer (or mask effect), the decal tool and the decal, so its frame shows on the model. */
+function pickDecal(L: Layer, e: MaskEffect | null, d: Decal) {
+  if (e) C.select(L, 'mask', e.id); else C.select(L);
+  if (S.tool !== 'decal') C.setTool('decal');
+  selectDecal(d);
+}
+/** The selected decal's row lights up without drawing the list again. */
+function markDecal() { for (const r of list.querySelectorAll<HTMLElement>('.drow')) r.classList.toggle('on', !!DEC.sel && +r.dataset.decal! === DEC.sel.id); }
 
 /** A decal layer's thumbnail is its picture (or its text), on a checker: the decal is too small in the texture for
  *  the usual thumbnail of the whole texture to show it. */

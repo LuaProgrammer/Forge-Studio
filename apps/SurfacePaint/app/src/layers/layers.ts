@@ -8,6 +8,7 @@ import { makeRT, pass, renderUV, readRT, RT, renderer } from '../gl/gpu';
 import { matConst, matFill, matCopy } from '../gl/shaders';
 import { M } from '../core/model';
 import { getTex, syncTextures } from '../core/textures';
+import { vectorOf, vectorUrl } from '../decals/svgdecal';
 import { pushHistory, structEntry } from '../core/history';
 import { bus, hexToRgb, settled, uid } from '../util';
 import type { LibMaterial } from '../io/api';
@@ -224,19 +225,24 @@ export function fillUniform(L: FillLayer, ch: Ch): number[] {
   return [v, v, v, 1];
 }
 
-export function syncLayerTextures() {
+/** Every picture the active texture set's layers use: materials, channels, masks, decals and paths. */
+export function layerPictures(): Set<string> {
   const need = new Set<string>();
   for (const L of allLayers()) {
     if (L.type === 'fill') for (const u of [...materialUrls(L.mat), ...channelImageUrls(L)]) need.add(u);
     for (const e of L.mask?.effects || []) if (e.type === 'fill' && e.p.imageUrl) need.add(e.p.imageUrl);
     // decals: their picture and their channel maps (normal, opacity…), for both the image and the text set
-    const decalUrls = (d: any) => { if (d.src?.kind === 'image' && d.src.url) need.add(d.src.url); for (const maps of Object.values(d.mapsBy || {})) for (const m of Object.values((maps as any) || {})) if ((m as any)?.url) need.add((m as any).url); };
+    const decalUrls = (d: any) => { const v = d.src?.kind === 'image' && d.src.svg ? vectorOf(d.src.svg) : null; if (v) need.add(vectorUrl(v)); else if (d.src?.kind === 'image' && d.src.url) need.add(d.src.url); for (const maps of Object.values(d.mapsBy || {})) for (const m of Object.values((maps as any) || {})) if ((m as any)?.url) need.add((m as any).url); };
     for (const e of L.mask?.effects || []) for (const d of (e as any).decals || []) decalUrls(d);
     // paths: their alpha and their channel pictures (on the layer and on its mask)
     const pathUrls = (p: any) => { if (p.alpha?.url) need.add(p.alpha.url); for (const m of Object.values(p.maps || {})) if ((m as any)?.url) need.add((m as any).url); };
     for (const e of L.mask?.effects || []) for (const p of (e as any).paths || []) pathUrls(p);
     if (L.type === 'paint') { for (const d of (L as any).decals || []) decalUrls(d); for (const p of L.paths || []) pathUrls(p); }
   }
+  return need;
+}
+export function syncLayerTextures() {
+  const need = layerPictures();
   if (S.brush.alpha) need.add(S.brush.alpha.url);
   for (const m of Object.values(S.path.maps || {})) if (m?.url) need.add(m.url);
   if (S.brush.nrm?.url) need.add(S.brush.nrm.url);   // the brush's normal-map picture

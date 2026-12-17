@@ -139,8 +139,10 @@ export function beginStroke(mode: 'paint' | 'erase', o: { useDepth?: boolean; op
     // the eraser also takes away live path / decal paint (kept in the layer's path-erase mask until baked)
     if (mode === 'erase' && (L.paths?.length || (L as any).decals?.length)) { ensurePathErase(L); keys.push('pe'); for (const c of PAINT_CH) if (!chs.includes(c)) chs.push(c); }
   } else {
-    effect = maskTarget(L); if (!effect) return false;
+    const was = S.target === 'mask' ? S.effect : null; effect = maskTarget(L); if (!effect) return false;
     keys = ['m']; chs = layerChannels(L); holder = effect.rts as any; S.target = 'mask';
+    // the selection goes where the paint goes: Layers and Properties show the mask from the first stroke on
+    if (was !== S.effect) { bus.emit('layers'); bus.emit('layer-props'); }
   }
   const modeCode = mode === 'erase' ? 1 : 0;
   const values: Record<string, number[]> = {}; for (const c of PAINT_CH) values[c] = chValue(c, (S.ch as any)[c]);

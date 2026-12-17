@@ -12,7 +12,7 @@ import { variantsJSON, variantsFromJSON } from '../layers/variants';
 import { S0, S, CH, Ch, Layer, MaterialSource, MapKey, MeshMap, allLayers, appBusy, ASIDE , liveHooks } from '../core/state';
 import { RES, allocResolution, layerRT, markAll, meshMaps, updateAOPreview } from '../core/core';
 import { M, MeshData, setModel, renderMask, checkHealth } from '../core/model';
-import { newPaintLayer, newFillLayer, newFolder, newMask, newEffect, disposeLayer, defaultFill, syncLayerTextures, commitParamEdit, newUid, normalizeLayer } from '../layers/layers';
+import { newPaintLayer, newFillLayer, newFolder, newMask, newEffect, disposeLayer, defaultFill, layerPictures, syncLayerTextures, commitParamEdit, newUid, normalizeLayer } from '../layers/layers';
 import { clearHistory } from '../core/history';
 import { makeRT, pass, readRT, pixelsToCanvas, pixelsBlob, canvasBlob, imageTexture, disposeImageTexture, HF } from '../gl/gpu';
 import { matCopy } from '../gl/shaders';
@@ -22,7 +22,7 @@ import { api, isOnline } from './api';
 import { library, findMaterial, migrateLibId, migrateLibRel } from './library';
 import { bus } from '../util';
 import { renderAllPaths, pathJSON, pathFromJSON } from '../paths/paths';
-import { getTex } from '../core/textures';
+import { getTex, loadTex } from '../core/textures';
 import { TS, forEachSet, clearSets, buildSets, switchSet, applySetMaterials, setRecords, resizeActiveGpu } from '../layers/sets';
 import { toast } from '../ui/toast';
 import { applyDisplay, setEnvironment, updateSymPlane } from '../viewport/viewport';
@@ -339,7 +339,9 @@ async function openProjectBlobNow(blob: Blob, projectName: string | null) {
     const ids = allLayers(); const act = typeof ds.active === 'number' ? (idMap.get(ds.active) ?? null) : null; idMap.clear();
     S.active = act != null && ids.find((l) => l.id === act) ? act : (S.layers[S.layers.length - 1]?.id ?? null);
     S.target = 'content'; S.effect = null;
-    syncLayerTextures(); renderAllPaths(); markAll();
+    // its pictures first: decals and paths can only be drawn while their own set is the active one
+    syncLayerTextures(); await Promise.all([...layerPictures()].filter((u) => !u.startsWith('pmat:')).map((u) => loadTex(u)));
+    renderAllPaths(); markAll();
   });
   if (doc.activeSet) switchSet(doc.activeSet, true);
   variantsFromJSON(doc.variants, allIds);

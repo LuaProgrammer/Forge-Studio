@@ -5,7 +5,7 @@
 import { useToolProfile } from '../painting/toolprofiles';
 import { arcJSON, arcOf, arcFromJSON, setArc, clearXform } from './pathshape';
 import * as THREE from 'three';
-import { S, S0, PaintLayer, PathStroke, PathMode, PAINT_CH, Ch, Layer, MaskEffect, activeLayer, activeEffect, allLayers } from '../core/state';
+import { S, S0, PaintLayer, PathStroke, PathMode, PAINT_CH, Ch, Layer, MaskEffect, activeLayer, activeEffect, allLayers, setHooks } from '../core/state';
 import { M } from '../core/model';
 import { G, layerRT, markDirty, markAll, requestRender } from '../core/core';
 import { fillRT, newUid, pixelEdit, copyInto } from '../layers/layers';
@@ -81,12 +81,17 @@ const pendingLayers = new Set<Layer>();
 export function schedulePaths(L: Layer | null) { if (L) { pendingLayers.add(L); requestRender(); } }
 /** While a point or a whole path is dragged, repaint at most ~12 times a second so the drag stays smooth. */
 export const pathGate = { dragging: false, last: 0 };
-/** Called every frame by the viewport (not while a brush stroke is running). */
-export function flushPathRenders(now = performance.now()) {
+/** Called every frame by the viewport (not while a brush stroke is running), and when a texture set becomes the one being
+ *  worked on (`all`: at once). Only layers of that set can be drawn: the mesh, size and masks are its own. A picture that
+ *  arrives for another set's decal leaves it waiting, and that set is brought up to date when its turn comes. */
+export function flushPathRenders(now = performance.now(), all = false) {
   if (live.stroke || !pendingLayers.size) return;
-  if (pathGate.dragging && now - pathGate.last < 80) return;
-  const t0 = performance.now();
-  for (const L of [...pendingLayers]) renderLayerPaths(L); pendingLayers.clear();
+  if (!all && pathGate.dragging && now - pathGate.last < 80) return;
+  const t0 = performance.now(), here = new Set(allLayers());
+  for (const L of [...pendingLayers]) {
+    // off the list first: whatever asks for it again while it is drawn counts
+    if (here.has(L)) { pendingLayers.delete(L); renderLayerPaths(L); } else setHooks.elsewhere(L);
+  }
   pathGate.last = performance.now() + Math.max(0, performance.now() - t0 - 40); // slow GPUs wait longer between repaints
 }
 
@@ -117,6 +122,8 @@ export function renderLayerPaths(L: Layer) {
   if ((L as any).decalLayer && L.mask) { let any = false; for (const e of L.mask.effects) if (e.type === 'generator' && !e.p.inSrc) { e.srcDirty = true; any = true; } if (any) L.mask.dirty = true; }
   L.thumbDirty = true; markDirty(PAINT_CH);
 }
+/** A project closes: nothing of it is drawn any more. */
+export const forgetPathRenders = () => { pendingLayers.clear(); waitingTex.clear(); };
 /** Hook for the decal module: draws a layer's decals into a holder (under the paths). */
 export const decalHooks = { render: (_L: PaintLayer, _holder: Partial<Record<Ch, RT>>, _list: any[]) => {}, renderMask: (_L: Layer, _target: RT, _list: any[]) => {} };
 /** A path's symmetry copy: its points mirrored / turned (kept on the path so text layout caches survive). A mirror
