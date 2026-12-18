@@ -1,5 +1,17 @@
 [
   {
+    "tag": "",
+    "date": "2026-12-18",
+    "notes": {
+      "ClipForge": [
+        "Import and play: drop videos, sound and pictures (or whole folders) anywhere in the window. Double-click a clip in the Bin to play it in Source, with its sound in sync; Space, J / K / L, the arrows, I and O work on it, and each clip remembers its In and Out. Move the pointer across a clip in the Bin to scrub it. Files this PC can’t decode show with what is wrong. The player has Source and Program tabs. Clips on the timeline and cutting come next."
+      ],
+      "MotionForge": [
+        "Nothing changes in how it works: its drawing code is now shared with ClipForge, so ClipForge can show MotionForge animations later."
+      ]
+    }
+  },
+  {
     "tag": "v2026.12.18-2",
     "date": "2026-12-18",
     "notes": {

@@ -60,6 +60,14 @@ not create releases: don't look for a way around it. The last message says which
   copy of the drawing code: model (`model/types.ts`), geometry, paints, SVG export. It is VectorForge's old `src/core`. A change there
   changes every app: check all, release the ones it reaches. It must compile under all three tsconfigs (VectorForge's is strict,
   SurfacePaint's TypeScript is older: no `Uint8ClampedArray<ArrayBuffer>`). SurfacePaint's build swaps `harfbuzzjs` for `src/io/noshaping.ts`.
+- `packages/motion` (`@forge/motion/…`; alias in MotionForge's tsconfig + vite.config, ClipForge adds it when it draws MotionForge files, step 7) is
+  MotionForge's model and renderer: `core/` (model, interp, groups, text, util, color, easing, geometry) and `render/` (`renderFrameCanvas`, `renderComp`).
+  It reads the project from the module-level `P` (`setProject` to draw another one) and asks the app through `host.ts` (`setMotionHost`: `time`,
+  `playing`, `warpGradients`, `renderModel` = three.js, which stays in MotionForge: `model3d/render.ts`, plugged in by app/init.ts). It must not import
+  anything from an app. Editing stays in MotionForge (`core/group-edit.ts`, history, layer-ops). MotionForge's tsconfig is not strict; ClipForge's is:
+  when ClipForge imports it, check it compiles there. A change there raises MotionForge (and ClipForge once it uses it).
+- The time ruler is shared: `packages/controls/src/timeruler.ts` (`drawRuler` with frame-number or timecode labels, `drawPlayhead`, `timecode`). MotionForge's
+  timeline and ClipForge's use it; MotionForge's must stay pixel-identical (compare a screenshot of `#tlcanvas` before and after a change there).
 - The launcher lists ClipForge (`APPS` in hub.rs, `ABOUT` in hub/src/main.ts, logos in hub/scripts/build.mjs) and `scripts/release.mjs` packs it.
 - `packages/controls` (`@forge/controls/…`) is the one copy of the shared controls, VectorForge's: `numbox`, `slider`, `dropdown`, `listpop` (the open list),
   `mathfield` (math, glide drag), `dom` (`h`, `svgIcon`), `controls.css` (imported before each app's own styles; colors from the app's variables).
@@ -162,7 +170,7 @@ go wherever the user likes. They will be improved later, after they are shared. 
 
 The video editor is **ClipForge** (Dec 18): Premiere-like, one window, no pages or nodes, dark yellow accent (#C9A227 to start), the user's
 own icon set later, Premiere's shortcuts as the first preset, MotionForge animations as live vector clips. Its spec is the Claude Doc
-https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS (build steps at its end). Built so far: step 2, the frame (0.1.0, Dec 18). Next: step 1 (MotionForge's timeline into packages/), 3, 4.
+https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS (build steps at its end). Built so far: step 2, the frame (0.1.0), step 1 (packages/motion, timeruler) and step 3, import and play (0.2.0), all Dec 18. Next: step 4 (clips on the timeline, cutting, undo), then 5 (export).
 
 ## ClipForge (apps/ClipForge)
 
@@ -171,5 +179,11 @@ https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS (build steps at its end). Buil
 - The player is the window's middle (`.center`, like the canvas in the other apps); Bin, Effects, Properties and Timeline are panels (`main.ts`
   `WORKSPACES`: editing, effects). Commands are one table (`keys.add` in main.ts) that menus, quick search and the keyboard read; `PREMIERE` in
   keys.ts is the first preset; a command not built yet uses `later('step …')` (greyed, says when). `sequence.ts`: starters, `RATES`, saved
-  starters (PREFS.starters, `mine:` ids), `timecode`. `transport.ts`: the playhead (`T`, `play`, `shuttle`, `step`, `mark`). Timeline: track
-  heights (PREFS.trackH), `videoShare`, `TL` (tool, snap, zoom). Test: `tests/e2e-clipforge.mjs` (preview on 4197) and its unit tests.
+  starters (PREFS.starters, `mine:` ids), `timecode`. `transport.ts`: two playheads, `source` and `program` (`T` = program, the Timeline's), class `Transport` (`seek`, `play`, `shuttle`, `step`, `mark`,
+  `clock` = the sound card's time while sound plays); `active()` / `focus()` = the one the keys drive. `media.ts`: reading files with Mediabunny (the same
+  library MotionForge exports with): `probe`, `pictures` (CanvasSink), `sounds` (AudioBufferSink); a `Media` keeps only what can be saved, decoders are in
+  `readerOf`. `clipview.ts`: `ClipView`, one clip on one canvas following a Transport (frames on the sound's clock at 1×, else the frame at the
+  playhead, newest wins). The player (`panels/player.ts`, `open(m)`) has Source / Program tabs; each clip keeps its In, Out and playhead (`m.markIn`…). Timeline: track
+  heights (PREFS.trackH), `videoShare`, `TL` (tool, snap, zoom). Test: `tests/e2e-clipforge.mjs` (preview on 4197; launch Chrome with `--autoplay-policy=no-user-gesture-required`) with clips in
+  `apps/ClipForge/tests/media/` (made with ffmpeg: frame number = gray of the top-left block, so a test reads which frame shows), and its unit tests.
+  Headless Google Chrome decodes H.264 / AAC / VP9 / Opus in software: nothing here measures real speed.

@@ -1,14 +1,17 @@
-// ClipForge's frame (spec step 2), with a real mouse and real keys: the start screen's starters, a project of each shape,
+// ClipForge's frame (spec step 2) and importing and playing (step 3), with a real mouse and real keys: the start screen's starters, a project of each shape,
 // the player's frame and safe zones, two players, track heights and the video / audio divider, the playhead (ruler, Space,
 // J K L, arrows, I and O), the Premiere keys, quick search, Preferences › Keyboard, a starter saved under a name, and
-// panels moved by the Window menu. Server: `npx vite preview --port 4197` in apps/ClipForge (build first).
+// panels moved by the Window menu. Step 3: files imported into the Bin (read, pictures, what can't play), a clip opened in
+// Source, the frame shown at the playhead (the test clips carry their frame number in the picture), playing with the sound's
+// clock moving the playhead and pictures in step with it, In and Out kept with each clip, a sound file, a picture, scrubbing a
+// card, Source and Program tabs. (Dropping folders and dragging cards onto the player aren't tested: headless drags.) Server: `npx vite preview --port 4197` in apps/ClipForge (build first).
 //   CHROME=/path/to/chrome node tests/e2e-clipforge.mjs     SHOTS=/some/folder
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const puppeteer = (await import(createRequire(join(root, 'apps/MotionForge/package.json')).resolve('puppeteer-core'))).default;
-const b = await puppeteer.launch({ executablePath: process.env.CHROME, headless: true, args: ['--no-sandbox'] });
+const b = await puppeteer.launch({ executablePath: process.env.CHROME, headless: true, args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 let bad = 0; const check = (n, ok, x = '') => { if (!ok) bad++; console.log((ok ? 'PASS ' : 'FAIL ') + n, ok ? '' : x); };
 const p = await b.newPage(), errs = []; p.on('pageerror', (e) => errs.push((e.stack || e.message).slice(0, 300)));
@@ -76,6 +79,61 @@ check('Preferences › Keyboard starts on the Premiere Pro preset', await p.eval
 check('Ripple Delete is Shift+Delete', await p.evaluate(() => [...document.querySelectorAll('.sk-row[data-id="clip.rippleDelete"] kbd')].map((k) => k.textContent).join() === 'Shift+Delete'));
 await shot('keys');
 await press('Escape');
+
+// ── step 3: import and play
+const MEDIA = join(root, 'apps/ClipForge/tests/media');
+await (await p.$('.bin input[type=file]')).uploadFile(...['counter.mp4', 'counter.webm', 'tone.wav', 'still.png', 'notes.txt'].map((f) => join(MEDIA, f)));
+for (let i = 0; i < 60 && await p.evaluate(() => window.clipforge.media.some((m) => !m.ready && !m.problem)); i++) await wait(250);
+const ms = await p.evaluate(() => window.clipforge.media.map((m) => ({ name: m.name, kind: m.kind, ready: !!m.ready, problem: m.problem ?? null, w: m.w, h: m.h, fps: m.fps, d: m.duration, thumb: !!m.thumb })));
+const M = (n) => ms.find((m) => m.name === n) ?? {};
+check('five files land in the Bin', ms.length === 5 && (await p.evaluate(() => document.querySelectorAll('.bin-item').length)) === 5, JSON.stringify(ms));
+check('an MP4 (H.264, AAC) is read: size, frame rate, length, a picture', M('counter.mp4').ready && M('counter.mp4').w === 640 && M('counter.mp4').h === 360 && Math.abs(M('counter.mp4').fps - 30) < 0.01 && Math.abs(M('counter.mp4').d - 4) < 0.1 && M('counter.mp4').thumb, JSON.stringify(M('counter.mp4')));
+check('a WebM (VP9, Opus) too', M('counter.webm').ready && M('counter.webm').thumb, JSON.stringify(M('counter.webm')));
+check('a sound file and a picture are read', M('tone.wav').ready && M('tone.wav').kind === 'audio' && Math.abs(M('tone.wav').d - 3) < 0.05 && M('still.png').ready && M('still.png').w === 320, JSON.stringify([M('tone.wav'), M('still.png')]));
+check('a file that isn’t media shows what is wrong', !!M('notes.txt').problem && await p.evaluate(() => !!document.querySelector('.bin-item.bad .bin-warn')), JSON.stringify(M('notes.txt')));
+await shot('bin');
+// The frame number in the picture: the top-left block's gray is (frame % 30) × 8.
+const shown = () => p.evaluate(() => { const c = document.querySelector('.pl-screen[data-screen="source"] .pl-canvas'), g = c.getContext('2d'), d = g.getImageData(Math.round(c.width * 0.04), Math.round(c.height * 0.06), 1, 1).data; return Math.round(((d[0] * 219) / 255 + 16) / 8); });
+const settle = async () => { await p.evaluate(() => new Promise((r) => { const v = window.clipforge.player.views.source; let n = 0; const end = Date.now() + 1500; (function w() { if (Date.now() > end) return r(); requestAnimationFrame(w); })(); v.onDraw = () => { n++; }; setTimeout(r, 600); })); };
+const dbl = async (name) => { const q = await at('.bin-name', name); await p.mouse.click(...q, { count: 2 }); await wait(700); };
+await dbl('counter.mp4');
+check('double-clicking a clip opens it in Source, in front', await p.evaluate(() => window.clipforge.active() === window.clipforge.source && document.querySelector('.pl-tab.on')?.dataset.tab === 'source' && !document.querySelector('.pl-screen[data-screen="source"]').hidden));
+for (const at of [0.5, 1.5, 2.9]) {
+  await p.evaluate((t) => window.clipforge.source.seek(t), at); await settle();
+  const n = await shown(); check(`the picture at ${at} s is frame ${Math.floor(at * 30 + 1e-6) % 30}`, n === Math.floor(at * 30 + 1e-6) % 30, n);
+}
+await press('Home'); await settle();
+const samples = await p.evaluate(() => new Promise((ok) => {
+  const cf = window.clipforge, v = cf.player.views.source, c = v.canvas, g = c.getContext('2d'), out = []; let clock = false;
+  v.onDraw = () => { const d = g.getImageData(Math.round(c.width * 0.04), Math.round(c.height * 0.06), 1, 1).data; out.push([cf.source.t, Math.round(((d[0] * 219) / 255 + 16) / 8)]); clock ||= !!cf.source.clock; };
+  cf.keys.run('play.toggle'); setTimeout(() => { cf.keys.run('play.toggle'); v.onDraw = null; ok({ out, clock, t: cf.source.t }); }, 1600);
+}));
+const lag = samples.out.slice(3).map(([t, n]) => ((Math.floor(t * 30 + 1e-6) - n) % 30 + 30) % 30);
+check('Space plays the clip: the sound’s clock moves the playhead', samples.clock && samples.t > 1.2 && samples.t < 1.9, JSON.stringify([samples.clock, samples.t]));
+check('pictures keep up with the sound (within 2 frames either way; the counter block is lossy)', samples.out.length > 15 && lag.every((x) => x <= 2 || x >= 28), JSON.stringify(lag));
+await press('I'); await press('ArrowRight'); await press('ArrowRight'); await press('ArrowRight'); await press('O');
+const io = await p.evaluate(() => [window.clipforge.source.markIn, window.clipforge.source.markOut]);
+check('I and O mark the clip in Source', io[0] !== null && io[1] > io[0], JSON.stringify(io));
+await dbl('counter.webm'); await settle();
+check('another clip opens with its own In and Out', await p.evaluate(() => window.clipforge.source.markIn === null));
+await p.evaluate(() => window.clipforge.source.seek(1.5)); await settle();
+check('the WebM shows the right frame too', (await shown()) === 15, await shown());
+await dbl('counter.mp4');
+check('coming back to a clip brings back its In and Out', await p.evaluate((io) => window.clipforge.source.markIn === io[0] && window.clipforge.source.markOut === io[1], io));
+await shot('source');
+await dbl('still.png'); await settle();
+check('a picture shows in Source', await p.evaluate(() => { const c = document.querySelector('.pl-screen[data-screen="source"] .pl-canvas'), d = c.getContext('2d').getImageData(c.width >> 1, c.height >> 1, 1, 1).data; return d[2] > 180 && d[0] < 80; }));
+await dbl('tone.wav');
+const tone = await p.evaluate(() => new Promise((ok) => { const cf = window.clipforge; cf.source.seek(0); cf.keys.run('play.toggle'); setTimeout(() => { const c = !!cf.source.clock, t = cf.source.t; cf.keys.run('play.toggle'); ok([c, t]); }, 800); }));
+check('a sound file plays on the sound’s clock', tone[0] && tone[1] > 0.5, JSON.stringify(tone));
+check('Source names the sound', await p.evaluate(() => document.querySelector('.pl-screen[data-screen="source"] .pl-none')?.textContent.includes('tone.wav')));
+// Scrubbing a card: pictures from across the clip.
+const card = await p.evaluate(() => { const r = document.querySelector('.bin-item[title^="counter.mp4"] .bin-pic').getBoundingClientRect(); return [r.x, r.y + r.height / 2, r.width]; });
+await p.mouse.move(card[0] + 5, card[1]); await p.mouse.move(card[0] + card[2] * 0.7, card[1], { steps: 5 }); await wait(800);
+check('moving across a card scrubs the clip', await p.evaluate(() => !!document.querySelector('.bin-item[title^="counter.mp4"] .bin-scrub')));
+await p.mouse.move(700, 600); await wait(200);
+await click('.pl-tab', 'Program');
+check('the Program tab puts the sequence in front; the keys follow', await p.evaluate(() => window.clipforge.active() === window.clipforge.program));
 // ── a starter of your own
 await p.evaluate(() => window.clipforge.keys.run('file.new')); await wait(500);
 await click('.fst-tab', 'Custom size'); await wait(300);

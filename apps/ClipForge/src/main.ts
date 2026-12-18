@@ -26,14 +26,14 @@ import { native } from '@forge/desktop';
 import { BRAND, VERSION } from './brand';
 import { icon } from './icons';
 import { comboOf, keys, later, type Command } from './keys';
-import { binPanel } from './panels/bin';
+import { binPanel, filesOf, media } from './panels/bin';
 import { effectsPanel } from './panels/effects';
 import { playerPanel } from './panels/player';
 import { propertiesPanel } from './panels/properties';
 import { timelinePanel, TL, TOOLS } from './panels/timeline';
 import { PREFS, setPrefs } from './prefs';
 import { removeStarter, saveStarter, seq, setSequence, starters, STARTERS, RATES, onSequence, type Starter } from './sequence';
-import { T, mark, play, seek, shuttle, step, stop, toggle } from './transport';
+import { T, active, focus, program, source } from './transport';
 
 setSectionMemory(() => PREFS, setPrefs);
 document.documentElement.style.setProperty('--accent', BRAND.accentColor);
@@ -57,7 +57,9 @@ function modal(title: string, body: HTMLElement, wide = false): () => void {
 }
 
 // ───────────── the panels
-const bin = binPanel(), player = playerPanel(), timeline = timelinePanel();
+const player = playerPanel(tell), timeline = timelinePanel();
+const bin = binPanel((m) => { player.open(m); });
+player.setFinder(bin.find);
 const effects = effectsPanel(tell), props = propertiesPanel(tell);
 
 // ───────────── the window: menu row, docks around the player, status bar
@@ -119,17 +121,21 @@ keys.add([
   C('clip.addEdit', 'Add Edit at the playhead', 'Clip', () => {}, later('step 4: cutting')),
   C('clip.insert', 'Insert from Source', 'Clip', () => {}, later('step 4: cutting')),
   C('clip.overwrite', 'Overwrite from Source', 'Clip', () => {}, later('step 4: cutting')),
-  C('play.toggle', 'Play / Stop', 'Playback', toggle, hasSeq),
-  C('play.back', 'Play backward (faster each press)', 'Playback', () => shuttle(-1), hasSeq),
-  C('play.stop', 'Stop', 'Playback', stop, hasSeq),
-  C('play.fwd', 'Play forward (faster each press)', 'Playback', () => shuttle(1), hasSeq),
-  C('play.prevFrame', 'Back one frame', 'Playback', () => step(-1), hasSeq),
-  C('play.nextFrame', 'Forward one frame', 'Playback', () => step(1), hasSeq),
-  C('play.start', 'Go to start', 'Playback', () => { stop(); seek(0); }, hasSeq),
-  C('play.end', 'Go to end', 'Playback', () => { stop(); seek(seq.cur?.length ?? 0); }, hasSeq),
-  C('mark.in', 'Mark In', 'Marker', () => mark('in'), hasSeq),
-  C('mark.out', 'Mark Out', 'Marker', () => mark('out'), hasSeq),
-  C('mark.clear', 'Clear In and Out', 'Marker', () => mark('clear'), hasSeq),
+  C('play.toggle', 'Play / Stop', 'Playback', () => active().toggle(), hasSeq),
+  C('play.back', 'Play backward (faster each press)', 'Playback', () => active().shuttle(-1), hasSeq),
+  C('play.stop', 'Stop', 'Playback', () => active().stop(), hasSeq),
+  C('play.fwd', 'Play forward (faster each press)', 'Playback', () => active().shuttle(1), hasSeq),
+  C('play.prevFrame', 'Back one frame', 'Playback', () => active().step(-1), hasSeq),
+  C('play.nextFrame', 'Forward one frame', 'Playback', () => active().step(1), hasSeq),
+  C('play.start', 'Go to start', 'Playback', () => { active().stop(); active().seek(0); }, hasSeq),
+  C('play.end', 'Go to end', 'Playback', () => { active().stop(); active().seek(active().length()); }, hasSeq),
+  C('play.goIn', 'Go to In', 'Playback', () => { const a = active(); a.stop(); a.seek(a.markIn ?? 0); }, hasSeq),
+  C('play.goOut', 'Go to Out', 'Playback', () => { const a = active(); a.stop(); a.seek(a.markOut ?? a.length()); }, hasSeq),
+  C('play.source', 'Show Source', 'Playback', () => focus(source), { check: () => active() === source }),
+  C('play.program', 'Show Program', 'Playback', () => focus(program), { check: () => active() === program }),
+  C('mark.in', 'Mark In', 'Marker', () => active().mark('in'), hasSeq),
+  C('mark.out', 'Mark Out', 'Marker', () => active().mark('out'), hasSeq),
+  C('mark.clear', 'Clear In and Out', 'Marker', () => active().mark('clear'), hasSeq),
   C('mark.add', 'Add Marker', 'Marker', () => {}, later('step 4: cutting')),
   C('view.snap', 'Snapping', 'View', () => { TL.snap = !TL.snap; timeline.redraw(); }, { check: () => TL.snap }),
   C('view.zoomIn', 'Zoom In (timeline)', 'View', () => timeline.zoom(1.5), hasSeq),
@@ -148,8 +154,8 @@ const MENUS: [string, BarItem[]][] = [
   ['Edit', ['edit.undo', 'edit.redo', null, 'edit.keys', 'edit.prefs']],
   ['Clip', ['clip.rippleDelete', 'clip.lift', 'clip.addEdit', null, 'clip.insert', 'clip.overwrite']],
   ['Sequence', ['play.toggle', 'play.start', 'play.end', null, 'view.zoomIn', 'view.zoomOut', 'view.zoomFit', null, 'view.snap', { label: 'Tools', sub: TOOLS.map(([id]) => `tool.${id}`) }]],
-  ['Marker', ['mark.in', 'mark.out', 'mark.clear', null, 'mark.add']],
-  ['View', ['view.twoPlayers', 'view.safe']],
+  ['Marker', ['mark.in', 'mark.out', 'mark.clear', null, 'play.goIn', 'play.goOut', null, 'mark.add']],
+  ['View', ['play.source', 'play.program', null, 'view.twoPlayers', 'view.safe']],
   ['Window', ['window.bin', 'window.effects', 'window.properties', 'window.timeline', null, 'window.reset']],
   ['Help', ['app.quick', 'app.actions', null, 'help.about']],
 ];
@@ -164,7 +170,7 @@ function quick(kind: string) {
     recent: { get: () => PREFS.quickRecent ?? [], set: (r) => setPrefs({ quickRecent: r }) },
     entries: () => [
       ...[...keys.actions.values()].map((c) => ({ label: c.label.replace(/…$/, ''), path: c.cat, key: keys.label(c.id), run: () => keys.run(c.id), disabled: c.enabled ? !c.enabled() : false, icon: c.icon ? icon(c.icon, 15) : null })),
-      ...[...bin.el.querySelectorAll<HTMLElement>('.bin-item')].map((x) => ({ kind: 'media', label: x.querySelector('.bin-name')!.textContent ?? '', path: 'Bin', run: () => { panels.open('bin', true); x.focus(); x.scrollIntoView({ block: 'nearest' }); }, icon: icon('film', 14) })),
+      ...media.map((m) => ({ kind: 'media', label: m.name, path: 'Bin', run: () => { player.open(m); const x = bin.el.querySelector<HTMLElement>(`[data-media="${m.id}"]`); x?.scrollIntoView({ block: 'nearest' }); }, icon: icon(m.kind === 'audio' ? 'volume' : 'film', 14) })),
     ],
   });
 }
@@ -197,7 +203,7 @@ function about() {
 // ───────────── start screen: starters, and sizes of your own
 function newProject(s: Pick<Starter, 'name' | 'w' | 'h' | 'fps' | 'preset'>) {
   setSequence({ name: 'Sequence 1', w: s.w, h: s.h, fps: s.fps, preset: s.preset, length: 60 });
-  stop(); T.markIn = T.markOut = null; seek(0);
+  program.stop(); source.stop(); T.markIn = T.markOut = null; T.seek(0);
   leaveHome(); tell(`New project: ${s.w} × ${s.h} at ${s.fps} fps`);
 }
 const customForm = () => {
@@ -239,7 +245,7 @@ const screen: StartScreen = new StartScreen({
   ],
 });
 home.append(screen.el);
-function goHome(page?: string) { stop(); document.body.classList.add('cf-on-home'); if (page) screen.go(page); else screen.open(); }
+function goHome(page?: string) { program.stop(); source.stop(); document.body.classList.add('cf-on-home'); if (page) screen.go(page); else screen.open(); }
 function leaveHome() { document.body.classList.remove('cf-on-home'); panels.render(); requestAnimationFrame(() => { timeline.redraw(); player.redraw(); }); }
 
 // ───────────── status bar, keys, drops
@@ -257,10 +263,14 @@ document.addEventListener('keydown', (e) => {
   if (keys.handle(e)) e.stopPropagation();
 });
 window.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
-window.addEventListener('drop', (e) => { const f = [...(e.dataTransfer?.files ?? [])]; if (!f.length || document.body.classList.contains('cf-on-home')) return; e.preventDefault(); bin.add(f); panels.open('bin', true); });
+window.addEventListener('drop', (e) => {
+  if (!e.dataTransfer?.types.includes('Files') || document.body.classList.contains('cf-on-home')) return;
+  e.preventDefault();
+  void filesOf(e.dataTransfer).then((f) => { const added = bin.add(f); panels.open('bin', true); if (f.length && !added.length) tell('Those are in the Bin already'); });
+});
 // Ctrl+W closes nothing (the suite's decision); Space never scrolls the page.
 window.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'w') e.preventDefault(); }, true);
 
 // Start: the start screen, or straight into a Long form 1080p project.
 if (PREFS.startScreen === false) newProject(STARTERS[0]); else goHome();
-(window as unknown as { clipforge: unknown }).clipforge = { keys, panels, seq, T, setSequence, play, bin, timeline, player, PREFS, screen, newProject };
+(window as unknown as { clipforge: unknown }).clipforge = { keys, panels, seq, T, source, program, active, setSequence, bin, media, timeline, player, PREFS, screen, newProject };

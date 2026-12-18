@@ -7,7 +7,9 @@ import { icon } from '../icons';
 import { keys } from '../keys';
 import { PREFS, setPrefs } from '../prefs';
 import { onSequence, seq, timecode } from '../sequence';
-import { T, onTime, seek } from '../transport';
+import { drawPlayhead, drawRuler as rulerOn } from '@forge/controls/timeruler';
+import { T, onTime } from '../transport';
+const seek = (t: number) => T.seek(t);
 
 export interface Track { id: string; kind: 'video' | 'audio'; name: string }
 export const TRACKS: Track[] = [{ id: 'V2', kind: 'video', name: 'V2' }, { id: 'V1', kind: 'video', name: 'V1' }, { id: 'A1', kind: 'audio', name: 'A1' }, { id: 'A2', kind: 'audio', name: 'A2' }];
@@ -29,7 +31,7 @@ export function timelinePanel(): { el: HTMLElement; redraw: () => void; zoom: (k
   const split = h('div', { class: 'tl-split', title: 'Drag to share the height between video and audio tracks' });
   const playhead = h('div', { class: 'tl-ph' });
   const body = h('div', { class: 'tl-body' }, vArea, split, aArea, playhead);
-  const empty = h('div', { class: 'tl-empty' }, 'Drop clips here from the Bin (cutting arrives with step 4).');
+  const empty = h('div', { class: 'tl-empty' }, 'Clips go on the timeline with step 4 (cutting). For now: double-click a clip in the Bin to play it in Source.');
   el.append(bar, h('div', { class: 'tl-top' }, h('div', { class: 'tl-tc', title: 'The playhead’s time' }), ruler), body, empty);
 
   // ── the bar: tools, snapping, zoom
@@ -89,20 +91,15 @@ export function timelinePanel(): { el: HTMLElement; redraw: () => void; zoom: (k
     if (!r.width) return;
     ruler.width = Math.round(r.width * dpr); ruler.height = Math.round(r.height * dpr);
     const g = ruler.getContext('2d')!; g.scale(dpr, dpr);
-    const cs = getComputedStyle(el), fg = cs.getPropertyValue('--muted') || '#999', fps = seq.cur?.fps ?? 30;
-    // A label every 60–200 px: pick the step from 1 frame up to minutes.
-    const steps = [1 / fps, 5 / fps, 10 / fps, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
-    const st = steps.find((s) => s * TL.pxPerSec >= 70) ?? 600;
-    g.font = '10px system-ui'; g.fillStyle = fg; g.strokeStyle = fg; g.globalAlpha = 0.8;
-    for (let t = Math.floor(TL.scroll / TL.pxPerSec / st) * st; t * TL.pxPerSec - TL.scroll < r.width; t += st) {
-      const x = Math.round(t * TL.pxPerSec - TL.scroll) + 0.5;
-      g.beginPath(); g.moveTo(x, r.height); g.lineTo(x, r.height - 9); g.stroke();
-      g.fillText(timecode(t, fps), x + 3, 11);
-      for (let k = 1; k < 4; k++) { const xx = x + (k * st * TL.pxPerSec) / 4; g.beginPath(); g.moveTo(xx, r.height); g.lineTo(xx, r.height - 4); g.stroke(); }
-    }
+    const cs = getComputedStyle(el), fps = seq.cur?.fps ?? 30, ppf = TL.pxPerSec / fps, len = seq.cur?.length ?? 60;
+    rulerOn(g, { width: r.width, height: r.height, fps, ppf, frames: Math.round(len * fps), x: (f) => f * ppf - TL.scroll, frameAt: (x) => (x + TL.scroll) / ppf }, 'timecode',
+      { label: cs.getPropertyValue('--muted') || '#999', tick: cs.getPropertyValue('--line-2') || '#555' });
     // In and Out
-    g.globalAlpha = 0.35; g.fillStyle = cs.getPropertyValue('--accent');
-    if (T.markIn !== null || T.markOut !== null) { const a = (T.markIn ?? 0) * TL.pxPerSec - TL.scroll, b = (T.markOut ?? seq.cur?.length ?? 0) * TL.pxPerSec - TL.scroll; g.fillRect(a, 0, Math.max(1, b - a), 5); }
+    if (T.markIn !== null || T.markOut !== null) {
+      g.globalAlpha = 0.35; g.fillStyle = cs.getPropertyValue('--accent');
+      const a = (T.markIn ?? 0) * TL.pxPerSec - TL.scroll, b = (T.markOut ?? len) * TL.pxPerSec - TL.scroll; g.fillRect(a, 0, Math.max(1, b - a), 5); g.globalAlpha = 1;
+    }
+    drawPlayhead(g, T.t * TL.pxPerSec - TL.scroll, r.height, cs.getPropertyValue('--accent') || '#c9a227');
   };
   const drawHead = () => {
     const x = T.t * TL.pxPerSec - TL.scroll;
@@ -129,7 +126,12 @@ export function timelinePanel(): { el: HTMLElement; redraw: () => void; zoom: (k
   }
   function redraw() { drawBar(); drawRuler(); drawHead(); el.classList.toggle('no-seq', !seq.cur); }
   drawTracks(); share();
-  onTime(() => { drawHead(); if (T.speed) { const x = T.t * TL.pxPerSec - TL.scroll, w = ruler.getBoundingClientRect().width; if (x > w - 20 || x < 0) { TL.scroll = Math.max(0, T.t * TL.pxPerSec - w * 0.1); drawRuler(); } } else drawRuler(); });
+  onTime(() => {
+    if (T.speed) { const x = T.t * TL.pxPerSec - TL.scroll, w = ruler.getBoundingClientRect().width; if (x > w - 20 || x < 0) TL.scroll = Math.max(0, T.t * TL.pxPerSec - w * 0.1); }
+    drawHead(); drawRuler();
+  });
+  // Clips dropped from the Bin: placing them comes with step 4.
+  el.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes('text/x-cf-media')) { e.preventDefault(); e.dataTransfer.dropEffect = 'none'; } });
   onSequence(() => { drawTracks(); requestAnimationFrame(() => zoom('fit')); });
   new ResizeObserver(() => { drawRuler(); drawHead(); }).observe(el);
   return { el, redraw, zoom };

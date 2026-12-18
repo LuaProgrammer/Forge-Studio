@@ -14,7 +14,7 @@ export const PREMIERE: Record<string, string[]> = {
   'tool.select': ['V'], 'tool.razor': ['C'], 'tool.ripple': ['B'], 'tool.roll': ['N'], 'tool.slip': ['Y'], 'tool.slide': ['U'], 'tool.hand': ['H'],
   'clip.rippleDelete': ['Shift+Delete'], 'clip.lift': ['Delete', 'Backspace'], 'clip.addEdit': ['Ctrl+K'], 'clip.insert': [','], 'clip.overwrite': ['.'],
   'play.toggle': ['Space'], 'play.back': ['J'], 'play.stop': ['K'], 'play.fwd': ['L'], 'play.prevFrame': ['Left'], 'play.nextFrame': ['Right'],
-  'play.start': ['Home'], 'play.end': ['End'], 'mark.in': ['I'], 'mark.out': ['O'], 'mark.clear': ['Ctrl+Shift+X'], 'mark.add': ['M'],
+  'play.start': ['Home'], 'play.end': ['End'], 'mark.in': ['I'], 'mark.out': ['O'], 'play.goIn': ['Shift+I'], 'play.goOut': ['Shift+O'], 'play.source': [], 'play.program': [], 'mark.clear': ['Ctrl+Shift+X'], 'mark.add': ['M'],
   'view.snap': ['S'], 'view.zoomIn': ['='], 'view.zoomOut': ['-'], 'view.zoomFit': ['\\'], 'view.twoPlayers': [], 'view.safe': [],
   'app.quick': ['Shift+?'], 'app.actions': ['Ctrl+Shift+Space'],
 };

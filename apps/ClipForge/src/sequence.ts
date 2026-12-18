@@ -26,12 +26,8 @@ export function removeStarter(id: string) { setPrefs({ starters: (PREFS.starters
 
 export const aspect = (s: { w: number; h: number }) => { const g = (a: number, b: number): number => (b ? g(b, a % b) : a); const d = g(s.w, s.h); return `${s.w / d}:${s.h / d}`; };
 export const vertical = (s: { w: number; h: number }) => s.h > s.w;
-/** "00:01:23:12" at the sequence's frame rate. */
-export function timecode(t: number, fps: number) {
-  const f = Math.round(fps), fr = Math.floor(t * fps + 1e-6), sec = Math.floor(fr / f);
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${p(Math.floor(sec / 3600))}:${p(Math.floor(sec / 60) % 60)}:${p(sec % 60)}:${p(fr % f)}`;
-}
+/** "00:01:23:12" at the sequence's frame rate (the shared ruler's). */
+export { timecode } from '@forge/controls/timeruler';
 
 /** The sequence being edited (null: the start screen shows). */
 export const seq: { cur: Sequence | null; listeners: (() => void)[] } = { cur: null, listeners: [] };

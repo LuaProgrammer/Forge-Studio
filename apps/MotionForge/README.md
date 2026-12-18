@@ -54,8 +54,8 @@ npm run icons          # PNG and ICO icons from the SVGs in brand/
 | Folder | What's in it |
 |---|---|
 | `brand/` | Name, badge, colors, app id and logo. Change them here (see `brand/README.md`). |
-| `src/core/` | The project model, geometry, easing, history, documents. |
-| `src/render/` | Drawing: shapes, paint, effects, warps, particles, hit testing. |
+| `src/core/` | History, documents, layer editing. The project model, geometry and easing are shared: `packages/motion/src/core/` (with ClipForge). |
+| `packages/motion/src/render/` | Drawing: shapes, paint, effects, warps, particles (shared with ClipForge; `src/render/` keeps hit testing and the canvas backdrop). |
 | `src/anim/`, `src/view/`, `src/tools/`, `src/sheet/` | Keyframes and playback, the viewport, canvas tools, Sheet mode. |
 | `src/library/` | Library items: saving, placing, linked copies, previews and the built-in Starter set. |
 | `src/io/` | Files, saving, import / export, fonts, clipboard, the desktop bridge. |
@@ -162,7 +162,7 @@ colors follow colors or fills.
 ## Effects that use the graphics card
 
 **Turbulent displace**, **Fractal noise** (paint, shade, cut out or dissolve), **Chromatic split**, **Color adjust**,
-**Gradient map** and **Tint** are one WebGL pass (`src/render/glfx.ts`). Noise is measured in composition pixels and comes
+**Gradient map** and **Tint** are one WebGL pass (`packages/motion/src/render/glfx.ts`). Noise is measured in composition pixels and comes
 from a seed, so a frame looks the same at any zoom and on any computer, and *Seamless loop* (on by default) joins the last
 frame to the first. **Mask mode** can also go by the mask layer's brightness (luma mattes).
 
