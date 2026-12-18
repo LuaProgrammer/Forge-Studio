@@ -8,6 +8,7 @@
 @import '@forge/controls/layerlist.css';
 @import '@forge/controls/startscreen.css';
 @import '@forge/controls/shortcuts.css';
+@import '@forge/controls/quicksearch.css';
 /* VectorForge — Illustrator-style gray workspace. Every interface gray is a theme variable (ui/theme.ts),
    so the Dark / Medium Dark / Light / tinted / custom themes and the brightness slider restyle everything. */
 :root {
@@ -571,18 +572,6 @@ h4.key-head { margin: 10px 0 4px; }
 .snap-cmp img { display: block; width: 100%; }
 .snap-cmp-a { position: absolute; inset: 0; clip-path: inset(0 calc(100% - var(--f)) 0 0); }
 .snap-cmp-bar { position: absolute; top: 0; bottom: 0; left: var(--f); width: 2px; margin-left: -1px; background: var(--accent); }
-.pal-back { position: fixed; inset: 0; z-index: 90; background: transparent; display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh; }
-.pal { width: 520px; max-width: 92vw; background: var(--panel); border: 1px solid var(--line-2); border-radius: calc(var(--r) + 3px); box-shadow: 0 16px 48px var(--shadow); overflow: hidden; }
-.pal-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); color: var(--muted); }
-.pal-in { flex: 1; border: none !important; background: none !important; font-size: 14px; color: var(--text-hi); outline: none; box-shadow: none !important; }
-.pal-list { max-height: 50vh; overflow: auto; padding: 4px; }
-.pal-row { display: grid; grid-template-columns: 18px 1fr auto auto; gap: 8px; align-items: center; width: 100%; padding: 6px 8px; border-radius: var(--r); text-align: left; color: var(--text); }
-.pal-row.on { background: var(--accent); color: #fff; }
-.pal-row.on .pal-cat { color: rgba(255, 255, 255, .75); }
-.pal-row.off { opacity: .4; }
-.pal-cat { color: var(--faint); font-size: 11px; }
-.pal-noicon { width: 15px; }
-.pal-none { padding: 14px; color: var(--muted); text-align: center; }
 .busy { position: fixed; inset: 0; z-index: 120; background: transparent; display: grid; place-items: center; cursor: progress; }
 .busy-box { display: flex; align-items: center; gap: 10px; padding: 12px 18px; background: var(--panel); border: 1px solid var(--line-2); border-radius: calc(var(--r) + 3px); box-shadow: 0 10px 30px var(--shadow); color: var(--text-hi); }
 .busy-spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line-2); border-top-color: var(--accent); animation: busy-spin .7s linear infinite; }

@@ -120,7 +120,7 @@ export function startScreen(hooks: Hooks): HTMLElement {
     memory: { get: () => lsGet('sp.start', null), set: (v) => lsSet('sp.start', v) },
     pins: { get: () => lsGet<string[]>(PINS, []), set: (v) => lsSet(PINS, v) },
     atStart: { get: () => PREFS.startScreen !== false, set: (on) => setPrefs({ startScreen: on }), title: `Off: ${BRAND.name} opens the New project window at start instead` },
-    keys: () => !!root.closest('.ss-modal') || (document.body.classList.contains('home') && !document.querySelector('.modal-back:not(.ss-back), .cmdp')),
+    keys: () => !!root.closest('.ss-modal') || (document.body.classList.contains('home') && !document.querySelector('.modal-back:not(.ss-back), .qs')),
     // drop a project, a material file or a model: inside the viewport its own drop handling opens it; in the window, the
     // window closes and the drop goes on to the viewport
     drop: (files) => {

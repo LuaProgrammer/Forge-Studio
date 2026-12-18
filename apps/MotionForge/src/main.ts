@@ -21,6 +21,7 @@ import '@forge/controls/richtext.css';
 import '@forge/controls/layerlist.css';
 import '@forge/controls/startscreen.css';
 import '@forge/controls/shortcuts.css';
+import '@forge/controls/quicksearch.css';
 import './styles/components.css';
 import './styles/layout.css';
 import './styles/shell.css';

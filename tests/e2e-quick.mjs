@@ -77,12 +77,12 @@ for (let i = 0; i < 4; i++) await keys('Control', 'KeyZ');
 
 // ---- quick search
 await p.evaluate(() => { __sp.C.setTool('brush'); __sp.C.select(__sp.S.layers.find((l) => l.type === 'paint' && !l.decalLayer)); }); await wait(800);
-await p.mouse.move(700, 500); await keys('Shift', 'Slash'); check('Shift+/ opens the quick search', await p.evaluate(() => !!document.querySelector('.cmdp')));
-const hits = () => p.evaluate(() => [...document.querySelectorAll('.cmdp-it')].slice(0, 5).map((x) => x.querySelector('.cmdp-l').textContent + ' @ ' + x.querySelector('.cmdp-p').textContent));
+await p.mouse.move(700, 500); await keys('Shift', 'Slash'); check('Shift+/ opens the quick search', await p.evaluate(() => !!document.querySelector('.qs')));
+const hits = () => p.evaluate(() => [...document.querySelectorAll('.qs-it')].slice(0, 5).map((x) => x.querySelector('.qs-l').textContent + ' @ ' + x.querySelector('.qs-p').textContent));
 await p.keyboard.type('spacing'); await wait(300); let hs = await hits(); check('it finds settings in Properties', hs[0]?.startsWith('Spacing @ Properties › Brush'), str(hs)); await shot('search');
 await p.keyboard.press('Enter'); await wait(900); check('and shows the setting, lit', await p.evaluate(() => /Spacing/.test(document.querySelector('.qs-lit')?.textContent || '')));
 await keys('Shift', 'Slash'); await p.keyboard.press('Tab'); await p.keyboard.press('Tab'); await p.keyboard.type('base'); await wait(300);
-hs = await hits(); check('Tab narrows it to layers', await p.evaluate(() => document.querySelector('.cmdp-kind.on').textContent) === 'Layers' && hs[0]?.startsWith('Base material'), str(hs));
+hs = await hits(); check('Tab narrows it to layers', await p.evaluate(() => document.querySelector('.qs-kind.on').textContent) === 'Layers' && hs[0]?.startsWith('Base material'), str(hs));
 await p.keyboard.press('Enter'); await wait(600); check('Enter selects the layer', await p.evaluate(() => __sp.S.layers.find((l) => l.id === __sp.S.active)?.name) === 'Base material');
 await keys('Shift', 'Slash'); await p.keyboard.type('quick mask'); await wait(300); hs = await hits(); check('it finds actions with their keys', hs.some((x) => /^Quick mask on \/ off/.test(x)), str(hs));
 await p.keyboard.press('Escape'); await wait(300);

@@ -611,7 +611,8 @@ export class App {
       ...Object.entries({ fillStroke: 'color', layers: 'layers', align: 'align', transform: 'transform', swatches: 'swatches', pathfinder: 'pathfinder', stroke: 'stroke', gradient: 'gradient', symbols: 'symbols', effects: 'effects' })
         .map(([k, id]) => A(`panel.${k}`, `${{ color: 'Fill and Stroke', layers: 'Layers', align: 'Align and Distribute', transform: 'Transform', swatches: 'Swatches', pathfinder: 'Pathfinder', stroke: 'Stroke', gradient: 'Gradient', symbols: 'Symbols', effects: 'Path Effects' }[id]} panel`, 'Window', () => this.openPanel(id))),
       A('help.shortcuts', 'Keyboard Shortcuts', 'Help', () => shortcutsDialog(this.keys)),
-      A('view.palette', 'Command Palette…', 'View', () => commandPalette(this.keys, this.menuIcons())),
+      A('view.palette', 'Quick Search…', 'View', () => commandPalette(this.keys, this.menuIcons(), this.store)),
+      A('view.quickActions', 'Quick Actions…', 'View', () => commandPalette(this.keys, this.menuIcons(), this.store, 'action')),
       A('file.snapshots', 'Snapshots…', 'File', () => this.openPanel('snapshots')),
       A('file.takeSnapshot', 'Take Snapshot', 'File', () => void takeSnapshot(ed)),
       A('help.start', 'Home', 'Help', () => this.startScreen()),
@@ -687,7 +688,7 @@ export class App {
         ...([1, 2, 3] as ToolColumns[]).map((n) => ({ label: `Tools: ${COLUMN_NAMES[n]}`, run: () => host().setTools({ toolsColumns: n }), check: () => host().toolsColumns() === n })),
         { label: 'Reset Tools Panel', run: () => this.toolbox.resetLayout() }, null,
         { label: 'Theme…', run: () => preferencesDialog(this.keys, () => this.keysChanged(), 'interface') }, { label: 'Keyboard shortcuts…', run: () => preferencesDialog(this.keys, () => this.keysChanged(), 'keyboard') }]],
-      ['Help', ['view.palette', 'help.shortcuts', 'help.start', null, 'help.updates', 'help.about']],
+      ['Help', ['view.palette', 'view.quickActions', 'help.shortcuts', 'help.start', null, 'help.updates', 'help.about']],
     ];
   }
 

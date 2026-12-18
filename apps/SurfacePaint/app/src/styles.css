@@ -4,6 +4,7 @@
 @import '@forge/controls/sections.css';
 @import '@forge/controls/colorpicker.css';
 @import '@forge/controls/shortcuts.css';
+@import '@forge/controls/quicksearch.css';
 @import '@forge/controls/gradient.css';
 @import '@forge/controls/richtext.css';
 @import '@forge/controls/layerlist.css';
@@ -1840,7 +1841,7 @@ body.theme-light .vp-drophint .dh-k { color: #a8a8a8; }
 .gx-wire.sel { stroke: var(--gx-sel, #4b95ee); stroke-width: calc(var(--gx-ww, 2.2) + 1.5); }
 
 /* Preferences › Menu borders: a light edge round menus, pop-ups, tooltips and windows */
-body.menu-borders .menu, body.menu-borders .modal, body.menu-borders .helptip-pop, body.menu-borders .sp-tip, body.menu-borders .toast, body.menu-borders .cmdp, body.menu-borders .gx-cable,
+body.menu-borders .menu, body.menu-borders .modal, body.menu-borders .helptip-pop, body.menu-borders .sp-tip, body.menu-borders .toast, body.menu-borders .qs, body.menu-borders .gx-cable,
 body.menu-borders .pop-panel, body.menu-borders .float-panel, body.menu-borders .dfloat { border-color: color-mix(in srgb, var(--accent) 22%, rgba(255,255,255,.22)) !important; }
 
 /* slow jobs: a thin moving bar with what is happening, above the status bar (ui/progress.ts) */
@@ -1884,20 +1885,7 @@ body.is-busy, body.is-busy * { cursor: progress !important; }
 @keyframes wst-in { from { opacity: 0; transform: translateY(6px) scale(.96); } to { opacity: 1; transform: none; } }
 .wst:hover .wst-x, .wst.on .wst-x { opacity: .7; } .wst-x:hover { opacity: 1 !important; background: rgba(255,255,255,.1); }
 /* command palette (ui/palette.ts) */
-.cmdp-back { position: fixed; inset: 0; z-index: 5900; background: rgba(0,0,0,.25); }
-.cmdp { position: fixed; z-index: 5901; top: 12vh; left: 50%; transform: translateX(-50%); width: min(620px, calc(100vw - 40px)); background: #2a2a2a; border: 1px solid #0d0d0d; border-radius: calc(var(--r) + 3px);
   box-shadow: 0 18px 48px rgba(0,0,0,.6); display: flex; flex-direction: column; overflow: hidden; }
-.cmdp-top { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid #1a1a1a; }
-.cmdp-ic { color: var(--muted); display: inline-flex; }
-.cmdp-in { flex: 1; border: 0; background: none; color: var(--text-hi, #fff); font: inherit; font-size: 15px; outline: none; }
-.cmdp-list { max-height: 52vh; overflow: auto; padding: 4px; }
-.cmdp-it { display: grid; grid-template-columns: 18px 1fr auto auto; align-items: center; gap: 10px; padding: 6px 8px; border-radius: var(--r); color: var(--text); font-size: 13px; }
-.cmdp-it.on { background: var(--accent); color: #fff; } .cmdp-it.dis { opacity: .45; }
-.cmdp-iic { display: inline-flex; color: var(--muted); } .cmdp-it.on .cmdp-iic, .cmdp-it.on .cmdp-p { color: rgba(255,255,255,.8); }
-.cmdp-p { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
-.cmdp-k kbd, .cmdp-foot kbd { display: inline-block; font-weight: 600; font-size: 10.5px; line-height: 15px; padding: 0 5px; min-width: 15px; text-align: center; border-radius: 3px; background: #333; border: 1px solid #444; border-bottom-width: 2px; color: #ddd; margin-left: 2px; }
-.cmdp-none { padding: 18px; text-align: center; color: var(--muted); }
-.cmdp-foot { padding: 6px 12px; border-top: 1px solid #1a1a1a; font-size: 11px; color: var(--muted); }
 /* start screen: search, the Continue banner, pinned and missing recents, dropping files */
 
 /* Material Graph timing: each card's build time under it, slow cards tinted */
@@ -2447,10 +2435,6 @@ body:not(.roomy) .slot.pick:not(.compact) { min-height: 56px; padding: 5px 6px; 
 body:not(.roomy) .note { margin: 1px 0; }
 
 /* Quick search: kinds under the box, pictures of assets, a setting it shows lights up for a moment */
-.cmdp-kinds { display: flex; gap: 4px; padding: 6px 10px; border-bottom: 1px solid #1a1a1a; }
-.cmdp-kind { height: 22px; padding: 0 10px; border: 1px solid transparent; border-radius: 11px; background: none; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
-.cmdp-kind:hover { color: var(--text-hi); background: var(--hover); } .cmdp-kind.on { background: var(--field); border-color: var(--line-2); color: var(--text-hi); }
-.cmdp-th img { width: 18px; height: 18px; object-fit: cover; border-radius: 2px; display: block; }
 @keyframes qs-lit { 0%, 40% { background: color-mix(in srgb, var(--accent) 30%, transparent); } 100% { background: transparent; } }
 .qs-lit { animation: qs-lit 1.4s ease-out; border-radius: 3px; }
 

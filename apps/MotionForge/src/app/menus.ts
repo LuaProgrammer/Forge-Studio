@@ -23,7 +23,7 @@ export const MENUS: [string, Entry[]][] = [
   ['Animation', ['anim.rec', '-', 'anim.graph', '-', 'anim.smooth', 'anim.flow', 'anim.linear', 'anim.hold', '-', { label: 'Markers', sub: ['marker.add', '-', 'marker.prev', 'marker.next', '-', 'marker.clips', 'marker.clear'] }, '-', 'anim.even', 'anim.spread', 'anim.stretch', 'anim.reverse', 'anim.loopEnd', '-', 'layer.startHere', 'layer.endHere', 'layer.trimIn', 'layer.trimOut', 'layer.fullLength']],
   ['View', ['view.fit', 'view.100', 'view.zin', 'view.zout', '-', 'view.grid', 'view.gridSize', 'view.snap', 'view.snapSettings', '-', 'view.rulers', 'view.lockGuides', 'view.clearGuides', 'view.onion', '-', 'view.mode', '-', 'view.theme']],
   ['Window', ['window.nextDoc', 'window.prevDoc', '-', 'window.properties', 'window.easing', 'window.library', 'window.sheet', 'window.timeline', '-', 'window.reset']],
-  ['Help', ['help.keys', 'help.updates', 'help.about']],
+  ['Help', ['app.quick', 'app.actions', 'help.keys', 'help.updates', 'help.about']],
 ];
 
 /** One entry of a command's own submenu (Demos, Size presets, Theme). */
