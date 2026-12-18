@@ -20,10 +20,14 @@ import { onSequence, seq, timecode } from '../sequence';
 import { T, onTime } from '../transport';
 
 export { TRACKS, type Track };
-const MIN_H = 24, MAX_H = 240, DEF_H = { video: 46, audio: 42 };
+const MIN_H = 24, MAX_H = 240, DEF_H = { video: 46, audio: 42, caption: 30 };
+/** The video area holds the captions track and the video tracks; the audio area the audio tracks. */
+const areaOf = (t: Track) => (t.kind === 'audio' ? 'audio' : 'video');
 export const trackH = (t: Track) => PREFS.trackH?.[t.id] ?? DEF_H[t.kind];
 function setTrackH(id: string, v: number) { setPrefs({ trackH: { ...(PREFS.trackH ?? {}), [id]: Math.round(Math.max(MIN_H, Math.min(MAX_H, v))) } }); }
-const VIDEO = TRACKS.filter((t) => t.kind === 'video').map((t) => t.id), AUDIO = TRACKS.filter((t) => t.kind === 'audio').map((t) => t.id);
+/** The video tracks (top to bottom) and audio tracks, as they are now (tracks can be added). */
+const VIDEO = () => TRACKS.filter((t) => t.kind === 'video').map((t) => t.id), AUDIO = () => TRACKS.filter((t) => t.kind === 'audio').map((t) => t.id), CAPS = () => TRACKS.filter((t) => t.kind === 'caption').map((t) => t.id);
+const listOf = (kind: string) => (kind === 'video' ? VIDEO() : kind === 'audio' ? AUDIO() : CAPS());
 /** The audio track that goes with a video track (V1 and A1, V2 and A2), and the other way round. */
 const partner = (id: string) => (id.startsWith('V') ? `A${id.slice(1)}` : `V${id.slice(1)}`);
 
@@ -46,7 +50,7 @@ export function tracksFor(m: Media, lane: string): [string | null, string | null
   const hasV = m.kind === 'video' || m.kind === 'image', hasA = !!m.acodec, onV = lane.startsWith('V');
   const v = hasV ? (onV ? lane : partner(lane)) : null;
   const a = hasA ? (onV ? (hasV ? partner(lane) : 'A1') : lane) : null;
-  return [v && VIDEO.includes(v) ? v : hasV ? 'V1' : null, a && AUDIO.includes(a) ? a : hasA ? 'A1' : null];
+  return [v && VIDEO().includes(v) ? v : hasV ? 'V1' : null, a && AUDIO().includes(a) ? a : hasA ? 'A1' : null];
 }
 
 export interface TimelineOptions {
@@ -56,10 +60,12 @@ export interface TimelineOptions {
   /** The clip being dragged from the Bin. */
   dragged: () => Media | null;
   open: (m: Media) => void;
+  /** A double-click on the Captions track: edit that caption, or write a new one at `t`. */
+  caption: (c: Clip | null, track: string, t: number) => void;
   tell: (msg: string) => void;
 }
 
-export function timelinePanel(o: TimelineOptions): { el: HTMLElement; redraw: () => void; zoom: (k: number | 'fit') => void; focused: () => boolean } {
+export function timelinePanel(o: TimelineOptions): { el: HTMLElement; redraw: () => void; zoom: (k: number | 'fit') => void; focused: () => boolean; reveal: (track: string) => void } {
   const el = h('div', { class: 'tl', tabindex: '-1' });
   const bar = h('div', { class: 'tl-bar' });
   const ruler = h('canvas', { class: 'tl-ruler', title: 'Click or drag to move the playhead' }) as HTMLCanvasElement;
@@ -90,7 +96,7 @@ export function timelinePanel(o: TimelineOptions): { el: HTMLElement; redraw: ()
   // ── tracks: names on the left, lanes on the right, a grip on each lower edge
   const drawTracks = () => {
     for (const kind of ['video', 'audio'] as const) {
-      const list = TRACKS.filter((t) => t.kind === kind);
+      const list = TRACKS.filter((t) => areaOf(t) === kind);
       heads[kind].replaceChildren(...list.map((t) => {
         const grip = h('div', { class: 'tl-grip', title: `Drag to change ${t.name}’s height (Shift+wheel over the names: all of them)` });
         grip.addEventListener('pointerdown', (e) => {
@@ -102,21 +108,25 @@ export function timelinePanel(o: TimelineOptions): { el: HTMLElement; redraw: ()
         });
         const off = cut.off.has(t.id);
         const eye = h('button', { type: 'button', class: `tl-ic${off ? ' off' : ''}`, title: kind === 'video' ? `${off ? 'Show' : 'Hide'} ${t.name} in Program` : `${off ? 'Unmute' : 'Mute'} ${t.name}` },
-          icon(kind === 'video' ? 'film' : off ? 'mute' : 'volume', 13));
+          icon(t.kind === 'caption' ? 'title' : kind === 'video' ? 'film' : off ? 'mute' : 'volume', 13));
         eye.onclick = () => { if (cut.off.has(t.id)) cut.off.delete(t.id); else cut.off.add(t.id); drawTracks(); drawClips(); cut.tell(); };
-        return h('div', { class: `tl-head ${kind}${off ? ' off' : ''}`, 'data-track': t.id, style: { height: `${trackH(t)}px` } }, h('b', {}, t.name), eye, grip);
+        return h('div', { class: `tl-head ${t.kind}${off ? ' off' : ''}`, 'data-track': t.id, title: t.kind === 'caption' ? 'Captions: double-click an empty place to write one, or Sequence › Add Caption' : '', style: { height: `${trackH(t)}px` } }, h('b', {}, t.name), eye, grip);
       }));
-      lanes[kind].replaceChildren(...list.map((t) => h('div', { class: `tl-lane ${kind}${cut.off.has(t.id) ? ' off' : ''}`, 'data-track': t.id, style: { height: `${trackH(t)}px` } })));
+      lanes[kind].replaceChildren(...list.map((t) => h('div', { class: `tl-lane ${t.kind}${cut.off.has(t.id) ? ' off' : ''}`, 'data-track': t.id, style: { height: `${trackH(t)}px` } })));
     }
-    drawClips();
+    drawClips(); keepBottom();
   };
+  // The video area shows its lowest tracks (nearest the divider) until it is scrolled up; then it stays where it was put.
+  let atBottom = true;
+  const keepBottom = () => requestAnimationFrame(() => { if (atBottom) vArea.scrollTop = vArea.scrollHeight; });
+  vArea.addEventListener('scroll', () => { atBottom = vArea.scrollTop + vArea.clientHeight >= vArea.scrollHeight - 2; });
   const sizeTracks = () => {
     for (const t of TRACKS) for (const x of el.querySelectorAll<HTMLElement>(`[data-track="${t.id}"]`)) x.style.height = `${trackH(t)}px`;
   };
   // Shift+wheel over the names: every track of that kind taller or shorter.
   for (const kind of ['video', 'audio'] as const) heads[kind].addEventListener('wheel', (e) => {
     if (!e.shiftKey) return; e.preventDefault(); e.stopPropagation();
-    for (const t of TRACKS.filter((x) => x.kind === kind)) setTrackH(t.id, trackH(t) - Math.sign(e.deltaY || e.deltaX) * 6);
+    for (const t of TRACKS.filter((x) => areaOf(x) === kind)) setTrackH(t.id, trackH(t) - Math.sign(e.deltaY || e.deltaX) * 6);
     sizeTracks();
   }, { passive: false });
   const share = () => { const v = PREFS.videoShare ?? 0.55; vArea.style.flex = `${v} 1 0`; aArea.style.flex = `${1 - v} 1 0`; };
@@ -164,8 +174,8 @@ export function timelinePanel(o: TimelineOptions): { el: HTMLElement; redraw: ()
       const items: HTMLElement[] = [];
       for (const c of cut.onTrack(tr)) {
         const a = xOf(c.start), b = xOf(endOf(c)); if (b < -2 || a > w + 2) continue;
-        const m = o.find(c.media), name = m ? `${m.offline ? 'Offline: ' : ''}${m.name}` : 'Missing media';
-        const div = h('div', { class: `tl-clip ${c.kind}${cut.sel.has(c.id) ? ' sel' : ''}${c.link ? ' linked' : ''}${m && !m.offline ? '' : ' missing'}`, 'data-id': c.id,
+        const m = c.kind === 'caption' ? null : o.find(c.media), name = c.kind === 'caption' ? (c.text || '(empty caption)') : m ? `${m.offline ? 'Offline: ' : ''}${m.name}` : 'Missing media';
+        const div = h('div', { class: `tl-clip ${c.kind}${cut.sel.has(c.id) ? ' sel' : ''}${c.link ? ' linked' : ''}${c.kind === 'caption' || (m && !m.offline) ? '' : ' missing'}`, 'data-id': c.id,
           title: `${name}\n${timecode(c.start, fps())} – ${timecode(endOf(c), fps())} (${timecode(dur(c), fps())})\nSource ${timecode(c.in, fps())} – ${timecode(c.out, fps())}${c.link ? '\nLinked: Alt acts on this one alone' : ''}\nDouble-click: open in Source`,
           style: { left: `${a}px`, width: `${Math.max(2, b - a)}px` } }, h('span', { class: 'tl-clip-name' }, name));
         if (c.kind === 'video' && m?.thumb) div.style.backgroundImage = `url("${m.thumb}")`;
@@ -247,9 +257,9 @@ export function timelinePanel(o: TimelineOptions): { el: HTMLElement; redraw: ()
         if (what === 'move') {
           const moving = cut.clips.filter((x) => ids.has(x.id));
           dt += snapBy(moving.flatMap((x) => [x.start + dt, endOf(x) + dt]), ids);
-          const over = laneAt(m.clientX, m.clientY), kinds = over && over[0] === c.track[0] ? (over[0] === 'V' ? VIDEO : AUDIO) : null;
+          const over = laneAt(m.clientX, m.clientY), kinds = over && over[0] === c.track[0] ? listOf(c.kind) : null;
           const shiftBy = kinds ? kinds.indexOf(over!) - kinds.indexOf(c.track) : 0;
-          const trackOf = (x: Clip) => { if (x.kind !== c.kind || !shiftBy) return x.track; const list = x.kind === 'video' ? VIDEO : AUDIO; return list[Math.max(0, Math.min(list.length - 1, list.indexOf(x.track) + shiftBy))]; };
+          const trackOf = (x: Clip) => { if (x.kind !== c.kind || !shiftBy) return x.track; const list = listOf(x.kind); return list[Math.max(0, Math.min(list.length - 1, list.indexOf(x.track) + shiftBy))]; };
           if (m.ctrlKey) cut.moveInsert(ids, q(dt), trackOf); else cut.move(ids, q(dt), trackOf);
         } else if (what === 'slip') { snapLine.hidden = true; cut.slip(ids, -dt, alone); }
         else if (what === 'slide') { dt += snapBy([c.start + dt, endOf(c) + dt], cut.group(ids, alone)); cut.slide(ids, q(dt), alone); }
@@ -275,7 +285,11 @@ export function timelinePanel(o: TimelineOptions): { el: HTMLElement; redraw: ()
     const key = (k: KeyboardEvent) => { if (k.key === 'Escape') { k.preventDefault(); k.stopPropagation(); end(false); } };
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('keydown', key, true);
   }
-  body.addEventListener('dblclick', (e) => { const hh = hit(e); const m = hh.clip && o.find(hh.clip.media); if (m && TL.tool === 'select') o.open(m); });
+  body.addEventListener('dblclick', (e) => {
+    const hh = hit(e);
+    if (hh.clip?.kind === 'caption' || (!hh.clip && hh.track?.startsWith('T'))) { o.caption(hh.clip, hh.track!, q(timeAt(e.clientX))); return; }
+    const m = hh.clip && o.find(hh.clip.media); if (m && TL.tool === 'select') o.open(m);
+  });
 
   // ── clips dragged in from the Bin: where they would go shows while dragging; Ctrl while letting go inserts
   const ghosts: HTMLElement[] = [];
@@ -358,8 +372,12 @@ export function timelinePanel(o: TimelineOptions): { el: HTMLElement; redraw: ()
     if (T.speed) { const x = xOf(T.t), w = ruler.getBoundingClientRect().width; if (x > w - 20 || x < 0) { TL.scroll = Math.max(0, T.t * TL.pxPerSec - w * 0.1); drawClips(); } }
     drawHead(); drawRuler();
   });
-  onCut(() => { drawBar(); drawClips(); drawRuler(); });
+  let trackCount = TRACKS.length;
+  onCut(() => { if (TRACKS.length !== trackCount) { trackCount = TRACKS.length; drawTracks(); } drawBar(); drawClips(); drawRuler(); });
   onSequence(() => { drawTracks(); requestAnimationFrame(() => zoom('fit')); });
-  new ResizeObserver(() => { drawRuler(); drawHead(); drawClips(); }).observe(el);
-  return { el, redraw, zoom, focused: () => el.contains(document.activeElement) };
+  new ResizeObserver(() => { drawRuler(); drawHead(); drawClips(); keepBottom(); }).observe(el);
+  /** Scroll so a track shows (its area scrolls up and down on its own). */
+  const reveal = (track: string) => requestAnimationFrame(() => revealNow(track));
+  const revealNow = (track: string) => { const l = el.querySelector<HTMLElement>(`.tl-lane[data-track="${track}"]`), area = l?.closest<HTMLElement>('.tl-area'); if (!l || !area) return; const a = area.getBoundingClientRect(), r = l.getBoundingClientRect(); if (r.top < a.top) area.scrollTop -= a.top - r.top; else if (r.bottom > a.bottom) area.scrollTop += r.bottom - a.bottom; };
+  return { el, redraw, zoom, reveal, focused: () => el.contains(document.activeElement) };
 }

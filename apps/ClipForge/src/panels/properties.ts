@@ -4,7 +4,9 @@ import { h } from '@forge/controls/dom';
 import { Dropdown } from '@forge/controls/dropdown';
 import { NumberBox } from '@forge/controls/numbox';
 import { foldSection } from '@forge/controls/sections';
-import { aspect, changed, onSequence, RATES, saveStarter, seq } from '../sequence';
+import { aspect, changed, onSequence, RATES, saveStarter, seq, timecode } from '../sequence';
+import { CAPTION } from '../captions';
+import { cut, endOf, onCut, type Clip } from '../edit';
 
 /** Save as starter: a name box opens in place (a browser prompt doesn't show in the exe). */
 function saveRow(s: NonNullable<typeof seq.cur>, tell: (msg: string) => void) {
@@ -18,9 +20,41 @@ function saveRow(s: NonNullable<typeof seq.cur>, tell: (msg: string) => void) {
   return h('div', { class: 'row end' }, name, ok, open);
 }
 
-export function propertiesPanel(tell: (msg: string) => void): { el: HTMLElement } {
+/** The one caption selected (its settings show instead of the sequence's). */
+const oneCaption = (): Clip | null => { const s = [...cut.sel].map((id) => cut.byId(id)).filter(Boolean) as Clip[]; return s.length === 1 && s[0].kind === 'caption' ? s[0] : null; };
+
+export function propertiesPanel(tell: (msg: string) => void): { el: HTMLElement; editCaption: () => void } {
   const el = h('div', { class: 'props sec-cols-in' });
+  let shown = '', words: HTMLTextAreaElement | null = null;
+  /** A caption: its words (typed straight onto the picture), size and place. One undo step per change. */
+  const drawCaption = (c: Clip) => {
+    const id = c.id, get = () => cut.byId(id);
+    const ta = h('textarea', { class: 'cf-text cap-words', rows: '3', title: 'The caption’s words (Enter: a new line; Esc: done)', 'data-own-keys': '', placeholder: 'Type the caption' }) as HTMLTextAreaElement;
+    ta.value = c.text ?? '';
+    ta.addEventListener('focus', () => cut.begin());
+    ta.addEventListener('input', () => cut.live(() => { const k = get(); if (k) k.text = ta.value; }));
+    ta.addEventListener('blur', () => cut.finish('Caption words'));
+    ta.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') ta.blur(); });
+    words = ta;
+    const pct = (label: string, title: string, read: () => number, write: (k: Clip, v: number) => void, min: number, max: number) => new NumberBox({ label, title, get: () => Math.round(read() * 1000) / 10, set: (v, final) => { if (final) cut.run(`Caption ${label.toLowerCase()}`, () => { const k = get(); if (k) write(k, Math.max(min, Math.min(max, v)) / 100); }); }, min, max, step: 0.5, suffix: ' %', prop: null, live: false }).el;
+    const pos = () => get()?.pos ?? CAPTION.pos;
+    const row = (label: string, ...kids: HTMLElement[]) => h('div', { class: 'prow' }, h('label', {}, label), ...kids);
+    el.replaceChildren(foldSection({
+      key: 'props', sk: 'caption', title: 'Caption', help: 'Captions are clips on the Captions track: move, trim and cut them like any clip, drag them in Program to where they should be.',
+      body: [
+        ta,
+        row('Size', pct('Size', 'How tall the letters are, as a share of the frame’s height', () => get()?.size ?? CAPTION.size, (k, v) => { k.size = v; }, 1, 30)),
+        row('Place', pct('X', 'Its middle, from the left edge (50 %: centered)', () => pos()[0], (k, v) => { k.pos = [v, (k.pos ?? CAPTION.pos)[1]]; }, 2, 98), pct('Y', 'Its middle, from the top', () => pos()[1], (k, v) => { k.pos = [(k.pos ?? CAPTION.pos)[0], v]; }, 2, 98)),
+        row('Time', h('span', { class: 'props-note', title: 'Where it starts on the sequence, and how long it shows' }, `${timecode(c.start, seq.cur?.fps ?? 30)} · ${(endOf(c) - c.start).toFixed(2)} s`)),
+        h('div', { class: 'row end' },
+          h('button', { type: 'button', class: 'cf-btn', title: 'Back to the usual place and size: centered, near the bottom', onclick: () => cut.run('Caption place', () => { const k = get(); if (k) { delete k.pos; delete k.size; } }) }, 'Usual place'),
+          h('button', { type: 'button', class: 'cf-btn', title: 'Take this caption off the timeline', onclick: () => cut.run('Delete caption', () => cut.remove([id])) }, 'Delete')),
+      ],
+    }));
+  };
   const draw = () => {
+    const cap = oneCaption(); shown = cap?.id ?? ''; words = null;
+    if (cap) { drawCaption(cap); return; }
     const s = seq.cur;
     if (!s) { el.replaceChildren(h('div', { class: 'props-empty' }, 'Start a project to see its settings here.')); return; }
     const name = h('input', { type: 'text', class: 'cf-text', value: s.name, title: 'The sequence’s name', 'data-own-keys': '' }) as HTMLInputElement;
@@ -40,5 +74,7 @@ export function propertiesPanel(tell: (msg: string) => void): { el: HTMLElement 
     }));
   };
   onSequence(draw); draw();
-  return { el };
+  // A different selection draws again; the caption being typed in stays as it is.
+  onCut(() => { const cap = oneCaption(); if ((cap?.id ?? '') !== shown || (cap && !el.contains(document.activeElement))) draw(); });
+  return { el, editCaption: () => { if (!words) draw(); words?.focus(); words?.select(); } };
 }

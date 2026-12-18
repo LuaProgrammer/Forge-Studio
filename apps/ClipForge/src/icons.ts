@@ -12,6 +12,8 @@ export const ICONS: Record<string, string> = {
   play: P('M7 4.5v15l12-7.5z'),
   pause: R(6, 5, 4, 14, 1) + R(14, 5, 4, 14, 1),
   stop: R(6, 6, 12, 12, 1.5),
+  record: `<circle cx="12" cy="12" r="7"/>` + P('M12 2.5a9.5 9.5 0 1 1 0 19 9.5 9.5 0 0 1 0-19zm0 2a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15z', 0.45),
+  mic: R(9, 3, 6, 11, 3) + P('M6 11h1.8a4.2 4.2 0 0 0 8.4 0H18a6 6 0 0 1-5 5.9V20h3v1.5H8V20h3v-3.1A6 6 0 0 1 6 11z', 0.6),
   stepBack: P('M6 5h2.5v14H6zM19 5v14l-9-7z'),
   stepFwd: P('M15.5 5H18v14h-2.5zM5 5v14l9-7z'),
   markIn: P('M6 4h3v16H6zM9 4h6v3H9zM9 17h6v3H9z'),

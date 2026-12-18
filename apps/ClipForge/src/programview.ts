@@ -6,6 +6,7 @@
 // effects, step 6).
 import type { CanvasSink, WrappedCanvas } from 'mediabunny';
 import { AHEAD, ears, heardLate } from './clipview';
+import { captionsAt, drawCaptions, type CaptionBox } from './captions';
 import { cut, endOf, TRACKS, type Clip } from './edit';
 import { pictures, readerOf, sounds, type Media } from './media';
 import type { Transport } from './transport';
@@ -22,6 +23,10 @@ export class ProgramView {
   private playing: AudioBufferSourceNode[] = [];
   /** Called after each picture is drawn (tests read the canvas then). */
   onDraw: (() => void) | null = null;
+  /** Where the captions showing are (0…1 of the frame), for dragging them in the player. */
+  captionBoxes: CaptionBox[] = [];
+  private capKey = '';
+  private lastPic: (CanvasImageSource & { width: number; height: number }) | null = null;
   constructor(readonly canvas: HTMLCanvasElement, readonly tr: Transport, readonly find: (id: string) => Media | undefined) {
     tr.on(() => this.follow());
     cut.on(() => this.changed());
@@ -49,7 +54,14 @@ export class ProgramView {
   }
   resized() { this.shown = ''; if (!this.running) this.frameAt(this.tr.t); }
   /** Clips changed (an edit, a track hidden or muted): show the change. */
-  changed() { if (this.running) { this.halt(); this.start(); } else { this.shown = ''; this.frameAt(this.tr.t); } }
+  changed() {
+    // Only captions changed (typed, dragged, moved): draw them again, nothing to decode or restart.
+    const key = JSON.stringify([cut.clips.filter((c) => c.kind !== 'caption'), [...cut.off]]);
+    if (key === this.lastKey) { this.recaption(); return; }
+    this.lastKey = key;
+    if (this.running) { this.halt(); this.start(); } else { this.shown = ''; this.frameAt(this.tr.t); }
+  }
+  private lastKey = '';
 
   private follow() {
     const tr = this.tr;
@@ -59,7 +71,7 @@ export class ProgramView {
   }
   private start() {
     const tr = this.tr, g = ++this.gen, t0 = tr.t; this.running = true;
-    const heard = cut.clips.filter((c) => c.kind === 'audio' && !cut.off.has(c.track) && endOf(c) > t0 + EPS && (() => { const m = this.find(c.media); return !!m && !!readerOf(m)?.audio; })());
+    const heard = tr.quiet ? [] : cut.clips.filter((c) => c.kind === 'audio' && !cut.off.has(c.track) && endOf(c) > t0 + EPS && (() => { const m = this.find(c.media); return !!m && !!readerOf(m)?.audio; })());
     if (heard.length) {
       const ctx = ears(); void ctx.resume();
       const c0 = ctx.currentTime + 0.08;
@@ -94,7 +106,9 @@ export class ProgramView {
   private drawDue() {
     const t = this.tr.t;
     if (!this.seg || t >= this.seg.to - EPS || t < this.seg.from - 0.05) this.newSeg(t);
-    const s = this.seg!, c = s.clip;
+    const s = this.seg!, c = s.clip, ck = captionsAt(t).map((x) => x.id).join();
+    // Captions come and go between pictures: a still or black frame is drawn again when they change.
+    if (ck !== this.capKey && (!c || readerOf(this.find(c.media)!)?.still)) { this.capKey = ck; if (!c) this.clear(); else s.painted = false; }
     if (!c) return;
     const m = this.find(c.media)!, still = readerOf(m)?.still;
     if (still) { if (!s.painted) { this.paint(still); s.painted = true; } return; }
@@ -151,7 +165,11 @@ export class ProgramView {
     const c = this.canvas, g = c.getContext('2d')!; g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height);
     const k = Math.min(c.width / src.width, c.height / src.height), w = src.width * k, h = src.height * k;
     g.imageSmoothingQuality = 'high'; g.drawImage(src, (c.width - w) / 2, (c.height - h) / 2, w, h);
-    this.onDraw?.();
+    this.lastPic = src; this.overlay(); this.onDraw?.();
   }
-  private clear() { const c = this.canvas, g = c.getContext('2d')!; g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height); this.onDraw?.(); }
+  private clear() { const c = this.canvas, g = c.getContext('2d')!; g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height); this.lastPic = null; this.overlay(); this.onDraw?.(); }
+  /** The captions over the picture. */
+  private overlay() { const t = this.tr.t; this.capKey = captionsAt(t).map((x) => x.id).join(); this.captionBoxes = drawCaptions(this.canvas.getContext('2d')!, this.canvas.width, this.canvas.height, t); }
+  /** Draw the same picture again with the captions as they are now (a caption being typed or dragged). */
+  recaption() { if (this.running) return; if (this.lastPic) this.paint(this.lastPic); else this.clear(); }
 }

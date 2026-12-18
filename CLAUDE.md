@@ -174,7 +174,7 @@ go wherever the user likes. They will be improved later, after they are shared. 
 
 The video editor is **ClipForge** (Dec 18): Premiere-like, one window, no pages or nodes, dark yellow accent (#C9A227 to start), the user's
 own icon set later, Premiere's shortcuts as the first preset, MotionForge animations as live vector clips. Its spec is the Claude Doc
-https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS (build steps at its end). Built so far: step 2, the frame (0.1.0), step 1 (packages/motion, timeruler), step 3, import and play (0.2.0), step 4, cutting (0.3.0), and saving projects (0.4.0), all Dec 18. Next: step 5 (export). The user releases only when they decide a version is stable (Dec 18): don't ask them to press Run workflow, say what is waiting.
+https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS (build steps at its end). Built so far: step 2, the frame (0.1.0), step 1 (packages/motion, timeruler), step 3, import and play (0.2.0), step 4, cutting (0.3.0), saving projects (0.4.0), recording and captions (0.5.0), all Dec 18. Next: step 5 (export: burn captions in or not, SRT beside). The user releases only when they decide a version is stable (Dec 18): don't ask them to press Run workflow, say what is waiting.
 
 ## ClipForge (apps/ClipForge)
 
@@ -200,6 +200,15 @@ https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS (build steps at its end). Buil
   Saving (0.4.0): `projectOf` / `readProject` / `signature` (what counts as a change); main.ts `save`, `openText`, `canLeave`, `relink`, `recentPage` (PREFS.recent).
   A `Media` is read from `file` (dropped, picked in a browser) or `path` (desktop Import…: a Mediabunny StreamSource over `fs/read` ranges); neither or gone = `offline`,
   relinked by name + size (bin.ts `add` / `addPaths`, `onRelink`). Sync: the clocks take `heardLate` (the sound card's output latency) off, in Source and Program.
-  Not yet: more tracks than four, waveforms (step 8), a clip's Properties (step 6), offering to match the sequence to the first clip. Test: `tests/e2e-clipforge.mjs` (preview on 4197; launch Chrome with `--autoplay-policy=no-user-gesture-required`) with clips in
+  Tracks (0.5.0): `TRACKS` is the live list (T1 Captions on top, then video, then audio), `addTrack`, `setTracks` (project `tracks`), `freeAudio`. Recording (0.5.0,
+  the user's request): ClipForge's own Rust job `record` (desktop/app/src/record.rs: cpal WASAPI on Windows, mic + loopback each to a 32-bit float WAV, >2 channels
+  folded to stereo by `fold`, silences filled by the clock in `writer`; `FORGE_FAKE_AUDIO=1` gives test devices anywhere; `cargo test -p clipforge --no-default-features`).
+  Page side: panels/record.ts, main.ts `placeRecording`, `recFolder` (Recordings beside the project, else Videos › ClipForge Recordings: the user's choice).
+  `program.quiet` plays without sound. Test: tests/e2e-record.mjs (runs the real server headless). Captions (0.5.0): clips of kind `caption` (`text`, `pos`, `size`,
+  media '') on T-tracks, so every edit works on them; captions.ts draws them (ProgramView `overlay`, `recaption` when only captions changed) and reads / writes SRT;
+  player.ts drags them in Program; properties.ts edits one. Speech to text (the user's choice: Whisper on the PC): speech.ts (`soundFor` = 16 kHz mono mix,
+  `transcribe`, `captionsFromSpeech`) + speech-worker.ts (transformers.js; its ONNX runtime wasm is bundled, ~26 MB; models from Hugging Face, cached by the WebView).
+  Not tested here: the model (Hugging Face is out of reach), WASAPI. Tests stand in with `window.__speechFake` and FORGE_FAKE_AUDIO.
+  Not yet: waveforms (step 8), a clip's Properties (step 6), offering to match the sequence to the first clip. Test: `tests/e2e-clipforge.mjs` (preview on 4197; launch Chrome with `--autoplay-policy=no-user-gesture-required`) with clips in
   `apps/ClipForge/tests/media/` (made with ffmpeg: frame number = gray of the top-left block, so a test reads which frame shows), and its unit tests.
   Headless Google Chrome decodes H.264 / AAC / VP9 / Opus in software: nothing here measures real speed.

@@ -24,6 +24,10 @@ export interface Prefs extends SectionPrefs {
   prefsTab?: string;
   propTabs?: Record<string, string>;
   quickRecent?: string[];
+  /** Recording: the microphone and the device whose sound is recorded (names; '' none, 'default' Windows' own), playing the sequence meanwhile, putting it on the timeline. */
+  recMic?: string; recDesktop?: string; recPlay?: boolean; recPlace?: boolean;
+  /** Speech to text: the Whisper model and the language spoken ('' finds out by itself). */
+  speechModel?: string; speechLanguage?: string;
   /** Projects saved or opened in the desktop app, newest first (paths). */
   recent?: { path: string; time: number }[];
 }

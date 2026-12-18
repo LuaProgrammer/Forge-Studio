@@ -1,6 +1,7 @@
 //! ClipForge.exe: the web app (dist/) and the desktop side it talks to (packages/desktop/shell) in a Tauri 2 window.
 #![cfg_attr(all(not(debug_assertions), feature = "window"), windows_subsystem = "windows")]
 use forge_shell::{App, FileType};
+mod record;
 
 #[derive(rust_embed::RustEmbed)]
 #[folder = "../../dist"]
@@ -15,7 +16,7 @@ fn app() -> App {
         project_icon: include_bytes!("../../../brand/file.ico"),
         retired: &[],
         size: None,
-        jobs: &[],
+        jobs: &[("record", record::job)],
     }
 }
 

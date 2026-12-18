@@ -1,7 +1,7 @@
 {
   "name": "clipforge",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Video editor for long-form and short-form game videos, in the Forge Studio suite.",
   "type": "module",
   "scripts": {
@@ -17,6 +17,7 @@
     "desktop:serve": "cargo run --release --manifest-path desktop/Cargo.toml -p clipforge --no-default-features"
   },
   "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
     "mediabunny": "^1.66.7"
   },
   "devDependencies": {

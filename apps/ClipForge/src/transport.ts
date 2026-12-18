@@ -10,6 +10,8 @@ export class Transport {
   markIn: number | null = null; markOut: number | null = null;
   /** The time the sound is at, while it plays; null: the screen's clock moves the playhead. */
   clock: (() => number) | null = null;
+  /** Play without sound (while the desktop sound is recorded, so the sequence's own isn't recorded again). */
+  quiet = false;
   private listeners: (() => void)[] = [];
   private last = 0; private raf = 0; private limit = 0;
   /** `playEnd`: where playing stops (the end of the last clip on the sequence); the playhead itself can go to `length`. */

@@ -5,16 +5,35 @@
 // far as the other tracks have room, so linked video and sound never drift apart.
 import { seq } from './sequence';
 
-export type Kind = 'video' | 'audio';
+export type Kind = 'video' | 'audio' | 'caption';
 export interface Track { id: string; kind: Kind; name: string }
 /** The tracks, top to bottom as the Timeline shows them: the higher video track covers the lower one. */
-export const TRACKS: Track[] = [{ id: 'V2', kind: 'video', name: 'V2' }, { id: 'V1', kind: 'video', name: 'V1' }, { id: 'A1', kind: 'audio', name: 'A1' }, { id: 'A2', kind: 'audio', name: 'A2' }];
+export const TRACKS: Track[] = [{ id: 'T1', kind: 'caption', name: 'Captions' }, { id: 'V2', kind: 'video', name: 'V2' }, { id: 'V1', kind: 'video', name: 'V1' }, { id: 'A1', kind: 'audio', name: 'A1' }, { id: 'A2', kind: 'audio', name: 'A2' }];
+const FIRST = TRACKS.map((t) => t.id);
+/** Another track: video ones go on top, audio ones at the bottom (as in Premiere). Its id is returned. */
+export function addTrack(kind: Kind): string {
+  const n = TRACKS.filter((t) => t.kind === kind).length + 1, id = `${kind === 'video' ? 'V' : kind === 'caption' ? 'T' : 'A'}${n}`, t = { id, kind, name: kind === 'caption' ? `Captions ${n}` : id };
+  if (kind === 'caption') TRACKS.unshift(t);
+  else if (kind === 'video') TRACKS.splice(TRACKS.findIndex((x) => x.kind === 'video'), 0, t); else TRACKS.push(t);   // video: under the captions, over the other video tracks
+  return id;
+}
+/** The tracks a saved project had (never fewer than the first four). */
+export function setTracks(ids: string[] | undefined) {
+  TRACKS.length = 0;
+  for (const id of FIRST) TRACKS.push({ id, kind: id[0] === 'V' ? 'video' : id[0] === 'T' ? 'caption' : 'audio', name: id[0] === 'T' ? 'Captions' : id });
+  for (const id of ids ?? []) if (!TRACKS.some((t) => t.id === id) && /^[VAT]\d+$/.test(id)) { const kind: Kind = id[0] === 'V' ? 'video' : id[0] === 'T' ? 'caption' : 'audio'; while (!TRACKS.some((t) => t.id === id)) addTrack(kind); }
+}
+/** Audio tracks with nothing on them from `a` to `b`, top to bottom. */
+export const freeAudio = (c: { clips: Clip[] }, a: number, b: number) => TRACKS.filter((t) => t.kind === 'audio' && !c.clips.some((x) => x.track === t.id && x.start < b - 1e-6 && x.start + (x.out - x.in) > a + 1e-6)).map((t) => t.id);
 export interface Clip {
   id: string; media: string; kind: Kind; track: string;
   /** Where it starts on the sequence, and the part of its source it shows (seconds). */
   start: number; in: number; out: number;
   /** Clips with the same link move, trim and cut together (a video and its sound). */
   link?: string;
+  /** A caption (kind 'caption', no media): its words, where its middle is in the frame (0…1 of the width and height), and
+   *  how tall its letters are (a share of the frame's height). Unset: the usual place and size (captions.ts). */
+  text?: string; pos?: [number, number]; size?: number;
 }
 export interface State { clips: Clip[]; markers: number[] }
 export type Edge = 'head' | 'tail';
@@ -97,7 +116,7 @@ export class Cut implements State {
   undo() { const u = this.undos.pop(); if (!u) return ''; this.redos.push({ label: u.label, s: this.snapshot() }); this.restore(u.s); this.gap = null; this.tell(); return u.label; }
   redo() { const r = this.redos.pop(); if (!r) return ''; this.undos.push({ label: r.label, s: this.snapshot() }); this.restore(r.s); this.gap = null; this.tell(); return r.label; }
   /** A new project: nothing on the timeline, no history. */
-  reset() { this.clips = []; this.markers = []; this.undos = []; this.redos = []; this.sel.clear(); this.gap = null; this.base = null; this.tell(); }
+  reset() { setTracks(undefined); this.clips = []; this.markers = []; this.undos = []; this.redos = []; this.sel.clear(); this.gap = null; this.base = null; this.tell(); }
 
   // ── the building blocks (no undo of their own: call them inside `run` or `live`)
   /** Empty `[a, b)` on a track: clips inside go, clips across its edges are cut back, one across all of it is split. */

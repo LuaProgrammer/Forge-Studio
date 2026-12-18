@@ -183,8 +183,10 @@ L = await clips('V1');
 check('Ctrl+drag on an edge is a ripple trim: the rest follows', L[0][1] < 0.45 && Math.abs((await end()) - (e0 - (0.5 - L[0][1]))) < 1e-3 && Math.abs(L[1][0] - L[0][1]) < 1e-6, JSON.stringify([e0, await end(), L]));
 await press('Control', 'Z');
 // Move the second clip up to V2 with the mouse: its picture goes to V2, its sound stays on A1.
-const v2 = await spot('V2', 0.75), from = await spot('V1', 0.75);
-await mdrag(from, [from[0] + 2, v2[1]]);
+// (The video area is short here: scroll it so the line between V2 and V1 is in its middle, and drag across that line.)
+await cf(() => { const a = document.querySelector('.tl-area.video'), l = document.querySelector('.tl-lane[data-track="V1"]'); a.scrollTop += l.getBoundingClientRect().top - a.getBoundingClientRect().top - a.clientHeight / 2; }); await wait(200);
+const v1top = await cf(() => document.querySelector('.tl-lane[data-track="V1"]').getBoundingClientRect().top), from = [(await spot('V1', 0.75))[0], v1top + 8];
+await mdrag(from, [from[0] + 2, v1top - 12]);
 const up = await clips('V2'), onA1 = await clips('A1');
 check('dragging a clip up puts its picture on V2; its linked sound stays on A1, in step', up.length === 1 && Math.abs(up[0][0] - 0.5) < 0.05 && onA1.some((c) => Math.abs(c[0] - up[0][0]) < 1e-6 && Math.abs(c[1] - up[0][1]) < 1e-6), JSON.stringify([up, onA1]));
 await press('Control', 'Z');
@@ -223,6 +225,39 @@ check('a sound dragged from the Bin shows where it goes and lands on A2', droppe
 const bc = await at('.bin-item[title^="counter.mp4"]'); await p.mouse.click(...bc); await press('Delete');
 check('a clip on the timeline can’t leave the Bin', await cf(() => window.clipforge.media.some((m) => m.name === 'counter.mp4')));
 await shot('cut');
+// ── captions: written at the playhead, shown over the picture, dragged in Program to another place, edited, undone
+await cf(() => window.clipforge.program.seek(0.25)); await cf(() => window.clipforge.keys.run('caption.add')); await wait(500);
+check('Add Caption puts an empty caption on the Captions track and its words box is ready to type in', await cf(() => { const c = window.clipforge.cut.clips.find((x) => x.kind === 'caption'); return !!c && c.track === 'T1' && c.start === 0.25 && document.activeElement?.classList.contains('cap-words'); }));
+await p.keyboard.type('Hello world'); await press('Escape'); await wait(400);
+const cap = await cf(() => { const c = window.clipforge.cut.clips.find((x) => x.kind === 'caption'); return [c.text, window.clipforge.cut.undoLabel()]; });
+check('typing writes its words, one undo step', cap[0] === 'Hello world' && cap[1] === 'Caption words', JSON.stringify(cap));
+const capBox = () => cf(() => { const v = window.clipforge.player.views.program, b = v.captionBoxes[0], r = document.querySelector('.pl-screen[data-screen="program"] .pl-frame').getBoundingClientRect(); return b ? [r.x + (b.x + b.w / 2) * r.width, r.y + (b.y + b.h / 2) * r.height, b.y] : null; });
+const white = () => cf(() => { const v = window.clipforge.player.views.program, b = v.captionBoxes[0], c = v.canvas, g = c.getContext('2d'); let n = 0; for (let x = b.x * c.width; x < (b.x + b.w) * c.width; x += 2) { const d = g.getImageData(Math.round(x), Math.round((b.y + b.h / 2) * c.height), 1, 1).data; if (d[0] > 240 && d[1] > 240 && d[2] > 240) n++; } return n; });
+let cb = await capBox();
+check('Program draws it over the picture, near the bottom', !!cb && cb[2] > 0.7 && (await white()) > 3, JSON.stringify(cb));
+await shot('caption');
+await p.mouse.move(cb[0], cb[1]); await p.mouse.down(); await p.mouse.move(cb[0] + 5, cb[1] - 60, { steps: 4 }); await p.mouse.move(cb[0], cb[1] - 200, { steps: 8 }); await p.mouse.up(); await wait(400);
+const moved2 = await cf(() => [window.clipforge.cut.clips.find((x) => x.kind === 'caption').pos, window.clipforge.cut.undoLabel()]);
+check('dragging it in Program puts it higher in the frame (and the middle pulls it back to center)', moved2[0] && moved2[0][1] < 0.6 && moved2[0][0] === 0.5 && moved2[1] === 'Move caption', JSON.stringify(moved2));
+await press('Control', 'Z'); check('Ctrl+Z puts it back', await cf(() => !window.clipforge.cut.clips.find((x) => x.kind === 'caption').pos));
+await cf(() => window.clipforge.program.seek(3.5)); await wait(500);
+check('it shows only while it lasts', await cf(() => window.clipforge.player.views.program.captionBoxes.length === 0));
+// ── speech to text: the sequence's sound, mixed down to what Whisper hears, becomes captions. Whisper itself needs its model from
+// Hugging Face (not reachable here): a stand-in answers instead, as Whisper does, and the test checks the sound it was given.
+await cf(() => { window.__heard = null; window.__speechFake = async (a) => { let m = 0; for (let i = 0; i < a.length; i += 7) m = Math.max(m, Math.abs(a[i])); window.__heard = [a.length, m]; return [{ timestamp: [0, 0.9], text: ' Hello there.' }, { timestamp: [1.0, null], text: ' This is a much longer sentence that keeps going and going, so it has to be split into two captions to be read.' }, { timestamp: [2.5, 2.8], text: ' [Music]' }]; }; });
+await cf(() => window.clipforge.keys.run('caption.speech')); await wait(400);
+check('Speech to Text asks which sound, which model and which language', await cf(() => { const t = document.querySelector('.cap-speech')?.textContent ?? ''; return t.includes('Listen to') && t.includes('Base: quick') && t.includes('Find out by itself'); }));
+await shot('speech');
+await click('.cap-speech .cf-btn', 'Transcribe'); await wait(2500);
+const heard = await cf(() => window.__heard), seqEnd = await end();
+check('it hears the whole sequence, mixed to 16 kHz mono', !!heard && Math.abs(heard[0] - seqEnd * 16000) < 200 && heard[1] > 0.05, JSON.stringify([heard, seqEnd]));
+const said = await cf(() => window.clipforge.cut.clips.filter((c) => c.kind === 'caption' && c.track !== 'T1').map((c) => [c.track, +c.start.toFixed(2), +(c.start + c.out - c.in).toFixed(2), c.text]).sort((a, b) => a[1] - b[1]));
+check('what is said becomes captions on a second Captions track (the first has one there already), long ones split, [Music] left out', said.length === 3 && said.every((c) => c[0] === 'T2') && said[0][3] === 'Hello there.' && said[1][1] === 1 && said[2][3].endsWith('to be read.') && said.every((c, i) => i === 0 || c[1] >= said[i - 1][2] - 1e-6), JSON.stringify(said));
+await wait(300);
+check('the timeline scrolls to show that Captions track', await cf(() => { const l = document.querySelector('.tl-lane[data-track="T2"]').getBoundingClientRect(), a = document.querySelector('.tl-area.video').getBoundingClientRect(); return l.top >= a.top - 1 && l.bottom <= a.bottom + 1; }), await cf(() => { const l = document.querySelector('.tl-lane[data-track="T2"]').getBoundingClientRect(), a = document.querySelector('.tl-area.video'), r = a.getBoundingClientRect(); return [l.top, l.bottom, r.top, r.bottom, a.scrollTop, a.scrollHeight, a.clientHeight]; }));
+check('one undo step takes them away', await cf(() => { const c = window.clipforge; const n = c.cut.clips.length; c.keys.run('edit.undo'); const m = c.cut.clips.length; c.keys.run('edit.redo'); return n - m === 3 && c.cut.clips.length === n; }));
+await shot('speech-done');
+await cf(() => { delete window.__speechFake; });
 // ── saving and opening a project (.cfproj): links to the media, the timeline, markers; a project opened elsewhere finds
 // its files again when they are dropped in (in a browser no paths are known, so every clip starts offline).
 check('the status bar says the project isn’t saved', await cf(() => window.clipforge.project.dirty() && document.querySelector('.cf-status').textContent.includes('Not saved •')));
@@ -249,7 +284,7 @@ check('a change makes it unsaved again', await cf(() => window.clipforge.project
 await p.evaluate(() => window.clipforge.keys.run('file.new')); await wait(500);
 await click('.fst-tab', 'Custom size'); await wait(300);
 await p.evaluate(() => { const [w, h] = document.querySelectorAll('.cf-custom .cf-text.num'); w.value = '1440'; w.dispatchEvent(new Event('change')); h.value = '1440'; h.dispatchEvent(new Event('change')); const n = document.querySelector('.cf-custom .cf-text:not(.num)'); n.value = 'Square promo'; });
-await click('.cf-btn', 'Save as starter'); await wait(500);
+await click('.cf-custom .cf-btn', 'Save as starter'); await wait(500);
 check('a size of your own is kept as a starter with its name', await p.evaluate(() => [...document.querySelectorAll('.fst-card')].some((c) => c.textContent.includes('Square promo') && c.textContent.includes('1440 × 1440'))));
 await click('.fst-card', 'Square promo'); await wait(500);
 await click('.cf-modal .cf-btn', 'Don’t save'); await wait(500);

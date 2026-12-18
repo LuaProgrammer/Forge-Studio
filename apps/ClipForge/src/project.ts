@@ -2,7 +2,7 @@
 // timeline and links to the media. Nothing is copied: each media item keeps its path (when the desktop app knows it)
 // with its name, size and last change, so a file that moved can be found again (File › Find Missing Media…).
 // Once released, the names in here stay as they are, so old projects keep opening.
-import { cut, type Clip } from './edit';
+import { cut, setTracks, TRACKS, type Clip } from './edit';
 import { newMediaId, type Media, type MediaKind } from './media';
 import { seq, setSequence, type Sequence } from './sequence';
 import { program } from './transport';
@@ -16,6 +16,8 @@ export interface ProjectFile {
   format: typeof FORMAT; version: number; app: string;
   sequence: Omit<Sequence, 'length'>;
   media: SavedMedia[]; clips: Clip[]; markers: number[]; hidden: string[];
+  /** Every track there is (more than the first four once tracks were added). */
+  tracks?: string[];
   program: { t: number; markIn: number | null; markOut: number | null };
 }
 const keep = (m: Media): SavedMedia => {
@@ -29,7 +31,7 @@ export function projectOf(media: Media[], app: string): ProjectFile {
   return {
     format: FORMAT, version: VERSION_OF_FORMAT, app,
     sequence: { name: s.name, w: s.w, h: s.h, fps: s.fps, preset: s.preset },
-    media: media.map(keep), clips: cut.clips.map((c) => ({ ...c })), markers: [...cut.markers], hidden: [...cut.off],
+    media: media.map(keep), clips: cut.clips.map((c) => ({ ...c })), markers: [...cut.markers], hidden: [...cut.off], tracks: TRACKS.map((t) => t.id),
     program: { t: program.t, markIn: program.markIn, markOut: program.markOut },
   };
 }
@@ -46,7 +48,7 @@ export function readProject(text: string): { media: Media[]; apply: () => void; 
   return {
     media, name: o.sequence.name,
     apply: () => {
-      cut.reset();
+      cut.reset(); setTracks(o.tracks);
       cut.clips = (o.clips ?? []).map((c) => ({ ...c }));
       cut.markers = [...(o.markers ?? [])];
       for (const tr of o.hidden ?? []) cut.off.add(tr);

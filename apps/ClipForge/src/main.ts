@@ -27,7 +27,11 @@ import { EXT, projectOf, readProject, signature } from './project';
 import { BRAND, VERSION } from './brand';
 import { icon } from './icons';
 import { comboOf, keys, later, type Command } from './keys';
-import { cut, dur, endOf, onCut } from './edit';
+import { addTrack, cut, dur, endOf, freeAudio, onCut, TRACKS } from './edit';
+import { CAPTION, fromSrt, newCaption, toSrt } from './captions';
+import { captionsFromSpeech, LANGUAGES, SPEECH_MODELS, soundFor, transcribe } from './speech';
+import { Dropdown } from '@forge/controls/dropdown';
+import { recordPanel, type RecFile } from './panels/record';
 import { binDrag, binPanel, filesOf, media } from './panels/bin';
 import { effectsPanel } from './panels/effects';
 import { playerPanel } from './panels/player';
@@ -75,12 +79,113 @@ const rangeOf = (m: Media): [number, number] => {
   const open = player.views.source.media === m, a = (open ? source.markIn : m.markIn) ?? 0, b = (open ? source.markOut : m.markOut) ?? lengthOf(m);
   return [a, Math.max(a + 1 / (seq.cur?.fps ?? 30), b)];
 };
-const timeline = timelinePanel({ find: (id) => bin.find(id), range: rangeOf, dragged: () => binDrag.m, open: (m) => player.open(m), tell });
+const timeline = timelinePanel({ find: (id) => bin.find(id), range: rangeOf, dragged: () => binDrag.m, open: (m) => player.open(m), tell, caption: (c, track, t) => (c ? editCaption(c.id) : addCaption(t, track)) });
 const bin = binPanel((m) => { player.open(m); }, (m) => (cut.clips.some((c) => c.media === m.id) ? `${m.name} is on the timeline: delete its clips first` : null), tell);
 player.setFinder(bin.find);
 // How long each clip's source is (pictures can be any length), so trims stop at the end of the footage.
 cut.lim.source = (c) => { const m = bin.find(c.media); return !m || m.kind === 'image' ? Infinity : m.duration ?? Infinity; };
 const effects = effectsPanel(tell), props = propertiesPanel(tell);
+// ───────────── captions: written here, read from SRT files, or made by speech to text
+/** A new caption at `t` (3 s, or up to the next one), selected, with its words ready to type in Properties. */
+function addCaption(t = program.t, track = 'T1') {
+  const next = cut.clips.filter((c) => c.track === track && c.start > t + 1e-6).sort((a, b) => a.start - b.start)[0];
+  const len = Math.max(1 / (seq.cur?.fps ?? 30), Math.min(CAPTION.length, next ? next.start - t : CAPTION.length));
+  if (cut.at(track, t)) { const c = cut.at(track, t)!; editCaption(c.id); return; }
+  const c = newCaption(t, len, '');
+  cut.run('Add caption', () => { cut.place([c]); cut.sel = new Set([c.id]); cut.gap = null; });
+  editCaption(c.id);
+}
+function editCaption(id: string) { cut.sel = new Set([id]); cut.gap = null; cut.tell(); timeline.reveal(cut.byId(id)?.track ?? 'T1'); panels.open('properties', true); requestAnimationFrame(() => props.editCaption()); }
+player.onEditCaption(editCaption);
+async function importSrt() {
+  const n = native(); let text = '', name = '';
+  if (n) { const [p] = await n.os.showOpenDialog('Import captions', { filters: [{ name: 'Captions', extensions: ['srt', 'vtt'] }] }); if (!p) return; text = await (await n.filesystem.readBlob(p)).text(); name = p.split(/[\\/]/).pop()!; }
+  else { const f = await new Promise<File | null>((ok) => { const i = h('input', { type: 'file', accept: '.srt,.vtt' }) as HTMLInputElement; i.onchange = () => ok(i.files?.[0] ?? null); i.click(); }); if (!f) return; text = await f.text(); name = f.name; }
+  const caps = fromSrt(text, program.markIn ?? 0);
+  if (!caps.length) { tell(`No captions in ${name}`); return; }
+  cut.run('Import captions', () => cut.place(caps));
+  tell(`${caps.length} caption${caps.length > 1 ? 's' : ''} from ${name}`);
+}
+/** Speech to text: what the chosen clips say becomes captions, on a Captions track with room for them. */
+function speechDialog() {
+  const sel = cut.clips.filter((c) => cut.sel.has(c.id) && c.kind === 'audio'), io = program.markIn !== null && program.markOut !== null;
+  const what = new Dropdown({ editable: false, title: 'Which sound to listen to', options: [
+    ...(sel.length ? [{ value: 'sel', label: `The selected clips (${sel.length} with sound)` }] : []),
+    ...(io ? [{ value: 'io', label: 'The sequence between In and Out' }] : []),
+    { value: 'all', label: 'The whole sequence' }], value: sel.length ? 'sel' : io ? 'io' : 'all' });
+  const model = new Dropdown({ editable: false, title: 'Bigger models hear better and take longer (downloaded once, the first time)', options: SPEECH_MODELS.map((m) => ({ value: m.id, label: m.name })), value: PREFS.speechModel ?? SPEECH_MODELS[0].id, onChange: (v) => setPrefs({ speechModel: v }) });
+  const lang = new Dropdown({ editable: false, title: 'The language spoken (telling it helps with short clips)', options: LANGUAGES.map(([v, l]) => ({ value: v, label: l })), value: PREFS.speechLanguage ?? '', onChange: (v) => setPrefs({ speechLanguage: v }) });
+  const say = h('p', { class: 'hint cap-say' }, 'Runs on this PC: the first time it downloads the model (and its runtime) from Hugging Face; after that it works offline. Your sound never leaves the PC.');
+  const bar = h('div', { class: 'cap-bar' }, h('i'));
+  let job: ReturnType<typeof transcribe> | null = null;
+  const go = h('button', { type: 'button', class: 'cf-btn primary', title: 'Listen and write the captions' }, 'Transcribe') as HTMLButtonElement;
+  const row = (label: string, el: HTMLElement) => h('div', { class: 'prow' }, h('label', {}, label), el);
+  const close = modal('Speech to text', h('div', { class: 'cap-speech' }, row('Listen to', what.el), row('Model', model.el), row('Language', lang.el), say, bar,
+    h('div', { class: 'row end' }, h('button', { type: 'button', class: 'cf-btn', title: 'Close (stops it)', onclick: () => { job?.stop(); close(); } }, 'Close'), go)));
+  const pct = (v: number) => { (bar.firstChild as HTMLElement).style.width = `${Math.round(v * 100)}%`; };
+  go.onclick = async () => {
+    go.disabled = true; pct(0);
+    const k = what.value, list = k === 'sel' ? sel : cut.clips.filter((c) => c.kind === 'audio');
+    const from = k === 'sel' ? Math.min(...sel.map((c) => c.start)) : k === 'io' ? program.markIn! : 0, to = k === 'sel' ? Math.max(...sel.map(endOf)) : k === 'io' ? program.markOut! : cut.end();
+    if (!(to > from) || !list.length) { say.textContent = 'There is no sound there to listen to.'; go.disabled = false; return; }
+    try {
+      say.textContent = 'Getting the sound ready…';
+      const audio = await soundFor(list, from, to, (id) => bin.find(id));
+      const files = new Map<string, number>();
+      job = transcribe(audio, model.value, lang.value, (e) => {
+        if (e.kind === 'load' && e.p?.file && e.p.total) { files.set(e.p.file, (e.p.loaded ?? 0) / e.p.total); const v = [...files.values()]; pct(v.reduce((a, b) => a + b, 0) / v.length); say.textContent = `Downloading the model the first time: ${Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 100)} %`; }
+        if (e.kind === 'listen') { pct(1); bar.classList.add('busy'); say.textContent = `Listening to ${Math.round(to - from)} s of sound (on the ${e.device === 'webgpu' ? 'graphics card' : 'processor: slower'})…`; }
+      });
+      const said = await job.done;
+      bar.classList.remove('busy');
+      const track = cut.clips.some((c) => c.track === 'T1' && c.start < to && endOf(c) > from) ? (TRACKS.find((t) => t.kind === 'caption' && !cut.clips.some((c) => c.track === t.id && c.start < to && endOf(c) > from))?.id ?? addTrack('caption')) : 'T1';
+      const caps = captionsFromSpeech(said, from, to, track);
+      if (!caps.length) { say.textContent = 'Nothing was said there (or nothing it could make out).'; go.disabled = false; return; }
+      cut.run('Speech to text', () => { cut.place(caps); cut.sel = new Set(caps.map((c) => c.id)); cut.gap = null; });
+      timeline.reveal(track); close();
+      tell(`${caps.length} caption${caps.length > 1 ? 's' : ''} on ${TRACKS.find((t) => t.id === track)?.name ?? track}: check them, and fix any word with a double-click`);
+    } catch (e) {
+      bar.classList.remove('busy');
+      say.textContent = (e as Error).message === 'Stopped' ? 'Stopped.' : `It didn’t work: ${(e as Error).message}${navigator.onLine ? '' : ' (the first time it needs the internet to download the model)'}`; go.disabled = false;
+    }
+  };
+}
+async function exportSrt() {
+  const text = toSrt(cut.clips);
+  if (!text) { tell('There are no captions to export'); return; }
+  const n = native(), name = `${baseName()}.srt`;
+  if (n) { const p = await n.os.showSaveDialog('Export captions', { defaultPath: name, filters: [{ name: 'SubRip captions', extensions: ['srt'] }] }); if (!p) return; await n.filesystem.writeBinaryFile(p, new TextEncoder().encode(text)); tell(`Saved ${p.split(/[\\/]/).pop()}`); return; }
+  const a = h('a', { href: URL.createObjectURL(new Blob([text], { type: 'text/plain' })), download: name }) as HTMLAnchorElement; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); tell(`Downloaded ${name}`);
+}
+// Recordings go in a Recordings folder beside the project (Videos › ClipForge Recordings until it is saved).
+/** A path inside a folder, with the folder's own separator (Windows' \\; / where the desktop server is tested). */
+const inFolder = (dir: string, name: string) => { const sep = dir.includes('\\') || !dir.includes('/') ? '\\' : '/'; return `${dir.replace(/[\\/]+$/, '')}${sep}${name}`; };
+const recFolder = async () => (doc.path ? inFolder(doc.path.replace(/[\\/][^\\/]*$/, ''), 'Recordings') : inFolder(await native()!.os.getPath('videos'), 'ClipForge Recordings'));
+const recorder = recordPanel({
+  tell, folder: recFolder,
+  started: (play, quiet) => { const at = program.markIn ?? program.t; focus(program); if (play) { program.quiet = quiet; program.seek(at); program.play(1); } return at; },
+  done: placeRecording,
+});
+/** A finished recording: into the Bin, and onto free audio tracks where it began (tracks are added when none is free). */
+async function placeRecording(files: RecFile[], at: number) {
+  program.stop(); program.quiet = false;
+  if (!files.length) return;
+  const got = await bin.addPaths(files.map((f) => f.path));
+  for (let i = 0; i < 100 && got.some((m) => !m.ready && !m.problem); i++) await new Promise((r) => setTimeout(r, 100));
+  const ok = got.filter((m) => m.ready);
+  if (PREFS.recPlace !== false && ok.length && seq.cur) {
+    cut.run('Record', () => {
+      const used = new Set<string>(), made: string[] = [];
+      for (const m of ok) {
+        const len = m.duration ?? 0, track = freeAudio(cut, at, at + len).find((t) => !used.has(t)) ?? addTrack('audio');
+        used.add(track);
+        const cs = clipsOf(m, at, [0, len], null, track); cut.place(cs); made.push(...cs.map((c) => c.id));
+      }
+      cut.sel = new Set(made); cut.gap = null;
+    });
+  }
+  tell(`Recorded ${ok.map((m) => m.name).join(' and ')}${PREFS.recPlace !== false ? ': it is on the timeline' : ': it is in the Bin'}`);
+}
 
 // ───────────── the window: menu row, docks around the player, status bar
 const badge = h('span', { class: 'cf-badge', title: BRAND.name }, BRAND.badge);
@@ -103,6 +208,7 @@ const panels = new PanelHost<Layout>([
   { id: 'effects', title: 'Effects', icon: 'effects', el: effects.el, fill: true },
   { id: 'properties', title: 'Properties', icon: 'sliders', el: props.el },
   { id: 'timeline', title: 'Timeline', icon: 'timeline', el: timeline.el, wide: true, fill: true },
+  { id: 'record', title: 'Record', icon: 'record', el: recorder.el },
 ], {
   builtins: WORKSPACES, comeHome: true, park: true, dockSize: { side: 300, row: 300 },
   floatSize: (id) => (id === 'timeline' ? { w: 900, h: 320 } : { w: 320, h: 460 }),
@@ -167,6 +273,13 @@ keys.add([
     cut.run(linked ? 'Unlink' : 'Link', () => { const l = `l${Date.now().toString(36)}`; for (const c of sel) c.link = linked ? undefined : l; });
     tell(linked ? 'Unlinked: they move and cut on their own' : 'Linked: they move and cut together');
   }, { enabled: () => cut.sel.size > 0, why: () => 'Select clips on the timeline first' }),
+  C('caption.add', 'Add Caption at the playhead', 'Clip', () => addCaption(), { ...hasSeq, icon: 'title' }),
+  C('caption.import', 'Import Captions (SRT)…', 'File', () => void importSrt(), hasSeq),
+  C('caption.speech', 'Speech to Text…', 'Clip', speechDialog, { ...hasSeq, icon: 'title' }),
+  C('caption.export', 'Export Captions (SRT)…', 'File', () => void exportSrt(), { enabled: () => cut.clips.some((c) => c.kind === 'caption' && !!c.text?.trim()), why: () => 'Write some captions first' }),
+  C('record.toggle', 'Record / Stop recording', 'Clip', () => { panels.open('record', true); void recorder.toggle(); }, { icon: 'record', check: () => recorder.recording() }),
+  C('seq.addVideo', 'Add Video Track', 'Clip', () => { const id = addTrack('video'); cut.tell(); tell(`Added ${id} (on top)`); }, hasSeq),
+  C('seq.addAudio', 'Add Audio Track', 'Clip', () => { const id = addTrack('audio'); cut.tell(); tell(`Added ${id}`); }, hasSeq),
   C('clip.closeGaps', 'Close All Gaps', 'Clip', () => { let n = 0; cut.run('Close all gaps', () => { n = cut.closeAllGaps(); }); tell(n ? `Closed ${n} gap${n > 1 ? 's' : ''}` : 'No gaps across all tracks'); }, hasSeq),
   C('play.prevEdit', 'Go to previous edit', 'Playback', () => goEdit(-1), hasSeq),
   C('play.nextEdit', 'Go to next edit', 'Playback', () => goEdit(1), hasSeq),
@@ -192,20 +305,20 @@ keys.add([
   C('view.zoomFit', 'Zoom to Sequence', 'View', () => timeline.zoom('fit'), hasSeq),
   C('view.twoPlayers', 'Source and Program side by side', 'View', () => { setPrefs({ twoPlayers: !PREFS.twoPlayers }); player.redraw(); }, { check: () => !!PREFS.twoPlayers, icon: 'split' }),
   C('view.safe', 'Safe Zones', 'View', () => { setPrefs({ safeZones: !PREFS.safeZones }); player.redraw(); }, { check: () => !!PREFS.safeZones, icon: 'safe' }),
-  ...(['bin', 'effects', 'properties', 'timeline'] as const).map((id) => C(`window.${id}`, { bin: 'Bin', effects: 'Effects', properties: 'Properties', timeline: 'Timeline' }[id], 'Window', () => panels.toggle(id), { check: () => panels.isOpen(id) })),
+  ...(['bin', 'effects', 'properties', 'timeline', 'record'] as const).map((id) => C(`window.${id}`, { bin: 'Bin', effects: 'Effects', properties: 'Properties', timeline: 'Timeline', record: 'Record' }[id], 'Window', () => panels.toggle(id), { check: () => panels.isOpen(id) })),
   C('window.reset', 'Reset Panel Layout', 'Window', () => panels.resetWorkspace()),
   C('app.quick', 'Quick Search…', 'Help', () => quick('all'), { icon: 'effects' }),
   C('app.actions', 'Quick Actions…', 'Help', () => quick('action')),
   C('help.about', `About ${BRAND.name}`, 'Help', about),
 ]);
 const MENUS: [string, BarItem[]][] = [
-  ['File', ['file.new', 'file.open', 'file.save', 'file.saveAs', null, 'file.import', 'file.relink', 'file.export', null, 'file.home']],
+  ['File', ['file.new', 'file.open', 'file.save', 'file.saveAs', null, 'file.import', 'file.relink', null, 'caption.import', 'caption.export', 'file.export', null, 'file.home']],
   ['Edit', ['edit.undo', 'edit.redo', null, 'edit.selectAll', 'edit.deselect', null, 'edit.keys', 'edit.prefs']],
   ['Clip', ['clip.rippleDelete', 'clip.lift', 'clip.addEdit', null, 'clip.insert', 'clip.overwrite', null, 'clip.link', 'clip.closeGaps']],
-  ['Sequence', ['play.toggle', 'play.start', 'play.end', 'play.prevEdit', 'play.nextEdit', null, 'view.zoomIn', 'view.zoomOut', 'view.zoomFit', null, 'view.snap', { label: 'Tools', sub: TOOLS.map(([id]) => `tool.${id}`) }]],
+  ['Sequence', ['play.toggle', 'play.start', 'play.end', 'play.prevEdit', 'play.nextEdit', null, 'view.zoomIn', 'view.zoomOut', 'view.zoomFit', null, 'view.snap', { label: 'Tools', sub: TOOLS.map(([id]) => `tool.${id}`) }, null, 'seq.addVideo', 'seq.addAudio', null, 'caption.add', 'caption.speech', 'record.toggle']],
   ['Marker', ['mark.in', 'mark.out', 'mark.clear', null, 'play.goIn', 'play.goOut', null, 'mark.add']],
   ['View', ['play.source', 'play.program', null, 'view.twoPlayers', 'view.safe']],
-  ['Window', ['window.bin', 'window.effects', 'window.properties', 'window.timeline', null, 'window.reset']],
+  ['Window', ['window.bin', 'window.effects', 'window.properties', 'window.timeline', 'window.record', null, 'window.reset']],
   ['Help', ['app.quick', 'app.actions', null, 'help.about']],
 ];
 const ICONS_OF = Object.fromEntries([...keys.actions.values()].filter((c) => c.icon).map((c) => [c.id, c.icon!]));
@@ -444,4 +557,4 @@ listen(async (p) => { if (p.toLowerCase().endsWith(`.${EXT}`)) await openPath(p)
 const startWith = launchFiles().find((p) => p.toLowerCase().endsWith(`.${EXT}`));
 if (startWith) void openPath(startWith);
 else if (PREFS.startScreen === false) void newProject(STARTERS[0]); else goHome();
-(window as unknown as { clipforge: unknown }).clipforge = { project: { current, dirty, save, openText: (t: string, n: string) => openText(t, n, null, null), doc }, cut, endOf, TL, keys, panels, seq, T, source, program, active, setSequence, bin, media, timeline, player, PREFS, screen, newProject };
+(window as unknown as { clipforge: unknown }).clipforge = { TRACKS, recorder, project: { current, dirty, save, openText: (t: string, n: string) => openText(t, n, null, null), doc }, cut, endOf, TL, keys, panels, seq, T, source, program, active, setSequence, bin, media, timeline, player, PREFS, screen, newProject };

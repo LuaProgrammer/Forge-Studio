@@ -5,6 +5,7 @@
 // titles stay inside (wide ones).
 import { h } from '@forge/controls/dom';
 import { ClipView } from '../clipview';
+import { CAPTION } from '../captions';
 import { cut, onCut } from '../edit';
 import { ProgramView } from '../programview';
 import { icon } from '../icons';
@@ -110,7 +111,31 @@ export function playerPanel(tell: (msg: string) => void) {
   }
   /** Nothing in Source (another project was opened). */
   function clear() { source.stop(); src.view.show(null); src.view.media = null; sourceClip.length = 0; source.markIn = source.markOut = null; source.t = 0; redraw(); }
+  // Captions in Program: drag one to where it should be in the frame (it snaps to the middle); a double-click edits its words.
+  let editCaption: ((id: string) => void) | null = null;
+  const capAt = (e: PointerEvent | MouseEvent) => {
+    const r = prog.frame.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+    return { x, y, box: prog.view.captionBoxes.find((b) => x >= b.x - 0.01 && x <= b.x + b.w + 0.01 && y >= b.y - 0.01 && y <= b.y + b.h + 0.01) ?? null };
+  };
+  prog.frame.addEventListener('pointermove', (e) => { if (!e.buttons) prog.frame.style.cursor = capAt(e).box ? 'move' : ''; });
+  prog.frame.addEventListener('dblclick', (e) => { const b = capAt(e).box; if (b) editCaption?.(b.id); });
+  prog.frame.addEventListener('pointerdown', (e) => {
+    const { x, y, box } = capAt(e); if (!box || e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation(); focus(program);
+    const c = cut.byId(box.id); if (!c) return;
+    cut.sel = new Set([c.id]); cut.gap = null; cut.tell();
+    const [px, py] = c.pos ?? CAPTION.pos, r = prog.frame.getBoundingClientRect();
+    prog.frame.setPointerCapture(e.pointerId); cut.begin();
+    const move = (m: PointerEvent) => {
+      let nx = px + (m.clientX - r.left) / r.width - x, ny = py + (m.clientY - r.top) / r.height - y;
+      if (Math.abs(nx - 0.5) < 0.015) nx = 0.5;   // the middle pulls
+      nx = Math.max(0.02, Math.min(0.98, nx)); ny = Math.max(0.02, Math.min(0.98, ny));
+      cut.live(() => { const k = cut.byId(c.id); if (k) k.pos = [Math.round(nx * 1000) / 1000, Math.round(ny * 1000) / 1000]; });
+    };
+    prog.frame.addEventListener('pointermove', move);
+    prog.frame.addEventListener('pointerup', () => { prog.frame.removeEventListener('pointermove', move); cut.finish('Move caption'); }, { once: true });
+  });
   source.on(() => { if (active() === source || PREFS.twoPlayers) redraw(); }); program.on(redraw); onSequence(redraw); onFocus(redraw); onCut(redraw);
   new ResizeObserver(fit).observe(el);
-  return { el, redraw, open, clear, views: { source: src.view, program: prog.view }, setFinder: (f: (id: string) => Media | undefined) => { find = f; } };
+  return { el, redraw, open, clear, onEditCaption: (f: (id: string) => void) => { editCaption = f; }, views: { source: src.view, program: prog.view }, setFinder: (f: (id: string) => Media | undefined) => { find = f; } };
 }

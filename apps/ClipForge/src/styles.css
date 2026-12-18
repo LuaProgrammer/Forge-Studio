@@ -147,11 +147,12 @@ body.cf-on-home .cf-home { display: grid; place-items: center; padding: 24px; bo
 .tl-ruler { flex: 1; min-width: 0; height: 24px; cursor: text; }
 .tl-body { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
 .tl-area { min-height: 0; display: flex; overflow-y: auto; }
-.tl-area.video { align-items: flex-end; }
+.tl-area.video { align-items: flex-start; }
 .tl-area > * { min-height: min-content; }
 .tl-heads { flex: none; width: 96px; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--panel); }
 .tl-lanes { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.tl-area.video > * { align-self: flex-end; }
+/* Video tracks sit on the divider; auto margins (not flex-end) keep tracks above it reachable by scrolling when they don't fit. */
+.tl-area.video > * { margin-top: auto; }
 .tl-head { position: relative; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 8px; border-bottom: 1px solid var(--line); box-sizing: border-box; }
 .tl-head b { font-size: 11px; color: var(--text-hi); }
 .tl-head.video b { color: color-mix(in srgb, var(--video) 70%, #fff); } .tl-head.audio b { color: color-mix(in srgb, var(--audio) 70%, #fff); }
@@ -192,3 +193,31 @@ body.cf-on-home .cf-home { display: grid; place-items: center; padding: 24px; bo
 .tl-empty { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); color: var(--faint); font-size: 11px; pointer-events: none; }
 [hidden]:not(.qstrip):not(.bar-wrap) { display: none !important; }
 .qstrip[hidden], .bar-wrap[hidden] { display: none; }
+
+/* Record */
+.rec { padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; container-type: inline-size; }
+.rec .prow { display: flex; align-items: center; gap: 8px; } .rec .prow > label { flex: none; width: 96px; color: var(--muted); }
+.rec .prow > .dd { flex: 1; min-width: 0; }
+.rec .off { pointer-events: none; opacity: .55; }
+.rec-meters { display: flex; flex-direction: column; gap: 4px; margin: 4px 0; }
+.rec-meter { display: flex; align-items: center; gap: 8px; } .rec-meter span { width: 52px; color: var(--muted); font-size: 11px; }
+.rec-meter b { flex: 1; height: 8px; border-radius: 4px; background: var(--field); overflow: hidden; position: relative; }
+.rec-meter i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: linear-gradient(90deg, #3f9a6a 0 70%, #c9a227 70% 90%, #d0473c 90%); background-size: 100cqw 100%; transition: width .07s linear; }
+.rec-meter i.hot { box-shadow: inset 0 0 0 2px #d0473c; }
+.rec-go { align-items: center; gap: 10px; }
+.rec-btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px; border-radius: 16px; border: 1px solid var(--line-2); background: var(--field); color: var(--text-hi); cursor: pointer; font-weight: 600; }
+.rec-btn svg { color: #d0473c; } .rec-btn:hover { background: var(--hover); }
+.rec-btn.on { background: #d0473c; border-color: #d0473c; color: #fff; } .rec-btn.on svg { color: #fff; }
+.rec-time { font: 13px ui-monospace, 'Cascadia Mono', Consolas, monospace; color: var(--text-hi); }
+.rec-where { font-size: 11px; word-break: break-all; }
+
+/* Captions on the timeline */
+.tl-clip.caption { background: color-mix(in srgb, #b8b8b8 40%, #2a2a2a); }
+.tl-head.caption b { color: #d8d8d8; }
+
+.cap-speech { display: flex; flex-direction: column; gap: 8px; min-width: 460px; }
+.cap-speech .prow { display: flex; align-items: center; gap: 8px; } .cap-speech .prow > label { width: 90px; color: var(--muted); } .cap-speech .prow > .dd { flex: 1; }
+.cap-bar { height: 6px; border-radius: 3px; background: var(--field); overflow: hidden; } .cap-bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+.cap-bar.busy i { width: 100% !important; background: repeating-linear-gradient(90deg, var(--accent) 0 20px, color-mix(in srgb, var(--accent) 50%, transparent) 20px 40px); background-size: 40px 100%; animation: cap-run 1s linear infinite; }
+@keyframes cap-run { to { background-position: 40px 0; } }
+.cap-words { width: 100%; box-sizing: border-box; min-height: 58px; resize: vertical; height: auto; padding: 6px 7px; font: inherit; }
