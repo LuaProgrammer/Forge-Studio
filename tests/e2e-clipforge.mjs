@@ -258,6 +258,43 @@ check('the timeline scrolls to show that Captions track', await cf(() => { const
 check('one undo step takes them away', await cf(() => { const c = window.clipforge; const n = c.cut.clips.length; c.keys.run('edit.undo'); const m = c.cut.clips.length; c.keys.run('edit.redo'); return n - m === 3 && c.cut.clips.length === n; }));
 await shot('speech-done');
 await cf(() => { delete window.__speechFake; });
+// ── export (step 5): the sequence into MP4s, checked with ffprobe and ffmpeg. Downloads (the browser's way) land in a folder.
+// YouTube 1080p with an .srt beside it, and Shorts with the captions burned in, queued one after the other.
+{
+  const { mkdtempSync, readdirSync, readFileSync } = await import('node:fs'), { execFileSync } = await import('node:child_process'), { tmpdir } = await import('node:os');
+  const dl = mkdtempSync(join(tmpdir(), 'cf-export-'));
+  await (await p.createCDPSession()).send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: dl });
+  await cf(() => window.clipforge.program.mark('clear'));
+  await press('Control', 'M'); await wait(400);
+  check('Ctrl+M opens Export with the sequence’s own preset (YouTube 1080p) and captions beside it as an .srt', await cf(() => { const t = document.querySelector('.cf-exp'); return !!t && t.querySelector('.dd-in')?.value === 'YouTube 1080p' && t.textContent.includes('12 Mbps') && [...t.querySelectorAll('.dd-in')].some((x) => x.value.startsWith('A separate .srt')); }));
+  await shot('export');
+  await click('.cf-exp .cf-btn', 'Export'); await wait(300);
+  await press('Control', 'M'); await wait(400);
+  await cf(() => { const d = [...document.querySelectorAll('.cf-exp select')][0]; d.value = 'shorts'; d.dispatchEvent(new Event('change')); });
+  await wait(200);
+  check('the Shorts preset burns the captions in, and says the picture gets black bars on a 16:9 sequence', await cf(() => { const t = document.querySelector('.cf-exp'); return [...t.querySelectorAll('select')][2]?.value === 'burn' && t.querySelector('.cf-warn').textContent.includes('black bars'); }));
+  await click('.cf-exp .cf-btn', 'Export'); await wait(500);
+  check('the exports queue and show in the status bar', await cf(() => !document.querySelector('.cf-export').hidden && document.querySelector('.cf-export').textContent.includes('Exporting')));
+  await shot('exporting');
+  for (let i = 0; i < 240 && (await cf(() => window.clipforge.exporter.busy()) || readdirSync(dl).filter((f) => !f.endsWith('.crdownload')).length < 3); i++) await wait(500);
+  const files = readdirSync(dl).sort();
+  check('three files: the YouTube video, its .srt and the Shorts video', files.length === 3 && files.some((f) => f.endsWith('.srt')) && files.filter((f) => f.endsWith('.mp4')).length === 2, JSON.stringify(files));
+  const yt = join(dl, files.find((f) => f.endsWith('.mp4') && !f.includes('Shorts'))), sh = join(dl, files.find((f) => f.includes('Shorts')));
+  const probe = (f) => JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-count_frames', '-of', 'json', f]).toString());
+  const P = probe(yt), v = P.streams.find((s) => s.codec_type === 'video'), a = P.streams.find((s) => s.codec_type === 'audio'), seqEnd2 = await end();
+  check('YouTube 1080p: H.264 1920 × 1080 at 60 fps, every frame there, with a 48 kHz stereo sound track', v.codec_name === 'h264' && v.width === 1920 && v.height === 1080 && v.r_frame_rate === '60/1' && Math.abs(+v.nb_read_frames - Math.round(seqEnd2 * 60)) <= 1 && a && +a.sample_rate === 48000 && a.channels === 2, JSON.stringify([v.codec_name, v.width, v.height, v.r_frame_rate, v.nb_read_frames, seqEnd2 * 60, a?.codec_name, a?.sample_rate, a?.channels]));
+  check('its index is at the front of the file (Fast Start, as YouTube asks)', (() => { const b = readFileSync(yt); return b.indexOf('moov') < b.indexOf('mdat'); })());
+  const gray = (f, t, x = 0.04, y = 0.06) => { const px = execFileSync('ffmpeg', ['-v', 'error', '-ss', String(t), '-i', f, '-frames:v', '1', '-vf', `crop=2:2:iw*${x}:ih*${y}`, '-f', 'rawvideo', '-pix_fmt', 'gray', '-']); return Math.round(((px[0] * 219) / 255 + 16) / 8); };
+  // Sequence frame 15 (0.25 s) shows the first clip at 1.25 s of its source: counter frame 37, whose block reads 7; frame 16, 38 (8).
+check('the right pictures, frame by frame: at 0.25 s the counter’s frame 37, at 0.2667 s its frame 38', gray(yt, 0.25) === 7 && gray(yt, 16 / 60) === 8, JSON.stringify([gray(yt, 0.25), gray(yt, 16 / 60)]));
+  const srt = readFileSync(join(dl, files.find((f) => f.endsWith('.srt'))), 'utf8');
+  check('the .srt holds the captions with their times', srt.includes('00:00:00,250 --> 00:00:03,250') && srt.includes('Hello world') && srt.includes('Hello there.'), srt.slice(0, 200));
+  const S = probe(sh), sv = S.streams.find((s) => s.codec_type === 'video');
+  check('Shorts: 1080 × 1920, the 16:9 picture between black bars', sv.width === 1080 && sv.height === 1920 && gray(sh, 0.5, 0.5, 0.1) <= 2, JSON.stringify([sv.width, sv.height, gray(sh, 0.5, 0.5, 0.1)]));
+  const white = (f, t) => { const px = execFileSync('ffmpeg', ['-v', 'error', '-ss', String(t), '-i', f, '-frames:v', '1', '-vf', 'crop=iw*0.6:ih*0.08:iw*0.2:ih*0.82', '-f', 'rawvideo', '-pix_fmt', 'gray', '-']); let n = 0; for (const v of px) if (v > 235) n++; return n; };
+  // The caption sits in the black bar under the 16:9 picture: anything white there is the caption.
+check('its captions are burned into the picture', white(sh, 0.5) > 200, JSON.stringify(white(sh, 0.5)));
+}
 // ── saving and opening a project (.cfproj): links to the media, the timeline, markers; a project opened elsewhere finds
 // its files again when they are dropped in (in a browser no paths are known, so every clip starts offline).
 check('the status bar says the project isn’t saved', await cf(() => window.clipforge.project.dirty() && document.querySelector('.cf-status').textContent.includes('Not saved •')));

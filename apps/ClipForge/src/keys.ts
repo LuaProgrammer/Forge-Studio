@@ -9,7 +9,7 @@ export interface Command { id: string; label: string; cat: string; run: () => vo
 
 /** Premiere Pro's keys (Windows) for what ClipForge has. */
 export const PREMIERE: Record<string, string[]> = {
-  'file.new': ['Ctrl+Alt+N'], 'file.open': ['Ctrl+O'], 'file.save': ['Ctrl+S'], 'file.saveAs': ['Ctrl+Shift+S'], 'file.relink': [], 'file.import': ['Ctrl+I'], 'file.export': ['Ctrl+M'], 'file.home': [],
+  'file.new': ['Ctrl+Alt+N'], 'file.open': ['Ctrl+O'], 'file.save': ['Ctrl+S'], 'file.saveAs': ['Ctrl+Shift+S'], 'file.relink': [], 'file.import': ['Ctrl+I'], 'file.export': ['Ctrl+M'], 'file.revealExport': [], 'file.home': [],
   'edit.undo': ['Ctrl+Z'], 'edit.redo': ['Ctrl+Shift+Z'], 'edit.selectAll': ['Ctrl+A'], 'edit.deselect': ['Ctrl+Shift+A'], 'edit.prefs': ['Ctrl+,'], 'edit.keys': ['Ctrl+Alt+K'],
   'tool.select': ['V'], 'tool.razor': ['C'], 'tool.ripple': ['B'], 'tool.roll': ['N'], 'tool.slip': ['Y'], 'tool.slide': ['U'], 'tool.hand': ['H'],
   'clip.rippleDelete': ['Shift+Delete'], 'clip.lift': ['Delete', 'Backspace'], 'clip.addEdit': ['Ctrl+K'], 'clip.insert': [','], 'clip.overwrite': ['.'], 'clip.link': ['Ctrl+L'], 'clip.closeGaps': [], 'record.toggle': [], 'caption.add': [], 'caption.speech': [], 'caption.import': [], 'caption.export': [], 'seq.addVideo': [], 'seq.addAudio': [],

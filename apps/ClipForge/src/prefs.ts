@@ -28,6 +28,8 @@ export interface Prefs extends SectionPrefs {
   recMic?: string; recDesktop?: string; recPlay?: boolean; recPlace?: boolean;
   /** Speech to text: the Whisper model and the language spoken ('' finds out by itself). */
   speechModel?: string; speechLanguage?: string;
+  /** The export preset last picked, when it isn't the sequence's own. */
+  exportPreset?: string;
   /** Projects saved or opened in the desktop app, newest first (paths). */
   recent?: { path: string; time: number }[];
 }

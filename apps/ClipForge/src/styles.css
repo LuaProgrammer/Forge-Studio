@@ -221,3 +221,10 @@ body.cf-on-home .cf-home { display: grid; place-items: center; padding: 24px; bo
 .cap-bar.busy i { width: 100% !important; background: repeating-linear-gradient(90deg, var(--accent) 0 20px, color-mix(in srgb, var(--accent) 50%, transparent) 20px 40px); background-size: 40px 100%; animation: cap-run 1s linear infinite; }
 @keyframes cap-run { to { background-position: 40px 0; } }
 .cap-words { width: 100%; box-sizing: border-box; min-height: 58px; resize: vertical; height: auto; padding: 6px 7px; font: inherit; }
+
+/* Export */
+.cf-exp { display: flex; flex-direction: column; gap: 8px; min-width: 520px; }
+.cf-exp .prow { display: flex; align-items: center; gap: 8px; } .cf-exp .prow > label { width: 80px; color: var(--muted); } .cf-exp .prow > .dd, .cf-exp .prow > .cf-text { flex: 1; }
+.cf-exp .hint { margin: 0; } .cf-warn:empty { display: none; } .cf-warn { color: #e0b64a; }
+.cf-export { display: inline-flex; align-items: center; gap: 6px; color: var(--accent-hi); } .cf-export[hidden] { display: none; }
+.cf-export .cf-x { width: 18px; height: 18px; font-size: 10px; }

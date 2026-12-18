@@ -32,6 +32,7 @@ import { CAPTION, fromSrt, newCaption, toSrt } from './captions';
 import { captionsFromSpeech, LANGUAGES, SPEECH_MODELS, soundFor, transcribe } from './speech';
 import { Dropdown } from '@forge/controls/dropdown';
 import { recordPanel, type RecFile } from './panels/record';
+import { exportsQueue } from './panels/exports';
 import { binDrag, binPanel, filesOf, media } from './panels/bin';
 import { effectsPanel } from './panels/effects';
 import { playerPanel } from './panels/player';
@@ -97,6 +98,12 @@ function addCaption(t = program.t, track = 'T1') {
 }
 function editCaption(id: string) { cut.sel = new Set([id]); cut.gap = null; cut.tell(); timeline.reveal(cut.byId(id)?.track ?? 'T1'); panels.open('properties', true); requestAnimationFrame(() => props.editCaption()); }
 player.onEditCaption(editCaption);
+// Export: a window, then a queue that runs in the background (progress and Stop in the status bar).
+const exporter = exportsQueue({
+  modal, tell, find: (id) => bin.find(id),
+  now: () => ({ seq: seq.cur, clips: cut.clips, off: cut.off, end: cut.end(), markIn: program.markIn, markOut: program.markOut, name: baseName(),
+    folder: !native() ? Promise.resolve('') : doc.path ? Promise.resolve(doc.path.replace(/[\\/][^\\/]*$/, '')) : native()!.os.getPath('videos') }),
+});
 async function importSrt() {
   const n = native(); let text = '', name = '';
   if (n) { const [p] = await n.os.showOpenDialog('Import captions', { filters: [{ name: 'Captions', extensions: ['srt', 'vtt'] }] }); if (!p) return; text = await (await n.filesystem.readBlob(p)).text(); name = p.split(/[\\/]/).pop()!; }
@@ -255,7 +262,8 @@ keys.add([
   C('file.saveAs', 'Save Project As…', 'File', () => void save(true), hasSeq),
   C('file.relink', 'Find Missing Media…', 'File', () => void relink(), { enabled: () => media.some((m) => m.offline), why: () => 'Nothing is missing' }),
   C('file.import', 'Import…', 'File', () => void bin.importDialog(), { ...hasSeq, icon: 'import' }),
-  C('file.export', 'Export…', 'File', () => {}, later('step 5: export')),
+  C('file.export', 'Export…', 'File', () => exporter.open(), { enabled: () => !!seq.cur && cut.clips.length > 0, why: () => 'Put something on the timeline first', icon: 'import' }),
+  C('file.revealExport', 'Show the Last Export in Its Folder', 'File', () => exporter.reveal(), { enabled: () => !!native() && !!(window as unknown as { __lastExport?: { path?: string } }).__lastExport?.path, why: () => 'Nothing exported yet (desktop app)' }),
   C('edit.undo', 'Undo', 'Edit', () => { const l = cut.undo(); if (l) tell(`Undid: ${l}`); }, { enabled: () => cut.canUndo(), why: () => 'Nothing to undo' }),
   C('edit.redo', 'Redo', 'Edit', () => { const l = cut.redo(); if (l) tell(`Redid: ${l}`); }, { enabled: () => cut.canRedo(), why: () => 'Nothing to redo' }),
   C('edit.selectAll', 'Select All (timeline)', 'Edit', () => { cut.sel = new Set(cut.clips.map((c) => c.id)); cut.gap = null; cut.tell(); }, hasSeq),
@@ -312,7 +320,7 @@ keys.add([
   C('help.about', `About ${BRAND.name}`, 'Help', about),
 ]);
 const MENUS: [string, BarItem[]][] = [
-  ['File', ['file.new', 'file.open', 'file.save', 'file.saveAs', null, 'file.import', 'file.relink', null, 'caption.import', 'caption.export', 'file.export', null, 'file.home']],
+  ['File', ['file.new', 'file.open', 'file.save', 'file.saveAs', null, 'file.import', 'file.relink', null, 'caption.import', 'caption.export', null, 'file.export', 'file.revealExport', null, 'file.home']],
   ['Edit', ['edit.undo', 'edit.redo', null, 'edit.selectAll', 'edit.deselect', null, 'edit.keys', 'edit.prefs']],
   ['Clip', ['clip.rippleDelete', 'clip.lift', 'clip.addEdit', null, 'clip.insert', 'clip.overwrite', null, 'clip.link', 'clip.closeGaps']],
   ['Sequence', ['play.toggle', 'play.start', 'play.end', 'play.prevEdit', 'play.nextEdit', null, 'view.zoomIn', 'view.zoomOut', 'view.zoomFit', null, 'view.snap', { label: 'Tools', sub: TOOLS.map(([id]) => `tool.${id}`) }, null, 'seq.addVideo', 'seq.addAudio', null, 'caption.add', 'caption.speech', 'record.toggle']],
@@ -418,7 +426,7 @@ const drawStatus = () => {
   document.title = s ? `${unsaved ? '• ' : ''}${baseName()} – ${BRAND.name}` : BRAND.name;
   status.replaceChildren(h('span', { title: doc.path ?? (doc.name ? doc.name : 'Not saved yet (Ctrl+S)') }, s ? `${doc.name ? baseName() : 'Not saved'}${unsaved ? ' •' : ''} · ${s.name} · ${s.w} × ${s.h} · ${s.fps} fps` : 'No project'), h('span', { class: 'cf-gap' }),
     h('span', { title: 'Shortcuts preset (Preferences › Keyboard)' }, `${keys.sets.presets().find((p) => p.id === keys.sets.current())?.name ?? 'Premiere Pro'} keys · Shift+/ quick search`),
-    h('span', { class: 'cf-ver', title: native() ? 'The desktop app' : 'In a browser' }, `${BRAND.name} ${VERSION}`));
+    exporter.box, h('span', { class: 'cf-ver', title: native() ? 'The desktop app' : 'In a browser' }, `${BRAND.name} ${VERSION}`));
 };
 onSequence(drawStatus); drawStatus();
 document.addEventListener('keydown', (e) => {
@@ -557,4 +565,4 @@ listen(async (p) => { if (p.toLowerCase().endsWith(`.${EXT}`)) await openPath(p)
 const startWith = launchFiles().find((p) => p.toLowerCase().endsWith(`.${EXT}`));
 if (startWith) void openPath(startWith);
 else if (PREFS.startScreen === false) void newProject(STARTERS[0]); else goHome();
-(window as unknown as { clipforge: unknown }).clipforge = { TRACKS, recorder, project: { current, dirty, save, openText: (t: string, n: string) => openText(t, n, null, null), doc }, cut, endOf, TL, keys, panels, seq, T, source, program, active, setSequence, bin, media, timeline, player, PREFS, screen, newProject };
+(window as unknown as { clipforge: unknown }).clipforge = { TRACKS, recorder, exporter, project: { current, dirty, save, openText: (t: string, n: string) => openText(t, n, null, null), doc }, cut, endOf, TL, keys, panels, seq, T, source, program, active, setSequence, bin, media, timeline, player, PREFS, screen, newProject };

@@ -174,7 +174,7 @@ go wherever the user likes. They will be improved later, after they are shared. 
 
 The video editor is **ClipForge** (Dec 18): Premiere-like, one window, no pages or nodes, dark yellow accent (#C9A227 to start), the user's
 own icon set later, Premiere's shortcuts as the first preset, MotionForge animations as live vector clips. Its spec is the Claude Doc
-https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS (build steps at its end). Built so far: step 2, the frame (0.1.0), step 1 (packages/motion, timeruler), step 3, import and play (0.2.0), step 4, cutting (0.3.0), saving projects (0.4.0), recording and captions (0.5.0), all Dec 18. Next: step 5 (export: burn captions in or not, SRT beside). The user releases only when they decide a version is stable (Dec 18): don't ask them to press Run workflow, say what is waiting.
+https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS (build steps at its end). Built so far: step 2, the frame (0.1.0), step 1 (packages/motion, timeruler), step 3, import and play (0.2.0), step 4, cutting (0.3.0), saving projects (0.4.0), recording and captions (0.5.0), step 5, export (0.6.0), all Dec 18. Next: step 6 (effects and a clip's Properties), smart rendering and Make vertical copy still to come. The user releases only when they decide a version is stable (Dec 18): don't ask them to press Run workflow, say what is waiting.
 
 ## ClipForge (apps/ClipForge)
 
@@ -209,6 +209,10 @@ https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS (build steps at its end). Buil
   player.ts drags them in Program; properties.ts edits one. Speech to text (the user's choice: Whisper on the PC): speech.ts (`soundFor` = 16 kHz mono mix,
   `transcribe`, `captionsFromSpeech`) + speech-worker.ts (transformers.js; its ONNX runtime wasm is bundled, ~26 MB; models from Hugging Face, cached by the WebView).
   Not tested here: the model (Hugging Face is out of reach), WASAPI. Tests stand in with `window.__speechFake` and FORGE_FAKE_AUDIO.
+  Export (0.6.0): presets.ts (one small file: YouTube's numbers, checked Dec 18; captions 'srt' for long form, 'burn' for vertical: the user's choice), export.ts
+  (`runExport` from a `snapshot`: `Pictures` decodes the topmost video clip per frame at the output size with CanvasSinks, `mixSound` mixes 30 s pieces at 48 kHz,
+  CanvasSource + AudioBufferSource into an MP4 (fastStart 'reserve' when streaming to a path via fs/writeAt, else in memory → download), WAV for sound only;
+  AAC else Opus), panels/exports.ts (window, queue, status bar box). The e2e test checks exports with ffprobe/ffmpeg. Not yet: smart rendering, vertical crop.
   Not yet: waveforms (step 8), a clip's Properties (step 6), offering to match the sequence to the first clip. Test: `tests/e2e-clipforge.mjs` (preview on 4197; launch Chrome with `--autoplay-policy=no-user-gesture-required`) with clips in
   `apps/ClipForge/tests/media/` (made with ffmpeg: frame number = gray of the top-left block, so a test reads which frame shows), and its unit tests.
   Headless Google Chrome decodes H.264 / AAC / VP9 / Opus in software: nothing here measures real speed.

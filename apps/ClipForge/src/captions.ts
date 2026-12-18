@@ -14,14 +14,20 @@ export const newCaption = (start: number, length: number, text: string, track = 
 
 export interface CaptionBox { id: string; x: number; y: number; w: number; h: number }
 /** Draw the captions at `t` on a frame of `w` × `h` pixels; their boxes (0…1 of the frame) come back for clicking. */
-export function drawCaptions(g: CanvasRenderingContext2D, w: number, h: number, t: number): CaptionBox[] {
+export function drawCaptions(g: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, w: number, h: number, t: number, list?: Clip[], off?: Set<string>): CaptionBox[] {
   const out: CaptionBox[] = [];
-  for (const c of captionsAt(t)) {
+  const showing = list ? list.filter((c) => isCaption(c) && !off?.has(c.track) && c.start <= t + 1e-6 && endOf(c) > t + 1e-6) : captionsAt(t);
+  // Captions left in the usual place at the same time stack upward, the higher Captions track above (T1 lowest).
+  let stack = 0;
+  for (const c of [...showing].sort((a, b) => +a.track.slice(1) - +b.track.slice(1))) {
     const text = (c.text ?? '').trim(); if (!text) continue;
-    const px = Math.max(6, (c.size ?? CAPTION.size) * h), [cx, cy] = c.pos ?? CAPTION.pos, max = w * 0.9;
+    const px = Math.max(6, (c.size ?? CAPTION.size) * h), max = w * 0.9;
     g.save();
     g.font = `700 ${px}px "Segoe UI", system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
-    const lines = text.split('\n').flatMap((l) => wrap(g, l, max)), lh = px * 1.22, top = cy * h - ((lines.length - 1) * lh) / 2;
+    const lines = text.split('\n').flatMap((l) => wrap(g, l, max)), lh = px * 1.22;
+    const [cx, cy0] = c.pos ?? CAPTION.pos, usual = !c.pos, cy = usual ? cy0 - (stack + ((lines.length - 1) * lh) / 2) / h : cy0;
+    if (usual) stack += lines.length * lh + px * 0.25;
+    const top = cy * h - ((lines.length - 1) * lh) / 2;
     let bw = 0; for (const l of lines) bw = Math.max(bw, g.measureText(l).width);
     g.lineWidth = px * 0.18; g.strokeStyle = 'rgba(0,0,0,.85)'; g.fillStyle = '#fff';
     lines.forEach((l, i) => { g.strokeText(l, cx * w, top + i * lh); g.fillText(l, cx * w, top + i * lh); });
@@ -31,7 +37,7 @@ export function drawCaptions(g: CanvasRenderingContext2D, w: number, h: number, 
   }
   return out;
 }
-function wrap(g: CanvasRenderingContext2D, line: string, max: number): string[] {
+function wrap(g: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, line: string, max: number): string[] {
   const words = line.split(/\s+/), out: string[] = []; let cur = '';
   for (const wd of words) { const next = cur ? `${cur} ${wd}` : wd; if (cur && g.measureText(next).width > max) { out.push(cur); cur = wd; } else cur = next; }
   if (cur) out.push(cur);

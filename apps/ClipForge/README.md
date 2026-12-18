@@ -8,7 +8,7 @@ Shorts and Reels. It works like Premiere Pro, in one window: no pages to switch 
 
 Install it from the Forge Studio launcher (once it is released), or double-click `ClipForge.exe` beside `WebView2Loader.dll`.
 
-## What it does (0.5.0: cutting, saving, recording and captions)
+## What it does (0.6.0: cutting, saving, recording, captions and export)
 
 - **Start screen**: pick a **starter** (Long form 1080p, 1440p or 4K at 60 fps; Short form vertical 1080 × 1920 at 30 fps), or
   **Custom size** (any width, height and frame rate from 23.976 to 120 fps). **Save as starter** keeps a size of your own under a
@@ -83,7 +83,19 @@ Install it from the Forge Studio launcher (once it is released), or double-click
   processor): Base (about 150 MB), Small (about 500 MB) or Large turbo (about 1.6 GB, a good graphics card) is downloaded
   from Hugging Face the first time; after that it works offline and your sound never leaves the PC.
 
-What isn't there yet is greyed out with when it comes (export, effects).
+- **Export** (File › Export…, Ctrl+M): pick a **preset**: YouTube 1080p, 1440p or 4K, Shorts / TikTok / Reels (1080 × 1920),
+  a high quality master (HEVC at the sequence's size) or sound only (WAV). Sizes and bitrates follow YouTube's own upload
+  recommendations (checked Dec 2026; they live in one small file, `src/presets.ts`): H.264 with the index at the front of the
+  file, a keyframe every half second, AAC 384 kbps at 48 kHz (Opus where the PC has no AAC encoder; YouTube takes both).
+  Export the whole sequence or just In to Out. **Captions**: YouTube presets put them in a separate `.srt` beside the video
+  (viewers can switch them off), the vertical preset burns them into the picture; each export can choose. Exports run in the
+  background (keep editing; the status bar shows progress and ■ stops it) and queue one after the other, so a YouTube video and
+  its vertical copy go in one go. The graphics card encodes where the PC lets it. In the desktop app the file is written to
+  the disk as it is made; File › Show the Last Export in Its Folder.
+- Captions left in the usual place at the same time stack, the higher Captions track above.
+
+What isn't there yet is greyed out with when it comes (effects). Not yet in export: smart rendering (copying unchanged stretches
+without encoding them again), and a vertical copy that crops instead of adding black bars.
 
 ## Develop
 
@@ -97,7 +109,7 @@ npm test          # unit tests
 
 The look, panels, menus, shortcuts editor, quick search, Preferences and start screen are the suite's (`packages/controls`).
 ClipForge's own parts are in `src/`: `main.ts` (the window, commands, start screen), `keys.ts` (commands and the Premiere
-preset), `sequence.ts` (starters, sizes, timecode), `transport.ts` (the Source and Program playheads, `active()` is the one the keys drive), `edit.ts` (the sequence's clips and every edit, with undo; no screen), `project.ts` (the `.cfproj` file), `captions.ts` (drawing captions, SRT), `speech.ts` + `speech-worker.ts` (Whisper), `panels/record.ts` (the Record panel; the recording itself is `desktop/app/src/record.rs`), `programview.ts` (the sequence on the Program screen), `media.ts` (reading files with
+preset), `sequence.ts` (starters, sizes, timecode), `transport.ts` (the Source and Program playheads, `active()` is the one the keys drive), `edit.ts` (the sequence's clips and every edit, with undo; no screen), `project.ts` (the `.cfproj` file), `captions.ts` (drawing captions, SRT), `presets.ts` (export presets), `export.ts` (rendering and encoding), `panels/exports.ts` (the Export window and queue), `speech.ts` + `speech-worker.ts` (Whisper), `panels/record.ts` (the Record panel; the recording itself is `desktop/app/src/record.rs`), `programview.ts` (the sequence on the Program screen), `media.ts` (reading files with
 Mediabunny: tracks, codecs, thumbnails), `clipview.ts` (one clip on one screen: frames at the playhead, sound on the sound
 card's clock while playing), `panels/` (bin, player, effects,
 properties, timeline), `icons.ts` (placeholders until ClipForge's own icon set arrives). Branding is in `brand/`
