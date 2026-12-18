@@ -1,6 +1,6 @@
 [
   {
-    "tag": "",
+    "tag": "v2026.12.18",
     "date": "2026-12-18",
     "notes": {
       "SurfacePaint": [
@@ -52,6 +52,12 @@
       "ForgeStudio": [
         "Behind the scenes: the launcher is built on the shared desktop part that every Forge exe now uses."
       ]
+    },
+    "versions": {
+      "VectorForge": "0.19.0",
+      "MotionForge": "0.21.0",
+      "SurfacePaint": "0.18.0",
+      "ForgeStudio": "0.2.2"
     }
   },
   {
