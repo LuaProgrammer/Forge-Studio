@@ -1,6 +1,6 @@
 [
   {
-    "tag": "",
+    "tag": "v2026.12.18-2",
     "date": "2026-12-18",
     "notes": {
       "ClipForge": [
@@ -18,6 +18,13 @@
       "SurfacePaint": [
         "Quick search also lists commands that can’t run right now (greyed), instead of leaving them out."
       ]
+    },
+    "versions": {
+      "VectorForge": "0.19.1",
+      "MotionForge": "0.21.1",
+      "ClipForge": "0.1.0",
+      "SurfacePaint": "0.18.1",
+      "ForgeStudio": "0.3.0"
     }
   },
   {
