@@ -1,0 +1,34 @@
+// ClipForge's settings, kept in this browser (and the exe's settings store): one object under `cf.prefs`.
+import type { SavedKeys } from '@forge/controls/shortcuts';
+import type { SectionPrefs } from '@forge/controls/sections';
+import type { WorkspacePrefs } from '@forge/controls/workspace';
+import type { Starter } from './sequence';
+
+export interface Prefs extends SectionPrefs {
+  /** Shortcut preset in use (built-in id or a saved `mine:<n>`), changes on top of it, and sets saved under a name. */
+  keyPreset?: string;
+  keys?: Record<string, string[]>;
+  keySets?: Record<string, SavedKeys>;
+  /** Starters saved under a name (sequence size and frame rate). */
+  starters?: Starter[];
+  /** One player, or Source and Program side by side. */
+  twoPlayers?: boolean;
+  /** Platform safe zones over the player. */
+  safeZones?: boolean;
+  /** Track heights (px) by track id, and the share of the timeline video tracks take. */
+  trackH?: Record<string, number>;
+  videoShare?: number;
+  workspace?: WorkspacePrefs & { v?: number };
+  home?: unknown;
+  startScreen?: boolean;
+  prefsTab?: string;
+  propTabs?: Record<string, string>;
+  quickRecent?: string[];
+}
+const KEY = 'cf.prefs';
+const read = (): Prefs => { try { return JSON.parse(localStorage.getItem(KEY) || '{}') as Prefs; } catch { return {}; } };
+export const PREFS: Prefs = read();
+export function setPrefs(p: Partial<Prefs>) {
+  for (const [k, v] of Object.entries(p)) { if (v === undefined) delete (PREFS as Record<string, unknown>)[k]; else (PREFS as Record<string, unknown>)[k] = v; }
+  try { localStorage.setItem(KEY, JSON.stringify(PREFS)); } catch { /* full or private: the settings last this session */ }
+}

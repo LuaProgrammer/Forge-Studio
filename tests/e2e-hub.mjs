@@ -39,11 +39,11 @@ const until = async (f, n = 200) => { for (let i = 0; i < n; i++) { if (await f(
 const shot = (n) => process.env.SHOTS && p.screenshot({ path: join(process.env.SHOTS, `hub-${n}.png`) });
 const ver = (id) => { try { return JSON.parse(fs.readFileSync(R + id + '/forge.json', 'utf8')).version; } catch { return null; } };
 const btn = (t, within = '') => p.evaluate((t, w) => { const x = [...document.querySelectorAll((w ? w + ' ' : '') + 'button')].find((x) => x.textContent.trim() === t && !x.disabled); x?.click(); return !!x; }, t, within);
-await p.goto(url); await until(() => p.evaluate(() => [...document.querySelectorAll('button')].some((x) => x.textContent === 'Install all three'))); await shot('first');
+await p.goto(url); await until(() => p.evaluate(() => [...document.querySelectorAll('button')].some((x) => x.textContent === 'Install all four'))); await shot('first');
 
 check('a Git copy installs beside itself',await p.evaluate(()=>document.querySelector('.foot .path').textContent)===R.slice(0,-1));
-check('install all',await btn('Install all three'));
-check('all three installed',await until(()=>ver('VectorForge') === now('VectorForge') && ver('MotionForge') === now('MotionForge') && ver('SurfacePaint') === now('SurfacePaint')));
+check('install all',await btn('Install all four'));
+check('all four installed',await until(()=>ver('VectorForge') === now('VectorForge') && ver('MotionForge') === now('MotionForge') && ver('SurfacePaint') === now('SurfacePaint') && ver('ClipForge') === now('ClipForge')));
 await wait(900);
 await shot('home');
 check('SurfacePaint: the projects came along, the settings point at them',fs.existsSync(R+'SurfacePaint/Projects/Head.sfp')&&JSON.parse(fs.readFileSync(R+'SurfacePaint/settings.json')).recentProjects[0]===R+'SurfacePaint/Projects/Head.sfp'&&fs.existsSync(G+'Projects/Head.sfp'));

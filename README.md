@@ -76,7 +76,8 @@ comes back from MotionForge, unless its shape was changed there. A message says 
 4. ✅ A small launcher with downloads and updates. ✅ Linked files that follow the file on disk: in VectorForge (File › Place Linked File…); MotionForge,
    SurfacePaint and ClipForge next.
 5. ClipForge, a video editor like Premiere Pro (dark yellow), built from those parts and MotionForge's timeline. Planned in the
-   [ClipForge spec](https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS); it is next.
+   [ClipForge spec](https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS). ✅ Step 2, the frame (0.1.0: `apps/ClipForge`). Next: step 1
+   (MotionForge's timeline into `packages/`), then 3 (import and play) and 4 (cutting).
 
 ## Working on it
 

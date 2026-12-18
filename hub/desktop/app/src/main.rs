@@ -10,7 +10,7 @@ struct Dist;
 
 fn app() -> App {
     App {
-        name: env!("APP_NAME").into(), id: "ForgeStudio", description: "Installs, updates and starts VectorForge, MotionForge and SurfacePaint", version: env!("APP_VERSION"), port: 37441,
+        name: env!("APP_NAME").into(), id: "ForgeStudio", description: "Installs, updates and starts VectorForge, MotionForge, SurfacePaint and ClipForge", version: env!("APP_VERSION"), port: 37441,
         types: &[],
         // An app asking for its update starts the hub with "forgestudio://update/VectorForge.update".
         opens: &["update"],

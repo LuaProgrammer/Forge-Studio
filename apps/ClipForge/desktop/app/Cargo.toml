@@ -1,0 +1,23 @@
+[package]
+name = "clipforge"
+version = "0.0.0" # the real one is in ../../package.json
+edition = "2021"
+description = "ClipForge for Windows"
+license = "MIT"
+
+[[bin]]
+name = "ClipForge"
+path = "src/main.rs"
+
+[features]
+default = ["window"]
+window = ["forge-shell/window", "dep:tauri", "dep:tauri-build"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [], optional = true }
+serde_json = "1"
+
+[dependencies]
+forge-shell = { path = "../../../../packages/desktop/shell" }
+rust-embed = "8"
+tauri = { version = "2", features = [], optional = true }

@@ -1,4 +1,4 @@
-// The launcher's page: the three apps (open, install, update), the projects used lately in any of them, what's new; and a
+// The launcher's page: the apps (open, install, update), the projects used lately in any of them, what's new; and a
 // page per app with its change log, where any version still there to download can be installed or gone back to.
 interface Boot { token: string; version: string; files: string[]; settings: Record<string, string> }
 interface AppState { id: string; dir: string; installed: boolean; version: string; running: boolean; /** Installed by the hub (so it can remove it). */ ours: boolean; /** Not installed, but its user's things are still there. */ kept: boolean }
@@ -15,6 +15,7 @@ const ABOUT: Record<string, string> = {
   VectorForge: 'Vector art: shapes, paths, text and interface pieces.',
   MotionForge: 'Keyframe animation, sprite sheets and video.',
   SurfacePaint: 'Paint your 3D models and build materials.',
+  ClipForge: 'Edit videos: long ones for YouTube, short ones for TikTok.',
 };
 const REPO = 'https://github.com/LuaProgrammer/Forge-Studio';
 
@@ -123,7 +124,7 @@ function draw() {
       h('button.btn.quiet', { click: () => void look() }, 'Check again')),
     a ? appPage(a) : h('main', {},
       ...messages,
-      none && !state.git && feed && h('div.bar', {}, h('span.grow', {}, state.ownGit ? `The apps are installed into ${state.root}, apart from the Git copy. SurfacePaint’s projects and settings come along from the copy.` : `The apps are installed into ${state.root}.`), h('button.btn.main', { disabled: Object.values(going).some((x) => !x.done), click: () => state!.apps.forEach((x) => void install(x.id)) }, 'Install all three')),
+      none && !state.git && feed && h('div.bar', {}, h('span.grow', {}, state.ownGit ? `The apps are installed into ${state.root}, apart from the Git copy. SurfacePaint’s projects and settings come along from the copy.` : `The apps are installed into ${state.root}.`), h('button.btn.main', { disabled: Object.values(going).some((x) => !x.done), click: () => state!.apps.forEach((x) => void install(x.id)) }, `Install all ${['', 'one', 'two', 'three', 'four', 'five', 'six'][state.apps.length] ?? state.apps.length}`)),
       !state.git && ups.length > 1 && h('div.bar', {}, h('span.grow', {}, `${ups.map((x) => x.id).join(' and ')} have updates.`), h('button.btn.main', { click: () => ups.forEach((x) => void install(x.id)) }, 'Update all')),
       h('div.apps', {}, ...state.apps.map(card)),
       h('div.two', {},

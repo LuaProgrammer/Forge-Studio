@@ -39,9 +39,9 @@ const DEFAULT_KINDS: QuickKind[] = [{ k: 'all', l: 'All' }, { k: 'action', l: 'A
 const idOf = (e: QuickEntry) => e.path + '›' + e.label;
 
 /** Every word must be found; earlier and whole-word hits in the name rank higher, recent picks first. */
-function score(e: QuickEntry, words: string[], rec: string[]) {
+function score(e: QuickEntry, words: string[], rec: string[]): number | null {
   const name = e.label.toLowerCase(), all = (e.path + ' ' + e.label).toLowerCase(); let s = 0;
-  for (const w of words) { const i = name.indexOf(w); if (i >= 0) s += i === 0 ? 30 : /\W/.test(name[i - 1]) ? 20 : 10; else if (all.includes(w)) s += 3; else return -1; }
+  for (const w of words) { const i = name.indexOf(w); if (i >= 0) s += i === 0 ? 30 : /\W/.test(name[i - 1]) ? 20 : 10; else if (all.includes(w)) s += 3; else return null; }
   const r = rec.indexOf(idOf(e)); if (r >= 0) s += 40 - r;
   return s - (e.disabled ? 50 : 0);
 }
@@ -76,7 +76,7 @@ export function openQuickSearch(o: QuickSearchOptions) {
     const words = input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const pool = kind === 'all' ? (words.length ? all : all.filter((e) => e.kind === 'action')) : all.filter((e) => e.kind === kind);
     chips.querySelectorAll<HTMLElement>('.qs-kind').forEach((b) => b.classList.toggle('on', b.dataset.k === kind));
-    shown = (words.length ? pool.map((e) => ({ e, s: score(e, words, rec) })).filter((x) => x.s >= 0).sort((a, b) => b.s - a.s).map((x) => x.e)
+    shown = (words.length ? pool.map((e) => ({ e, s: score(e, words, rec) })).filter((x): x is { e: QuickEntry; s: number } => x.s !== null).sort((a, b) => b.s - a.s).map((x) => x.e)
       : [...rec.map((k) => pool.find((e) => idOf(e) === k)).filter((e): e is QuickEntry => !!e), ...pool.filter((e) => !rec.includes(idOf(e)))]).slice(0, 80);
     sel = Math.min(sel, Math.max(0, shown.length - 1));
     list.replaceChildren(...(shown.length ? shown.map((e, i) => h('div', {

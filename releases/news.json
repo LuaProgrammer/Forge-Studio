@@ -1,5 +1,26 @@
 [
   {
+    "tag": "",
+    "date": "2026-12-18",
+    "notes": {
+      "ClipForge": [
+        "New: ClipForge, the suite’s video editor, works like Premiere Pro in one window. This first version is its frame: the start screen with starters (Long form 1080p, 1440p, 4K; Short form vertical) and sizes of your own saved under a name, the Bin, the player (one, or Source and Program side by side, with safe zones), the Effects library, Properties and the Timeline (resizable video and audio tracks, the playhead, J / K / L, In and Out), Premiere’s keys and quick search. Cutting, export and effects come next."
+      ],
+      "ForgeStudio": [
+        "ClipForge, the new video editor, can be installed from the launcher."
+      ],
+      "VectorForge": [
+        "Quick search also lists commands that can’t run right now (greyed), instead of leaving them out."
+      ],
+      "MotionForge": [
+        "Quick search also lists commands that can’t run right now (greyed), instead of leaving them out."
+      ],
+      "SurfacePaint": [
+        "Quick search also lists commands that can’t run right now (greyed), instead of leaving them out."
+      ]
+    }
+  },
+  {
     "tag": "v2026.12.18",
     "date": "2026-12-18",
     "notes": {

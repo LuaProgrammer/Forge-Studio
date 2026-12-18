@@ -1,0 +1,27 @@
+{
+  "name": "clipforge",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Video editor for long-form and short-form game videos, in the Forge Studio suite.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "brand": "node scripts/apply_brand.mjs",
+    "build": "node scripts/apply_brand.mjs && tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "icons": "node scripts/make_icons.mjs",
+    "exe": "node scripts/apply_brand.mjs && node scripts/build_exe.mjs",
+    "desktop:test": "cargo test --release --manifest-path ../../packages/desktop/shell/Cargo.toml",
+    "desktop:serve": "cargo run --release --manifest-path desktop/Cargo.toml -p clipforge --no-default-features"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vite": "^8.3.8",
+    "vitest": "^5.1.0",
+    "happy-dom": "^21.0.4",
+    "puppeteer-core": "^26.0.0"
+  }
+}

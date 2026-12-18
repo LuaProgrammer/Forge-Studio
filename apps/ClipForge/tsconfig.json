@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable", "WebWorker.ImportScripts"],
+    // Not strict: the modules split out of the original single-file app are untyped JavaScript with types allowed on
+    // top (strict reports about 2,600 errors there). Tighten as modules get typed.
+    "strict": false,
+    "noImplicitAny": false,
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitOverride": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "useDefineForClassFields": true,
+    "types": ["vite/client"],
+    "paths": { "@forge/drawing/*": ["../../packages/drawing/src/*"], "@forge/controls/*": ["../../packages/controls/src/*"], "@forge/desktop": ["../../packages/desktop/web/index.ts"], "@forge/desktop/*": ["../../packages/desktop/web/*"] }
+  },
+  "include": ["src", "tests", "vite.config.ts"]
+}
