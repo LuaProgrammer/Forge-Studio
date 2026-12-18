@@ -52,6 +52,7 @@ import { KdPaint, MIXED, keyState, normFor, normOn, setKeyState, sig } from './s
 import { applyTextPreset, importPathDialog } from './text-presets';
 import { Timeline } from '../timeline/timeline';
 import { applyOrder, foldSection, openSection } from '../sortsections';
+import { sectionTabs } from '@forge/controls/filterbar';
 import { UI } from '../ui';
 import { View } from '../../view/viewport';
 import { KINDS } from '../../io/files';
@@ -63,6 +64,28 @@ import { dragBlock } from './drag-block';
 const NO_RESET = new Set(Object.values(KIND_PROPS).flat().concat('size', 'fontSize', 'modelSize', 'strokeWidth'));
 const resettable = (n: string) => PD[n].def !== 0 && !NO_RESET.has(n) && !/^strokeWidth/.test(n);
 const CORNER_HINT = 'Drag a ○ corner widget to round every corner. Click one to pick it (Shift adds), Ctrl+click changes its style, double-click opens the Corners window.';
+/** Properties' filter tabs: which tab each section (by id) belongs to. */
+const TABS = [
+  { k: 'motion', label: 'Motion', icon: 'transform', title: 'Show only Transform, warp and motion' },
+  { k: 'layer', label: 'Layer', icon: 'layers', title: 'Show only the layer and its links' },
+  { k: 'object', label: 'Contents', icon: 'star', title: 'Show only what the layer holds: shape, path, text, image, 3D model, particles' },
+  { k: 'look', label: 'Appearance', icon: 'color', title: 'Show only fills, strokes, effects and motion blur' },
+  { k: 'comp', label: 'Composition', icon: 'docSetup', title: 'Show only the composition' },
+  { k: 'grid', label: 'Grid', icon: 'grid', title: 'Show only the grid and checkerboard' },
+];
+const TAB_OF: Record<string, string> = { transform: 'motion', warp: 'motion', motionpath: 'motion', helpers: 'motion', layer: 'layer', links: 'layer', stroke: 'look', effects: 'look', mblur: 'look', comp: 'comp', compgrid: 'grid', compchecks: 'grid' };
+const tabOf = (id: string) => TAB_OF[id] ?? (/^fill/.test(id) ? 'look' : 'object');
+/** What the main sections are for (the ? in their header). */
+const HELP: Record<string, string> = {
+  transform: 'Where the layer is, its size, turn and opacity over time. Click a ◆ to keyframe a value at the playhead.',
+  layer: 'The layer’s name, blend mode, parent and mask (matte).',
+  stroke: 'The layer’s strokes: color, width, dashes and trim, each with its own keyframes.',
+  effects: 'Effects drawn on the layer, top to bottom: blur, glow, shadow and more.',
+  mblur: 'Blurs moving layers along their motion, like a camera shutter.',
+  comp: 'The composition’s size, frame rate and length.',
+  compgrid: 'The grid: what kind, how far apart its lines are and whether things snap to it.',
+  compchecks: 'The pattern that shows where the composition is transparent.',
+};
 /** Opens the Properties panel where it lives (set by app/panels.ts). */
 export const propsPanel = { open: () => {} };
 export const Props = {
@@ -79,7 +102,7 @@ export const Props = {
   buildPane() {
     ControlBar.refresh();
     const pane = this.pane = $('#pane-props'); pane.innerHTML = ''; this.updaters = [];
-    const L0 = selLayer(); if (!L0) { pane.append(this.emptyState()); return; }
+    const L0 = selLayer(); if (!L0) { pane.append(this.emptyState()); this.tabs('none'); return; }
     const Ls = [L0, ...selLayers().filter(l => l !== L0)], multi = Ls.length > 1, all = f => Ls.every(f);
     if (multi) pane.append(h('div', { class: 'multihead' }, h('b', null, `${Ls.length} layers selected`), h('span', { class: 'unit' }, ' — edits apply to all · ', h('span', { class: 'mixdot' }, '≠'), ' marks values that differ')));
     pane.append(this.alignBar(Ls));
@@ -114,7 +137,14 @@ export const Props = {
     if (!multi) pane.append(this.secMotionPath(L0));
     if (!multi && L0.type === 'null') pane.append(h('div', { class: 'empty' }, 'A group (folder). Moving, rotating, scaling or fading it changes everything inside. Drag layers onto it in the Layers panel to put them inside, or drag one layer onto another to make a new group (Alt+G groups the selection).'));
     applyOrder(pane, 'props');
+    this.tabs([...new Set(Ls.map((l) => l.type))].sort().join('+'));
     this.update(); this.markCur();
+  },
+  /** The filter tabs over the sections; each kind of selection remembers its tab. */
+  tabs(kind: string) {
+    const box = (this.pane.querySelector('.vsec') as HTMLElement | null)?.parentElement; if (!box) return;
+    box.classList.add('sec-cols-in');
+    sectionTabs(box, { tabs: TABS, kind, allIcon: 'menu', memory: { get: (k) => Prefs.propTabs?.[k], set: (k, v) => { Prefs.propTabs = { ...(Prefs.propTabs || {}), [k]: v }; savePrefs(); } } });
   },
   update() { ControlBar.refresh(); for (const f of this.updaters) try { f(); } catch (e) { console.error(e); } },
   /** The row of a property in the panel. */
@@ -155,7 +185,7 @@ export const Props = {
   /** A section of the panel: VectorForge's card, folded by its header and moved by its grip (ui/sortsections.ts). */
   section(title, id, kids, act?: any, key = 'props') {
     const wasClosed = !!(store.get('secClosed', {}))[id]; // folds saved by older versions
-    return foldSection({ key, sk: id, title, body: [].concat(kids).flat(), open: !wasClosed, actions: act ? [act] : [] });
+    return foldSection({ key, sk: id, title, body: [].concat(kids).flat(), open: !wasClosed, actions: act ? [act] : [], tab: key === 'props' ? tabOf(id) : undefined, help: HELP[id] });
   },
   mixedOf(Ls, name) { if (Ls.length < 2) return false; const a = sig(evalProp(Ls[0], name, S.t)); return Ls.some(l => sig(evalProp(l, name, S.t)) !== a); },
   /* keyframe diamond with prev/next arrows (acts on every selected layer) */

@@ -182,6 +182,7 @@ function render() {
   // the filter tabs: one kind of section at a time, remembered for each kind of selection
   for (const x of root.querySelectorAll<HTMLElement>(':scope > section.sec')) x.dataset.tab = tabFor(x);
   const kind = viewKind;
+  root.classList.add('sec-cols-in');
   const bar = filterBar({ tabs: TABS, box: root, allIcon: 'sliders', get: () => PREFS.propTabs?.[kind] ?? 'all', set: (k) => keepPrefs({ propTabs: { ...(PREFS.propTabs || {}), [kind]: k } }) });
   if (bar.el) root.prepend(bar.el);
   bar.apply(!!propSearch.q());

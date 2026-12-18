@@ -3,6 +3,7 @@
 import { h } from './dom';
 import { icon } from './host';
 import { sortDrag } from './dragflow';
+import { openList } from './listpop';
 
 export interface SectionPrefs { sectionOrder?: Record<string, string[]>; folds?: Record<string, Record<string, boolean>> }
 let read: () => SectionPrefs = () => ({}), write: (p: SectionPrefs) => void = () => {};
@@ -86,7 +87,24 @@ export interface SectionOpts {
   sortable?: boolean;
   /** Extra classes for the section. */
   cls?: string;
+  /** What the section is for: a ? in the header shows it at the top of the section. */
+  help?: string;
+  /** The filter tab that shows it (filterbar.ts). */
+  tab?: string;
+  /** More rows for its ⋯ menu (after Reset, Open only this one, Fold all, Open all). */
+  menu?: () => SectionMenuItem[];
+  /** Puts the section's settings back (default: every reset arrow showing in it is pressed). */
+  reset?: () => void;
+  /** No ⋯ menu. */
+  plain?: boolean;
 }
+export interface SectionMenuItem { label: string; run: () => void; disabled?: boolean; title?: string }
+
+/** The reset arrows a section shows (number boxes and sliders whose value differs from their default). */
+const resets = (sec: HTMLElement) => [...sec.querySelectorAll<HTMLButtonElement>(':scope > .vsec-b .nb-reset:not([hidden]), :scope > .vsec-b .sl-reset:not([hidden])')].filter((b) => !b.closest('.vsec-b .vsec .vsec-b') || b.closest('.vsec') === sec);
+let resetBatch: (label: string, run: () => void) => void = (_l, run) => run();
+/** How the app makes several changes one undo step (a section's Reset presses many reset arrows). */
+export function setSectionBatch(f: (label: string, run: () => void) => void) { resetBatch = f; }
 
 /**
  * A section: a header band (arrow on the left, title, actions, grip) over its body. Click the header (or Enter / Space)
@@ -97,9 +115,33 @@ export function foldSection(o: SectionOpts): HTMLElement {
   const body = h('div', { class: 'vsec-b' }, ...o.body);
   const arrow = icon('caret', 9);
   arrow.classList.add('vsec-arrow');
-  const head = h('header', { class: 'vsec-h', tabindex: '0', role: 'button', title: 'Click to fold or open · Ctrl+click: all sections' },
-    arrow, o.icon ? icon(o.icon, 13) : null, h('span', { class: 'vsec-t' }, o.title), ...(o.actions ?? []));
-  const sec = h('section', { class: `vsec${o.cls ? ` ${o.cls}` : ''}`, 'data-sk': sk }, head, body);
+  const help = o.help ? h('p', { class: 'vsec-help', hidden: true }, o.help) : null;
+  if (help) body.prepend(help);
+  const helpBtn = o.help ? h('button', { type: 'button', class: 'vsec-q', title: `What ${o.title.split(' · ')[0]} is for`, 'aria-label': `Help for ${o.title}`, 'aria-expanded': 'false' }, '?') : null;
+  const menuBtn = o.plain ? null : h('button', { type: 'button', class: 'vsec-more', title: `${o.title.split(' · ')[0]}: reset, fold or open sections`, 'aria-label': `More for ${o.title}` }, '⋯');
+  const head = h('header', { class: 'vsec-h', tabindex: '0', role: 'button', title: 'Click to fold or open · Ctrl+click: all sections · Alt+click: only this one open' },
+    arrow, o.icon ? icon(o.icon, 13) : null, h('span', { class: 'vsec-t' }, o.title), ...(o.actions ?? []), helpBtn, menuBtn);
+  const sec = h('section', { class: `vsec${o.cls ? ` ${o.cls}` : ''}`, 'data-sk': sk, 'data-tab': o.tab }, head, body);
+  if (help && helpBtn) helpBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    help.hidden = !help.hidden; helpBtn.classList.toggle('on', !help.hidden); helpBtn.setAttribute('aria-expanded', String(!help.hidden));
+    if (!help.hidden && sec.classList.contains('closed')) set(true);
+  });
+  const all = (open: boolean, only?: HTMLElement) => sec.parentElement?.querySelectorAll<HTMLElement>(':scope > .vsec').forEach((x) => {
+    const want = only ? x === only : open;
+    x.classList.toggle('closed', !want); x.querySelector('.vsec-h')?.setAttribute('aria-expanded', String(want)); setFold(o.key, x.dataset.sk!, want);
+  });
+  if (menuBtn) menuBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const items: (SectionMenuItem & { value: string })[] = [
+      { value: 'reset', label: 'Reset to defaults', run: () => (o.reset ? o.reset() : resetBatch(`Reset ${o.title.split(' · ')[0]}`, () => resets(sec).forEach((b) => b.click()))), disabled: !o.reset && !resets(sec).length, title: 'Put the settings here back to their defaults' },
+      { value: 'only', label: 'Open only this one', run: () => all(true, sec) },
+      { value: 'fold', label: 'Fold all', run: () => all(false) },
+      { value: 'open', label: 'Open all', run: () => all(true) },
+      ...(o.menu?.() ?? []).map((m, i) => ({ ...m, value: `app${i}` })),
+    ];
+    openList(menuBtn, items.map((m) => ({ value: m.value, label: m.label, disabled: m.disabled, title: m.title })), { pick: (v) => items.find((m) => m.value === v)?.run(), minWidth: 170 });
+  });
   if (o.sortable !== false) head.append(sectionGrip(sec, o.key));
   const set = (open: boolean, save = true) => {
     sec.classList.toggle('closed', !open);
@@ -109,11 +151,9 @@ export function foldSection(o: SectionOpts): HTMLElement {
   set(!folded(o.key, sk, o.open ?? true), false);
   const toggle = (e: MouseEvent | KeyboardEvent) => {
     const open = sec.classList.contains('closed');
-    if (e.ctrlKey || e.metaKey) {
-      // Every section in this panel the same way.
-      sec.parentElement?.querySelectorAll<HTMLElement>(':scope > .vsec').forEach((x) => { x.classList.toggle('closed', !open); x.querySelector('.vsec-h')?.setAttribute('aria-expanded', String(open)); setFold(o.key, x.dataset.sk!, open); });
-      return;
-    }
+    // Every section in this panel the same way; Alt: only this one open (Substance).
+    if (e.ctrlKey || e.metaKey) { all(open); return; }
+    if (e.altKey) { all(true, sec); return; }
     set(open);
   };
   head.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('.sec-grip, button, input, select, label, .dd')) return; toggle(e); });

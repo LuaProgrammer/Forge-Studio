@@ -61,3 +61,12 @@ export function filterBar(o: FilterBarOpts): FilterBar {
   });
   return { el, apply };
 }
+
+/** Filter tabs over a panel's sections (each `.vsec` with `data-tab`, from foldSection's `tab`): the bar goes first in
+ *  `box`, and the tab picked is remembered per kind of selection. */
+export function sectionTabs(box: HTMLElement, o: { tabs: FilterTab[]; kind: string; memory: { get: (kind: string) => string | undefined; set: (kind: string, tab: string) => void }; allIcon?: string }): FilterBar {
+  const fb = filterBar({ tabs: o.tabs, box, get: () => o.memory.get(o.kind) ?? 'all', set: (k) => o.memory.set(o.kind, k), allIcon: o.allIcon });
+  if (fb.el) box.prepend(fb.el);
+  fb.apply();
+  return fb;
+}

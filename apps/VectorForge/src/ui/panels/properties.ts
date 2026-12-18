@@ -42,6 +42,17 @@ import { selectOriginal, unlinkSelection } from '@forge/drawing/commands';
 import type { CloneNode, CloneProp } from '@forge/drawing/model/types';
 import { sortDrag } from '@forge/controls/dragflow';
 
+/** What the main sections are for (the ? in their header). */
+const PROPS_HELP: Record<string, string> = {
+  Transform: 'Where the selection is, its size and its turn. X and Y are its reference point (the 3 × 3 grid); the lock keeps width and height in proportion.',
+  Appearance: 'The fills, strokes and effects, top one drawn last. Drag a row to reorder it; right-click a row for more.',
+  'Path operations': 'Operations on the selected path: break it into its parts, split it at its nodes, or turn its stroke into a filled shape.',
+  Document: 'The page size, units and background of this document.',
+  Grid: 'This document’s grid: what kind, how far apart its lines are and whether things snap to it.',
+  Checkerboard: 'The pattern that shows where the page is transparent.',
+  'New objects': 'The fill and stroke new shapes get when nothing is selected.',
+};
+
 /**
  * Properties (Illustrator's main panel): only what applies to the current selection — Transform, the shape's own
  * settings (corners, live polygon/star, text, radial, image), Appearance and quick actions. With nothing selected
@@ -51,7 +62,22 @@ export class PropertiesPanel extends Panel {
   onOpenPanel: (id: string) => void = () => {};
   /** Run an app command (set by the app). */
   onRunAction: (id: string) => void = () => {};
-  constructor(ed: Editor) { super(ed, 'properties'); this.rebuild(); }
+  constructor(ed: Editor) { super(ed, 'properties'); this.el.classList.add('sec-cols-in'); this.rebuild(); }
+  protected override tabs = {
+    list: [
+      { k: 'transform', label: 'Transform', icon: 'transform', title: 'Show only Transform' },
+      { k: 'object', label: 'Object', icon: 'star', title: 'Show only the object’s own settings' },
+      { k: 'appearance', label: 'Appearance', icon: 'color', title: 'Show only fills, strokes and effects' },
+      { k: 'actions', label: 'Actions', icon: 'pathfinder', title: 'Show only path operations' },
+      { k: 'document', label: 'Document', icon: 'docSetup', title: 'Show only the document' },
+      { k: 'grid', label: 'Grid', icon: 'grid', title: 'Show only the grid and checkerboard' },
+      { k: 'style', label: 'New objects', icon: 'color', title: 'Show only the style of new objects' },
+    ],
+    of: (title: string) => /^Transform/.test(title) ? 'transform' : /^Appearance/.test(title) ? 'appearance' : /^(Path operations|Boolean|Pathfinder|Quick actions)/.test(title) ? 'actions'
+      : /^Document/.test(title) ? 'document' : /^(Grid|Checkerboard)/.test(title) ? 'grid' : /^New objects/.test(title) ? 'style' : 'object',
+    kind: () => { const t = [...new Set(this.nodes.map((n) => n.type))].sort().join('+'); return t || 'none'; },
+  };
+  protected override helpOf = (title: string) => PROPS_HELP[title.split(' · ')[0]];
 
   /** The selected objects of the same kind as `n`, `n` first: a property edited in a section is written to all of them. */
   private same(n: VNode): string[] {

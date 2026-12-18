@@ -93,6 +93,8 @@ export interface Prefs {
   docAdvanced?: boolean;
   /** Open/closed sections of combined panels. */
   folds?: Record<string, Record<string, boolean>>;
+  /** The Properties filter tab picked, per panel and kind of selection. */
+  propTabs?: Record<string, string>;
   /** Export window: last settings and the user's own presets. */
   exportLast?: import('./exportdialog').ExportSettings;
   exportPresets?: (import('./exportdialog').ExportSettings & { name: string })[];

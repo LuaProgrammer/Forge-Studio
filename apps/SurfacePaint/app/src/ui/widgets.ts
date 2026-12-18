@@ -215,7 +215,19 @@ export function seg(options: { v: any; l: string; title?: string; icon?: string 
 // the whole app (section ids are unique), and what was folded before 0.7 stays folded
 setSectionMemory(() => PREFS, keepPrefs);
 if (!PREFS.folds) try { const f: Record<string, boolean> = {}; for (const id of JSON.parse(localStorage.getItem('sp.collapsed') || '[]') as string[]) f[id.replace(/^!/, '')] = id[0] === '!'; keepPrefs({ folds: { sp: f } }); } catch { /* */ }
+/** What the main Properties sections are for (the ? in their header). */
+const HELP: Record<string, string> = {
+  Brush: 'How a stroke is laid down: size, flow, spacing and how pen pressure changes them. The rare settings are folded into the groups below.',
+  Alpha: 'The shape of each brush dab: a picture whose light parts paint.',
+  'Texture / UV': 'The picture itself, in U and V: flips, tiling, offset and how it is turned on the texture.',
+  '3D Projection / Transform': 'How the picture is laid on the model in X, Y and Z: the projection, and its turn and position in 3D.',
+  Material: 'The channels this layer paints or fills: color, height, roughness, metal, normal, emission and opacity.',
+  'Color adjustments': 'Hue, saturation, levels and more on what the layer gives, before it blends with the layers under it.',
+  'Layer effects': 'Effects on the layer’s own paint or fill (blur, warp, invert…), before it blends.',
+};
 export interface SectionExtra {
+  /** What the section is for, behind a ? in its header (main sections have one by default). */
+  help?: string;
   id?: string; right?: HTMLElement; startCollapsed?: boolean;
   /** What is in it, in two or three words: shown at the right of its heading while it is folded. */
   summary?: () => string;
@@ -225,7 +237,7 @@ export interface SectionExtra {
 export function section(title: string, body: (HTMLElement | null | false)[], o: SectionExtra = {}) {
   const sum = o.summary ? h('span.vsec-sum') : null;
   const sw = o.toggle ? h('button.sg-sw', { type: 'button', title: o.toggle.title }) : null;
-  const sec = foldSection({ key: 'sp', sk: o.id || title, title, body, open: !o.startCollapsed, actions: [sum, sw, o.right].filter(Boolean) as HTMLElement[], cls: 'sec' }) as Upd;
+  const sec = foldSection({ key: 'sp', sk: o.id || title, title, body, open: !o.startCollapsed, actions: [sum, sw, o.right].filter(Boolean) as HTMLElement[], cls: 'sec', help: o.help ?? HELP[title] }) as Upd;
   if (sum || sw) {
     sec.update = () => {
       const on = o.toggle ? o.toggle.get() : true;

@@ -9,8 +9,9 @@ import { paintPreview } from '@forge/drawing/renderer/paint';
 import { h, svgIcon } from './dom';
 import { ICONS, type IconName } from './icons';
 import { UNITS, UNIT_LIST, type Unit } from '@forge/drawing/units';
-import { setPrefs } from './prefs';
 import { applyOrder, foldSection } from './sortsections';
+import { sectionTabs, type FilterTab } from '@forge/controls/filterbar';
+import { PREFS, setPrefs } from './prefs';
 import { selectField, syncBinding, type FieldBinding } from './fields';
 import { NumberBox, type NumberBoxOptions } from '@forge/controls/numbox';
 import { Slider } from '@forge/controls/slider';
@@ -41,7 +42,16 @@ export abstract class Panel {
     s.onFrame('change', () => this.refresh());
   }
   schedule() { if (this.queued) return; this.queued = true; requestAnimationFrame(() => { this.queued = false; this.rebuild(); }); }
-  rebuild() { this.el.replaceChildren(); this.bindings = []; this.build(); applyOrder(this.el, this.sortKey); }
+  rebuild() {
+    this.el.replaceChildren(); this.bindings = []; this.build(); applyOrder(this.el, this.sortKey);
+    const t = this.tabs;
+    if (t) sectionTabs(this.el, { tabs: t.list, kind: t.kind(), memory: { get: (k) => PREFS.propTabs?.[`${this.sortKey}:${k}`], set: (k, v) => setPrefs({ propTabs: { ...(PREFS.propTabs ?? {}), [`${this.sortKey}:${k}`]: v } }) }, allIcon: 'menu' });
+  }
+  /** Filter tabs over the sections (Properties): the tabs, which tab a section title belongs to, and the kind of selection
+   *  (each kind remembers its tab). */
+  protected tabs?: { list: FilterTab[]; of: (title: string) => string | undefined; kind: () => string };
+  /** What a section is for, shown behind the ? in its header. */
+  protected helpOf?: (title: string) => string | undefined;
   abstract build(): void;
   refresh() {
     for (const b of this.bindings) {
@@ -108,7 +118,7 @@ export abstract class Panel {
   row(...els: (HTMLElement | null | false)[]) { return h('div', { class: 'row' }, ...els); }
   sub(title: string, ...body: (HTMLElement | null | false)[]) {
     // A foldable section (Blender's panels): its header folds it, its grip moves it; both are remembered per panel.
-    const sec = foldSection({ key: this.sortKey, title, body, cls: 'psec' });
+    const sec = foldSection({ key: this.sortKey, title, body, cls: 'psec', tab: this.tabs?.of(title), help: this.helpOf?.(title) });
     this.el.append(sec);
     return sec;
   }

@@ -1073,7 +1073,7 @@ export class App {
     this.engineBadge.textContent = eng.name === 'wasm' ? 'WASM' : 'JS';
     this.engineBadge.classList.toggle('wasm', eng.name === 'wasm');
     this.engineBadge.title = eng.name === 'wasm' ? 'Rust/WASM geometry engine active' : 'JS geometry engine (run `npm run wasm` to build the Rust engine)';
-    this.store.emit('status', `Ready — ${this.keys.presetName()} keys · ? for the command palette`);
+    this.store.emit('status', `Ready — ${this.keys.presetName()} keys · Shift+/ for quick search`);
     if (PREFS.startScreen !== false) this.startScreen();
     this.editor.requestRender();
     void listRecents;

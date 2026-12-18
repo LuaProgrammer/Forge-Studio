@@ -27,3 +27,25 @@
 .vsec:not(.closed) > .vsec-h { border-bottom: 1px solid var(--sec-edge); }
 .vsec-b { display: flex; flex-direction: column; gap: 6px; padding: 8px; }
 .vsec.closed > .vsec-b { display: none; }
+
+/* A section's ? (what it is for) and ⋯ (reset, fold, open) in its header */
+.vsec-q, .vsec-more { flex: none; width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0;
+  border-radius: var(--r, 3px); background: none; color: var(--muted); font: inherit; font-size: 11px; line-height: 1; cursor: pointer; }
+.vsec-q { border: 1px solid var(--line-2, #444); border-radius: 50%; width: 15px; height: 15px; font-size: 10px; font-weight: 600; }
+.vsec-more { font-size: 14px; letter-spacing: -1px; opacity: 0; }
+.vsec-h:hover .vsec-more, .vsec-h:focus-within .vsec-more, .vsec-more:focus-visible { opacity: 1; }
+.vsec-q:hover, .vsec-more:hover { background: var(--hover); color: var(--text-hi, var(--text)); }
+.vsec-q.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.vsec-help { margin: 2px 0 6px; padding: 6px 8px; border-left: 2px solid var(--accent); border-radius: 0; background: color-mix(in srgb, var(--accent) 9%, transparent);
+  color: var(--text); font-size: 11.5px; line-height: 1.45; }
+.vsec-help[hidden] { display: none; }
+
+/* Sections side by side where a panel is wide (a low dock at the top or bottom, or a wide window): columns at least 300 px
+   wide; a side column keeps one. The panel's parent is the container it measures. */
+:has(> .sec-cols-in) { container-type: inline-size; }
+@container (min-width: 620px) {
+  .sec-cols-in { display: block !important; columns: 300px; column-gap: 10px; }
+  .sec-cols-in > .vsec { display: inline-block; width: 100%; vertical-align: top; break-inside: avoid; margin-bottom: 6px; }
+  .sec-cols-in > .vsec[hidden] { display: none; }
+  .sec-cols-in > :not(.vsec) { column-span: all; }
+}
