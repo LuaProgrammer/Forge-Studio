@@ -1,5 +1,5 @@
-//! The desktop side shared by the Forge apps (VectorForge, MotionForge). This folder is the same in both repositories:
-//! change it in one and copy it to the other (`npm run shared` in either says when they differ).
+//! The desktop side shared by the Forge apps (VectorForge, MotionForge, the launcher): one copy, packages/desktop/shell.
+//! A change here reaches every exe built on it.
 //!
 //! The web app is built into the program and served on `http://127.0.0.1:<port>`, next to an API that gives the page
 //! what a browser can't: files of any size (streamed, never held whole), Windows' own dialogs, storage on disk with no

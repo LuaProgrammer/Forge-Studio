@@ -1,4 +1,5 @@
 /** User preferences (stored in localStorage, not in documents). */
+import type { SavedKeys } from '@forge/controls/shortcuts';
 import { setBindingSource } from '../core/bindings';
 import type { Theme } from './theme';
 import type { WorkspacePrefs } from './workspace';
@@ -14,9 +15,14 @@ export interface Prefs {
   uiRadius: number;
   /** Pasteboard (area around the artboard) follows the UI brightness, like Illustrator. */
   pasteboardMatchesUI: boolean;
+  /** The built-in key scheme the keys start from. */
   keyScheme: 'inkscape' | 'illustrator';
   /** Per-action overrides: action id → key combos. */
   keys: Record<string, string[]>;
+  /** The saved key preset in use (`mine:<n>`), if any: its keys are in `keys`. */
+  keySet?: string;
+  /** Key presets saved under a name (Preferences › Keyboard). */
+  keySets?: Record<string, SavedKeys>;
   customThemes: Theme[];
   /** How color boxes write colors (the format menu in the color selector). */
   colorFormat?: 'hsv' | 'hex' | 'rgb' | 'cmyk' | 'hsl';

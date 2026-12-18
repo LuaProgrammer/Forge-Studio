@@ -1,5 +1,5 @@
 // First: it puts the settings kept on disk in place before anything reads them.
-import { native } from './desktop';
+import { native } from '@forge/desktop';
 import { IMAGE_FILLS } from '@forge/drawing/renderer/paint';
 import { setupNodeEditor } from './tools/node-editor';
 import { setupColorRows } from './ui/properties/color-rows';
@@ -20,6 +20,7 @@ import '@forge/controls/gradient.css';
 import '@forge/controls/richtext.css';
 import '@forge/controls/layerlist.css';
 import '@forge/controls/startscreen.css';
+import '@forge/controls/shortcuts.css';
 import './styles/components.css';
 import './styles/layout.css';
 import './styles/shell.css';

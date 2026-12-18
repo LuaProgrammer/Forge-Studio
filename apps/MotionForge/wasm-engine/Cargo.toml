@@ -11,7 +11,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 wasm-bindgen = "0.2"
-wasm-geometry = { path = "../wasm-geometry" }
+wasm-geometry = { path = "../../../packages/wasm-geometry" }
 i_overlay = "4.5"
 
 [profile.release]

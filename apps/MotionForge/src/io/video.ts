@@ -3,7 +3,7 @@
 // pictures or files in between. GIF frames are packed by several workers at once. (Mediabunny writes the MP4 and WebM files.)
 import { MAX_SIDE } from '../core/limits';
 import { P } from '../core/model/project';
-import { native } from '../desktop';
+import { native } from '@forge/desktop';
 import { css } from '../core/color';
 import { cx, mkCanvas, safeName } from '../core/util';
 import { engineUrl } from '../engine';

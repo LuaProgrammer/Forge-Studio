@@ -52,10 +52,10 @@ describe('trace modes', () => {
   });
 });
 
-// The Rust tracer (wasm-geometry/src/trace.rs) through the app's engine loader: transparency, sampled colors,
+// The Rust tracer (packages/wasm-geometry/src/trace.rs) through the app's engine loader: transparency, sampled colors,
 // few nodes, stacked colors without gaps.
 import { readFileSync } from 'node:fs';
-import * as wasm from '../wasm-geometry/pkg/wasm_geometry.js';
+import * as wasm from '../../../packages/wasm-geometry/pkg/wasm_geometry.js';
 import { readTraceLayers, readTraceSubs } from '@forge/drawing/geometry/wasm-engine';
 import { engine, jsEngine, setEngine, type GeometryEngine } from '@forge/drawing/geometry/boolean';
 import { beforeAll } from 'vitest';
@@ -64,7 +64,7 @@ import { hasTransparency } from '../src/core/trace';
 describe('Rust tracer', () => {
   let rust: GeometryEngine;
   beforeAll(async () => {
-    await wasm.default({ module_or_path: readFileSync(new URL('../wasm-geometry/pkg/wasm_geometry_bg.wasm', import.meta.url)) });
+    await wasm.default({ module_or_path: readFileSync(new URL('../../../packages/wasm-geometry/pkg/wasm_geometry_bg.wasm', import.meta.url)) });
     rust = { ...jsEngine, name: 'wasm',
       traceBitmap: (p, w, h, pr) => readTraceLayers(wasm.trace_bitmap(p, w, h, pr)),
       traceField: (f, w, h, iso, c, s, sp) => readTraceSubs(wasm.trace_field(f, w, h, iso, c, s, sp), 0)[0] };

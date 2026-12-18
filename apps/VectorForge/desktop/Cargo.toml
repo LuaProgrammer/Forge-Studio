@@ -1,5 +1,5 @@
 [workspace]
-members = ["shell", "app"]
+members = ["app"]
 resolver = "2"
 
 [profile.release]

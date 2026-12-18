@@ -2,7 +2,7 @@
 // nothing underneath sees a click); in a Chromium browser, the browser's EyeDropper.
 import type { GradientStop } from '@forge/drawing/model/types';
 import { fitGradient } from '@forge/drawing/paint/gradops';
-import { native } from '../desktop';
+import { native } from '@forge/desktop';
 
 type EyeDropperCtor = new () => { open(): Promise<{ sRGBHex: string }> };
 const eyeDropper = () => (window as unknown as { EyeDropper?: EyeDropperCtor }).EyeDropper;

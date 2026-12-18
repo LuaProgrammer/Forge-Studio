@@ -1,5 +1,5 @@
 // In MotionForge.exe a model's folder can be read, so its textures come along without picking them one by one.
-import { native } from '../desktop';
+import { native } from '@forge/desktop';
 import { TEXTURE_EXT, extOf, isModelFile, referencedFiles } from './load';
 
 const TEXTURE_FOLDERS = ['', 'textures', 'texture', 'maps'];

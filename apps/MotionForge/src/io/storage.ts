@@ -1,6 +1,6 @@
 // The app's own files: the tabs to bring back, saved projects and copies of recent files. On disk in MotionForge.exe (no
 // limit but the disk); in a browser's private file system (OPFS), or in localStorage where there is none.
-import { filesRoot } from '../desktop/files';
+import { filesRoot } from '@forge/desktop/files';
 
 export interface StoredFile { name: string; size: number; modified: number }
 

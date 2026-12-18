@@ -1,6 +1,6 @@
 // Builds the Rust parts:
 //   node scripts/build_rust.mjs wasm     wasm-engine → src/engine/pkg (spell check, path booleans, ZIP); the output is committed
-//   (wasm-engine holds the geometry engine shared with VectorForge, wasm-geometry/.)
+//   (wasm-engine holds the geometry engine shared with VectorForge, packages/wasm-geometry.)
 // Uses the rustup target when it's installed; otherwise builds the standard library from rust-src
 // (RUSTC_BOOTSTRAP=1 -Zbuild-std), which only needs the `rust-src` component (or the matching rust-lang/rust
 // `library/` folder placed at <sysroot>/lib/rustlib/src/rust). wasm-bindgen-cli must match Cargo.lock's version.

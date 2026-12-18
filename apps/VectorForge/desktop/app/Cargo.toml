@@ -18,7 +18,7 @@ tauri-build = { version = "2", features = [], optional = true }
 serde_json = "1"
 
 [dependencies]
-forge-shell = { path = "../shell" }
-wasm-geometry = { path = "../../wasm-geometry", features = ["parallel"] }
+forge-shell = { path = "../../../../packages/desktop/shell" }
+wasm-geometry = { path = "../../../../packages/wasm-geometry", features = ["parallel"] }
 rust-embed = "8"
 tauri = { version = "2", features = [], optional = true }

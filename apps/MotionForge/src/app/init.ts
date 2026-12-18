@@ -13,7 +13,7 @@ import { buildShell } from './shell';
 import { buildPanels, panelCommands, panels, startView } from './panels';
 import { openProjectsFromWindows } from './open-requests';
 import { loadEngine } from '../engine';
-import { onClose } from '../desktop';
+import { onClose } from '@forge/desktop';
 import { installAppShell } from '../ui/appshell';
 import { initTooltips } from '../ui/tooltip';
 import { installSliderGlide } from '@forge/controls/mathfield';

@@ -7,7 +7,7 @@
 import { BRAND } from '../../brand';
 import type { GradientStop } from '@forge/drawing/model/types';
 import { fitGradient, MAX_STOPS } from '@forge/drawing/paint/gradops';
-import { native } from '../../desktop';
+import { native } from '@forge/desktop';
 import { toast } from '../dom';
 
 type EyeDropperCtor = new () => { open(): Promise<{ sRGBHex: string }> };

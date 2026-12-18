@@ -18,7 +18,7 @@ import { h, esc, fmtAgo, fmtBytes, bus } from '../util';
 import { modal, btn, colorRow, slider, sub, note, tips, selectRow, toggleRow, textRow } from './widgets';
 import { allThemes, themeSwatch, type Theme } from './theme';
 import { PREFS, PREFS_DEFAULT, setPrefs, resetPrefs } from '../core/prefs';
-import { commands, keysOf, shortcutEditor, resetKeys } from './shortcuts';
+import { commands, keysOf, shortcutEditor } from './shortcuts';
 import { icon } from './icons';
 import { exportNotes } from '../io/exportcheck';
 import { toast } from './toast';
@@ -538,9 +538,8 @@ export async function preferencesDialog() {
     thumbnailPrefs(),
    ] }, { id: 'cache', name: 'Cache', icon: 'folder', rows: () => cacheRows() }, { id: 'keys', name: 'Shortcuts', icon: 'tool', rows: () => [
     sub('Shortcuts'),
-    note('Click a key and press the new one. Backspace removes it, Esc cancels. Keys the browser keeps for itself (Ctrl+N, Ctrl+T, Ctrl+W, Ctrl+U) cannot be used.', 'dim'),
+    note('Keys the browser keeps for itself (Ctrl+N, Ctrl+T, Ctrl+W, Ctrl+U) cannot be used.', 'dim'),
     shortcutEditor(),
-    h('div.row', {}, btn('Reset all shortcuts', () => { resetKeys(); toast('Shortcuts reset'); const p = document.querySelector('.keyed'); p?.replaceWith(shortcutEditor()); }, 'small ghost')),
    ] }];
   const KEY = 'sp.prefs.tab'; let cur = cats[0].id; try { const t = localStorage.getItem(KEY); if (t && cats.some((x) => x.id === t)) cur = t; } catch { /* */ }
   const panes = cats.map((x) => ({ ...x, head: h('div.prefs-cat', { text: x.name }), form: h('div.form.prefs', {}, ...x.rows()), tab: null as any as HTMLButtonElement, count: h('span.prefs-n') }));

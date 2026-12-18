@@ -7,6 +7,7 @@
 @import '@forge/controls/richtext.css';
 @import '@forge/controls/layerlist.css';
 @import '@forge/controls/startscreen.css';
+@import '@forge/controls/shortcuts.css';
 /* VectorForge — Illustrator-style gray workspace. Every interface gray is a theme variable (ui/theme.ts),
    so the Dark / Medium Dark / Light / tinted / custom themes and the brightness slider restyle everything. */
 :root {

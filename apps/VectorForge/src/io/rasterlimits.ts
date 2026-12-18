@@ -1,5 +1,5 @@
 // How large a picture can be exported (kept apart from the exporter so the Export window can check it cheaply).
-import { native } from '../desktop';
+import { native } from '@forge/desktop';
 
 /** In a browser (VectorCraft's limits): 32 768 px a side and 268 megapixels (2^28 pixels) in all. */
 export const RASTER_MAX_SIDE = 32768;

@@ -1,6 +1,6 @@
 // The desktop side (desktop/shell, Rust), as the page sees it: Windows' dialogs, files of any size, storage on disk,
 // the installed fonts and pictures encoded by every processor core. `native()` is null in a browser.
-// This folder is the same in VectorForge and MotionForge: change it in one and copy it to the other.
+// One copy for every app with an exe (packages/desktop/web, imported as @forge/desktop); its Rust side is packages/desktop/shell.
 //
 // Files travel as Blobs: the browser keeps large ones on disk, so a file never has to fit in the page's own memory.
 

@@ -1,5 +1,5 @@
 // Keyboard shortcuts: every command has a default key that the shortcut editor (Edit › Preferences) can change.
-import { h } from '../util';
+import { KeySets, shortcutsEditor as sharedEditor } from '@forge/controls/shortcuts';
 
 export interface Command { id: string; label: string; group: string; keys: string[]; run: (e: KeyboardEvent) => void; when?: () => boolean }
 const cmds: Command[] = [];
@@ -13,7 +13,24 @@ export function setKeys(id: string, keys: string[] | null) {
   if (keys === null) delete custom[id]; else custom[id] = keys;
   try { localStorage.setItem('sp.keys', JSON.stringify(custom)); } catch { /* */ }
 }
-export function resetKeys() { custom = {}; try { localStorage.removeItem('sp.keys'); } catch { /* */ } }
+export function resetKeys() { keySets.resetAll(); }
+
+/** Presets: SurfacePaint's own keys and sets saved under a name, on top of the changes (sp.keys). */
+const BUILT_IN = 'surfacepaint';
+const readJSON = (k: string) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } };
+export const keySets = new KeySets({
+  builtIn: () => [{ id: BUILT_IN, name: 'SurfacePaint' }],
+  defaults: (_base, id) => cmds.find((c) => c.id === id)?.keys ?? [],
+  load: () => ({ preset: localStorage.getItem('sp.keyset') || BUILT_IN, over: custom, saved: readJSON('sp.keysets') ?? {} }),
+  save: (st) => {
+    custom = { ...st.over };
+    try {
+      if (Object.keys(custom).length) localStorage.setItem('sp.keys', JSON.stringify(custom)); else localStorage.removeItem('sp.keys');
+      if (st.preset === BUILT_IN) localStorage.removeItem('sp.keyset'); else localStorage.setItem('sp.keyset', st.preset);
+      if (Object.keys(st.saved).length) localStorage.setItem('sp.keysets', JSON.stringify(st.saved)); else localStorage.removeItem('sp.keysets');
+    } catch { /* */ }
+  },
+});
 
 const CODE: Record<string, string> = { BracketLeft: '[', BracketRight: ']', Minus: '-', Equal: '=', Comma: ',', Period: '.', Slash: '/', Backslash: '\\', Semicolon: ';', Quote: "'", Backquote: '`', Space: 'Space' };
 /** "Ctrl+Shift+G" style name of a key press (by physical key, so Shift does not change it). */
@@ -48,37 +65,10 @@ export function menuKey(cmd?: string, key?: string, label = ''): string {
   return c ? show(keysOf(c)) : key;
 }
 
-/** The shortcut editor: one row per command; click a key box and press the new key (Backspace clears, Esc cancels). */
+/** The shortcut editor, the one every app shares (packages/controls/src/shortcuts.ts). */
 export function shortcutEditor(): HTMLElement {
-  const box = h('div.keyed');
-  const render = () => {
-    box.innerHTML = '';
-    const groups = [...new Set(cmds.map((c) => c.group))];
-    for (const g of groups) {
-      box.appendChild(h('div.sub-h', { text: g }));
-      for (const c of cmds.filter((x) => x.group === g)) {
-        const ks = keysOf(c); const changed = !!custom[c.id];
-        const btnK = h('button.key-box' + (changed ? '.changed' : ''), { type: 'button', title: 'Click, then press the new key. Backspace removes it, Esc cancels.', text: ks.join(' · ') || '—' });
-        btnK.addEventListener('click', () => {
-          btnK.textContent = 'Press a key…'; btnK.classList.add('listening');
-          const onKey = (e: KeyboardEvent) => {
-            e.preventDefault(); e.stopPropagation();
-            if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return;
-            window.removeEventListener('keydown', onKey, true);
-            if (e.key === 'Escape') { render(); return; }
-            if (e.key === 'Backspace' && !e.ctrlKey && !e.shiftKey && !e.altKey) { setKeys(c.id, []); render(); return; }
-            const k = comboOf(e); if (!k) { render(); return; }
-            // a key belongs to one command: take it from any other
-            for (const o of cmds) if (o !== c && keysOf(o).includes(k)) setKeys(o.id, keysOf(o).filter((x) => x !== k));
-            setKeys(c.id, [k]); render();
-          };
-          window.addEventListener('keydown', onKey, true);
-        });
-        const reset = changed ? h('button.ib.mini', { type: 'button', title: 'Back to ' + (c.keys.join(' · ') || 'no key'), html: '↺', onclick: () => { setKeys(c.id, null); render(); } }) : h('span');
-        box.appendChild(h('div.key-row', {}, h('span.key-lab', { text: c.label }), btnK, reset));
-      }
-    }
-  };
-  render();
-  return box;
+  return sharedEditor({
+    rows: () => cmds.map((c) => ({ id: c.id, label: c.label, group: c.group, keys: () => keysOf(c), set: (ks: string[]) => setKeys(c.id, ks), changed: () => keySets.changed(c.id), reset: () => keySets.reset(c.id) })),
+    comboOf, sets: keySets, resetAll: () => keySets.resetAll(),
+  });
 }

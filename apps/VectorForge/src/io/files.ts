@@ -1,7 +1,7 @@
 // Saving and opening real files, SurfacePaint-style: a folder or file dialog instead of the browser's downloads.
 // VectorForge.exe uses Windows' own dialogs and writes the files itself (full paths, any size: files are streamed). In a browser, Chromium's File
 // System Access pickers are used (folders are remembered for the session); with neither, it falls back to a download.
-import { native } from '../desktop';
+import { native } from '@forge/desktop';
 import { PREFS, setPrefs } from '../ui/prefs';
 import { download } from './download';
 

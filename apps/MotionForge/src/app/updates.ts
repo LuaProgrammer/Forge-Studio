@@ -1,6 +1,6 @@
 // The update button in the menu bar and Help › Check for updates.
 import { updateNotice } from '@forge/controls/updates';
-import { native } from '../desktop';
+import { native } from '@forge/desktop';
 import { Prefs, setPrefs } from '../state/prefs';
 import { toast } from '../ui/components/toast';
 

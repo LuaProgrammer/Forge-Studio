@@ -1,5 +1,5 @@
 // First: it puts the settings kept on disk in place before anything reads them.
-import { native } from './desktop';
+import { native } from '@forge/desktop';
 import { addFontFile } from './io/fonts';
 import './styles.css';
 import { App } from './ui/app';

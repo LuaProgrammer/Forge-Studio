@@ -1,7 +1,7 @@
 // Projects opened from Explorer: the ones MotionForge.exe was started with, and ones double-clicked while it runs.
 import { openPath } from './open';
 import { readPath } from '../io/files';
-import { launchFiles, listen } from '../desktop';
+import { launchFiles, listen } from '@forge/desktop';
 import { toast } from '../ui/components/toast';
 
 async function open(path: string) {

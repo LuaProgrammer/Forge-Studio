@@ -1,5 +1,5 @@
 // Preferences › Files.
-import { native } from '../../desktop';
+import { native } from '@forge/desktop';
 import { h } from '../../core/util';
 import { toast } from '../components/toast';
 import { clearRecents } from '../../io/recents';

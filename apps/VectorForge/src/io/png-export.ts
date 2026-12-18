@@ -5,7 +5,7 @@ import { engine } from '@forge/drawing/geometry/boolean';
 import { rgba } from '@forge/drawing/renderer/paint';
 import { download, safeName } from './download';
 import { encodePNG, encodePNGStrips } from './png-encode';
-import { native } from '../desktop';
+import { native } from '@forge/desktop';
 import { rasterLimit } from './rasterlimits';
 export { RASTER_MAX_PIXELS, RASTER_MAX_SIDE, rasterLimit } from './rasterlimits';
 

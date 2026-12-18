@@ -11,7 +11,7 @@ import { renderRaster } from '../io/png-export';
 import { encodePNG } from '../io/png-encode';
 import { download, safeName } from '../io/download';
 import { dirName, saveDialog, writePath } from '../io/files';
-import { native } from '../desktop';
+import { native } from '@forge/desktop';
 import { modal } from './dialogs';
 import { selectField } from './fields';
 import { NumberBox } from '@forge/controls/numbox';

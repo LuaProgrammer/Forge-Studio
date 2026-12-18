@@ -5,10 +5,10 @@ import { jsEngine, setEngine, type GeometryEngine, type RingSet } from '@forge/d
 import { metaballRings } from '@forge/drawing/geometry/metaball';
 import { wasmEngine, type WasmExports } from '@forge/drawing/geometry/wasm-engine';
 import { applyFx, pixelate } from '@forge/drawing/paint/imagefx';
-import * as wasm from '../wasm-geometry/pkg/wasm_geometry.js';
+import * as wasm from '../../../packages/wasm-geometry/pkg/wasm_geometry.js';
 
 let rust: GeometryEngine;
-beforeAll(() => { wasm.initSync({ module: readFileSync(new URL('../wasm-geometry/pkg/wasm_geometry_bg.wasm', import.meta.url)) }); rust = wasmEngine(wasm as unknown as WasmExports); });
+beforeAll(() => { wasm.initSync({ module: readFileSync(new URL('../../../packages/wasm-geometry/pkg/wasm_geometry_bg.wasm', import.meta.url)) }); rust = wasmEngine(wasm as unknown as WasmExports); });
 afterAll(() => setEngine(jsEngine));
 const both = <T>(f: () => T): [T, T] => { setEngine(jsEngine); const a = f(); setEngine(rust); return [a, f()]; };
 const noise = (w: number, h: number) => Uint8ClampedArray.from({ length: w * h * 4 }, (_, i) => (i * 73 + (i >> 5) * 31) & 255);

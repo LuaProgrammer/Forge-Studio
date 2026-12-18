@@ -41,7 +41,7 @@ mod tests {
     #[test]
     fn checks_and_suggests_english() {
         // (Where each app keeps it.)
-        let read = |ext: &str| ["../src/ui/spell", "../src/engine/dict"].iter().find_map(|d| std::fs::read_to_string(format!("{d}/en_US.{ext}")).ok()).expect("dictionary file");
+        let read = |ext: &str| ["../../apps/VectorForge/src/ui/spell", "../../apps/MotionForge/src/engine/dict"].iter().find_map(|d| std::fs::read_to_string(format!("{d}/en_US.{ext}")).ok()).expect("dictionary file");
         let mut s = Speller::new(&read("aff"), &read("dic")).expect("dictionary");
         assert!(s.check("animation"));
         assert!(!s.check("animaton"));

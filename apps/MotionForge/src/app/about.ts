@@ -2,7 +2,7 @@
 import { BRAND } from '../brand';
 import { h } from '../core/util';
 import { Dialog } from '../ui/components/dialog';
-import { native } from '../desktop';
+import { native } from '@forge/desktop';
 
 export function aboutDialog() {
   Dialog.open({

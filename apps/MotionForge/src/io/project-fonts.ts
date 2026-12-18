@@ -7,7 +7,7 @@ import { Prefs } from '../state/prefs';
 import { toast } from '../ui/components/toast';
 import { isSlanted, styleScore, styleWeight, tableAt } from './font-files';
 import { FontList, FontSource, GENERIC_UI, PRESET_FONTS, scanFaces } from './fonts';
-import { native } from '../desktop';
+import { native } from '@forge/desktop';
 
 export interface ProjectFont { family: string; style: string; data: string }
 /** All the fonts of one project together may take this much of it (in MotionForge.exe, as much as they need). */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { desktopFaces, styleScore } from '../src/io/font-files';
 
-// (Reading the font files themselves is tested with the desktop side: desktop/shell/src/fonts.rs.)
+// (Reading the font files themselves is tested with the desktop side: packages/desktop/shell/src/fonts.rs.)
 describe('fonts from the desktop side', () => {
   const face = { family: 'Toy Sans', style: 'Bold', path: 'C:\\toy.ttf', index: 0, collection: false, variable: true };
   const host = { fonts: async () => [face, { ...face, family: 'Pair', path: 'C:\\both.ttc', index: 1, collection: true, variable: false }], filesystem: { readBinaryFile: async (p: string) => new TextEncoder().encode(p).buffer as ArrayBuffer } };

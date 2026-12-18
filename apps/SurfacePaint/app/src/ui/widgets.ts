@@ -324,6 +324,8 @@ export function modal(title: string, body: HTMLElement | string, buttons: DlgBut
     const close = (v: any) => { if (done) return; done = true; back.remove(); document.removeEventListener('keydown', key, true); resolve(v); };
     for (const b of buttons) acts.appendChild(h('button.btn' + (b.primary ? '.primary' : '') + (b.danger ? '.danger' : ''), { type: 'button', text: b.label, onclick: () => close(b.value) }));
     const key = (e: KeyboardEvent) => {
+      // A box that handles its own Enter and Esc (the shortcuts editor's name box) keeps them.
+      if ((e.target as HTMLElement | null)?.closest?.('[data-own-keys]')) return;
       if (e.key === 'Escape') { e.stopPropagation(); close(null); }
       if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement) && !(e.target instanceof HTMLButtonElement)) {
         const p = buttons.find((b) => b.primary); if (p) { e.preventDefault(); close(p.value); }

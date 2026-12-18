@@ -2,7 +2,7 @@
 // Rust engine, built for Windows), so the window never freezes and a picture can be traced at full size.
 import { readTraceLayers } from '@forge/drawing/geometry/wasm-engine';
 import { engineParams, fromEngine, TRACE_DEFAULTS, traceImage, type TraceLayer, type TraceOptions } from '../core/trace';
-import { native } from '../desktop';
+import { native } from '@forge/desktop';
 
 /** The most detail the Trace window offers (px along the larger side). */
 export const traceMaxSide = () => (native() ? 12000 : 3000);

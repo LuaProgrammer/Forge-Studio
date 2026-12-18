@@ -16,7 +16,7 @@ import { fromUnit, toUnit, UNIT_LIST, type Unit } from '@forge/drawing/units';
 import { safeName } from '../io/download';
 import { rasterLimit, rasterLimitNote } from '../io/rasterlimits';
 import { baseName, canPickFolders, defaultFolder, dirName, fileExists, joinPath, pickFolder, pickSavePath, writeFilePath, writeInto, type Folder } from '../io/files';
-import { native } from '../desktop';
+import { native } from '@forge/desktop';
 import { allArtboards, artboardById, artboardOf } from '../core/artboards';
 import { askText, askYesNo, modal } from './dialogs';
 import { h, svgIcon, toast } from './dom';

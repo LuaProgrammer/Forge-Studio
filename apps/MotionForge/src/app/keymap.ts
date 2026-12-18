@@ -1,3 +1,4 @@
+import { KeySets } from '@forge/controls/shortcuts';
 import { jumpKey, stepFrame } from '../anim/navigation';
 import { Play, setTime } from '../anim/playback';
 import { CMDS, offOnHome, runCmd } from './commands';
@@ -90,6 +91,13 @@ export const KeyMap = {
     if (CMDS[id]) runCmd(id); else a.run(); return true;
   },
 };
+/** Presets: MotionForge's own keys and sets saved under a name, on top of Prefs.keys (packages/controls/src/shortcuts.ts). */
+export const keySets = new KeySets({
+  builtIn: () => [{ id: 'motionforge', name: 'MotionForge' }],
+  defaults: (_base, id) => DEFAULT_KEYS[id] || [],
+  load: () => ({ preset: Prefs.keySet || 'motionforge', over: Prefs.keys || {}, saved: Prefs.keySets || {} }),
+  save: (st) => { Prefs.keys = st.over; Prefs.keySet = st.preset === 'motionforge' ? undefined : st.preset; Prefs.keySets = Object.keys(st.saved).length ? st.saved : undefined; savePrefs(); buildMenus(); UI.toolbar(); },
+});
 export function menuGroupOf(id) { for (const [name, items] of MENUS) { const flat = items.flatMap(i => typeof i === 'object' && i && i.sub ? i.sub : [i]); if (flat.includes(id)) return name; } return 'Other'; }
 
 /** Load-time wiring that touches other modules; called once from main.ts. */

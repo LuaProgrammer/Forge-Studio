@@ -1,6 +1,6 @@
 // The fonts installed on this computer, as the desktop side lists them, and which face is closest to what a text wants.
 // Nothing here touches the page, so it is tested on its own.
-import type { Native } from '../desktop';
+import type { Native } from '@forge/desktop';
 
 export interface Face { family: string; style: string; /** One file with every weight (it has an `fvar` table). */ variable?: boolean; load(): Promise<ArrayBuffer> }
 const u16 = (d: DataView, o: number) => (o + 2 <= d.byteLength ? d.getUint16(o) : 0);

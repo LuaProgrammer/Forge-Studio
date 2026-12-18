@@ -17,9 +17,8 @@
     "smoke": "node tests/e2e-smoke.mjs",
     "exe": "node scripts/apply_brand.mjs && node scripts/build_exe.mjs",
     "all": "npm run wasm && npm run exe",
-    "desktop:test": "cargo test --release --manifest-path desktop/Cargo.toml -p forge-shell",
-    "desktop:serve": "cargo run --release --manifest-path desktop/Cargo.toml -p motionforge --no-default-features",
-    "shared": "node scripts/shared.mjs"
+    "desktop:test": "cargo test --release --manifest-path ../../packages/desktop/shell/Cargo.toml",
+    "desktop:serve": "cargo run --release --manifest-path desktop/Cargo.toml -p motionforge --no-default-features"
   },
   "dependencies": {
     "mediabunny": "^1.66.7",

@@ -1,5 +1,5 @@
 // What Preferences › Cache can clear. Only things the app can build again: no document, setting or shortcut is touched.
-import { native } from '../desktop';
+import { native } from '@forge/desktop';
 import { listRecents, removeRecent } from './recents';
 
 export interface CacheItem {

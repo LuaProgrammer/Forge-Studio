@@ -1,6 +1,7 @@
 // Keyboard: every command is an action with key combos per scheme. Inkscape's keys are the default (the control
 // scheme people know from Inkscape); Illustrator's are one click away in Preferences › Keyboard, and any action can
 // be rebound there (overrides are stored per action in PREFS.keys).
+import { KeySets } from '@forge/controls/shortcuts';
 import { comboOf, TOOL_KEYS, toolKeysFor } from '../core/bindings';
 import { displayKey } from './keyname';
 import { PREFS, setPrefs } from './prefs';
@@ -78,9 +79,25 @@ export function keysFor(id: string): string[] {
   return PREFS.keys[id] ?? SCHEMES[PREFS.keyScheme]?.[id] ?? [];
 }
 
+const TOOL_DEFAULT = new Map(TOOL_KEYS.map((t) => [t.id, t.keys]));
+export const SCHEME_NAMES: Record<keyof typeof SCHEMES, string> = { inkscape: 'Inkscape', illustrator: 'Adobe Illustrator' };
+
 export class Keymap {
   actions = new Map<string, Action>();
   private index = new Map<string, string>();
+  /** Presets (Inkscape, Illustrator and sets saved under a name), on top of PREFS.keys (packages/controls/src/shortcuts.ts). */
+  sets = new KeySets({
+    builtIn: () => Object.entries(SCHEME_NAMES).map(([id, name]) => ({ id, name })),
+    defaults: (base, id) => TOOL_DEFAULT.get(id) ?? SCHEMES[base as keyof typeof SCHEMES]?.[id] ?? [],
+    load: () => ({ preset: PREFS.keySet ?? PREFS.keyScheme, over: PREFS.keys, saved: PREFS.keySets ?? {} }),
+    save: (st) => {
+      const mine = st.saved[st.preset];
+      setPrefs({ keyScheme: (mine?.base ?? st.preset) as 'inkscape' | 'illustrator', keySet: mine ? st.preset : undefined, keys: st.over, keySets: Object.keys(st.saved).length ? st.saved : undefined });
+      this.reindex();
+    },
+  });
+  /** The preset's name, for the status bar and the shortcuts list. */
+  presetName() { return this.sets.presets().find((p) => p.id === this.sets.current())?.name ?? SCHEME_NAMES[PREFS.keyScheme]; }
   register(a: Action) { this.actions.set(a.id, a); this.reindex(); }
   registerAll(list: Action[]) { for (const a of list) this.actions.set(a.id, a); this.reindex(); }
   reindex() {
@@ -111,5 +128,5 @@ export class Keymap {
     for (const t of TOOL_KEYS) if (t.id !== id && t.cat === cat) { const cur = toolKeysFor(t.id); const left = cur.filter((c) => !combos.includes(c)); if (left.length !== cur.length) keys[t.id] = left; }
     setPrefs({ keys });
   }
-  resetKeys() { setPrefs({ keys: {} }); this.reindex(); }
+  resetKeys() { setPrefs({ keys: {}, keySet: undefined }); this.reindex(); }
 }

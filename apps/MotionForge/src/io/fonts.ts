@@ -8,7 +8,7 @@ import { toast } from '../ui/components/toast';
 import { desktopFaces, styleScore, styleWeight, type Face } from './font-files';
 import { KINDS, openFiles } from './files';
 import { primaryFamily } from '../core/css-font';
-import { native } from '../desktop';
+import { native } from '@forge/desktop';
 
 interface LocalFont { family: string; style: string; blob(): Promise<Blob> }
 const localFonts = () => (window as unknown as { queryLocalFonts?: () => Promise<LocalFont[]> }).queryLocalFonts;

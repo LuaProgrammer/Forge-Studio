@@ -1,6 +1,6 @@
 // One command for every app in the suite.
 //   npm run setup               install what each app needs
-//   npm run check               types and tests of each app, and that the parts they share are still the same
+//   npm run check               types and tests of each app
 //   npm run build               each web app
 //   npm run exe                 each app's Windows exe
 // Add an app's name to do only that one: npm run check -- VectorForge
@@ -34,10 +34,6 @@ for (const name of pick) {
     console.log(`\n── ${name}: ${cmd}`);
     try { execSync(cmd, { cwd, stdio: 'inherit' }); } catch { failed.push(`${name}: ${cmd}`); break; }
   }
-}
-if (what === 'check' && !only.length) {
-  console.log('\n── shared parts');
-  try { execSync('node scripts/shared.mjs ../MotionForge', { cwd: join(root, 'apps/VectorForge'), stdio: 'inherit' }); } catch { failed.push('VectorForge and MotionForge no longer share the same files (npm run shared -- <folder> --take)'); }
 }
 if (failed.length) { console.error(`\nFailed:\n  ${failed.join('\n  ')}`); process.exit(1); }
 console.log('\nAll good');

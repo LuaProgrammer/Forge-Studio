@@ -1,7 +1,7 @@
-// The Rust/WASM engine (wasm-geometry/pkg) against the JS fallbacks: same shapes, same pixels.
+// The Rust/WASM engine (packages/wasm-geometry/pkg) against the JS fallbacks: same shapes, same pixels.
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
-import * as wasm from '../wasm-geometry/pkg/wasm_geometry.js';
+import * as wasm from '../../../packages/wasm-geometry/pkg/wasm_geometry.js';
 import { engine, jsEngine, setEngine, type GeometryEngine } from '@forge/drawing/geometry/boolean';
 import { fitRing, fitRingJS } from '@forge/drawing/geometry/fit';
 import { strokeOutline } from '../src/core/geometry/stroke';
@@ -13,7 +13,7 @@ import type { PathData } from '@forge/drawing/model/types';
 
 let rust: GeometryEngine;
 beforeAll(async () => {
-  await wasm.default({ module_or_path: readFileSync(new URL('../wasm-geometry/pkg/wasm_geometry_bg.wasm', import.meta.url)) });
+  await wasm.default({ module_or_path: readFileSync(new URL('../../../packages/wasm-geometry/pkg/wasm_geometry_bg.wasm', import.meta.url)) });
   // The app's loader builds the same object; here only what the tests compare.
   rust = {
     ...jsEngine, name: 'wasm',

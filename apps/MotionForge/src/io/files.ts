@@ -1,6 +1,6 @@
 // Opening and saving real files. MotionForge.exe uses Windows' own dialogs and writes the files itself; in a browser,
 // Chromium's file pickers are used, and without them a save becomes a download. (After VectorForge's io/files.ts.)
-import { native } from '../desktop';
+import { native } from '@forge/desktop';
 
 export interface FileKind { name: string; ext: string[]; mime: string }
 export const KINDS = {

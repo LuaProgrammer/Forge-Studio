@@ -51,7 +51,7 @@ import { snapshotsPanel, takeSnapshot } from './snapshots';
 import { historyPanel } from './history';
 import { applyStatusHeight, applyUIScale } from './uiscale';
 import { busy } from './busy';
-import { launchFiles, listen, native, onClose } from '../desktop';
+import { launchFiles, listen, native, onClose } from '@forge/desktop';
 import { baseName, canPickFolders, defaultFolder, dirName, openDialog, pickFolder, readPath, rememberRecent, saveDialog, writeInto, writePath, pickSavePath, writeFilePath, type Folder } from '../io/files';
 import { notifySaved } from './notify';
 import { SwatchBar } from './swatchbar';
@@ -1072,7 +1072,7 @@ export class App {
     this.engineBadge.textContent = eng.name === 'wasm' ? 'WASM' : 'JS';
     this.engineBadge.classList.toggle('wasm', eng.name === 'wasm');
     this.engineBadge.title = eng.name === 'wasm' ? 'Rust/WASM geometry engine active' : 'JS geometry engine (run `npm run wasm` to build the Rust engine)';
-    this.store.emit('status', `Ready — ${PREFS.keyScheme === 'illustrator' ? 'Illustrator' : 'Inkscape'} keys · ? for the command palette`);
+    this.store.emit('status', `Ready — ${this.keys.presetName()} keys · ? for the command palette`);
     if (PREFS.startScreen !== false) this.startScreen();
     this.editor.requestRender();
     void listRecents;

@@ -1,6 +1,6 @@
 // The app's own files (open tabs, recent files, projects, libraries): on disk in the desktop app, with no quota; in the
 // browser's private file system (OPFS) otherwise. Both answer to the same few calls of a FileSystemDirectoryHandle.
-// This folder is the same in VectorForge and MotionForge: change it in one and copy it to the other.
+// One copy for every app with an exe (packages/desktop/web, imported as @forge/desktop); its Rust side is packages/desktop/shell.
 import { native, type Native } from './index';
 
 const missing = (name: string) => new DOMException(`${name} is not there`, 'NotFoundError');

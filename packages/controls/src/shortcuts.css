@@ -1,0 +1,42 @@
+/* The keyboard shortcuts editor (shortcuts.ts), the same in every app; colors from the app's variables. */
+.sk { display: flex; flex-direction: column; gap: 6px; min-width: 0; container-type: inline-size; }
+.sk-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sk-lab { color: var(--muted); font-size: 12px; }
+.sk-head .sk-preset { min-width: 170px; }
+.sk-form { display: inline-flex; gap: 6px; align-items: center; }
+.sk-form[hidden], .sk-b[hidden] { display: none; }
+.sk-name { width: 150px; height: 22px; padding: 0 6px; border: 1px solid var(--line-2, #444); border-radius: var(--r, 3px); background: var(--field, #2a2a2a); color: var(--text-hi, var(--text)); font: inherit; }
+.sk-resetall { margin-left: auto; }
+.sk-hint { margin: 0; color: var(--muted); font-size: 11.5px; }
+.sk-search { display: flex; gap: 6px; }
+.sk-find { flex: 1; min-width: 0; height: 24px; padding: 0 8px; border: 1px solid var(--line-2, #444); border-radius: var(--r, 3px); background: var(--field, #2a2a2a); color: var(--text-hi, var(--text)); font: inherit; }
+.sk-note { min-height: 0; color: var(--accent-hi, var(--accent)); font-size: 11.5px; }
+.sk-note:empty { display: none; }
+.sk-list { max-height: 46vh; overflow: auto; border: 1px solid var(--line, #333); border-radius: var(--r, 3px); background: var(--field, #2a2a2a); padding: 0 8px 8px; }
+.sk-group { margin: 10px 0 2px; color: var(--muted); font-size: 11px; font-weight: 600; text-transform: none; letter-spacing: .02em; }
+.sk-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px; min-height: 26px; padding: 2px 0; border-bottom: 1px solid var(--line, #333); }
+.sk-row:last-child { border-bottom: 0; }
+.sk-row.changed .sk-label::after { content: ''; display: inline-block; width: 5px; height: 5px; margin-left: 6px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
+.sk-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.sk-keys { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; align-items: center; }
+.sk-key { display: inline-flex; align-items: center; }
+.sk-keys kbd { padding: 1px 5px; border: 1px solid var(--line-2, #444); border-radius: 3px; background: var(--panel-2, var(--panel, #333)); color: var(--text-hi, var(--text)); font: inherit; font-size: 11.5px; white-space: nowrap; }
+.sk-x { width: 14px; height: 18px; margin-left: 1px; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; line-height: 1; cursor: pointer; opacity: 0; }
+.sk-row:hover .sk-x, .sk-x:focus-visible { opacity: 1; }
+.sk-x:hover { color: var(--text-hi, var(--text)); }
+.sk-gesture, .sk-fixed { color: var(--muted); font-size: 11px; }
+.sk-fixed { padding: 0 6px; }
+.sk-btns { display: inline-flex; gap: 4px; align-items: center; }
+.sk-b { height: 22px; padding: 0 9px; border: 1px solid var(--line-2, #444); border-radius: var(--r, 3px); background: var(--field-2, var(--panel, #333)); color: var(--text-hi, var(--text)); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
+.sk-b:hover { background: var(--hover, #3a3a3a); }
+.sk-b.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.sk-add { padding: 0 7px; }
+.sk-reset { width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--r, 3px); background: none; color: var(--muted); font: inherit; cursor: pointer; }
+.sk-reset:hover:not(:disabled) { background: var(--hover, #3a3a3a); color: var(--text-hi, var(--text)); }
+.sk-reset:disabled { opacity: .25; cursor: default; }
+.sk-empty { padding: 14px 4px; color: var(--muted); }
+@container (max-width: 420px) {
+  .sk-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .sk-keys { grid-column: 1 / -1; grid-row: 2; justify-content: flex-start; }
+}
+@container (max-width: 420px) { .sk-btns, .sk-row > .sk-fixed { grid-column: 2; grid-row: 1; } }

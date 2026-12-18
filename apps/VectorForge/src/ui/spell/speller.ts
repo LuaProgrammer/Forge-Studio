@@ -4,7 +4,7 @@ export interface Speller { check(word: string): boolean; suggest(word: string, m
 interface SpellModule { default: (input?: unknown) => Promise<unknown>; Speller: new (aff: string, dic: string) => Speller }
 
 // Empty when `npm run wasm` has not been run: the menu then has no suggestions.
-const engine = import.meta.glob('../../../wasm-geometry/pkg/wasm_geometry.js');
+const engine = import.meta.glob('../../../../../packages/wasm-geometry/pkg/wasm_geometry.js');
 let speller: Promise<Speller> | null = null;
 
 export function getSpeller(): Promise<Speller> {

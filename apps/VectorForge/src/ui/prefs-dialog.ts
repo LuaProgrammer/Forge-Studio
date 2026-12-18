@@ -1,5 +1,4 @@
 import { sectionize } from './sortsections';
-import { displayKey } from './keyname';
 import { NumberBox } from '@forge/controls/numbox';
 import { Dropdown } from '@forge/controls/dropdown';
 import { DropButton } from './components/dropbutton';
@@ -12,6 +11,7 @@ import { h, svgIcon } from './dom';
 import { ICONS } from './icons';
 import { askYesNo, modal } from './dialogs';
 import { comboOf, FIXED_KEYS, keysFor, type Keymap } from './keymap';
+import { shortcutsEditor, type KeyRow } from '@forge/controls/shortcuts';
 import { FIXED_INPUTS, MOD_ACTIONS, modCombo, MODS, TOOL_KEYS, toolKeysFor, type ModAction } from '../core/bindings';
 import { setModCombo } from './modkeys';
 import { LAYERS_PANEL_DEFAULT, NOTIFY_DEFAULTS, SWATCH_DEFAULTS, PICK_DEFAULTS, grabSensitivity, doubleClickMs, notifyRange, PREFS, layersPanelPrefs, setPrefs, type LayersPanelPrefs } from './prefs';
@@ -259,127 +259,65 @@ function swatchBarPane(): HTMLElement[] {
 }
 
 function keyboardPane(keys: Keymap, onChange: () => void): HTMLElement[] {
-  const scheme = h('select', {}, h('option', { value: 'inkscape' }, 'Inkscape (default)'), h('option', { value: 'illustrator' }, 'Adobe Illustrator'));
-  scheme.value = PREFS.keyScheme;
-  const search = h('input', { type: 'search', class: 'key-find', placeholder: 'Search commands or keys…' });
-  search.onkeydown = (e) => e.stopPropagation();
-  const list = h('div', { class: 'key-list' });
-  const modList = h('div', { class: 'key-list mod-list' });
-  const behavior = h('div', { class: 'prefs-sec' });
-
-  // One row being recorded at a time; Esc (or clicking elsewhere) gives it up.
+  // Modifier keys record what is held and take it when one is let go (so Ctrl+Alt can be pressed one by one).
   let stop: (() => void) | null = null;
-  const record = (btn: HTMLButtonElement, label: string, handlers: [string, (e: KeyboardEvent) => void][]) => {
-    stop?.();
-    const was = btn.textContent;
-    btn.textContent = label; btn.classList.add('primary'); btn.dataset.recording = '1';
-    const wrapped = handlers.map(([type, fn]) => {
-      const on = (e: Event) => { e.preventDefault(); e.stopPropagation(); fn(e as KeyboardEvent); };
-      window.addEventListener(type, on, true);
-      return [type, on] as const;
-    });
-    // A click anywhere else gives it up (without redrawing, so that click still lands).
-    const away = (e: Event) => { if (e.target !== btn) stop?.(); };
-    window.addEventListener('pointerdown', away, true);
-    stop = () => {
-      stop = null; btn.textContent = was; btn.classList.remove('primary'); delete btn.dataset.recording;
-      for (const [type, on] of wrapped) window.removeEventListener(type, on, true);
-      window.removeEventListener('pointerdown', away, true);
-    };
-  };
-
-  const shortcutRow = (id: string, label: string, ks: string[], set: ((combos: string[]) => void) | null) => {
-    const cell = h('div', { class: 'key-cell' }, ...ks.map((k) => h('kbd', {}, displayKey(k))));
-    if (!set) return h('div', { class: 'key-row', 'data-id': id }, h('span', {}, label), cell, h('span', { class: 'key-fixed', title: 'The system’s own key: it can’t be changed' }, 'Fixed'));
-    const rec = h('button', { class: 'btn small', title: 'Press a new shortcut' }, ks.length ? 'Change' : 'Set') as HTMLButtonElement;
-    rec.onclick = () => record(rec, 'Press keys…', [['keydown', (e) => {
-      if (['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return;
-      if (e.key !== 'Escape') { set(e.key === 'Backspace' && !e.ctrlKey ? [] : [comboOf(e)]); onChange(); }
-      render();
-    }]]);
-    return h('div', { class: 'key-row', 'data-id': id }, h('span', {}, label), cell, rec);
-  };
-
-  // A modifier row records the keys held: it takes them when one is let go (so Ctrl+Alt can be pressed one by one).
+  let redraw = () => {};
   const modRow = (m: ModAction) => {
     const combo = modCombo(m.id);
-    const cell = h('div', { class: 'key-cell' }, ...(combo ? [h('kbd', {}, combo)] : []), h('span', { class: 'key-gesture' }, `+ ${m.gesture}`));
-    const rec = h('button', { class: 'btn small', title: 'Hold a new modifier key (or several), then let go' }, combo ? 'Change' : 'Set') as HTMLButtonElement;
+    const cell = h('div', { class: 'sk-keys' }, ...(combo ? [h('kbd', {}, combo)] : []), h('span', { class: 'sk-gesture' }, `+ ${m.gesture}`));
+    const rec = h('button', { type: 'button', class: 'sk-b', title: 'Hold a new modifier key (or several), then let go' }, combo ? 'Change' : 'Set') as HTMLButtonElement;
     rec.onclick = () => {
+      stop?.();
       let got = '';
       const read = (e: KeyboardEvent) => MODS.filter((k) => ({ Ctrl: e.ctrlKey || e.metaKey, Alt: e.altKey, Shift: e.shiftKey })[k]).join('+');
-      record(rec, 'Hold keys…', [
-        ['keydown', (e) => {
-          if (e.key === 'Escape') { render(); return; }
-          if (e.key === 'Backspace' || e.key === 'Delete') { setModCombo(m.id, ''); onChange(); render(); return; }
-          const now = read(e);
-          if (now) { got = now; rec.textContent = `${got}…`; }
-        }],
-        ['keyup', () => { if (got) { setModCombo(m.id, got); onChange(); render(); } }],
-      ]);
+      const down = (e: KeyboardEvent) => {
+        e.preventDefault(); e.stopPropagation();
+        if (e.key === 'Escape') { stop?.(); redraw(); return; }
+        if (e.key === 'Backspace' || e.key === 'Delete') { stop?.(); setModCombo(m.id, ''); onChange(); redraw(); return; }
+        const now = read(e); if (now) { got = now; rec.textContent = `${got}…`; }
+      };
+      const up = (e: KeyboardEvent) => { e.preventDefault(); e.stopPropagation(); if (got) { stop?.(); setModCombo(m.id, got); onChange(); redraw(); } };
+      const away = (e: Event) => { if (e.target !== rec) { stop?.(); redraw(); } };
+      rec.textContent = 'Hold keys…'; rec.classList.add('on');
+      window.addEventListener('keydown', down, true); window.addEventListener('keyup', up, true); window.addEventListener('pointerdown', away, true);
+      stop = () => { stop = null; window.removeEventListener('keydown', down, true); window.removeEventListener('keyup', up, true); window.removeEventListener('pointerdown', away, true); };
     };
-    return h('div', { class: 'key-row', 'data-id': m.id }, h('span', {}, m.label), cell, rec);
+    return h('div', { class: 'sk-row', 'data-id': m.id }, h('span', { class: 'sk-label' }, m.label), cell, h('span', { class: 'sk-btns' }, rec));
   };
-
-  const grouped = (rows: [string, HTMLElement][]) => {
-    const groups = new Map<string, HTMLElement[]>();
-    for (const [cat, row] of rows) { if (!groups.has(cat)) groups.set(cat, []); groups.get(cat)!.push(row); }
-    return [...groups].flatMap(([cat, r]) => [h('h4', {}, cat), ...r]);
-  };
-
   const pick = <T extends string>(label: string, title: string, opts: [T, string][], get: () => T, set: (v: T) => void) => {
     const el = h('select', { title }, ...opts.map(([v, l]) => h('option', { value: v }, l)));
     el.value = get();
     el.onchange = () => { set(el.value as T); onChange(); };
     return h('div', { class: 'prow', title }, h('label', {}, label), el);
   };
-
-  const render = () => {
-    stop?.();
-    const q = search.value.trim().toLowerCase();
-    const hit = (...text: string[]) => !q || text.some((t) => t.toLowerCase().includes(q));
-    const rows: [string, HTMLElement][] = [];
-    for (const a of keys.actions.values()) {
-      const ks = keysFor(a.id);
-      if (hit(a.label, a.cat, ...ks)) rows.push([a.cat, shortcutRow(a.id, a.label, ks, FIXED_KEYS[a.id] ? null : (c) => keys.setKeys(a.id, c))]);
-    }
-    for (const t of TOOL_KEYS) {
-      const ks = toolKeysFor(t.id);
-      if (hit(t.label, t.cat, ...ks)) rows.push([t.cat, shortcutRow(t.id, t.label, ks, (c) => keys.setToolKeys(t.id, c))]);
-    }
-    for (const [k, label] of FIXED_INPUTS) if (hit(label, k, 'Always the same')) rows.push(['Always the same', h('div', { class: 'key-row' }, h('span', {}, label), h('div', { class: 'key-cell' }, h('kbd', {}, k)), h('span', { class: 'key-fixed' }, 'Fixed'))]);
-    list.replaceChildren(...grouped(rows));
-    modList.replaceChildren(...grouped(MOD_ACTIONS.filter((m) => hit(m.label, m.cat, m.gesture, modCombo(m.id))).map((m) => [m.cat, modRow(m)])));
-    behavior.replaceChildren(
-      pick('Skew', 'What dragging a skew handle does (the skew key does the other)', [['side', 'Skew the dragged side (default)'], ['both', 'Skew both sides (around the middle)']], () => PREFS.skewMode ?? 'side', (v) => setPrefs({ skewMode: v })),
-      pick('Wheel selecting', 'The modifier + wheel over the canvas: the next object up or down', [['layers', 'The row above / below in the Layers panel (default)'], ['pointer', 'Only objects under the pointer']], () => PREFS.altWheel ?? 'layers', (v) => setPrefs({ altWheel: v })),
-    );
-  };
-  scheme.onchange = () => { setPrefs({ keyScheme: scheme.value as 'inkscape' | 'illustrator', keys: {} }); keys.reindex(); render(); onChange(); };
-  const reset = h('button', {
-    class: 'btn key-reset',
-    onclick: () => {
-      stop?.();
-      askYesNo('Reset keyboard changes', 'Put every shortcut, modifier key and keyboard behavior back to its default? Your changes are lost.', 'Reset', () => {
-        setPrefs({ keys: {}, modKeys: undefined, skewMode: undefined, altWheel: undefined, keyScheme: 'inkscape' });
-        keys.reindex(); scheme.value = PREFS.keyScheme; search.value = ''; render(); onChange();
-        notify('Keyboard settings reset to their defaults');
-      });
-    },
-  }, 'Reset changes');
-  search.oninput = render;
-  render();
-  return [
-    h('h3', {}, 'Keyboard'),
-    h('div', { class: 'prow' }, h('label', {}, 'Key scheme'), scheme, reset),
-    behavior,
-    h('p', { class: 'hint' }, 'Click Change and press the new keys. Backspace clears; Esc cancels.'),
-    search,
-    h('h4', { class: 'key-head' }, 'Shortcuts'),
-    list,
-    h('h4', { class: 'key-head' }, 'Modifier keys'),
-    modList,
+  const rows = (): KeyRow[] => [
+    ...[...keys.actions.values()].map((a): KeyRow => FIXED_KEYS[a.id]
+      ? { id: a.id, label: a.label, group: a.cat, keys: () => keysFor(a.id) }
+      : { id: a.id, label: a.label, group: a.cat, keys: () => keysFor(a.id), set: (c) => keys.setKeys(a.id, c), changed: () => keys.sets.changed(a.id), reset: () => keys.sets.reset(a.id) }),
+    ...TOOL_KEYS.map((t): KeyRow => ({ id: t.id, label: t.label, group: t.cat, scope: `tool:${t.cat}`, keys: () => toolKeysFor(t.id), set: (c) => keys.setToolKeys(t.id, c), changed: () => keys.sets.changed(t.id), reset: () => keys.sets.reset(t.id) })),
+    ...FIXED_INPUTS.map(([k, label]): KeyRow => ({ id: `fixed:${k}`, label, group: 'Always the same', keys: () => [k] })),
   ];
+  const editor = shortcutsEditor({
+    rows, comboOf, sets: keys.sets, changed: onChange,
+    confirm: (title, text, ok) => askYesNo(title, text, 'Reset', ok),
+    resetAll: () => { setPrefs({ modKeys: undefined, skewMode: undefined, altWheel: undefined }); keys.sets.resetAll(); keys.reindex(); notify('Keyboard settings reset to their defaults'); },
+    extra: (q) => {
+      stop?.();
+      const hit = (...t: string[]) => !q || t.some((x) => x.toLowerCase().includes(q));
+      const mods = MOD_ACTIONS.filter((m) => hit(m.label, m.cat, m.gesture, modCombo(m.id)));
+      const groups = new Map<string, HTMLElement[]>();
+      for (const m of mods) { if (!groups.has(m.cat)) groups.set(m.cat, []); groups.get(m.cat)!.push(modRow(m)); }
+      return [
+        h('h4', { class: 'key-head' }, 'Modifier keys'),
+        h('div', { class: 'sk-list' }, ...[...groups].flatMap(([g, r]) => [h('h4', { class: 'sk-group' }, g), ...r])),
+        h('h4', { class: 'key-head' }, 'Keyboard behavior'),
+        pick('Skew', 'What dragging a skew handle does (the skew key does the other)', [['side', 'Skew the dragged side (default)'], ['both', 'Skew both sides (around the middle)']], () => PREFS.skewMode ?? 'side', (v) => setPrefs({ skewMode: v })),
+        pick('Wheel selecting', 'The modifier + wheel over the canvas: the next object up or down', [['layers', 'The row above / below in the Layers panel (default)'], ['pointer', 'Only objects under the pointer']], () => PREFS.altWheel ?? 'layers', (v) => setPrefs({ altWheel: v })),
+      ];
+    },
+  });
+  redraw = () => (editor.querySelector('.sk-find') as HTMLInputElement | null)?.dispatchEvent(new Event('input'));
+  return [h('h3', {}, 'Keyboard'), editor];
 }
 
 /** One kind of handle: size, paint, outline (and its thickness) and drop shadow. */

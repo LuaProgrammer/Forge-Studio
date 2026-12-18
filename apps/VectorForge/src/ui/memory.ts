@@ -2,7 +2,7 @@
 // (RAM) exactly; the canvas buffer and the pictures are worked out from their sizes, and graphics memory (VRAM) is not
 // reported to web pages at all, so it is named in the tooltip but never shown as a number.
 import type { Editor } from '../core/editor';
-import { native } from '../desktop';
+import { native } from '@forge/desktop';
 
 export interface MemoryInput {
   /** Script heap (Chromium's performance.memory): used, reserved by the browser, and the most it may grow to. */

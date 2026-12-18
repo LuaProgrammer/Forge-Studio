@@ -3,7 +3,7 @@ import { jsEngine, setEngine, type GeometryEngine } from '@forge/drawing/geometr
 import { wasmEngine, type WasmExports } from '@forge/drawing/geometry/wasm-engine';
 
 // Resolved at build time: empty when `npm run wasm` has not been run, so the app falls back to JS.
-const candidates = import.meta.glob('../../../wasm-geometry/pkg/wasm_geometry.js');
+const candidates = import.meta.glob('../../../../../packages/wasm-geometry/pkg/wasm_geometry.js');
 
 /** Lazily load the Rust/WASM geometry engine; keeps the JS engine if the crate isn't built. */
 export async function loadWasmEngine(): Promise<GeometryEngine> {

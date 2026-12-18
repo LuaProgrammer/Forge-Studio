@@ -1,7 +1,7 @@
 // Fonts installed on this computer: in VectorForge.exe the desktop side (Rust) reads the Windows font folders and each
 // file's family name from its `name` table; in a browser, Chromium's Local Font Access
 // (asks once) is used. Results are cached; the canvas can draw any installed family by name.
-import { native } from '../desktop';
+import { native } from '@forge/desktop';
 
 export interface FontFamily { family: string; styles: string[]; /** Its font files (exe: path and face index in a collection), for OpenType shaping. */ files?: FontFile[] }
 export interface FontFile { style: string; path: string; index: number }
