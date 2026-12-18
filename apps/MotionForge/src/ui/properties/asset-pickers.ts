@@ -1,10 +1,10 @@
 import { commit } from '../../core/history';
-import { evalProp } from '../../core/model/motion';
-import { Assets, setStatic } from '../../core/model/project';
-import { deep } from '../../core/util';
+import { evalProp } from '@forge/motion/core/model/motion';
+import { Assets, setStatic } from '@forge/motion/core/model/project';
+import { deep } from '@forge/motion/core/util';
 import { KINDS, openFiles } from '../../io/files';
 import { addAsset, readFileAs } from '../../io/persistence';
-import { ptCfg } from '../../render/particles';
+import { ptCfg } from '@forge/motion/render/particles';
 import { S } from '../../state/app-state';
 import { lastPointer } from '../components/color-popup';
 import { Menu } from '../components/menu';

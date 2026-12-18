@@ -1,8 +1,8 @@
 // The easing curve: presets, a graph you can shape, and its numbers. A plain easing has two handles; double-click the
 // curve to add a point and it becomes an easing graph with as many points as you like (core/easing.ts). Bounce, spring and
 // elastic are graphs made from two settings. Curves can be saved to the library and are listed under the presets.
-import { EASES, EASE_NAMES, cloneEase, cubicEase, easeName, graphEase, isGraph, toGraph, type EaseGraph, type EasePoint } from '../../core/easing';
-import { $$, clamp, cx, fmtNum, h } from '../../core/util';
+import { EASES, EASE_NAMES, cloneEase, cubicEase, easeName, graphEase, isGraph, toGraph, type EaseGraph, type EasePoint } from '@forge/motion/core/easing';
+import { $$, clamp, cx, fmtNum, h } from '@forge/motion/core/util';
 import { addItem, libraries, loadLibraries, onLibraries, removeItem, writable } from '../../io/library';
 import { Prefs } from '../../state/prefs';
 import { promptBox } from '../components/dialog';

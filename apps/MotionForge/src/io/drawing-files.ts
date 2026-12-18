@@ -1,9 +1,9 @@
 // The composition or the selected layers out of MotionForge as a drawing: on the clipboard (VectorForge and SurfacePaint
 // paste it, and so does any app that takes SVG), as a VectorForge file, or as an SVG.
-import { withSubtree } from '../core/groups';
-import { P } from '../core/model/project';
-import { safeName } from '../core/util';
-import { drawLayerContent } from '../render/draw';
+import { withSubtree } from '@forge/motion/core/groups';
+import { P } from '@forge/motion/core/model/project';
+import { safeName } from '@forge/motion/core/util';
+import { drawLayerContent } from '@forge/motion/render/draw';
 import { S, topSelLayers } from '../state/app-state';
 import { toast } from '../ui/components/toast';
 import { embedBundle } from '@forge/drawing/exchange';

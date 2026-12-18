@@ -2,17 +2,17 @@
 // .vforge files and for SVGs. The other way round is vforge-convert.ts. Each object carries its layer (keyframes,
 // effects, everything) in `data.motionforge`, so a drawing that comes back is the animated layer again, with only what
 // was changed in between. A layer that came from VectorForge gives its own object back the same way (`L.vforge`).
-import { rgba2hex } from '../core/color';
-import { toVF } from '../core/geometry/corners';
-import { flatten, trimPolys } from '../core/geometry/path';
-import { evalLayer } from '../core/model/interp';
-import { extras, isTrimmed, paintProp, strokesOf, widthProp, type PaintKind } from '../core/model/paints';
-import { Assets, P } from '../core/model/project';
-import { alive } from '../core/groups';
-import { cx, deep, mkCanvas } from '../core/util';
-import { arcSweep, cornerRadius, cornerCount, gradPoints, layerShape, parentWorld, shapeNodes, srcBounds, textLayout } from '../render/geometry';
-import { imageAdjust, imageBounds, imageCrop } from '../render/image';
-import { warpOn } from '../render/warp';
+import { rgba2hex } from '@forge/motion/core/color';
+import { toVF } from '@forge/motion/core/geometry/corners';
+import { flatten, trimPolys } from '@forge/motion/core/geometry/path';
+import { evalLayer } from '@forge/motion/core/model/interp';
+import { extras, isTrimmed, paintProp, strokesOf, widthProp, type PaintKind } from '@forge/motion/core/model/paints';
+import { Assets, P } from '@forge/motion/core/model/project';
+import { alive } from '@forge/motion/core/groups';
+import { cx, deep, mkCanvas } from '@forge/motion/core/util';
+import { arcSweep, cornerRadius, cornerCount, gradPoints, layerShape, parentWorld, shapeNodes, srcBounds, textLayout } from '@forge/motion/render/geometry';
+import { imageAdjust, imageBounds, imageCrop } from '@forge/motion/render/image';
+import { warpOn } from '@forge/motion/render/warp';
 import { bundleToDocument, keepChanges, same, type NodeBundle } from '@forge/drawing/exchange';
 import { textBaseline } from '@forge/drawing/geometry/compute';
 import { MARKERS, type MarkerKind } from '@forge/drawing/geometry/markers';

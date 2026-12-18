@@ -1,10 +1,10 @@
 import { setValue } from '../../anim/keyframes';
 import { commit } from '../../core/history';
-import { evalLayer } from '../../core/model/interp';
-import { evalProp } from '../../core/model/motion';
-import { P } from '../../core/model/project';
-import { h } from '../../core/util';
-import { layerBounds, layerWorld } from '../../render/geometry';
+import { evalLayer } from '@forge/motion/core/model/interp';
+import { evalProp } from '@forge/motion/core/model/motion';
+import { P } from '@forge/motion/core/model/project';
+import { h } from '@forge/motion/core/util';
+import { layerBounds, layerWorld } from '@forge/motion/render/geometry';
 import { S, topSelLayers } from '../../state/app-state';
 import { Prefs, savePrefs } from '../../state/prefs';
 import { dd } from '../components/dropdown-field';

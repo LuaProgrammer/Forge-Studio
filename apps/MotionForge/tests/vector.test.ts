@@ -1,9 +1,9 @@
 // Several fills and strokes, corner rounding, and bringing in VectorForge drawings.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { cornerStyleIndex, expandCorners } from '../src/core/geometry/corners';
-import { addPaint, copyPaints, fillsOf, movePaint, parseDash, removePaint, strokesOf } from '../src/core/model/paints';
-import { newLayer } from '../src/core/model/project';
+import { cornerStyleIndex, expandCorners } from '@forge/motion/core/geometry/corners';
+import { addPaint, copyPaints, fillsOf, movePaint, parseDash, removePaint, strokesOf } from '@forge/motion/core/model/paints';
+import { newLayer } from '@forge/motion/core/model/project';
 import { convertVforge, parseVforge } from '../src/io/vforge-convert';
 
 const values = (L: any) => Object.fromEntries(Object.entries(L.props).map(([k, p]: any) => [k, p.v]));

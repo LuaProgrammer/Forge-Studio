@@ -4,7 +4,7 @@
 // the suite come in as layers. Copied layers are put there the same way (an SVG carrying them: io/drawing-files.ts), so
 // VectorForge, SurfacePaint and other MotionForge windows can paste them; keyframes leave only a marker.
 import { Docs } from '../core/documents';
-import { uid } from '../core/util';
+import { uid } from '@forge/motion/core/util';
 import { Importer } from '../io/importer';
 import { readFileAs } from '../io/persistence';
 import { S, selLayers } from '../state/app-state';

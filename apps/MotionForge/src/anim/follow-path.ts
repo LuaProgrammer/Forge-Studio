@@ -3,13 +3,13 @@
 // its length, and can turn to face along it. Its own Position is not used while it follows.
 //   L.follow = { path: id of the path layer, orient: turn with the path }; the progress is the keyframable
 //   `pathProgress` property (0 → 100 % is one trip; a closed outline wraps, so 150 % is halfway round again).
-import { EASES } from '../core/easing';
-import { setEvalHook } from '../core/model/interp';
-import { evalProp } from '../core/model/motion';
-import { P } from '../core/model/project';
-import { deep, uid } from '../core/util';
-import { flatten } from '../core/geometry/path';
-import { layerShape, layerWorld, parentWorld, rawBounds } from '../render/geometry';
+import { EASES } from '@forge/motion/core/easing';
+import { setEvalHook } from '@forge/motion/core/model/interp';
+import { evalProp } from '@forge/motion/core/model/motion';
+import { P } from '@forge/motion/core/model/project';
+import { deep, uid } from '@forge/motion/core/util';
+import { flatten } from '@forge/motion/core/geometry/path';
+import { layerShape, layerWorld, parentWorld, rawBounds } from '@forge/motion/render/geometry';
 import { layerById } from '../state/app-state';
 
 /** The Move along path submenu (canvas, Layers panel and Layer menu): command ids from app/commands.ts. */

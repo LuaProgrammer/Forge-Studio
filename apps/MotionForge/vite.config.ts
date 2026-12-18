@@ -64,6 +64,7 @@ export default defineConfig({
   resolve: { alias: {
     '@forge/drawing': fileURLToPath(new URL('../../packages/drawing/src', import.meta.url)),
     '@forge/controls': fileURLToPath(new URL('../../packages/controls/src', import.meta.url)),
+    '@forge/motion': fileURLToPath(new URL('../../packages/motion/src', import.meta.url)),
     '@forge/desktop': fileURLToPath(new URL('../../packages/desktop/web', import.meta.url)),
   } },
   plugins: [serviceWorkerPlugin()],

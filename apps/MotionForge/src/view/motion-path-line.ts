@@ -1,9 +1,9 @@
 // The line a layer travels along, drawn on the canvas: white and thick with a dark edge, so it shows on any artwork.
 import { followTarget } from '../anim/follow-path';
-import { evalLayer, isAnimated } from '../core/model/interp';
-import { evalProp } from '../core/model/motion';
-import { P } from '../core/model/project';
-import { parentWorld } from '../render/geometry';
+import { evalLayer, isAnimated } from '@forge/motion/core/model/interp';
+import { evalProp } from '@forge/motion/core/model/motion';
+import { P } from '@forge/motion/core/model/project';
+import { parentWorld } from '@forge/motion/render/geometry';
 import { EPS, S, frames, tf } from '../state/app-state';
 import { Prefs } from '../state/prefs';
 import { drawKey } from '../ui/timeline/key-look';

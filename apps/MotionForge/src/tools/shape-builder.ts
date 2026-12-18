@@ -14,18 +14,18 @@
 // Lines and outlines without a fill, text, images and groups don't take part.
 import { bar, ControlBar, type BarGroups } from '../ui/control-bar';
 import * as booleans from '../engine/boolean';
-import { setStatic, newLayer, P } from '../core/model/project';
-import { css, hex2rgba } from '../core/color';
-import { flatten } from '../core/geometry/path';
-import { groupLayers } from '../core/groups';
+import { setStatic, newLayer, P } from '@forge/motion/core/model/project';
+import { css, hex2rgba } from '@forge/motion/core/color';
+import { flatten } from '@forge/motion/core/geometry/path';
+import { groupLayers } from '../core/group-edit';
 import { commit } from '../core/history';
 import { removeLayer, selectMany, setTool } from '../core/layer-ops';
-import { evalLayer } from '../core/model/interp';
-import { copyPaints } from '../core/model/paints';
-import { $, clamp, deep, h, uid } from '../core/util';
+import { evalLayer } from '@forge/motion/core/model/interp';
+import { copyPaints } from '@forge/motion/core/model/paints';
+import { $, clamp, deep, h, uid } from '@forge/motion/core/util';
 import { solid } from '../demos/demos';
 import { centerPath } from '../io/svg-import';
-import { layerShape, layerWorld } from '../render/geometry';
+import { layerShape, layerWorld } from '@forge/motion/render/geometry';
 import { S, layerById, selLayers } from '../state/app-state';
 import { Prefs, savePrefs } from '../state/prefs';
 import { pickColor } from '../ui/components/color-popup';

@@ -1,6 +1,6 @@
 import { ControlBar } from '../ui/control-bar';
 import { Play } from '../anim/playback';
-import { $, $$ } from '../core/util';
+import { $, $$ } from '@forge/motion/core/util';
 import { Sheet } from './sheet';
 import { S } from '../state/app-state';
 import { panels } from '../app/panels';

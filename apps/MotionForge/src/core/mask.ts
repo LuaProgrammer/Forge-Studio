@@ -1,7 +1,7 @@
 // Masking several selected layers with one of them (Illustrator's clipping mask, kept as After Effects' track
 // matte): the chosen layer becomes the mask of every other selected layer and is hidden, so only its shape shows
 // them. Which one masks: the first or last selected, or the biggest or smallest on the canvas.
-import { P } from './model/project';
+import { P } from '@forge/motion/core/model/project';
 import { S, layerById, selLayers, topSelLayers } from '../state/app-state';
 import { worldBox } from '../view/layer-box';
 

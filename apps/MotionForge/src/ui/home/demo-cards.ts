@@ -1,9 +1,9 @@
 // Home › Demos: the example compositions, each with a picture of one of its frames. Add a demo to DEMOS and a line here.
-import { groupify } from '../../core/groups';
-import { P, setProject } from '../../core/model/project';
+import { groupify } from '@forge/motion/core/groups';
+import { P, setProject } from '@forge/motion/core/model/project';
 import type { StartCard } from '@forge/controls/startscreen';
 import { DEMOS, loadDemo } from '../../demos/demos';
-import { renderFrameCanvas } from '../../render/draw';
+import { renderFrameCanvas } from '@forge/motion/render/draw';
 
 export const DEMO_LIST: [id: string, name: string, about: string, at: number][] = [
   ['star', 'Star fill', 'liquid + mask', 0.5], ['dial', 'Sci-fi dial', 'parenting + pop', 0.7], ['spinner', 'Spinner', 'trim paths', 0.4],

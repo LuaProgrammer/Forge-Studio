@@ -1,6 +1,6 @@
 // Help › About.
 import { BRAND } from '../brand';
-import { h } from '../core/util';
+import { h } from '@forge/motion/core/util';
 import { Dialog } from '../ui/components/dialog';
 import { native } from '@forge/desktop';
 

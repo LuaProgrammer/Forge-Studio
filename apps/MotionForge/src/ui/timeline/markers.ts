@@ -2,8 +2,8 @@
 // double-click it to rename it, right-click for its color. Keyframes, bars and the playhead can be lined up with them, and
 // the parts between them can become the sprite sheet's clips.
 import { commit } from '../../core/history';
-import { P } from '../../core/model/project';
-import { uid } from '../../core/util';
+import { P } from '@forge/motion/core/model/project';
+import { uid } from '@forge/motion/core/util';
 import { setTime } from '../../anim/playback';
 import { Sheet } from '../../sheet/sheet';
 import { clipName, defaultLoop } from '../../sheet/frame-plan';

@@ -1,6 +1,6 @@
 // The window's fixed parts and the panel elements, built once before anything fills them.
 import { BRAND } from '../brand';
-import { h } from '../core/util';
+import { h } from '@forge/motion/core/util';
 import { icon } from '../ui/icons';
 import { StartPage } from '../ui/home/start-page';
 

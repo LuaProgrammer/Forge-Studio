@@ -1,6 +1,6 @@
 // Edit › Preferences, laid out as in VectorForge: categories down the left with a search box over them.
 // Add a pane to CATEGORIES, or a row to a pane (rows.ts).
-import { h } from '../../core/util';
+import { h } from '@forge/motion/core/util';
 import { Prefs, setPrefs } from '../../state/prefs';
 import { Dialog } from '../components/dialog';
 import { preferencesBody } from '@forge/controls/prefs';

@@ -1,6 +1,6 @@
-import { P } from '../core/model/project';
-import { cx, scratch } from '../core/util';
-import { renderComp } from '../render/draw';
+import { P } from '@forge/motion/core/model/project';
+import { cx, scratch } from '@forge/motion/core/util';
+import { renderComp } from '@forge/motion/render/draw';
 import { S } from '../state/app-state';
 import { onionO } from './aids-settings';
 import { View } from './viewport';

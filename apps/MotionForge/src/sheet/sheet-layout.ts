@@ -1,4 +1,4 @@
-import { P } from '../core/model/project';
+import { P } from '@forge/motion/core/model/project';
 import { frames } from '../state/app-state';
 
 

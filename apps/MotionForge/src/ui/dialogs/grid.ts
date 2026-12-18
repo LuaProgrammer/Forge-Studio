@@ -1,4 +1,4 @@
-import { $ } from '../../core/util';
+import { $ } from '@forge/motion/core/util';
 import { Pop, gridPopBody, onionPopBody, snapPopBody } from '../status-popups';
 
 

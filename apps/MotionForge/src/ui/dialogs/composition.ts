@@ -1,7 +1,7 @@
 import { MAX_SIDE } from '../../core/limits';
 import { commit } from '../../core/history';
-import { P } from '../../core/model/project';
-import { clamp, h } from '../../core/util';
+import { P } from '@forge/motion/core/model/project';
+import { clamp, h } from '@forge/motion/core/util';
 import { C } from '../../demos/demos';
 import { S, snapT } from '../../state/app-state';
 import { Dialog, frow } from '../components/dialog';

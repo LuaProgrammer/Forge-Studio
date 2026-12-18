@@ -3,9 +3,9 @@
 // onto more or fewer lines, the left edge staying where it is. Alt+click it to go back to point text.
 import { setValue } from '../anim/keyframes';
 import { commit } from '../core/history';
-import { evalLayer } from '../core/model/interp';
-import { evalProp } from '../core/model/motion';
-import { layerWorld, textLayout } from '../render/geometry';
+import { evalLayer } from '@forge/motion/core/model/interp';
+import { evalProp } from '@forge/motion/core/model/motion';
+import { layerWorld, textLayout } from '@forge/motion/render/geometry';
 import { S, layerById, selLayer, selLayers } from '../state/app-state';
 import { cssVar } from '../ui/theme';
 import { View } from '../view/viewport';

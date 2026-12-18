@@ -1,8 +1,8 @@
 // Fonts saved inside a project, so it looks the same on a computer that doesn't have them. Saving a .mfproj adds the
 // font files its texts use (not the fonts every computer has); opening one installs, for this window only, the ones
 // that aren't installed here, and keeps carrying them when it is saved again.
-import { primaryFamily } from '../core/css-font';
-import { fontUses } from '../core/text';
+import { primaryFamily } from '@forge/motion/core/css-font';
+import { fontUses } from '@forge/motion/core/text';
 import { Prefs } from '../state/prefs';
 import { toast } from '../ui/components/toast';
 import { isSlanted, styleScore, styleWeight, tableAt } from './font-files';

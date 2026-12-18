@@ -2,8 +2,8 @@
 // swapped out or closed right after).
 import { Docs } from '../core/documents';
 import { Hist } from '../core/history';
-import { P } from '../core/model/project';
-import { renderFrameCanvas } from '../render/draw';
+import { P } from '@forge/motion/core/model/project';
+import { renderFrameCanvas } from '@forge/motion/render/draw';
 import { S } from '../state/app-state';
 import { projectJSON } from './persistence';
 import { listRecents, noteRecent } from './recents';

@@ -1,10 +1,10 @@
 import { ControlBar } from '../ui/control-bar';
-import { freshLayers } from './refs';
-import { ancestorsOf, descendantsOf, effLocked, effVisible, isGroup, normalizeOrder, withSubtree } from './groups';
-import { evalLayer, getProp } from './model/interp';
-import { P } from './model/project';
-import { clamp, deep, uid } from './util';
-import { decompose, isAncestor, layerBounds, layerMatrix, layerWorld, parentWorld } from '../render/geometry';
+import { freshLayers } from '@forge/motion/core/refs';
+import { ancestorsOf, descendantsOf, effLocked, effVisible, isGroup, normalizeOrder, withSubtree } from '@forge/motion/core/groups';
+import { evalLayer, getProp } from '@forge/motion/core/model/interp';
+import { P } from '@forge/motion/core/model/project';
+import { clamp, deep, uid } from '@forge/motion/core/util';
+import { decompose, isAncestor, layerBounds, layerMatrix, layerWorld, parentWorld } from '@forge/motion/render/geometry';
 import { S, layerById, selLayer, selLayers } from '../state/app-state';
 import { Tools } from '../tools/canvas-tools';
 import { enterNodeEdit } from '../tools/node-editor';

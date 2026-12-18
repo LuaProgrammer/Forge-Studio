@@ -7,15 +7,15 @@ import { runCmd } from '../../app/commands';
 import { MASK_MENU } from '../../core/mask';
 import { FOLLOW_MENU } from '../../anim/follow-path';
 import { KeyMap } from '../../app/keymap';
-import { rgba2hex } from '../../core/color';
-import { ancestorsOf, descendantsOf, effVisible, isGroup, kidsOf, moveLayersTo } from '../../core/groups';
+import { rgba2hex } from '@forge/motion/core/color';
+import { ancestorsOf, descendantsOf, effVisible, isGroup, kidsOf } from '@forge/motion/core/groups'; import { moveLayersTo } from '../../core/group-edit';
 import { commit } from '../../core/history';
 import { selectLayer, selectMany, soloLayer, toggleSelect } from '../../core/layer-ops';
-import { isAnimated, keyAt, sortKeys } from '../../core/model/interp';
-import { evalProp } from '../../core/model/motion';
-import { P } from '../../core/model/project';
-import { PD, TRANSFORM, layerPropNames } from '../../core/model/schema';
-import { $, $$, clamp, cx, h } from '../../core/util';
+import { isAnimated, keyAt, sortKeys } from '@forge/motion/core/model/interp';
+import { evalProp } from '@forge/motion/core/model/motion';
+import { P } from '@forge/motion/core/model/project';
+import { PD, TRANSFORM, layerPropNames } from '@forge/motion/core/model/schema';
+import { $, $$, clamp, cx, h } from '@forge/motion/core/util';
 import { EPS, S, fr, frames, isSel, layerById, selLayers, snapT, tf, topSelLayers } from '../../state/app-state';
 import { Pick } from '../../tools/pick';
 import { dd, type DropdownField } from '../components/dropdown-field';
@@ -30,6 +30,7 @@ import { accentA, cssVar } from '../theme';
 import { dragTip } from './drag-tip';
 import { SAVE_MENU } from '../library/panel';
 import { Graph } from './graph';
+import { drawPlayhead, drawRuler } from '@forge/controls/timeruler';
 import { drawMarkers, markerAt, markerMenu, renameMarker } from './markers';
 import { Props } from '../properties/panel';
 import { drawKey, keyLook, keyShape, type KeyShape } from './key-look';
@@ -350,24 +351,14 @@ export const Timeline = {
     // out-of-range shade
     if (endX < W && !Graph.on) { x.fillStyle = 'rgba(0,0,0,.22)'; x.fillRect(endX, RULER, W - endX, H - RULER); }
     // ruler
-    x.fillStyle = col.bg; x.fillRect(0, 0, W, RULER); x.fillStyle = col.border; x.fillRect(0, RULER - 1, W, 1);
-    const steps = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600]; const step = steps.find(s => s * ppf >= 46) || 600;
-    x.font = '10px system-ui'; x.textBaseline = 'top';
-    const f0 = Math.max(0, Math.floor(this.xToF(0))), f1 = Math.min(F, Math.ceil(this.xToF(W)));
-    for (let f = f0; f <= f1; f++) {
-      const X = Math.round(this.fx(f)) + 0.5;
-      if (f % step === 0) { x.fillStyle = col.dim; x.fillRect(X - 0.5, 12, 1, RULER - 13); x.fillText(String(f), X + 3, 3); }
-      else if (ppf >= 5 || (step >= 10 && f % (step / 5) === 0 && step / 5 * ppf >= 6)) { x.fillStyle = col.line; x.fillRect(X - 0.5, RULER - 6, 1, 5); }
-    }
+    drawRuler(x, { width: W, height: RULER, fps: P.fps, ppf, frames: F, x: (f) => this.fx(f), frameAt: (X) => this.xToF(X) }, 'frames', { bg: col.bg, border: col.border, label: col.dim, tick: col.line });
     drawMarkers(x, H, RULER);
     // seconds markers
     x.fillStyle = col.line; for (let s = 0; s <= P.duration + 1e-9; s++) { const X = Math.round(this.tx(s)) + 0.5; if (X > 0 && X < W) x.fillRect(X - 0.5, RULER, 1, H - RULER); }
     // marquee
     if (this.drag && this.drag.type === 'marquee' && this.drag.r) { const r = this.drag.r; x.fillStyle = accentA(0.15); x.strokeStyle = col.acc; x.fillRect(r.x, r.y, r.w, r.h); x.strokeRect(r.x + .5, r.y + .5, r.w, r.h); }
     // playhead
-    const px = Math.round(this.tx(S.t)) + 0.5;
-    x.fillStyle = col.acc; x.fillRect(px - 0.5, 0, 1, H);
-    x.beginPath(); x.moveTo(px - 6, 0); x.lineTo(px + 6, 0); x.lineTo(px + 6, 10); x.lineTo(px, 16); x.lineTo(px - 6, 10); x.closePath(); x.fill();
+    drawPlayhead(x, this.tx(S.t), H, col.acc);
     this.update();
     const n = S.selKeys.size, si = $('#selinfo'); if (si) si.textContent = n ? `${n} keyframe${n > 1 ? 's' : ''}` : '';
     this.syncEase();

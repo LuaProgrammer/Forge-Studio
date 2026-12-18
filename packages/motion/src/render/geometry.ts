@@ -12,7 +12,7 @@ import { clamp, cx, deep, lerp, mkCanvas, uid } from '../core/util';
 import { warpMap, warpOn, warpSubs } from './warp';
 import { pathEffects, pathFxOn } from './vf-fx';
 import { imageBounds } from './image';
-import { S } from '../state/app-state';
+import { motionHost } from '../host';
 
 
 /* ================= layer geometry & drawing ================= */
@@ -111,7 +111,7 @@ export function boxCorners(L, ev) {
 export function layerShapeRaw(L, ev) {
   if (L.type !== 'path' && L.type !== 'shape') return null;
   const subs = expandCorners(L.type === 'path' ? ev.path : shapeNodes(L, ev));
-  return subs && pathFxOn(L) ? pathEffects(subs, L.pathFx, (id) => sourceOutline(L, id, ev._t ?? S.t)) : subs;
+  return subs && pathFxOn(L) ? pathEffects(subs, L.pathFx, (id) => sourceOutline(L, id, ev._t ?? motionHost.time())) : subs;
 }
 /** Another layer's outline for a path effect: turned and scaled as that layer is, around its own origin. */
 const asking = new Set<string>();
@@ -219,8 +219,8 @@ export function srcBounds(L, ev) { if (L.type === 'path' || L.type === 'shape') 
 /* gradient geometry in layer space: p0 = start / center, p1 = end / radius point. Stored on the paint once edited on the canvas. */
 export function groupBounds(G, ev) {
   const kids = P.layers.filter(l => l.parent === G.id); if (!kids.length) return { x: -12, y: -12, w: 24, h: 24 };
-  const inv = layerWorld(G, S.t, ev).inverse(); let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (const k of kids) { const ke = evalLayer(k, S.t), b = layerBounds(k, ke), m = inv.multiply(layerWorld(k, S.t, ke)); for (const [px, py] of [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]]) { const q = m.transformPoint(new DOMPoint(px, py)); x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y); } }
+  const inv = layerWorld(G, motionHost.time(), ev).inverse(); let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const k of kids) { const ke = evalLayer(k, motionHost.time()), b = layerBounds(k, ke), m = inv.multiply(layerWorld(k, motionHost.time(), ke)); for (const [px, py] of [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]]) { const q = m.transformPoint(new DOMPoint(px, py)); x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y); } }
   return isFinite(x0) ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : { x: -12, y: -12, w: 24, h: 24 };
 }
 export function gradPoints(paint, b) {

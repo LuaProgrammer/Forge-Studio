@@ -2,10 +2,10 @@
 // on the right. The window of Ctrl+N and the + tab, and (`inPage`) the start screen's New composition page.
 import { MAX_SIDE } from '../../core/limits';
 import { openRecent } from '../../app/open';
-import { hex2rgba, rgba2hex } from '../../core/color';
+import { hex2rgba, rgba2hex } from '@forge/motion/core/color';
 import { Docs } from '../../core/documents';
-import { newProject } from '../../core/model/project';
-import { clamp, fmtNum, h } from '../../core/util';
+import { newProject } from '@forge/motion/core/model/project';
+import { clamp, fmtNum, h } from '@forge/motion/core/util';
 import { editedAgo, listRecents, removeRecent, type RecentDoc } from '../../io/recents';
 import { Prefs, setPrefs } from '../../state/prefs';
 import { pickColor } from '../components/color-popup';

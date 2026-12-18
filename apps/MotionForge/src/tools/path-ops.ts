@@ -1,5 +1,5 @@
 import { commit } from '../core/history';
-import { evalProp } from '../core/model/motion';
+import { evalProp } from '@forge/motion/core/model/motion';
 import { S } from '../state/app-state';
 import { mapPathValues } from './node-bar';
 import { toast } from '../ui/components/toast';

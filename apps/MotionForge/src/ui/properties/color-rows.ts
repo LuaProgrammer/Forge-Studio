@@ -1,9 +1,9 @@
 import { setValue } from '../../anim/keyframes';
-import { css, hex2rgba, rgba2hex } from '../../core/color';
+import { css, hex2rgba, rgba2hex } from '@forge/motion/core/color';
 import { commit } from '../../core/history';
-import { evalProp } from '../../core/model/motion';
-import { PD } from '../../core/model/schema';
-import { h } from '../../core/util';
+import { evalProp } from '@forge/motion/core/model/motion';
+import { PD } from '@forge/motion/core/model/schema';
+import { h } from '@forge/motion/core/util';
 import { S } from '../../state/app-state';
 import { pickColor } from '../components/color-popup';
 import { numInput } from '../components/number-input';

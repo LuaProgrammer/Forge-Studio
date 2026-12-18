@@ -2,13 +2,13 @@
 // chamfered, for rectangles, polygons, stars and any path.
 import { setValue } from '../../anim/keyframes';
 import { commit } from '../../core/history';
-import { CORNER_LABELS, CORNER_STYLES, cornerStyleIndex } from '../../core/geometry/corners';
-import { evalLayer } from '../../core/model/interp';
-import { evalProp } from '../../core/model/motion';
-import { P } from '../../core/model/project';
-import { deep, h } from '../../core/util';
-import { roundable } from '../../core/geometry/live-shapes';
-import { cornerCount, cornerRadius } from '../../render/geometry';
+import { CORNER_LABELS, CORNER_STYLES, cornerStyleIndex } from '@forge/motion/core/geometry/corners';
+import { evalLayer } from '@forge/motion/core/model/interp';
+import { evalProp } from '@forge/motion/core/model/motion';
+import { P } from '@forge/motion/core/model/project';
+import { deep, h } from '@forge/motion/core/util';
+import { roundable } from '@forge/motion/core/geometry/live-shapes';
+import { cornerCount, cornerRadius } from '@forge/motion/render/geometry';
 import { S } from '../../state/app-state';
 import { setCornerRadius } from '../../view/corner-widgets';
 import { View } from '../../view/viewport';

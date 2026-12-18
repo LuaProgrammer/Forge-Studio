@@ -1,9 +1,9 @@
-import { EASES, cloneEase } from '../core/easing';
-import { evalPropBase, getProp, isAnimated, sortKeys } from '../core/model/interp';
-import { evalProp } from '../core/model/motion';
-import { P } from '../core/model/project';
-import { layerPropNames } from '../core/model/schema';
-import { clamp, deep, uid } from '../core/util';
+import { EASES, cloneEase } from '@forge/motion/core/easing';
+import { evalPropBase, getProp, isAnimated, sortKeys } from '@forge/motion/core/model/interp';
+import { evalProp } from '@forge/motion/core/model/motion';
+import { P } from '@forge/motion/core/model/project';
+import { layerPropNames } from '@forge/motion/core/model/schema';
+import { clamp, deep, uid } from '@forge/motion/core/util';
 import { EPS, S, layerById, selLayer, snapT } from '../state/app-state';
 import { Prefs } from '../state/prefs';
 

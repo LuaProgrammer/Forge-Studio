@@ -1,7 +1,7 @@
 // Easing graphs, property links, safe copies, and the GIF encoder.
 import { describe, expect, it } from 'vitest';
-import { EASES, cloneEase, cubicEase, easeName, graphEase, toGraph } from '../src/core/easing';
-import { freshLayers, shiftLayers } from '../src/core/refs';
+import { EASES, cloneEase, cubicEase, easeName, graphEase, toGraph } from '@forge/motion/core/easing';
+import { freshLayers, shiftLayers } from '@forge/motion/core/refs';
 import { readFileSync } from 'node:fs';
 import { loadEngineFrom } from '../src/engine';
 import { count, frameMaker, gifHeader, lzw, newHistogram, palette } from '../src/io/gif-core';

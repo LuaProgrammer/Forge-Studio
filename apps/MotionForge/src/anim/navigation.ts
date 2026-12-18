@@ -1,7 +1,7 @@
 import { allKeyTimes } from './keyframes';
 import { Play, setTime } from './playback';
-import { P } from '../core/model/project';
-import { clamp } from '../core/util';
+import { P } from '@forge/motion/core/model/project';
+import { clamp } from '@forge/motion/core/util';
 import { S, fr, frames, selLayer, tf } from '../state/app-state';
 
 

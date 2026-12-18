@@ -1,7 +1,7 @@
 // How keyframes are drawn (Preferences › Editing › Keyframes): size, ring and selected colors, center dot, outline and
 // shadow, in the timeline, on the motion path and on the easing curve's handles. The default is a white ring around a
 // black center, with a thin black outline, so it is easily seen on any background.
-import { easeName } from '../../core/easing';
+import { easeName } from '@forge/motion/core/easing';
 import { Prefs } from '../../state/prefs';
 
 export interface KeyLook { size: number; fill: string; selected: string; center: boolean; centerColor: string; centerSize: number; outline: boolean; outlineColor: string; outlineWidth: number; shadow: boolean }

@@ -1,4 +1,4 @@
-import { MODK } from '../core/util';
+import { MODK } from '@forge/motion/core/util';
 
 
 export const TOOL_TIPS = {

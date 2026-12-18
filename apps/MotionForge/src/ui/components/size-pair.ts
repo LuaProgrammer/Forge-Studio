@@ -1,4 +1,4 @@
-import { fmtNum, h } from '../../core/util';
+import { fmtNum, h } from '@forge/motion/core/util';
 import { numInput } from './number-input';
 import { icon } from '../icons';
 

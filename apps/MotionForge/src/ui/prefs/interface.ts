@@ -1,7 +1,7 @@
 // Preferences › Interface: themes (and your own), brightness, corner radius, scale and the checkerboard, as in
 // VectorForge.
-import { hex2rgba, rgba2hex } from '../../core/color';
-import { h, uid } from '../../core/util';
+import { hex2rgba, rgba2hex } from '@forge/motion/core/color';
+import { h, uid } from '@forge/motion/core/util';
 import { checkerColors } from '../../render/backdrop';
 import { Sheet } from '../../sheet/sheet';
 import { Prefs, savePrefs, setPrefs } from '../../state/prefs';

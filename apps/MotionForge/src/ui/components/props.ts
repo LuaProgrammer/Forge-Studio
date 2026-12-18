@@ -3,9 +3,9 @@
 // Copying layers snapshots their values, so pasting into a number box (Ctrl+V) writes the matching reference, with the
 // value the layer had when it was copied. A name that wasn't copied is looked up in the open composition.
 import { setReferences } from '@forge/controls/host';
-import { evalProp } from '../../core/model/motion';
-import { P } from '../../core/model/project';
-import { PD, layerPropNames } from '../../core/model/schema';
+import { evalProp } from '@forge/motion/core/model/motion';
+import { P } from '@forge/motion/core/model/project';
+import { PD, layerPropNames } from '@forge/motion/core/model/schema';
 import { S } from '../../state/app-state';
 
 /** A property's name in an expression: `rotation`, or `scaleX` / `scaleY` for a two-sided one. */

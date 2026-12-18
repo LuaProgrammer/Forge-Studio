@@ -3,7 +3,7 @@
 // `shownGrid`, so they always mean the same lines.
 import { drawGrid, fullGrid, gridView, type FullGrid, type GridView } from '@forge/drawing/grid';
 import type { DocGrid } from '@forge/drawing/model/types';
-import { P } from '../core/model/project';
+import { P } from '@forge/motion/core/model/project';
 import { S } from '../state/app-state';
 import { Prefs } from '../state/prefs';
 

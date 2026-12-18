@@ -7,7 +7,7 @@ import { descendantsOf, effAlive } from '../core/groups';
 import { evalLayer } from '../core/model/interp';
 import { P } from '../core/model/project';
 import { cx, mkCanvas, scratch } from '../core/util';
-import { S } from '../state/app-state';
+import { motionHost } from '../host';
 import { compositeFx, fxActive } from './effects';
 import { layerBounds, layerWorld } from './geometry';
 
@@ -79,7 +79,7 @@ export function drawOverTime(ctx: CanvasRenderingContext2D, L, t: number, id: nu
     const dist = span > 0 && mix > 0 ? Math.max(travel(L, a, mid, scale), travel(L, mid, b, scale)) * 2 || travel(L, a, b, scale) : 0;
     if (!dist) { draw(to, at, op); return; }
     // One sample every pixel and a half of travel is smooth; more would only cost time.
-    const most = Math.min(o.samples ?? BLUR_SAMPLES, S.playing ? 12 : 256, cap), n = o.copies ? Math.min(o.copies, 64) : dist < 0 ? Math.min(8, most) : Math.max(3, Math.min(most, Math.ceil(dist / 1.5)));
+    const most = Math.min(o.samples ?? BLUR_SAMPLES, motionHost.playing() ? 12 : 256, cap), n = o.copies ? Math.min(o.copies, 64) : dist < 0 ? Math.min(8, most) : Math.max(3, Math.min(most, Math.ceil(dist / 1.5)));
     // Each moment and how much it counts, then the sharp layer for whatever the amount leaves over.
     const weigh = WEIGHT[o.look ?? 'even'] ?? WEIGHT.even, when = Array.from({ length: n }, (_, i) => [a + (span * (i + 0.5)) / n, weigh((i + 0.5) / n)]), all = when.reduce((t0, w) => t0 + w[1], 0);
     for (const w of when) w[1] *= mix / all;

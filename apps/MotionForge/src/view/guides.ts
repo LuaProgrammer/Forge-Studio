@@ -1,7 +1,7 @@
 import { runCmd } from '../app/commands';
 import { commit } from '../core/history';
-import { P } from '../core/model/project';
-import { fmtNum } from '../core/util';
+import { P } from '@forge/motion/core/model/project';
+import { fmtNum } from '@forge/motion/core/util';
 import { S } from '../state/app-state';
 import { Prefs } from '../state/prefs';
 import { Menu } from '../ui/components/menu';

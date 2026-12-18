@@ -1,12 +1,12 @@
 import { MAX_SIDE } from '../core/limits';
-import { subsBounds } from '../core/geometry/path';
+import { subsBounds } from '@forge/motion/core/geometry/path';
 import { commit } from '../core/history';
 import { addLayer } from '../core/layer-ops';
 import { Docs } from '../core/documents';
-import { Assets, P, newLayer, newProject, setStatic } from '../core/model/project';
+import { Assets, P, newLayer, newProject, setStatic } from '@forge/motion/core/model/project';
 import { Prefs } from '../state/prefs';
-import { PD } from '../core/model/schema';
-import { deep, h } from '../core/util';
+import { PD } from '@forge/motion/core/model/schema';
+import { deep, h } from '@forge/motion/core/util';
 import { NONE } from '../demos/demos';
 import { addAsset, addModelAsset, openProjectObj, readFileAs } from './persistence';
 import { SIDE_EXT, extOf, isModelFile } from '../model3d/load';

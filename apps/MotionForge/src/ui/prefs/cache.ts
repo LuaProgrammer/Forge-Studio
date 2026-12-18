@@ -1,5 +1,5 @@
 // Preferences › Cache: pick what to clear, or clear everything that can be rebuilt.
-import { h } from '../../core/util';
+import { h } from '@forge/motion/core/util';
 import { CACHE_ITEMS, clearCaches, visibleCaches } from '../../io/cache';
 import { toast } from '../components/toast';
 import { heading, hint } from './rows';

@@ -7,11 +7,11 @@
 // Every gesture works out where the layers should be in the composition and writes that as Position, Rotation, Skew and
 // Scale (or Size, for shapes that have one), so keyframes and Auto-key take them like any other change.
 import { setValue } from '../anim/keyframes';
-import { BOX_SHAPES } from '../core/geometry/live-shapes';
+import { BOX_SHAPES } from '@forge/motion/core/geometry/live-shapes';
 import { commit } from '../core/history';
-import { evalLayer } from '../core/model/interp';
-import { deep, fmtNum } from '../core/util';
-import { decompose, layerWorld, parentWorld } from '../render/geometry';
+import { evalLayer } from '@forge/motion/core/model/interp';
+import { deep, fmtNum } from '@forge/motion/core/util';
+import { decompose, layerWorld, parentWorld } from '@forge/motion/render/geometry';
 import { S, selLayer, selLayers, topSelLayers } from '../state/app-state';
 import { Prefs } from '../state/prefs';
 import { Tools } from '../tools/canvas-tools';

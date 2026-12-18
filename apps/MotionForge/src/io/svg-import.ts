@@ -1,6 +1,6 @@
-import { hex2rgba } from '../core/color';
-import { V, subsBounds } from '../core/geometry/path';
-import { h } from '../core/util';
+import { hex2rgba } from '@forge/motion/core/color';
+import { V, subsBounds } from '@forge/motion/core/geometry/path';
+import { h } from '@forge/motion/core/util';
 
 
 /* ================= SVG path parsing ================= */

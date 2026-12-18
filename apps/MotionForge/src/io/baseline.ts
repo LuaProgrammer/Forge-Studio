@@ -1,4 +1,4 @@
-import { cx, mkCanvas } from '../core/util';
+import { cx, mkCanvas } from '@forge/motion/core/util';
 
 /** How far the alphabetic baseline sits below the canvas 'middle' line for a font. */
 export function baselineDrop(font: string, size: number) {

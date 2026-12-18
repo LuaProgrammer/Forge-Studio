@@ -1,8 +1,8 @@
 // Keyframes the motion flows through instead of stopping at (After Effects' continuous Bezier, in time), and the
 // direction handles of the motion path at a Position keyframe (Bezier in space).
-import { cloneEase } from '../core/easing';
-import { flowHandles, flowsAt, sortKeys } from '../core/model/interp';
-import { PD } from '../core/model/schema';
+import { cloneEase } from '@forge/motion/core/easing';
+import { flowHandles, flowsAt, sortKeys } from '@forge/motion/core/model/interp';
+import { PD } from '@forge/motion/core/model/schema';
 import { forSelKeys } from './keyframes';
 
 type V2 = [number, number];

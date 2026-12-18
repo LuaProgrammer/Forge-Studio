@@ -1,6 +1,6 @@
 // Preferences › Editing › Keyframes: size, colors, center dot, outline and shadow, with a live preview.
-import { hex2rgba, rgba2hex } from '../../core/color';
-import { cx, h } from '../../core/util';
+import { hex2rgba, rgba2hex } from '@forge/motion/core/color';
+import { cx, h } from '@forge/motion/core/util';
 import { Prefs, savePrefs, setPrefs } from '../../state/prefs';
 import { pickColor } from '../components/color-popup';
 import { EaseUI } from '../easing/ease-panel';

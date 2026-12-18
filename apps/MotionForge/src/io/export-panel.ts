@@ -3,8 +3,8 @@
 // picked cells, forwards or backwards), the picture format, and which files to make: the sheet, the frames, the Roblox
 // Lua, the atlas data. The settings are saved with the sheet settings, so the next export starts where this one ended.
 import { commit } from '../core/history';
-import { P } from '../core/model/project';
-import { cx, fmtNum, h } from '../core/util';
+import { P } from '@forge/motion/core/model/project';
+import { cx, fmtNum, h } from '@forge/motion/core/util';
 import { Sheet, sheetBg } from '../sheet/sheet';
 import { cssVar } from '../ui/theme';
 import { checkField } from '../ui/components/check-field';

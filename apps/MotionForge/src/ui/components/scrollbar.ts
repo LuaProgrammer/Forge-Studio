@@ -1,7 +1,7 @@
 // VectorForge's canvas scroll bar, for surfaces that pan instead of scrolling (the canvas, the timeline): an arrow at
 // each end that steps the view (held: it keeps stepping), a thumb to drag, a click on the track pages toward it, and
 // the wheel scrolls. Native scrolling areas get the same look from CSS (styles/scrollbars.css).
-import { h } from '../../core/util';
+import { h } from '@forge/motion/core/util';
 
 /** What the view shows: where it starts (from the start of what can be scrolled), its length and the whole length. */
 export interface ScrollState { pos: number; len: number; total: number }

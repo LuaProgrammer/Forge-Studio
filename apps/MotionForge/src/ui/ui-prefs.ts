@@ -1,6 +1,6 @@
 // Where the panels are (the workspaces saved by ui/workspace.ts).
 import type { WorkspacePrefs } from './workspace';
-import { store } from '../core/util';
+import { store } from '@forge/motion/core/util';
 
 /** Sheet mode's view: sheet and preview side by side, or one of them; where the divider is (0–1); one zoom for both. */
 export interface SheetViewPrefs { mode: 'split' | 'sheet' | 'preview'; split: number; link?: boolean }

@@ -1,9 +1,9 @@
 // What transparency looks like: the checks on the composition, and the canvas around it (the theme's gray, checks or a
 // color). A composition can have its own look (P.look); the rest comes from Preferences › Canvas.
 import type { Checks } from '@forge/controls/gridsettings';
-import { css, hsl2rgb, rgb2hsl, rgba2hex } from '../core/color';
-import { P } from '../core/model/project';
-import { clamp } from '../core/util';
+import { css, hsl2rgb, rgb2hsl, rgba2hex } from '@forge/motion/core/color';
+import { P } from '@forge/motion/core/model/project';
+import { clamp } from '@forge/motion/core/util';
 import { Prefs } from '../state/prefs';
 import { cssVar } from '../ui/theme';
 

@@ -1,5 +1,5 @@
-import { P } from '../core/model/project';
-import { clamp } from '../core/util';
+import { P } from '@forge/motion/core/model/project';
+import { clamp } from '@forge/motion/core/util';
 import { S, fr, frames, snapT, tf } from '../state/app-state';
 import { Timeline } from '../ui/timeline/timeline';
 import { UI } from '../ui/ui';

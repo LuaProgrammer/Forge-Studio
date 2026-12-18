@@ -2,9 +2,9 @@
 // large window), for MotionForge's stops ([position, [r, g, b, a]]).
 import { draggingStop, setGradientApp, StopsEditor } from '@forge/controls/gradient';
 import type { GradientStop } from '@forge/drawing/model/types';
-import { hex2rgba, rgba2hex } from '../../core/color';
+import { hex2rgba, rgba2hex } from '@forge/motion/core/color';
 import { canPickScreenColor, pickScreenColor, pickScreenGradient } from '../../io/screen-pick';
-import { GRADIENT_PRESETS, presetStops } from '../../render/paint';
+import { GRADIENT_PRESETS, presetStops } from '@forge/motion/render/paint';
 import { Prefs, setPrefs } from '../../state/prefs';
 import { pickColor } from './color-popup';
 import { toast } from './toast';

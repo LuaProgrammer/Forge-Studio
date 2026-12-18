@@ -1,7 +1,7 @@
 // MotionForge's icon names → the shared fill-style, two-tone glyphs (ui/glyphs.ts, from VectorForge).
-import { BOX_SHAPES, boxAspect, boxParams } from '../core/geometry/live-shapes';
+import { BOX_SHAPES, boxAspect, boxParams } from '@forge/motion/core/geometry/live-shapes';
 import { ICONS, type IconName } from './glyphs';
-import { h } from '../core/util';
+import { h } from '@forge/motion/core/util';
 
 export const GLYPH = {
   node: 'direct',

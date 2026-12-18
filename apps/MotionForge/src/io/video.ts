@@ -2,13 +2,13 @@
 // encoder (the graphics card's when it has one), which works beside the drawing instead of after it. Nothing is turned into
 // pictures or files in between. GIF frames are packed by several workers at once. (Mediabunny writes the MP4 and WebM files.)
 import { MAX_SIDE } from '../core/limits';
-import { P } from '../core/model/project';
+import { P } from '@forge/motion/core/model/project';
 import { native } from '@forge/desktop';
-import { css } from '../core/color';
-import { cx, mkCanvas, safeName } from '../core/util';
+import { css } from '@forge/motion/core/color';
+import { cx, mkCanvas, safeName } from '@forge/motion/core/util';
 import { engineUrl } from '../engine';
 import { makeZip } from '../engine/zip';
-import { renderComp } from '../render/draw';
+import { renderComp } from '@forge/motion/render/draw';
 import { Play } from '../anim/playback';
 import { frames } from '../state/app-state';
 import type { FileStream } from './files';

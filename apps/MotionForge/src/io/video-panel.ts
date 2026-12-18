@@ -1,7 +1,7 @@
 // File › Export video or GIF: what to write, then where, then the progress with a way to stop it.
-import { css } from '../core/color';
-import { P } from '../core/model/project';
-import { h, safeName } from '../core/util';
+import { css } from '@forge/motion/core/color';
+import { P } from '@forge/motion/core/model/project';
+import { h, safeName } from '@forge/motion/core/util';
 import { Prefs, setPrefs } from '../state/prefs';
 import { pickColor } from '../ui/components/color-popup';
 import { Dialog, frow } from '../ui/components/dialog';

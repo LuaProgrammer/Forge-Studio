@@ -4,7 +4,7 @@ import { pointsFor, setPointsFor } from '../tools/shape-size';
 import { Play } from '../anim/playback';
 import { KeyMap, Keys, typing } from './keymap';
 import { Docs } from '../core/documents';
-import { $ } from '../core/util';
+import { $ } from '@forge/motion/core/util';
 import { Sheet } from '../sheet/sheet';
 import { SheetSplit } from '../sheet/sheet-split';
 import { S, selLayer } from '../state/app-state';

@@ -4,7 +4,7 @@
 // The returned box has `value` (text, '' = mixed), `placeholder`, `disabled`, `focus()` and `active`.
 import { NumberBox, type NumberBoxOptions } from '@forge/controls/numbox';
 import { evalMath } from '@forge/controls/mathfield';
-import { fmtNum } from '../../core/util';
+import { fmtNum } from '@forge/motion/core/util';
 
 export interface NumInputOptions {
   value?: number | string;

@@ -1,12 +1,12 @@
 // Combine and Break apart (VectorForge's, Inkscape's): several shapes as the parts of one path, and the other way round.
 // Effects that work between the parts of a path (Interpolate, Stitch, Metaball) need them in one.
-import { deep } from './util';
-import { descendantsOf, effLocked } from './groups';
+import { deep } from '@forge/motion/core/util';
+import { descendantsOf, effLocked } from '@forge/motion/core/groups';
 import { removeLayer } from './layer-ops';
-import { evalLayer, getProp } from './model/interp';
-import { P } from './model/project';
-import { uid } from './util';
-import { layerWorld, shapeNodes, shapeToPath } from '../render/geometry';
+import { evalLayer, getProp } from '@forge/motion/core/model/interp';
+import { P } from '@forge/motion/core/model/project';
+import { uid } from '@forge/motion/core/util';
+import { layerWorld, shapeNodes, shapeToPath } from '@forge/motion/render/geometry';
 import { S, selLayers } from '../state/app-state';
 
 const pathsOf = () => selLayers().flatMap((L) => (L.type === 'null' ? descendantsOf(L) : [L])).filter((L, i, a) => (L.type === 'path' || L.type === 'shape') && !effLocked(L) && a.indexOf(L) === i);

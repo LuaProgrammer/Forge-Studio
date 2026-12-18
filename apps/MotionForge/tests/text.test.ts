@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addKern, fontUses, setLayerText, styleWhole, wholeHas } from '../src/core/text';
+import { addKern, fontUses, setLayerText, styleWhole, wholeHas } from '@forge/motion/core/text';
 import { styleWeight, tableAt } from '../src/io/font-files';
 
 const layer = (more: any = {}): any => ({ type: 'text', text: 'AVATAR wave', weight: 700, ...more });

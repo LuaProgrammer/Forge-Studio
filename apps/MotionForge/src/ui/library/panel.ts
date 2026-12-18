@@ -3,17 +3,17 @@
 // it on the selected layers, drag it onto the canvas to place it or drop it on a layer, right-click for the rest.
 import { commit } from '../../core/history';
 import { selectMany } from '../../core/layer-ops';
-import { P } from '../../core/model/project';
-import { cx, h, mkCanvas, safeName } from '../../core/util';
+import { P } from '@forge/motion/core/model/project';
+import { cx, h, mkCanvas, safeName } from '@forge/motion/core/util';
 import { saveFile, openFiles } from '../../io/files';
 import { addGroup, addItem, addLibrary, deleteLibrary, findItem, groupsOf, importLibraryText, libraries, libraryById, libraryFileText, loadLibraries, moveItem, onLibraries, onLibraryFull, ownLibraries, removeGroup, removeItem, renameGroup, renameItem, renameLibrary, reorderItem, writable, type LibItem, type LibKind, type Library } from '../../io/library';
-import { cloneEase } from '../../core/easing';
+import { cloneEase } from '@forge/motion/core/easing';
 import { applyItem, placeGraphic } from '../../library/apply';
 import { itemFrom } from '../../library/capture';
 import { linkedCopies, syncCopies, unlinkCopies, updateFrom } from '../../library/links';
 import { drawPreview, plays, previewReady } from '../../library/preview';
 import { buildStarter } from '../../library/starter';
-import { warmEffects } from '../../render/glfx';
+import { warmEffects } from '@forge/motion/render/glfx';
 import { hitLayer } from '../../render/hit';
 import { S, selLayers, topSelLayers } from '../../state/app-state';
 import { Prefs, setPrefs } from '../../state/prefs';

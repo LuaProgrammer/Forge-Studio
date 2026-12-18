@@ -1,7 +1,7 @@
 // Drag and drop, pasting images, and the zoom controls in the status bar.
 import { initStatusBar } from '../ui/statusbar';
 import { initClipboard } from './paste';
-import { $, MODK, h } from '../core/util';
+import { $, MODK, h } from '@forge/motion/core/util';
 import { Docs } from '../core/documents';
 import { Importer } from '../io/importer';
 import { readFileAs } from '../io/persistence';

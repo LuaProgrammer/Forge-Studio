@@ -5,10 +5,10 @@ import { checkRow, gridSettings, type Checks, type ColorBox } from '@forge/contr
 import { Dropdown } from '@forge/controls/dropdown';
 import { fullGrid } from '@forge/drawing/grid';
 import type { DocGrid } from '@forge/drawing/model/types';
-import { css, hex2rgba, rgba2hex } from '../core/color';
+import { css, hex2rgba, rgba2hex } from '@forge/motion/core/color';
 import { commit } from '../core/history';
-import { P } from '../core/model/project';
-import { h } from '../core/util';
+import { P } from '@forge/motion/core/model/project';
+import { h } from '@forge/motion/core/util';
 import { aroundOf, checksOf, defaultChecksOf, type CanvasLook } from '../render/backdrop';
 import { Sheet } from '../sheet/sheet';
 import { Prefs, savePrefs, setPrefs } from '../state/prefs';

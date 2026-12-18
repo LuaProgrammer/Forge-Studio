@@ -1,11 +1,11 @@
 // Bold, italic, underline and letter color, for the top bar and Properties. With letters selected (typing on the
 // canvas, or in the Properties text box) they change those letters; otherwise the whole of every selected text.
 import { setValue } from '../anim/keyframes';
-import { hex2rgba } from '../core/color';
+import { hex2rgba } from '@forge/motion/core/color';
 import { commit } from '../core/history';
-import { evalProp } from '../core/model/motion';
-import { setRuns, styleWhole, wholeHas } from '../core/text';
-import { deep, h } from '../core/util';
+import { evalProp } from '@forge/motion/core/model/motion';
+import { setRuns, styleWhole, wholeHas } from '@forge/motion/core/text';
+import { deep, h } from '@forge/motion/core/util';
 import { S } from '../state/app-state';
 import { TextEdit } from '../tools/text-edit';
 import { charStyles, runsOrNone } from '@forge/drawing/geometry/richtext';

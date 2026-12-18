@@ -1,6 +1,6 @@
 // The picture formats the sprite sheet and its frames can be saved in. PNG, JPEG and WebP come from the browser's own
 // encoder; BMP (24-bit) and TGA (32-bit, with transparency) are written here, as game engines still ask for them.
-import { mkCanvas, cx } from '../core/util';
+import { mkCanvas, cx } from '@forge/motion/core/util';
 
 export type ImgFmt = 'png' | 'jpeg' | 'webp' | 'bmp' | 'tga';
 export interface ImgFormat { id: ImgFmt; label: string; ext: string; mime: string; /** Keeps transparency. */ alpha: boolean; /** Has a quality setting. */ lossy: boolean; note: string }

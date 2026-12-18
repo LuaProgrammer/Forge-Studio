@@ -1,6 +1,6 @@
 import { Keys } from '../app/keymap';
-import { P } from '../core/model/project';
-import { fmtNum } from '../core/util';
+import { P } from '@forge/motion/core/model/project';
+import { fmtNum } from '@forge/motion/core/util';
 import { S, isSel, layerById, selLayers } from '../state/app-state';
 import { Snap, worldBox } from '../view/snap';
 import { View } from '../view/viewport';

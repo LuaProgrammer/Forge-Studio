@@ -1,9 +1,9 @@
 import { commit } from '../core/history';
-import { evalLayer } from '../core/model/interp';
-import { PD, layerPropNames } from '../core/model/schema';
-import { deep } from '../core/util';
-import { layerShape } from '../render/geometry';
-import { warpOn } from '../render/warp';
+import { evalLayer } from '@forge/motion/core/model/interp';
+import { PD, layerPropNames } from '@forge/motion/core/model/schema';
+import { deep } from '@forge/motion/core/util';
+import { layerShape } from '@forge/motion/render/geometry';
+import { warpOn } from '@forge/motion/render/warp';
 import { S } from '../state/app-state';
 import { toast } from '../ui/components/toast';
 import { UI } from '../ui/ui';

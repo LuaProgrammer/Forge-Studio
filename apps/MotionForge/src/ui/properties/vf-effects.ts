@@ -2,13 +2,13 @@
 // the color halftone's settings and the fills drawn by VectorForge's code (patterns, pictures, mesh and special
 // gradients). Names, settings and ranges follow VectorForge's panels.
 import { commit } from '../../core/history';
-import { extras, type PaintKind } from '../../core/model/paints';
-import { Assets, P } from '../../core/model/project';
-import { evalLayer, getProp } from '../../core/model/interp';
-import { layerBounds } from '../../render/geometry';
+import { extras, type PaintKind } from '@forge/motion/core/model/paints';
+import { Assets, P } from '@forge/motion/core/model/project';
+import { evalLayer, getProp } from '@forge/motion/core/model/interp';
+import { layerBounds } from '@forge/motion/render/geometry';
 import { S } from '../../state/app-state';
-import { css, hex2rgba, rgba2hex } from '../../core/color';
-import { deep, h, uid } from '../../core/util';
+import { css, hex2rgba, rgba2hex } from '@forge/motion/core/color';
+import { deep, h, uid } from '@forge/motion/core/util';
 import { ADDABLE, EFFECTS, FILL_TO_STROKE, STROKE_TO_FILL, defaultEffect, psPoints, withPoints, type EffectKind, type PathEffect } from '@forge/drawing/geometry/effects';
 import { GRADIENT_KINDS } from '@forge/drawing/paint/gradx';
 import { HALFTONE_ANGLES, HALFTONE_DEFAULT, HALFTONE_PRESETS } from '@forge/drawing/paint/halftone';

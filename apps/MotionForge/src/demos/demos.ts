@@ -1,10 +1,10 @@
-import { hex2rgba } from '../core/color';
+import { hex2rgba } from '@forge/motion/core/color';
 import { Docs } from '../core/documents';
-import { EASES, cloneEase } from '../core/easing';
-import { V } from '../core/geometry/path';
-import { newLayer, newProject } from '../core/model/project';
-import { PD, TEXT_ANIM } from '../core/model/schema';
-import { deep, uid } from '../core/util';
+import { EASES, cloneEase } from '@forge/motion/core/easing';
+import { V } from '@forge/motion/core/geometry/path';
+import { newLayer, newProject } from '@forge/motion/core/model/project';
+import { PD, TEXT_ANIM } from '@forge/motion/core/model/schema';
+import { deep, uid } from '@forge/motion/core/util';
 
 
 /* ================= demo projects ================= */

@@ -1,8 +1,8 @@
 // The Starter library: animations, effects, VFX and easing curves that come with the app. Sizes are for a 256 px composition
 // and grow with yours. It is made from this file at startup and never saved; "Copy to my library" makes one your own.
-import { EASES, cloneEase, graphEase } from '../core/easing';
-import { newLayer } from '../core/model/project';
-import { deep } from '../core/util';
+import { EASES, cloneEase, graphEase } from '@forge/motion/core/easing';
+import { newLayer } from '@forge/motion/core/model/project';
+import { deep } from '@forge/motion/core/util';
 import { setBuiltin, type AnimPreset, type FxPreset, type LibItem, type LibKind } from '../io/library';
 import { FX_PRESETS } from '../ui/properties/asset-pickers';
 import { applyPtPreset } from '../ui/properties/section-particles';

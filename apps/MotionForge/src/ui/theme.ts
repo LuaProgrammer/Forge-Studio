@@ -3,7 +3,7 @@
 // optional accent and a light flag that turns the grays around. The stylesheet only uses the variables written here.
 import { FORGE, grays, hexA, mix, THEMES as SHARED, type Levels, type Theme } from '@forge/controls/theme';
 import { BRAND } from '../brand';
-import { clamp } from '../core/util';
+import { clamp } from '@forge/motion/core/util';
 import { Prefs, onPrefs, setPrefs } from '../state/prefs';
 import { UI } from './ui';
 

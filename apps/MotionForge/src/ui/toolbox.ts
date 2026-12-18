@@ -8,8 +8,8 @@
 //   └──────────┘
 // While All Tools is open, drag to arrange: between buttons moves a tool, onto another tool joins their button, onto
 // All Tools takes it off the column; from All Tools onto the column puts it back.
-import { SHAPE_KINDS } from '../core/model/schema';
-import { $, h } from '../core/util';
+import { SHAPE_KINDS } from '@forge/motion/core/model/schema';
+import { $, h } from '@forge/motion/core/util';
 import { KeyMap } from '../app/keymap';
 import { Prefs, setPrefs } from '../state/prefs';
 import { TOOLS, TOOL_BY_ID, TOOL_GROUPS, activateTool, currentTool, otherShape, pickShapeKind, toolIcon } from '../tools/tool-list';

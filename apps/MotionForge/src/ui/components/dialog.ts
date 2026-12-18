@@ -1,5 +1,5 @@
 // Every dialog: a movable window in VectorForge's style over a dimmed app. Enter = the primary button, Esc = cancel.
-import { $, h } from '../../core/util';
+import { $, h } from '@forge/motion/core/util';
 import { icon } from '../icons';
 
 export interface DialogButton { label: string; primary?: boolean; value?: unknown; action?: () => unknown }

@@ -1,7 +1,7 @@
 // The timeline's gear: the composition and how the timeline plays.
 import { runCmd } from '../../app/commands';
 import { commit } from '../../core/history';
-import { P } from '../../core/model/project';
+import { P } from '@forge/motion/core/model/project';
 import { RES_PRESETS } from '../../core/presets';
 import { snapT, S } from '../../state/app-state';
 import { Menu } from '../components/menu';

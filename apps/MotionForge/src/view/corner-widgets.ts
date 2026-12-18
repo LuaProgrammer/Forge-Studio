@@ -5,12 +5,12 @@
 // Node tool: those, and the corner nodes of paths.
 import { setValue } from '../anim/keyframes';
 import { commit } from '../core/history';
-import { CORNER_LABELS, CORNER_STYLES, cornerStyleIndex, toVF } from '../core/geometry/corners';
-import { roundable } from '../core/geometry/live-shapes';
-import { evalLayer } from '../core/model/interp';
-import { evalProp } from '../core/model/motion';
-import { deep } from '../core/util';
-import { cornerCount, cornerRadius, layerWorld, shapeNodes } from '../render/geometry';
+import { CORNER_LABELS, CORNER_STYLES, cornerStyleIndex, toVF } from '@forge/motion/core/geometry/corners';
+import { roundable } from '@forge/motion/core/geometry/live-shapes';
+import { evalLayer } from '@forge/motion/core/model/interp';
+import { evalProp } from '@forge/motion/core/model/motion';
+import { deep } from '@forge/motion/core/util';
+import { cornerCount, cornerRadius, layerWorld, shapeNodes } from '@forge/motion/render/geometry';
 import { S } from '../state/app-state';
 import { cssVar } from '../ui/theme';
 import { cornerInfo } from '@forge/drawing/geometry/corners';

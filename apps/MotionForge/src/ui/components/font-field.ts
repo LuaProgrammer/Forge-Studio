@@ -1,7 +1,7 @@
 // The font box (VectorForge's): the app's Dropdown, type to search, each name drawn in its own face. System UI first,
 // then the preset and installed fonts. The button beside it (and the last entries) read the installed fonts again.
-import { cssFont, primaryFamily } from '../../core/css-font';
-import { h } from '../../core/util';
+import { cssFont, primaryFamily } from '@forge/motion/core/css-font';
+import { h } from '@forge/motion/core/util';
 import { FontList, SYSTEM_UI } from '../../io/fonts';
 import { icon } from '../icons';
 import { promptBox } from './dialog';

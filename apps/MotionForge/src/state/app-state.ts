@@ -1,5 +1,6 @@
-import { P } from '../core/model/project';
-import { clamp } from '../core/util';
+import { P } from '@forge/motion/core/model/project';
+import { clamp } from '@forge/motion/core/util';
+import { setMotionHost } from '@forge/motion/host';
 
 
 export const S = {
@@ -26,3 +27,6 @@ export const isSel = id => { selLayers(); return S.selSet.has(id); };
 /* selected layers without any selected ancestor (so group moves don't double up) */
 export function topSelLayers() { const ls = selLayers(), ids = new Set(ls.map(l => l.id)); return ls.filter(l => { let p = l, n = 0; while (p.parent && n++ < 64) { if (ids.has(p.parent)) return false; p = P.layers.find(x => x.id === p.parent); if (!p) break; } return true; }); }
 export const layerById = id => P.layers.find(l => l.id === id) || null;
+
+// The shared renderer reads the playhead from here.
+setMotionHost({ time: () => S.t, playing: () => !!S.playing });

@@ -1,12 +1,12 @@
 // The little pictures and animations of library items. Graphics are drawn from their own layers; animations, effects and
 // styles are shown on a sample shape (text animations on sample text), which does what the item would do to a layer.
-import { easedPairs } from '../render/paint';
-import { cubicEase } from '../core/easing';
-import { css } from '../core/color';
-import { P, newLayer, newProject, setProject } from '../core/model/project';
-import { deep, cx, mkCanvas } from '../core/util';
+import { easedPairs } from '@forge/motion/render/paint';
+import { cubicEase } from '@forge/motion/core/easing';
+import { css } from '@forge/motion/core/color';
+import { P, newLayer, newProject, setProject } from '@forge/motion/core/model/project';
+import { deep, cx, mkCanvas } from '@forge/motion/core/util';
 import type { LibItem } from '../io/library';
-import { renderComp } from '../render/draw';
+import { renderComp } from '@forge/motion/render/draw';
 import { applyAnim, applyFx, applyItem, loadBundle } from './apply';
 
 const SAMPLE = [240, 178, 70, 1];

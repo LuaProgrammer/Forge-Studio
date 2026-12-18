@@ -5,7 +5,7 @@ import { _compG, drawKids, drawLayerContent, mArr } from './draw';
 import { layerWorld, rawBounds } from './geometry';
 import { makePaint } from './paint';
 import { patchPoint } from '@forge/drawing/geometry/envelope';
-import { Prefs } from '../state/prefs';
+import { motionHost } from '../host';
 
 
 /* ================= perspective warp + envelope =================
@@ -116,7 +116,7 @@ export function drawWarpedRaster(ctx, L, ev, t) {
 }
 /* gradients that bend with the warp (Preferences › Warp bends gradients) */
 export const isGradPaint = p => p && ['linear', 'radial', 'angular', 'diamond'].includes(p.type);
-export function warpGradOn(L, ev, paint) { return Prefs.warpGradients !== false && warpOn(L, ev) && isGradPaint(paint); }
+export function warpGradOn(L, ev, paint) { return motionHost.warpGradients() && warpOn(L, ev) && isGradPaint(paint); }
 export function gradientImage(ctx, paint, b) { const r = rasterFor(ctx, b, 'warpGrad'); const p = makePaint(r.ox, paint, b); r.ox.fillStyle = p; r.ox.fillRect(b.x - 1 / r.kx, b.y - 1 / r.ky, b.w + 2 / r.kx, b.h + 2 / r.ky); return r; }
 export function warpFill(ctx, paint, b, w, path) { const r = gradientImage(ctx, paint, b); ctx.save(); ctx.clip(path, 'nonzero'); meshDraw(ctx, r.O, b, w, r.kx, r.ky); ctx.restore(); }
 export function warpStroke(ctx, paint, b, w, strokeFn) {

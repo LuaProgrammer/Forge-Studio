@@ -1,5 +1,5 @@
 // Preferences › Editing: how drawing and animating behave.
-import { EASES, EASE_NAMES, FLOW_NAME } from '../../core/easing';
+import { EASES, EASE_NAMES, FLOW_NAME } from '@forge/motion/core/easing';
 import { Prefs, setPrefs } from '../../state/prefs';
 import { View } from '../../view/viewport';
 import { dd } from '../components/dropdown-field';

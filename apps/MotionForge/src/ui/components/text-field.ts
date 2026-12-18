@@ -1,6 +1,6 @@
 // The one text box of MotionForge (names of clips, layers and the like): Enter or leaving the box keeps the text,
 // Esc puts back what was there, and the text can be limited or cleaned as it is kept.
-import { h } from '../../core/util';
+import { h } from '@forge/motion/core/util';
 
 export interface TextFieldOptions {
   value?: string;

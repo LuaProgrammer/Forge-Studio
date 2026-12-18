@@ -1,11 +1,11 @@
 // VectorForge's snapping engine (src/core/snapping/snapper.ts), reading MotionForge layers instead of its document:
 // the targets are gathered in `prepare`; everything after that — the order things win in, construction guides,
 // perpendicular / tangent contact, spacing, whole pixels, the labels — is VectorForge's code unchanged.
-import { flatten } from '../core/geometry/path';
-import { effAlive, effVisible } from '../core/groups';
-import { evalLayer } from '../core/model/interp';
-import { P } from '../core/model/project';
-import { isAncestor, layerShape, layerWorld, shapeNodes, textLayout } from '../render/geometry';
+import { flatten } from '@forge/motion/core/geometry/path';
+import { effAlive, effVisible } from '@forge/motion/core/groups';
+import { evalLayer } from '@forge/motion/core/model/interp';
+import { P } from '@forge/motion/core/model/project';
+import { isAncestor, layerShape, layerWorld, shapeNodes, textLayout } from '@forge/motion/render/geometry';
 import { S } from '../state/app-state';
 import { Prefs } from '../state/prefs';
 import { gridSnap } from '@forge/drawing/grid';

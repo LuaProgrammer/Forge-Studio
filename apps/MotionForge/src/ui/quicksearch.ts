@@ -5,8 +5,8 @@ import { openQuickSearch, type QuickEntry } from '@forge/controls/quicksearch';
 import { KeyMap } from '../app/keymap';
 import { CMDS, runCmd } from '../app/commands';
 import { selectLayer } from '../core/layer-ops';
-import { P } from '../core/model/project';
-import { MODK } from '../core/util';
+import { P } from '@forge/motion/core/model/project';
+import { MODK } from '@forge/motion/core/util';
 import { Prefs, savePrefs } from '../state/prefs';
 import { iconEl } from './icons';
 

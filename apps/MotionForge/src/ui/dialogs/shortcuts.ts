@@ -3,7 +3,7 @@
 import { displayKey, shortcutsEditor, type KeyRow } from '@forge/controls/shortcuts';
 import { KeyMap, keySets } from '../../app/keymap';
 import { buildMenus } from '../../app/menus';
-import { MODK, h } from '../../core/util';
+import { MODK, h } from '@forge/motion/core/util';
 import { UI } from '../ui';
 
 const ORDER = ['Tools', 'Playback', 'File', 'Edit', 'Composition', 'Layer', 'Animation', 'View', 'Window', 'Help', 'Other'];

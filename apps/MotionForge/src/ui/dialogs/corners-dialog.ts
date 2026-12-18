@@ -1,7 +1,7 @@
 // VectorForge's Corners window (a double-click on a corner widget): the corner style and radius, previewed live.
 import { commit } from '../../core/history';
-import { CORNER_LABELS, CORNER_STYLES } from '../../core/geometry/corners';
-import { deep, h } from '../../core/util';
+import { CORNER_LABELS, CORNER_STYLES } from '@forge/motion/core/geometry/corners';
+import { deep, h } from '@forge/motion/core/util';
 import { cornerStyleOf, setCornerRadii, setCornerStyle, type Widget } from '../../view/corner-widgets';
 import { View } from '../../view/viewport';
 import { Dialog, frow } from '../components/dialog';

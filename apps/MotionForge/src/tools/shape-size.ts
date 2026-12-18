@@ -1,5 +1,5 @@
 // A click with a shape tool (no drag) asks for the exact size, as in VectorForge and Illustrator.
-import { SHAPE_KINDS } from '../core/model/schema';
+import { SHAPE_KINDS } from '@forge/motion/core/model/schema';
 import { S } from '../state/app-state';
 import { Dialog, frow } from '../ui/components/dialog';
 import { numInput } from '../ui/components/number-input';

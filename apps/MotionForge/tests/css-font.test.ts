@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cssFont, primaryFamily } from '../src/core/css-font';
+import { cssFont, primaryFamily } from '@forge/motion/core/css-font';
 
 describe('a text layer’s font list as CSS', () => {
   it('quotes family names, so one with a number in it works', () => {

@@ -1,5 +1,5 @@
 // The menu bar (ui/menubar.ts, from VectorForge) filled with MotionForge's commands.
-import { BOX_SHAPES } from '../core/geometry/live-shapes';
+import { BOX_SHAPES } from '@forge/motion/core/geometry/live-shapes';
 import { commandKeys } from './command-keys';
 import { openRecent } from './open';
 import { clearRecents, listRecents } from '../io/recents';
@@ -7,7 +7,7 @@ import { CMDS } from './commands';
 import { MASK_MENU } from '../core/mask';
 import { FOLLOW_MENU } from '../anim/follow-path';
 import { SAVE_MENU } from '../ui/library/panel';
-import { $ } from '../core/util';
+import { $ } from '@forge/motion/core/util';
 import { MenuBar, type MenuItem } from '../ui/menubar';
 import { updates } from './updates';
 import { glyphOf } from '../ui/icons';

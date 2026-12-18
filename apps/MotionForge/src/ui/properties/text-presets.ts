@@ -1,10 +1,10 @@
 import { setValue } from '../../anim/keyframes';
-import { EASES, cloneEase } from '../../core/easing';
+import { EASES, cloneEase } from '@forge/motion/core/easing';
 import { commit } from '../../core/history';
-import { evalLayer, getProp } from '../../core/model/interp';
-import { P } from '../../core/model/project';
-import { PD, TEXT_ANIM } from '../../core/model/schema';
-import { clamp, deep, h, uid } from '../../core/util';
+import { evalLayer, getProp } from '@forge/motion/core/model/interp';
+import { P } from '@forge/motion/core/model/project';
+import { PD, TEXT_ANIM } from '@forge/motion/core/model/schema';
+import { clamp, deep, h, uid } from '@forge/motion/core/util';
 import { centerPath, parseSvgPath, svgToLayers } from '../../io/svg-import';
 import { S, snapT, tf } from '../../state/app-state';
 import { Dialog } from '../components/dialog';

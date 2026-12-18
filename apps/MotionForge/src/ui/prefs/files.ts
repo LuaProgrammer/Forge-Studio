@@ -1,6 +1,6 @@
 // Preferences › Files.
 import { native } from '@forge/desktop';
-import { h } from '../../core/util';
+import { h } from '@forge/motion/core/util';
 import { toast } from '../components/toast';
 import { clearRecents } from '../../io/recents';
 import { Prefs, setPrefs } from '../../state/prefs';

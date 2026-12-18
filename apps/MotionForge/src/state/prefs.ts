@@ -2,9 +2,10 @@
 // Everything in Edit › Preferences (stored in localStorage, not in projects). Add a setting here with its default,
 // then give it a row in ui/prefs/; setPrefs() saves it and tells whoever listens with onPrefs().
 import type { VideoFormat } from '../io/video';
-import { store } from '../core/util';
+import { store } from '@forge/motion/core/util';
 import { DROP_SNAP_DEFAULT, dropSnapFrom } from '@forge/controls/dragflow';
 import type { Theme } from '../ui/theme';
+import { setMotionHost } from '@forge/motion/host';
 
 const DEFAULTS = {
   theme: 'forge', customThemes: [] as Theme[], uiBrightness: 0, uiRadius: 3, uiScale: 1, pasteboardMatchesUI: true,
@@ -69,3 +70,5 @@ export function setPrefs(p: Partial<Prefs>) {
   savePrefs();
   for (const fn of listeners) fn();
 }
+
+setMotionHost({ warpGradients: () => Prefs.warpGradients !== false });

@@ -1,8 +1,8 @@
 import { Play } from '../anim/playback';
-import { groupify } from './groups';
+import { groupify } from '@forge/motion/core/groups';
 import { Hist } from './history';
-import { P, newProject, setProject } from './model/project';
-import { $, MODK, clamp, h, uid } from './util';
+import { P, newProject, setProject } from '@forge/motion/core/model/project';
+import { $, MODK, clamp, h, uid } from '@forge/motion/core/util';
 import { Autosave } from '../io/persistence';
 import { noteActive } from '../io/note-recent';
 import { saveProject } from '../io/save';

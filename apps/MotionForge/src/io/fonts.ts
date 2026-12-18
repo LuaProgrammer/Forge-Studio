@@ -2,12 +2,12 @@
 // io/fonts.ts): each file's family and style come from its `name` table, and "Text to shapes" reads the outlines from
 // the same files. In a browser, Chromium's Local Font Access (asks once) is used.
 import * as opentype from 'opentype.js';
-import { h } from '../core/util';
+import { h } from '@forge/motion/core/util';
 import { Dialog } from '../ui/components/dialog';
 import { toast } from '../ui/components/toast';
 import { desktopFaces, styleScore, styleWeight, type Face } from './font-files';
 import { KINDS, openFiles } from './files';
-import { primaryFamily } from '../core/css-font';
+import { primaryFamily } from '@forge/motion/core/css-font';
 import { native } from '@forge/desktop';
 
 interface LocalFont { family: string; style: string; blob(): Promise<Blob> }

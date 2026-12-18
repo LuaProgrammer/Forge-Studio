@@ -1,9 +1,9 @@
 // Linked copies (a reusable composition inside another, like After Effects' precomps): a group placed from a library item that
 // follows it. Updating the item redraws what is inside every copy and keeps each copy's own transform, timing, effects and
 // masks. Copies in other tabs and in projects opened later follow when they come to the front.
-import { descendantsOf, isGroup, normalizeOrder } from '../core/groups';
-import { P } from '../core/model/project';
-import { freshLayers, shiftLayers } from '../core/refs';
+import { descendantsOf, isGroup, normalizeOrder } from '@forge/motion/core/groups';
+import { P } from '@forge/motion/core/model/project';
+import { freshLayers, shiftLayers } from '@forge/motion/core/refs';
 import { findItem, updateItem, type LibItem } from '../io/library';
 import { layerById } from '../state/app-state';
 import { loadBundle } from './apply';

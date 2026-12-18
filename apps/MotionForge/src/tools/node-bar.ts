@@ -1,11 +1,11 @@
 import { bar, ControlBar, type BarGroups } from '../ui/control-bar';
 import { setValue } from '../anim/keyframes';
-import { layerWorld } from '../render/geometry';
-import { splitSeg } from '../core/geometry/path';
+import { layerWorld } from '@forge/motion/render/geometry';
+import { splitSeg } from '@forge/motion/core/geometry/path';
 import { commit } from '../core/history';
-import { getProp } from '../core/model/interp';
-import { evalProp } from '../core/model/motion';
-import { deep } from '../core/util';
+import { getProp } from '@forge/motion/core/model/interp';
+import { evalProp } from '@forge/motion/core/model/motion';
+import { deep } from '@forge/motion/core/util';
 import { S } from '../state/app-state';
 import { Nodes, exitNodeEdit } from './node-editor';
 import { breakNodes, deleteSegments, joinSelected, joinWithSegment } from './path-ops';

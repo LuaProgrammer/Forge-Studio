@@ -1,6 +1,6 @@
 import { setValue } from '../anim/keyframes';
-import { evalProp } from '../core/model/motion';
-import { layerWorld } from '../render/geometry';
+import { evalProp } from '@forge/motion/core/model/motion';
+import { layerWorld } from '@forge/motion/render/geometry';
 import { S } from '../state/app-state';
 
 

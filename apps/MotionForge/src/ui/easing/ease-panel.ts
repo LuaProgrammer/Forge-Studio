@@ -1,9 +1,9 @@
 import { forSelKeys } from '../../anim/keyframes';
-import { FLOW_NAME, EASES, EASE_NAMES, cloneEase, easeName } from '../../core/easing';
+import { FLOW_NAME, EASES, EASE_NAMES, cloneEase, easeName } from '@forge/motion/core/easing';
 import { flowSelected } from '../../anim/flow';
 import { toast } from '../components/toast';
 import { commit } from '../../core/history';
-import { $, clamp, h } from '../../core/util';
+import { $, clamp, h } from '@forge/motion/core/util';
 import { S } from '../../state/app-state';
 import { CurveEditor } from './curve-editor';
 import { icon } from '../icons';

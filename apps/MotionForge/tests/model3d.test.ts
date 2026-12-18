@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { FACES, anglesOf, faceAngles, faceOf, modelQuat, nearTurn } from '../src/model3d/orient';
-import { newLayer } from '../src/core/model/project';
-import { layerPropNames } from '../src/core/model/schema';
+import { newLayer } from '@forge/motion/core/model/project';
+import { layerPropNames } from '@forge/motion/core/model/schema';
 
 const same = (a: THREE.Quaternion, b: THREE.Quaternion) => Math.abs(a.dot(b)) > 0.9999;
 

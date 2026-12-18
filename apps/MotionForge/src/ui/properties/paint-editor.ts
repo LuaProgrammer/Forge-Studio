@@ -7,14 +7,14 @@
 // Switching kinds keeps the colors (stops become color points and back), and each kind remembers its last paint
 // while the panel is open, so trying another kind and coming back loses nothing.
 import { setValue } from '../../anim/keyframes';
-import { css, hex2rgba, rgba2hex } from '../../core/color';
+import { css, hex2rgba, rgba2hex } from '@forge/motion/core/color';
 import { commit } from '../../core/history';
-import { evalProp } from '../../core/model/motion';
-import { evalLayer } from '../../core/model/interp';
-import { Assets } from '../../core/model/project';
-import { PD } from '../../core/model/schema';
-import { deep, h } from '../../core/util';
-import { gradPoints, rawBounds } from '../../render/geometry';
+import { evalProp } from '@forge/motion/core/model/motion';
+import { evalLayer } from '@forge/motion/core/model/interp';
+import { Assets } from '@forge/motion/core/model/project';
+import { PD } from '@forge/motion/core/model/schema';
+import { deep, h } from '@forge/motion/core/util';
+import { gradPoints, rawBounds } from '@forge/motion/render/geometry';
 import { S, selLayers } from '../../state/app-state';
 import { GRADIENT_KINDS, POINT_KINDS, kindOf } from '@forge/drawing/paint/gradx';
 import { convertGradient, stopsOf } from '@forge/drawing/paint/gradconvert';

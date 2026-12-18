@@ -5,7 +5,7 @@ import { StartScreen, type StartRecent } from '@forge/controls/startscreen';
 import { openFileDialog, openRecent, openStoredProject } from '../../app/open';
 import { BRAND } from '../../brand';
 import { Docs } from '../../core/documents';
-import { MODK, fmtNum, h } from '../../core/util';
+import { MODK, fmtNum, h } from '@forge/motion/core/util';
 import { deleteProjectCopy, listProjects } from '../../io/persistence';
 import { editedAgo, listRecents, removeRecent, type RecentDoc } from '../../io/recents';
 import { Prefs, setPrefs } from '../../state/prefs';

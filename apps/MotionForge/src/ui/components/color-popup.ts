@@ -1,10 +1,10 @@
-import { css, hex2rgba, rgba2hex } from '../../core/color';
+import { css, hex2rgba, rgba2hex } from '@forge/motion/core/color';
 import { ColorPicker } from '@forge/controls/colorpicker';
 import { setColorMemory } from '@forge/controls/colorformat';
 import { Prefs, setPrefs } from '../../state/prefs';
 import { Hist, commit } from '../../core/history';
-import { P } from '../../core/model/project';
-import { clamp, h, store } from '../../core/util';
+import { P } from '@forge/motion/core/model/project';
+import { clamp, h, store } from '@forge/motion/core/util';
 import { icon } from '../icons';
 import { canPickScreenColor, pickScreenColor } from '../../io/screen-pick';
 

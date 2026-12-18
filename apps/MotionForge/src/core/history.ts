@@ -1,4 +1,4 @@
-import { P, setProject } from './model/project';
+import { P, setProject } from '@forge/motion/core/model/project';
 import { Autosave } from '../io/persistence';
 import { touch } from '../io/note-recent';
 import { S, layerById } from '../state/app-state';

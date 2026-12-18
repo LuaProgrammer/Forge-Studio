@@ -1,4 +1,4 @@
-import { $, $$, MODK, h } from '../core/util';
+import { $, $$, MODK, h } from '@forge/motion/core/util';
 import { Prefs, savePrefs } from '../state/prefs';
 import { dd } from './components/dropdown-field';
 import { numInput } from './components/number-input';

@@ -1,7 +1,7 @@
 import { commit } from '../../core/history';
-import { MOD_DEFS } from '../../core/model/motion';
-import { PD, layerPropNames } from '../../core/model/schema';
-import { deep, h } from '../../core/util';
+import { MOD_DEFS } from '@forge/motion/core/model/motion';
+import { PD, layerPropNames } from '@forge/motion/core/model/schema';
+import { deep, h } from '@forge/motion/core/util';
 import { dd } from '../components/dropdown-field';
 import { numInput } from '../components/number-input';
 import { icon } from '../icons';

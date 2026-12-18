@@ -1,9 +1,9 @@
 import { commit } from '../../core/history';
-import { Assets, P } from '../../core/model/project';
-import { PD } from '../../core/model/schema';
-import { deep, h } from '../../core/util';
-import { PT_PROPS } from '../../render/effects';
-import { PT_SHAPES, ptCfg } from '../../render/particles';
+import { Assets, P } from '@forge/motion/core/model/project';
+import { PD } from '@forge/motion/core/model/schema';
+import { deep, h } from '@forge/motion/core/util';
+import { PT_PROPS } from '@forge/motion/render/effects';
+import { PT_SHAPES, ptCfg } from '@forge/motion/render/particles';
 import { dd } from '../components/dropdown-field';
 import { numInput } from '../components/number-input';
 import { pickParticleSprite } from './asset-pickers';

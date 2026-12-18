@@ -1,6 +1,6 @@
 import { commit } from '../core/history';
 import { setParent } from '../core/layer-ops';
-import { h } from '../core/util';
+import { h } from '@forge/motion/core/util';
 import { layerById } from '../state/app-state';
 import { lastPointer } from '../ui/components/color-popup';
 import { toast } from '../ui/components/toast';

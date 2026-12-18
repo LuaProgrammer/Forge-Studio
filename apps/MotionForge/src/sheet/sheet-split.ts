@@ -2,7 +2,7 @@
 // from it on the right, with a divider to drag between them. Three views: both side by side (F1), the preview only
 // (F2) and the sheet only (F3). Under both runs the player's bar: no timeline, just the playback buttons and, for
 // each pane that is showing, its zoom (out, the %, in, fit, 100%), with a link that keeps the two at one zoom.
-import { h } from '../core/util';
+import { h } from '@forge/motion/core/util';
 import { numInput } from '../ui/components/number-input';
 import { KeyMap } from '../app/keymap';
 import { icon } from '../ui/icons';

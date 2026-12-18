@@ -1,7 +1,7 @@
 // What the tools call: MotionForge's coordinates ([x, y]) over VectorForge's snapping engine (view/snapper.ts).
 // `point` snaps a drawn or dragged point, `move` a dragged selection; `drawInd` shows what it landed on.
 // Alt turns snapping off while held (VectorForge).
-import { fmtNum } from '../core/util';
+import { fmtNum } from '@forge/motion/core/util';
 import { S } from '../state/app-state';
 import { Prefs } from '../state/prefs';
 import { snapO } from './aids-settings';

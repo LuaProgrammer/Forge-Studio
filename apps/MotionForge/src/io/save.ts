@@ -2,8 +2,8 @@
 // also leaves a copy in the app (Home › Projects).
 import { Docs } from '../core/documents';
 import { commit } from '../core/history';
-import { P } from '../core/model/project';
-import { safeName, uid } from '../core/util';
+import { P } from '@forge/motion/core/model/project';
+import { safeName, uid } from '@forge/motion/core/util';
 import { toast } from '../ui/components/toast';
 import { notify } from '../ui/notify';
 import { UI } from '../ui/ui';

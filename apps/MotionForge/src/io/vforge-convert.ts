@@ -2,12 +2,12 @@
 // text, pictures and effects. Outlines, effects and special fills come from VectorForge's own code (packages/drawing), so
 // shapes look the same, and effects stay live. What MotionForge has no equivalent for (custom corners, width
 // profiles, clones) is baked or simplified, and listed in `notes`.
-import { cornerStyleIndex } from '../core/geometry/corners';
-import { hex2rgba } from '../core/color';
-import { addPaint, parseDash } from '../core/model/paints';
-import { newLayer, setStatic } from '../core/model/project';
-import { BLENDS, PD, layerPropNames } from '../core/model/schema';
-import { deep } from '../core/util';
+import { cornerStyleIndex } from '@forge/motion/core/geometry/corners';
+import { hex2rgba } from '@forge/motion/core/color';
+import { addPaint, parseDash } from '@forge/motion/core/model/paints';
+import { newLayer, setStatic } from '@forge/motion/core/model/project';
+import { BLENDS, PD, layerPropNames } from '@forge/motion/core/model/schema';
+import { deep } from '@forge/motion/core/util';
 import { keepChanges, same } from '@forge/drawing/exchange';
 import { engine } from '@forge/drawing/geometry/boolean';
 import { registerCorner } from '@forge/drawing/geometry/corners';

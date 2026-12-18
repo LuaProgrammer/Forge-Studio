@@ -1,9 +1,9 @@
 // Boxes around layers, measured on what they draw: shapes and paths by their curves, so the box of a turned shape fits
 // it exactly, and groups by the layers inside them.
-import { subsBounds } from '../core/geometry/path';
-import { P } from '../core/model/project';
-import { evalLayer } from '../core/model/interp';
-import { layerBounds, layerShape, layerWorld } from '../render/geometry';
+import { subsBounds } from '@forge/motion/core/geometry/path';
+import { P } from '@forge/motion/core/model/project';
+import { evalLayer } from '@forge/motion/core/model/interp';
+import { layerBounds, layerShape, layerWorld } from '@forge/motion/render/geometry';
 import { S } from '../state/app-state';
 
 export interface Rect { x: number; y: number; w: number; h: number }

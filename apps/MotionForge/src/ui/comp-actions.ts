@@ -1,9 +1,9 @@
 // Composition actions shared by the menus, the timeline's gear and the composition dialog.
 import { Docs } from '../core/documents';
 import { commit } from '../core/history';
-import { P } from '../core/model/project';
+import { P } from '@forge/motion/core/model/project';
 import { RES_PRESETS } from '../core/presets';
-import { $ } from '../core/util';
+import { $ } from '@forge/motion/core/util';
 import { C } from '../demos/demos';
 import { S } from '../state/app-state';
 import { View } from '../view/viewport';

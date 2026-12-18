@@ -5,10 +5,10 @@
 import * as THREE from 'three';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import { setValue } from '../anim/keyframes';
-import { effAlive } from '../core/groups';
+import { effAlive } from '@forge/motion/core/groups';
 import { commit } from '../core/history';
-import { evalProp } from '../core/model/motion';
-import { layerWorld } from '../render/geometry';
+import { evalProp } from '@forge/motion/core/model/motion';
+import { layerWorld } from '@forge/motion/render/geometry';
 import { S, selLayer } from '../state/app-state';
 import { AXIS_FACE, anglesOf, faceAngles, faceOf, modelQuat, type Angles } from './orient';
 import { viewSelector } from './view-selector';

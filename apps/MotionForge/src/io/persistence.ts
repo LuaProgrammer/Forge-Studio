@@ -1,9 +1,9 @@
 import { Docs } from '../core/documents';
 import { parseModel, type SideFile } from '../model3d/load';
-import { Assets, P, newProject } from '../core/model/project';
-import { PD, layerPropNames } from '../core/model/schema';
-import { ownTrims } from '../core/model/paints';
-import { deep, store, uid } from '../core/util';
+import { Assets, P, newProject } from '@forge/motion/core/model/project';
+import { PD, layerPropNames } from '@forge/motion/core/model/schema';
+import { ownTrims } from '@forge/motion/core/model/paints';
+import { deep, store, uid } from '@forge/motion/core/util';
 import { toast } from '../ui/components/toast';
 import { loadFonts, packFonts, type ProjectFont } from './project-fonts';
 import { listFiles, readText, removeFile, writeText, fileName } from './storage';

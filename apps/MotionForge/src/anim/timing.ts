@@ -4,10 +4,10 @@
 // composition. Dragging a bar moves the layer in time: its keyframes (and everything inside a group) go with it, and
 // `L.shift` remembers the move so things driven by the clock (particles, wiggle, spin…) move too.
 // Nothing can be dragged to before the composition's first frame or past its end.
-import { sortKeys } from '../core/model/interp';
-import { P } from '../core/model/project';
-import { descendantsOf, isGroup } from '../core/groups';
-import { clamp } from '../core/util';
+import { sortKeys } from '@forge/motion/core/model/interp';
+import { P } from '@forge/motion/core/model/project';
+import { descendantsOf, isGroup } from '@forge/motion/core/groups';
+import { clamp } from '@forge/motion/core/util';
 import { EPS, S, fr, frames, isSel, selLayers, tf, topSelLayers } from '../state/app-state';
 import { keyRef } from './keyframes';
 

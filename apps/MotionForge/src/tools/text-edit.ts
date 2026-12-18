@@ -1,10 +1,10 @@
 import { commit } from '../core/history';
 import { removeLayer, setTool } from '../core/layer-ops';
-import { evalLayer } from '../core/model/interp';
-import { KERN_STEP, addKern, setLayerText, styleWhole } from '../core/text';
-import { $ } from '../core/util';
-import { css } from '../core/color';
-import { layerWorld, textFont, textLayout } from '../render/geometry';
+import { evalLayer } from '@forge/motion/core/model/interp';
+import { KERN_STEP, addKern, setLayerText, styleWhole } from '@forge/motion/core/text';
+import { $ } from '@forge/motion/core/util';
+import { css } from '@forge/motion/core/color';
+import { layerWorld, textFont, textLayout } from '@forge/motion/render/geometry';
 import { S, layerById } from '../state/app-state';
 import { ColorPop } from '../ui/components/color-popup';
 import { RichText } from '@forge/controls/richtext';

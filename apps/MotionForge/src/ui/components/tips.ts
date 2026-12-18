@@ -1,4 +1,4 @@
-import { h } from '../../core/util';
+import { h } from '@forge/motion/core/util';
 import { Prefs } from '../../state/prefs';
 import { icon } from '../icons';
 

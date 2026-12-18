@@ -1,9 +1,9 @@
 import { commit } from '../core/history';
-import { P } from '../core/model/project';
-import { canvasBlob, h, safeName } from '../core/util';
+import { P } from '@forge/motion/core/model/project';
+import { canvasBlob, h, safeName } from '@forge/motion/core/util';
 import { KINDS, canPickFolders, pickFolder, saveFile, type FileKind, type Folder } from './files';
 import { blobBytes, makeZip } from '../engine/zip';
-import { renderFrameCanvas } from '../render/draw';
+import { renderFrameCanvas } from '@forge/motion/render/draw';
 import { clipCells, holdOf, luaClips } from '../sheet/frame-plan';
 import { IMG_FORMATS, encodeImage, imgBgColor, imgFormat } from './image-encode';
 import { Sheet } from '../sheet/sheet';

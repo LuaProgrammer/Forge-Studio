@@ -1,6 +1,6 @@
 import { css } from '../core/color';
 import type { CharStyle } from '../core/text';
-import { renderModel } from '../model3d/render';
+import { motionHost } from '../host';
 import { cubicEase } from '../core/easing';
 import { flatten, pathTo2D, subsBounds, trimPolys } from '../core/geometry/path';
 import { alive, effAlive, groupOpacity } from '../core/groups';
@@ -53,7 +53,7 @@ function drawModel(ctx, L, ev, t) {
   const s = Math.max(1, ev.modelSize), m = ctx.getTransform();
   const px = s * Math.max(Math.hypot(m.a, m.b), Math.hypot(m.c, m.d));
   const model = Assets[L.asset]?.model;
-  const pic = model && renderModel(model.object, Math.ceil(px), { ...ev, look: L.look || 'original', flat: !!L.flat, wire: ev.modelWire, shadow: ev.modelShadow, toonSteps: L.toonSteps ?? 3, clip: modelClip(L, model, ev, t) });
+  const pic = model && motionHost.renderModel(model.object, Math.ceil(px), { ...ev, look: L.look || 'original', flat: !!L.flat, wire: ev.modelWire, shadow: ev.modelShadow, toonSteps: L.toonSteps ?? 3, clip: modelClip(L, model, ev, t) });
   if (pic) { ctx.drawImage(pic, -s / 2, -s / 2, s, s); return; }
   ctx.fillStyle = 'rgba(128,128,128,.4)'; ctx.fillRect(-s / 2, -s / 2, s, s);
 }

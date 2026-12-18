@@ -5,12 +5,12 @@
 // A handle is the same thing as the easing curve's: the easing of the part after the keyframe on its left.
 import { bakeFlow } from '../../anim/flow';
 import { animatedProps, forSelKeys, keyRef, toggleKeyAt } from '../../anim/keyframes';
-import { cloneEase, isGraph } from '../../core/easing';
+import { cloneEase, isGraph } from '@forge/motion/core/easing';
 import { commit } from '../../core/history';
-import { evalPropBase, flowHandles, sortKeys } from '../../core/model/interp';
-import { P } from '../../core/model/project';
-import { PD } from '../../core/model/schema';
-import { clamp, fmtNum } from '../../core/util';
+import { evalPropBase, flowHandles, sortKeys } from '@forge/motion/core/model/interp';
+import { P } from '@forge/motion/core/model/project';
+import { PD } from '@forge/motion/core/model/schema';
+import { clamp, fmtNum } from '@forge/motion/core/util';
 import { EPS, S, fr, selLayers, snapT, tf } from '../../state/app-state';
 import { Prefs, savePrefs } from '../../state/prefs';
 import { keyMoveRange, mergeCollisions } from '../../anim/timing';

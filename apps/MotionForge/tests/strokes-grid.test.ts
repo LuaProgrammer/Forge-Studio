@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 // 0.20: every stroke has its own start, end and offset; the shared grid and what became of the old grid settings.
 import { describe, expect, it } from 'vitest';
-import { addPaint, isTrimmed, ownTrims, removePaint, strokesOf } from '../src/core/model/paints';
-import { evalLayer } from '../src/core/model/interp';
-import { newLayer } from '../src/core/model/project';
+import { addPaint, isTrimmed, ownTrims, removePaint, strokesOf } from '@forge/motion/core/model/paints';
+import { evalLayer } from '@forge/motion/core/model/interp';
+import { newLayer } from '@forge/motion/core/model/project';
 import { normalizeProject } from '../src/io/persistence';
 import { oldGrid } from '../src/view/grid';
 

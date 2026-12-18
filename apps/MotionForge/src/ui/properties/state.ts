@@ -1,10 +1,10 @@
 import { toggleKey } from '../../anim/keyframes';
 import { commit } from '../../core/history';
-import { evalLayer, keyAt } from '../../core/model/interp';
-import { P } from '../../core/model/project';
-import { PD } from '../../core/model/schema';
-import { fmtNum } from '../../core/util';
-import { layerBounds } from '../../render/geometry';
+import { evalLayer, keyAt } from '@forge/motion/core/model/interp';
+import { P } from '@forge/motion/core/model/project';
+import { PD } from '@forge/motion/core/model/schema';
+import { fmtNum } from '@forge/motion/core/util';
+import { layerBounds } from '@forge/motion/render/geometry';
 import { EPS, S, snapT } from '../../state/app-state';
 import { Prefs } from '../../state/prefs';
 import { UI } from '../ui';

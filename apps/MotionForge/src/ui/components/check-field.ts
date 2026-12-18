@@ -1,5 +1,5 @@
 // The one check box of MotionForge: a box and its label as one clickable row.
-import { h } from '../../core/util';
+import { h } from '@forge/motion/core/util';
 
 export interface CheckFieldOptions {
   label: string;

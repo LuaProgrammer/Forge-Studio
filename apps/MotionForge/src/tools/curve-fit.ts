@@ -1,5 +1,5 @@
-import { V } from '../core/geometry/path';
-import { clamp } from '../core/util';
+import { V } from '@forge/motion/core/geometry/path';
+import { clamp } from '@forge/motion/core/util';
 
 
 /* ================= curve fitting (Schneider) ================= */

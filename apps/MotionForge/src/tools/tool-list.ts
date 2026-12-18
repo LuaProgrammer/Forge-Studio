@@ -1,7 +1,7 @@
 // Every tool of the tool column: its name, icon and default keys (VectorForge's Inkscape keys where it has the same
 // tool). The toolbar, the keymap and the toolbar editor all read this list.
 import { setTool } from '../core/layer-ops';
-import { SHAPE_KINDS } from '../core/model/schema';
+import { SHAPE_KINDS } from '@forge/motion/core/model/schema';
 import { S } from '../state/app-state';
 import { shapeIcon } from '../ui/icons';
 

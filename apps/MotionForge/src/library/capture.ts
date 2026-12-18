@@ -1,18 +1,18 @@
 // Saving things to a library: the selected layers (with their animation, groups and pictures), one layer's animation, its
 // effects, its style, its color or its text style.
 import { tangents } from '../anim/keyframes';
-import { descendantsOf, isGroup, withSubtree } from '../core/groups';
-import { evalPropBase } from '../core/model/interp';
-import { extras } from '../core/model/paints';
-import { P, newLayer } from '../core/model/project';
-import { FX_DEFS } from '../core/model/layer-extras';
-import { PD, TEXT_ANIM, layerPropNames } from '../core/model/schema';
-import { freshLayers, shiftLayers } from '../core/refs';
-import { deep } from '../core/util';
+import { descendantsOf, isGroup, withSubtree } from '@forge/motion/core/groups';
+import { evalPropBase } from '@forge/motion/core/model/interp';
+import { extras } from '@forge/motion/core/model/paints';
+import { P, newLayer } from '@forge/motion/core/model/project';
+import { FX_DEFS } from '@forge/motion/core/model/layer-extras';
+import { PD, TEXT_ANIM, layerPropNames } from '@forge/motion/core/model/schema';
+import { freshLayers, shiftLayers } from '@forge/motion/core/refs';
+import { deep } from '@forge/motion/core/util';
 import type { AnimPreset, FxPreset, LayerBundle, LibItem } from '../io/library';
 import { layerAssets, packAssets } from '../io/persistence';
 import { packFonts } from '../io/project-fonts';
-import { decompose, parentWorld } from '../render/geometry';
+import { decompose, parentWorld } from '@forge/motion/render/geometry';
 import { S, layerById } from '../state/app-state';
 import { worldBox } from '../view/snap';
 

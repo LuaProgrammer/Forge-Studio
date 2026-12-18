@@ -1,12 +1,12 @@
 // Using library items: placing layers, and putting animations, effects, styles, colors and text styles on layers.
 import { setValue } from '../anim/keyframes';
-import { isGroup, normalizeOrder } from '../core/groups';
-import { cloneEase } from '../core/easing';
-import { evalPropBase } from '../core/model/interp';
-import { Assets, P, newLayer } from '../core/model/project';
-import { PD, ensurePaintDef, layerPropNames } from '../core/model/schema';
-import { freshLayers, shiftLayers } from '../core/refs';
-import { deep, uid } from '../core/util';
+import { isGroup, normalizeOrder } from '@forge/motion/core/groups';
+import { cloneEase } from '@forge/motion/core/easing';
+import { evalPropBase } from '@forge/motion/core/model/interp';
+import { Assets, P, newLayer } from '@forge/motion/core/model/project';
+import { PD, ensurePaintDef, layerPropNames } from '@forge/motion/core/model/schema';
+import { freshLayers, shiftLayers } from '@forge/motion/core/refs';
+import { deep, uid } from '@forge/motion/core/util';
 import type { AnimPreset, FxPreset, LayerBundle, LibItem } from '../io/library';
 import { loadAssetsFrom } from '../io/persistence';
 import { loadFonts } from '../io/project-fonts';

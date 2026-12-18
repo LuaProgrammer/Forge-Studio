@@ -1,10 +1,10 @@
-import { pathTo2D } from '../core/geometry/path';
-import { effAlive, effLocked, effVisible } from '../core/groups';
-import { fillsOf, strokesOf } from '../core/model/paints';
-import { evalLayer } from '../core/model/interp';
-import { P } from '../core/model/project';
-import { layerBounds, layerShape, layerWorld } from './geometry';
-import { paintVisible } from './paint';
+import { pathTo2D } from '@forge/motion/core/geometry/path';
+import { effAlive, effLocked, effVisible } from '@forge/motion/core/groups';
+import { fillsOf, strokesOf } from '@forge/motion/core/model/paints';
+import { evalLayer } from '@forge/motion/core/model/interp';
+import { P } from '@forge/motion/core/model/project';
+import { layerBounds, layerShape, layerWorld } from '@forge/motion/render/geometry';
+import { paintVisible } from '@forge/motion/render/paint';
 
 
 /* hit testing in comp coordinates */

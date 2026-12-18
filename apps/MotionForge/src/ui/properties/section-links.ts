@@ -1,10 +1,10 @@
 // Properties › Links: make a property follow another one (core/model/links.ts). "Copy as link source" on one property's
 // name and "Link to …" on others ties several to one; the settings of each link are here.
 import { commit } from '../../core/history';
-import { linkLoops, linkable, isNumericProp, type PropLink } from '../../core/model/links';
-import { P } from '../../core/model/project';
-import { PD, layerPropNames } from '../../core/model/schema';
-import { h } from '../../core/util';
+import { linkLoops, linkable, isNumericProp, type PropLink } from '@forge/motion/core/model/links';
+import { P } from '@forge/motion/core/model/project';
+import { PD, layerPropNames } from '@forge/motion/core/model/schema';
+import { h } from '@forge/motion/core/util';
 import { layerById } from '../../state/app-state';
 import { View } from '../../view/viewport';
 import { dd } from '../components/dropdown-field';

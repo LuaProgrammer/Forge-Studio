@@ -2,12 +2,12 @@
 // one group named after the file, centered; opened on its own it is a new composition of the drawing's size.
 import { MAX_SIDE } from '../core/limits';
 import { Docs } from '../core/documents';
-import { normalizeOrder } from '../core/groups';
+import { normalizeOrder } from '@forge/motion/core/groups';
 import { commit } from '../core/history';
 import { selectMany } from '../core/layer-ops';
-import { Assets, P, newLayer, newProject, setStatic } from '../core/model/project';
-import { clamp } from '../core/util';
-import { freshLayers } from '../core/refs';
+import { Assets, P, newLayer, newProject, setStatic } from '@forge/motion/core/model/project';
+import { clamp } from '@forge/motion/core/util';
+import { freshLayers } from '@forge/motion/core/refs';
 import { bundleToDocument, type NodeBundle } from '@forge/drawing/exchange';
 import { baselineDrop } from './baseline';
 import { Prefs } from '../state/prefs';

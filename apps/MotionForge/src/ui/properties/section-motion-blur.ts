@@ -1,10 +1,10 @@
 // Properties › Motion blur: the shutter of each layer, keyframeable, and how the smear looks (render/timefx.ts).
 import { commit } from '../../core/history';
-import { P } from '../../core/model/project';
-import { getProp } from '../../core/model/interp';
-import { h } from '../../core/util';
+import { P } from '@forge/motion/core/model/project';
+import { getProp } from '@forge/motion/core/model/interp';
+import { h } from '@forge/motion/core/util';
 import { setValue } from '../../anim/keyframes';
-import { BLUR_SAMPLES, type BlurLook } from '../../render/timefx';
+import { BLUR_SAMPLES, type BlurLook } from '@forge/motion/render/timefx';
 import { runCmd } from '../../app/commands';
 import { View } from '../../view/viewport';
 import { dd } from '../components/dropdown-field';
