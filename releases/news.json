@@ -1,9 +1,11 @@
 [
   {
     "tag": "",
-    "date": "2026-12-17",
+    "date": "2026-12-18",
     "notes": {
       "SurfacePaint": [
+        "Fill layers and pictures in masks can turn their 3D projection: Rotation X, Y and Z in 3D Projection / Transform, for Tri-planar, Planar, Spherical and Cylindrical. Spherical and Cylindrical can also move their middle (Position). At zero everything looks exactly as before.",
+        "A gizmo on the model turns the projection with rings, and moves it with arrows (Move / Turn) for Spherical and Cylindrical. Shift snaps to steps. It can be hidden in Properties.",
         "Quick search: press Shift+/ to find any action, tool, layer, setting or Library asset by typing. Enter runs it, selects it, or opens the setting in Properties. Tab narrows it to actions, layers, settings or assets.",
         "Properties has filter tabs (Brush, Alpha, Texture, Projection, Material, Layer…): a tab shows only its sections. Each kind of selection remembers its tab.",
         "Brush keeps its seven everyday settings in view and folds the rest into groups that say what is in them. Lazy mouse, Edges only and Screen stencil have their switch on their heading. Alt+click a section heading to open only that one.",

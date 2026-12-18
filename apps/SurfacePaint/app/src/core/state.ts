@@ -55,6 +55,8 @@ export interface MaterialSource {
 export interface FillChannel { on: boolean; v: any; useMap: boolean; /** reads an anchor point (layer id) instead of an image */ anchor?: number | null; img?: { url: string; rel?: string; name: string; embedKey?: string } | null; lv?: { lo: number; hi: number; inv: boolean } }
 export interface FillParams {
   projection: 'uv' | 'tri' | 'planar' | 'spherical' | 'cylindrical'; projAxis?: 0 | 1 | 2;
+  /** The projection turned in 3D (degrees about X, Y, Z) and, Cylindrical and Spherical only, moved (a share of the model's size). */
+  projRot?: number[]; projPos?: number[];
   scale: number; rotation: number; offsetU: number; offsetV: number; sharpness: number;
   /** Tiling across Y when it differs from `scale` (the X / Y lock open); unset: the same as `scale`. */
   scaleY?: number;

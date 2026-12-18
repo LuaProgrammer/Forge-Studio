@@ -136,11 +136,24 @@ export function plainTiling(f: any): { scale: number; scaleY?: number; rotation:
   const u = sx < 0, v = sy < 0;
   return { scale: Math.abs(sx), scaleY: f.scaleY == null || Math.abs(sx) === Math.abs(sy) ? undefined : Math.abs(sy), rotation: u !== v ? -f.rotation : f.rotation, offsetU: u ? -f.offsetU : f.offsetU, offsetV: v ? -f.offsetV : f.offsetV, flipU: u !== !!f.flipU, flipV: v !== !!f.flipV };
 }
+/** A 3D projection's own turn (degrees X, Y, Z) and, for Cylindrical and Spherical, its move (a share of the model's size from its
+ *  middle). Null when there is neither: the projection is drawn as before step 5. */
+export function projTransform(f: { projection: string; projRot?: number[]; projPos?: number[] }): { turn: THREE.Matrix4; move: THREE.Vector3 } | null {
+  if (f.projection === 'uv') return null;
+  const r = f.projRot, p = f.projection === 'cylindrical' || f.projection === 'spherical' ? f.projPos : undefined;
+  const turned = !!r && r.some((v) => Math.abs(v) > 1e-6), moved = !!p && p.some((v) => Math.abs(v) > 1e-6);
+  if (!turned && !moved) return null;
+  const turn = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...(turned ? r!.map((v) => THREE.MathUtils.degToRad(v)) : [0, 0, 0]) as [number, number, number], 'XYZ'));
+  return { turn, move: new THREE.Vector3(...(moved ? p! : [0, 0, 0]) as [number, number, number]) };
+}
 /** Set the projection uniforms shared by material fills and mask fills. */
 export function setProjection(u: any, f: { projection: string; scale: number; rotation: number; offsetU: number; offsetV: number; sharpness: number }) {
   const md = M.model!; const bb = md.bbox!; const size = new THREE.Vector3(); bb.getSize(size);
   u.uProj.value = ({ uv: 0, tri: 1, planar: 2, spherical: 3, cylindrical: 4 } as Record<string, number>)[f.projection] ?? 0; u.uPAxis.value = (f as any).projAxis ?? 1; bb.getCenter(u.uCtr.value); u.uScale.value = f.scale; if (u.uScaleY) u.uScaleY.value = (f as any).scaleY ?? f.scale; u.uRot.value = THREE.MathUtils.degToRad(f.rotation);
   if (u.uFl) u.uFl.value.set((f as any).flipU ? 1 : 0, (f as any).flipV ? 1 : 0);
+  // turned (any 3D mode) and moved (Cylindrical, Spherical) in 3D
+  const xf = projTransform(f as any);
+  if (u.uPXf) { u.uPXf.value = xf ? 1 : 0; if (xf) { u.uPR.value.setFromMatrix4(xf.turn).transpose(); u.uPC.value.copy(u.uCtr.value).addScaledVector(xf.move, Math.max(size.x, size.y, size.z, 1e-5)); } }
   u.uOff.value.set(f.offsetU, f.offsetV); u.uSharp.value = f.sharpness; if (u.uStoch) u.uStoch.value = (f as any).stoch ?? 0; u.uMin.value.copy(bb.min); u.uSize.value = Math.max(size.x, size.y, size.z, 1e-5);
 }
 

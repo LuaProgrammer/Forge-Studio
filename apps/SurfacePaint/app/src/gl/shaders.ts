@@ -1112,9 +1112,14 @@ vec4 TX(sampler2D t, vec2 uv){
   return mix(mix(a, c, w.x), mix(d, e, w.x), w.y);
 }
 vec4 sampleUV(sampler2D t, vec2 uv){ return TX(t, xf(uv)); }
+// the projection turned and moved in 3D (step 5): uPR takes object space into the projection's, around uPC; off (uPXf 0)
+// nothing is computed at all, so layers without a turn or move look exactly as before
+uniform int uPXf; uniform mat3 uPR; uniform vec3 uPC;
+vec3 PP(){ return uPXf==1 ? uPR*(vPos - uPC) + uCtr : vPos; }
+vec3 PN(vec3 n){ return uPXf==1 ? uPR*n : n; }
 // planar, spherical and cylindrical projections (object space); the wrap seam keeps sharp mips (smaller of two gradients)
 vec2 projUV(){
-  vec3 p = (vPos-uMin)/uSize; vec3 d = vPos-uCtr;
+  vec3 q = PP(); vec3 p = (q-uMin)/uSize; vec3 d = q-uCtr;
   vec3 a = uPAxis==0 ? d.yxz : uPAxis==2 ? d.xzy : d;   // the projection axis becomes y
   if(uProj==2) return uPAxis==0 ? p.zy : uPAxis==1 ? p.xz : p.xy;
   float u = atan(a.z, a.x)/6.2831853 + 0.5;
@@ -1132,12 +1137,12 @@ vec4 sampleProj(sampler2D t){
 // triplanar weights and projected uvs (object space, scaled so the model's largest side spans uScale tiles)
 vec3 triW(vec3 n){ vec3 w = pow(abs(n), vec3(uSharp)); return w/(w.x+w.y+w.z); }
 void triUVs(vec3 n, out vec2 ux, out vec2 uy, out vec2 uz){
-  vec3 p = (vPos-uMin)/uSize;
+  vec3 p = (PP()-uMin)/uSize;
   vec3 s = sign(n); s = vec3(s.x==0.0?1.0:s.x, s.y==0.0?1.0:s.y, s.z==0.0?1.0:s.z);
   ux = xf(vec2(p.z*s.x, p.y)); uy = xf(vec2(p.x*s.y, p.z)); uz = xf(vec2(-p.x*s.z, p.y));
 }
 vec4 sampleTri(sampler2D t, vec3 n){ vec2 a,b,c; triUVs(n,a,b,c); vec3 w = triW(n); return TX(t,a)*w.x + TX(t,b)*w.y + TX(t,c)*w.z; }
-vec4 sampleAny(sampler2D t, vec3 N){ return uProj==0 ? sampleUV(t, vUv) : uProj==1 ? sampleTri(t, N) : sampleProj(t); }
+vec4 sampleAny(sampler2D t, vec3 N){ return uProj==0 ? sampleUV(t, vUv) : uProj==1 ? sampleTri(t, PN(N)) : sampleProj(t); }
 
 float pick(vec4 t){ return uSel==0?t.r:uSel==1?t.g:uSel==2?t.b:uSel==4?t.a:dot(t.rgb,vec3(.2126,.7152,.0722)); }
 
@@ -1154,6 +1159,8 @@ void main(){
     if(uProj!=1){
       n = tnormal(sampleAny(uTex, N)); n.xy = rot2(n.xy, -uRot); n = normalize(n);
     } else {
+      // worked out in the projection's space (turned), and turned back into the object's at the end
+      vec3 Nw = N; N = PN(N);
       vec2 a,b,c; triUVs(N,a,b,c); vec3 w = triW(N);
       vec3 s = sign(N); s = vec3(s.x==0.0?1.0:s.x, s.y==0.0?1.0:s.y, s.z==0.0?1.0:s.z);
       vec3 tx = tnormal(TX(uTex,a)); tx.xy = rot2(tx.xy,-uRot); tx.x *= s.x;
@@ -1164,6 +1171,7 @@ void main(){
       vec3 ny = vec3(ty.xy + N.xz, abs(ty.z)*N.y).xzy;
       vec3 nz = vec3(tz.xy + N.xy, abs(tz.z)*N.z);
       vec3 wn = normalize(nx*w.x + ny*w.y + nz*w.z);
+      if(uPXf==1) wn = transpose(uPR)*wn; N = Nw;
       n = normalize(vec3(dot(wn,T), dot(wn,B), dot(wn,N)));
     }
     gl_FragColor = vec4(n*0.5+0.5, 1.0);
@@ -1184,7 +1192,7 @@ void main(){
   v = v*uMul + uAdd;
   gl_FragColor = vec4(vec3(clamp(v,0.0,1.0)), 1.0);
 }`, {
-  uTex: { value: null }, uAO: { value: null }, uCh: { value: 0 }, uSel: { value: 0 }, uProj: { value: 0 }, uPAxis: { value: 1 }, uCtr: { value: new THREE.Vector3() }, uHasAO: { value: 0 }, uAOAmt: { value: 0 },
+  uTex: { value: null }, uAO: { value: null }, uCh: { value: 0 }, uSel: { value: 0 }, uProj: { value: 0 }, uPAxis: { value: 1 }, uCtr: { value: new THREE.Vector3() }, uPXf: { value: 0 }, uPR: { value: new THREE.Matrix3() }, uPC: { value: new THREE.Vector3() }, uHasAO: { value: 0 }, uAOAmt: { value: 0 },
   uScale: { value: 1 }, uScaleY: { value: 1 }, uRot: { value: 0 }, uSharp: { value: 4 }, uInvert: { value: 0 }, uMul: { value: 1 }, uAdd: { value: 0 }, uFlipY: { value: 0 }, uNStr: { value: 1 },
   uHue: { value: 0 }, uSat: { value: 1 }, uBright: { value: 0 }, uContrast: { value: 1 }, uWorld: { value: 0 }, uStoch: { value: 0 },
   uFl: { value: new THREE.Vector2() }, uOff: { value: new THREE.Vector2() }, uMin: { value: new THREE.Vector3() }, uTint: { value: new THREE.Vector3(1, 1, 1) }, uSize: { value: 1 },

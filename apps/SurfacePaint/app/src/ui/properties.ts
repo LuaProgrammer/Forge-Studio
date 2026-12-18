@@ -32,9 +32,10 @@ import { M } from '../core/model';
 import { bus, h, hexToRgb, rgbToHex, randKey } from '../util';
 import { panelSearch, filterPanel } from './panelsearch';
 import { showPanel } from './dock';
+import { FG, setFillGizmoTarget, sync as syncFillGizmo } from '../layers/fillgizmo';
 import { filterBar, type FilterTab } from '@forge/controls/filterbar';
 import { paletteStrip } from './palettes';
-import { flipRow, spaceTag, sortSections, textRow, slider, colorRow, selectRow, toggleRow, seg, section, group, iconBtn, btn, note, tips, keyRows, emptyState, refreshWidgets, dial, sub, soloable, showMenu, helpTip, showMenuBeside, iconDropdown } from './widgets';
+import { flipRow, numRow, spaceTag, sortSections, textRow, slider, colorRow, selectRow, toggleRow, seg, section, group, iconBtn, btn, note, tips, keyRows, emptyState, refreshWidgets, dial, sub, soloable, showMenu, helpTip, showMenuBeside, iconDropdown } from './widgets';
 import { ASSET_MIME } from '../layers/layerspanel';
 import { icon } from './icons';
 import { toast } from './toast';
@@ -175,6 +176,7 @@ function render() {
   const now = [S.active, S.target, S.effect].join();
   if (pick.fresh) pick.fresh = false; else if (now !== seen) pick.tool = false;
   seen = now;
+  setFillGizmoTarget(null);   // a 3D fill's section sets it again
   const parts = pick.tool && ownTool() ? toolView() : layerView();
   root.append(...(parts.filter(Boolean) as HTMLElement[])); sortSections(root);
   // the filter tabs: one kind of section at a time, remembered for each kind of selection
@@ -1097,8 +1099,28 @@ function projectionSections(F: FillLayer['fill'], start: (l: string) => void, ch
   return [tex, section('3D Projection / Transform', [
     selectRow('Mode', [{ v: 'uv', l: 'UV (no projection)' }, { v: 'tri', l: 'Tri-planar' }, { v: 'planar', l: 'Planar' }, { v: 'spherical', l: 'Spherical' }, { v: 'cylindrical', l: 'Cylindrical' }], () => F.projection, (v) => once('projection', () => { F.projection = v; if (v === 'tri' && F.scale === 1) F.scale = 2; }), 'UV follows the model’s UVs. Tri-planar projects from three sides and blends. Planar projects straight along one axis, spherical and cylindrical wrap around the model center.'),
     ['planar', 'spherical', 'cylindrical'].includes(F.projection) ? seg([{ v: 0, l: 'X' }, { v: 1, l: 'Y' }, { v: 2, l: 'Z' }], () => X.projAxis ?? 1, (v) => once('projection axis', () => { X.projAxis = v; }, false), 'Projection axis') : null,
+    ...projXf(F, begin, changed, rerender),
     F.projection === 'tri' ? S1('Blend sharpness', { min: 1, max: 24, step: 0.5, def: PROJ0.sharpness, get: () => F.sharpness, set: (v: number) => (F.sharpness = v), fmt: (v: number) => v.toFixed(1), title: 'How hard the edge is where two of the three sides meet' }) : null,
-  ], { id: 'projection', right: spaceTag('3D', () => F.projection !== 'uv', () => once('reset projection', () => { F.projection = 'uv'; F.sharpness = PROJ0.sharpness; delete X.projAxis; }), 'Reset: back to the model’s UVs') })];
+  ], { id: 'projection', right: spaceTag('3D', () => F.projection !== 'uv', () => once('reset projection', () => { F.projection = 'uv'; F.sharpness = PROJ0.sharpness; delete X.projAxis; delete X.projRot; delete X.projPos; }), 'Reset: back to the model’s UVs') })];
+}
+/** A 3D projection's turn (every 3D mode) and move (Cylindrical, Spherical), as numbers and with the gizmo in the 3D view. */
+function projXf(F: FillLayer['fill'], begin: (l: string) => void, changed: () => void, rerender: () => void): (HTMLElement | null)[] {
+  if (F.projection === 'uv') { setFillGizmoTarget(null); return []; }
+  const movable = F.projection === 'cylindrical' || F.projection === 'spherical';
+  setFillGizmoTarget({ f: F, start: begin, changed, end: () => commitParamEdit() });
+  const cell = (k: 'projRot' | 'projPos', i: number, l: string) => ({ l, title: k === 'projRot' ? `Turns the projection about ${l} (degrees)` : `Moves the projection along ${l}, as a share of the model’s size`,
+    step: k === 'projRot' ? 1 : 0.01, decimals: k === 'projRot' ? 1 : 3, suffix: k === 'projRot' ? '°' : '', min: k === 'projRot' ? -360 : -5, max: k === 'projRot' ? 360 : 5,
+    get: () => F[k]?.[i] ?? 0, set: (v: number) => { const a = [...(F[k] ?? [0, 0, 0])]; a[i] = v; F[k] = a; changed(); syncFillGizmo(); } });
+  const reset = (k: 'projRot' | 'projPos', l: string) => iconBtn('refresh', `Reset the ${l.toLowerCase()}`, () => { begin('reset ' + l.toLowerCase()); delete F[k]; commitParamEdit(); changed(); syncFillGizmo(); rerender(); }, 'mini');
+  const gz = h('div.row.between', {},
+    toggleRow('Gizmo in the 3D view', () => FG.on, (v) => { FG.on = v; syncFillGizmo(); rerender(); }, 'Rings to turn the projection (and arrows to move it) on the model. Shift snaps to the angle steps of the decal gizmo'),
+    movable && FG.on ? seg([{ v: 'translate', l: 'Move', icon: 'gzMove', title: 'The gizmo moves the projection' }, { v: 'rotate', l: 'Turn', icon: 'gzRotate', title: 'The gizmo turns the projection' }], () => FG.mode, (v) => { FG.mode = v as typeof FG.mode; syncFillGizmo(); }) : null);
+  return [
+    movable ? numRow('Position', [cell('projPos', 0, 'X'), cell('projPos', 1, 'Y'), cell('projPos', 2, 'Z')], { title: 'Where the middle of the projection is: Cylindrical and Spherical wrap around it', onStart: () => begin('move projection'), onEnd: () => commitParamEdit() }) : null,
+    numRow('Rotation', [cell('projRot', 0, 'X'), cell('projRot', 1, 'Y'), cell('projRot', 2, 'Z')], { title: 'Turns the whole projection in 3D (UV rotation in Texture / UV turns the picture itself)', onStart: () => begin('turn projection'), onEnd: () => commitParamEdit() }),
+    h('div.row.end', {}, F.projPos?.some((v) => v) && movable ? reset('projPos', 'Position') : null, F.projRot?.some((v) => v) ? reset('projRot', 'Rotation') : null),
+    gz,
+  ];
 }
 
 // ---------------------------------------------------------------- folders + masks
