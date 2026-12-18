@@ -80,5 +80,5 @@ sv.stdin.write('open forgestudio://update/MotionForge.update\n');
 await wait(1200);
 await p.keyboard.press('Escape');
 await wait(200);
-check('Esc goes back to the start',await p.evaluate(()=>document.querySelectorAll('.app').length)===3);
+check('Esc goes back to the start',await p.evaluate(()=>document.querySelectorAll('.app').length)===4);
 await b.close(); sv.kill(); web.close(); fs.rmSync(T, { recursive: true, force: true }); console.log(bad?bad+' FAILED':'ALL PASSED');process.exit(bad ? 1 : 0)

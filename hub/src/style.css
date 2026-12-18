@@ -2,7 +2,9 @@
 @font-face { font-family: 'Source Sans 3'; font-weight: 400; src: url('../../apps/SurfacePaint/app/dist/fonts/source-sans-3-latin-400-normal.woff2') format('woff2'); }
 @font-face { font-family: 'Source Sans 3'; font-weight: 600; src: url('../../apps/SurfacePaint/app/dist/fonts/source-sans-3-latin-600-normal.woff2') format('woff2'); }
 :root { color-scheme: dark; --win: #181818; --panel: #252525; --card: #2a2a2a; --head: #202020; --field: #1b1b1b; --hover: #363636; --line: #111; --line-2: #3c3c3c; --text: #cdcdcd; --text-hi: #f2f2f2; --muted: #a0a0a0; --faint: #7a7a7a; --accent: #4b95ee; --r: 4px;
-  --VectorForge: #d97a45; --MotionForge: #9a5cf0; --SurfacePaint: #3f86ea; --ForgeStudio: #8b8f97; }
+  --VectorForge: #d97a45; --MotionForge: #9a5cf0; --SurfacePaint: #3f86ea; --ClipForge: #c9a227; --ForgeStudio: #8b8f97;
+  /* Text on an app's color: white, but dark on a light color (ClipForge's yellow). */
+  --on-VectorForge: #fff; --on-MotionForge: #fff; --on-SurfacePaint: #fff; --on-ClipForge: #1b1b1b; --on-ForgeStudio: #fff; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body, #app { height: 100%; margin: 0; }
@@ -19,7 +21,7 @@ h2 { font-size: 13px; font-weight: 600; color: var(--muted); }
 .dim { color: var(--faint); }
 .btn { height: 30px; padding: 0 14px; border-radius: var(--r); background: #3a3a3a; border: 1px solid #4a4a4a; color: var(--text-hi); font-weight: 600; white-space: nowrap; }
 .btn:hover { background: #454545; }
-.btn.main { background: var(--c, var(--accent)); border-color: transparent; color: #fff; }
+.btn.main { background: var(--c, var(--accent)); border-color: transparent; color: var(--on, #fff); }
 .btn.main:hover { filter: brightness(1.12); }
 .btn.quiet { background: none; border-color: transparent; font-weight: 400; color: var(--muted); padding: 0 8px; }
 .btn.quiet:hover { color: var(--text-hi); background: var(--hover); }
@@ -92,7 +94,7 @@ main { flex: 1; min-height: 0; overflow: auto; padding: 18px max(20px, calc((100
 .log-h b { font-size: 15px; font-weight: 600; color: var(--text-hi); }
 .log-e ul { margin: 0; padding-left: 18px; color: var(--muted); }
 .log-e li { margin: 2px 0; }
-.tag { padding: 1px 8px; border-radius: 9px; font-size: 11.5px; font-weight: 600; background: var(--c); color: #fff; }
+.tag { padding: 1px 8px; border-radius: 9px; font-size: 11.5px; font-weight: 600; background: var(--c); color: var(--on, #fff); }
 .tag.new { background: #2f4a37; color: #8fdca4; }
 .btn.slim { height: 26px; padding: 0 10px; font-weight: 400; }
 .older { font-size: 12.5px; font-weight: 400; color: var(--faint); margin: 4px 0 14px 22px; }

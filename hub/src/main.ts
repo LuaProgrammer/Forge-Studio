@@ -69,7 +69,7 @@ const stay = (f: () => void) => (e: Event) => { e.stopPropagation(); f(); };
 function card(a: AppState) {
   const f = feed?.apps[a.id], up = hasUpdate(a);
   const status = !a.installed ? (f ? `Not installed · ${mb(f.size)}` : 'Not installed') : a.version + (a.running ? ' · open' : '');
-  const el = h('div.app', { style: `--c: var(--${a.id})`, tabindex: 0, role: 'link', title: `${a.id}: what's new, versions, uninstall`, click: () => go(a.id), keydown: (e: KeyboardEvent) => { if (e.target === el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); go(a.id); } } },
+  const el = h('div.app', { style: `--c: var(--${a.id}); --on: var(--on-${a.id}, #fff)`, tabindex: 0, role: 'link', title: `${a.id}: what's new, versions, uninstall`, click: () => go(a.id), keydown: (e: KeyboardEvent) => { if (e.target === el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); go(a.id); } } },
     h('div.app-h', {}, logo(a.id), h('div.grow', {}, h('h3', {}, a.id), h('div.ver', {}, status, up ? h('b', {}, `  →  ${f!.version}`) : '')), h('span.chev', { 'aria-hidden': 'true' }, '›')),
     h('p', {}, ABOUT[a.id]),
     h('div.app-b', {}, ...(bar(a) ? [bar(a)] : actions(a))));
@@ -93,7 +93,7 @@ function appPage(a: AppState) {
   };
   // The versions that can be installed first; the older ones are only there to read.
   const last = versions.map((v) => !!v.file).lastIndexOf(true), near = versions.slice(0, Math.max(last + 1, 8)), rest = versions.slice(near.length);
-  return h('main.page', { style: `--c: var(--${a.id})` },
+  return h('main.page', { style: `--c: var(--${a.id}); --on: var(--on-${a.id}, #fff)` },
     h('div.page-h', {}, logo(a.id), h('div.grow', {}, h('h2.big', {}, a.id), h('p', {}, ABOUT[a.id]),
       h('div.ver', {}, a.installed ? `Version ${a.version}${a.running ? ' · open' : ''}` : a.kept ? 'Not installed. Your projects and settings are still here.' : 'Not installed', up ? h('b', {}, `  →  ${f!.version} is out`) : '')),
       h('div.page-b', {}, ...(busy ? [bar(a)] : [...actions(a), a.installed && !state!.git && h('button.btn', { disabled: !a.ours, title: a.ours ? '' : 'This copy wasn’t installed by Forge Studio', click: () => { asking = { kind: 'uninstall' }; draw(); } }, 'Uninstall')]))),
