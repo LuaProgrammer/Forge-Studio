@@ -140,3 +140,8 @@ Separate programs plus a small launcher. Shared controls come from VectorForge (
 text, docking, layers list, section cards); gradient editor: VectorForge's plus SurfacePaint's smoothness and large window; start screen:
 SurfacePaint's; look: one dark gray with an accent per app. All apps have the same interface: panels and bars
 go wherever the user likes. They will be improved later, after they are shared. The video editor comes last.
+
+The video editor is **ClipForge** (Dec 18): Premiere-like, one window, no pages or nodes, dark yellow accent (#C9A227 to start), the user's
+own icon set later, Premiere's shortcuts as the first preset, MotionForge animations as live vector clips. Its spec is the Claude Doc
+https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS (build steps at its end). It starts after the shared parts are improved, and gets a
+rules skill (clipforge-rules), a README and notes here with its first build.

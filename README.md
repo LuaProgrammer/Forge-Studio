@@ -72,7 +72,8 @@ comes back from MotionForge, unless its shape was changed there. A message says 
    the panel strip and workspaces, the Tools panel, movable bars, section cards, the color picker, the gradient editor (with SurfacePaint's smoothness and large window), the rich text box, the layers list, the
    start screen, and one dark gray look with an accent color per app. Properties' filter tabs and folding groups are in too (SurfacePaint uses them so far). Next: improving them, now that a change reaches every app.
 4. ✅ A small launcher with downloads and updates. Next for it: linked files that update wherever they are used.
-5. A video editor, built from those parts and MotionForge's timeline.
+5. ClipForge, a video editor like Premiere Pro (dark yellow), built from those parts and MotionForge's timeline. Planned in the
+   [ClipForge spec](https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS); it starts once step 3's improvements are done.
 
 ## Working on it
 
