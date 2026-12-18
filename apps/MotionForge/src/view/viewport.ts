@@ -99,7 +99,7 @@ export const View = {
     const view = { x: -S.panX / S.zoom, y: -S.panY / S.zoom, w: this.vw / S.zoom, h: this.vh / S.zoom };
     let x0 = Math.min(0, view.x), y0 = Math.min(0, view.y), x1 = Math.max(P.w, view.x + view.w), y1 = Math.max(P.h, view.y + view.h);
     for (const L of P.layers) {
-      if (L.type === 'null' || !L.visible) continue;
+      if (L.type === 'null' || L.type === 'sound' || !L.visible) continue;
       try {
         const ev = evalLayer(L, S.t), m = layerWorld(L, S.t, ev), b = layerBounds(L, ev);
         for (const [px, py] of [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]]) {

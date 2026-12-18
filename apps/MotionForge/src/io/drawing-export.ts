@@ -186,6 +186,7 @@ export function layersToDrawing(all: any[], t: number): DrawingOut {
   }
 
   function plainNode(L: any): VNode | null {
+    if (L.type === 'sound') { notes.add('Sounds stay in MotionForge'); return null; }
     const ev = evalLayer(L, t);
     switch (L.type) {
       case 'null': if (ev.skew) notes.add('Skewed groups show upright'); return createNode({ type: 'group', ...common(L), expanded: !L.collapsed, transform: placeOf(ev, [0, 0]), style: { ...containerStyle(), ...look(L, ev) }, children: [], ...(L.pathFx?.length ? { effects: deep(L.pathFx) } : {}) });

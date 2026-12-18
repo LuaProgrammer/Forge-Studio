@@ -3,6 +3,9 @@ import { ControlBar } from '../control-bar';
 import { barLayers, keyMoveRange, lifeIn, lifeOut, lifeSnapshot, moveLives, trimLives } from '../../anim/timing';
 import { stepFrame } from '../../anim/navigation';
 import { Play, setTime } from '../../anim/playback';
+import { PEAKS_PER_SEC, soundAsset } from '../../audio/sound';
+/** Sound layers' bars are green (they hold a waveform, not pictures). */
+const SOUND_GREEN = '#3f9a6a';
 import { runCmd } from '../../app/commands';
 import { MASK_MENU } from '../../core/mask';
 import { FOLLOW_MENU } from '../../anim/follow-path';
@@ -11,7 +14,7 @@ import { rgba2hex } from '@forge/motion/core/color';
 import { ancestorsOf, descendantsOf, effVisible, isGroup, kidsOf } from '@forge/motion/core/groups'; import { moveLayersTo } from '../../core/group-edit';
 import { commit } from '../../core/history';
 import { selectLayer, selectMany, soloLayer, toggleSelect } from '../../core/layer-ops';
-import { isAnimated, keyAt, sortKeys } from '@forge/motion/core/model/interp';
+import { evalLayer, isAnimated, keyAt, sortKeys } from '@forge/motion/core/model/interp';
 import { evalProp } from '@forge/motion/core/model/motion';
 import { P } from '@forge/motion/core/model/project';
 import { PD, TRANSFORM, layerPropNames } from '@forge/motion/core/model/schema';
@@ -291,7 +294,7 @@ export const Timeline = {
     const gear = ib('settings', 'Composition and timeline settings', () => timelineSettingsMenu(gear));
     gear.id = 'tl-settings';
     // Preview speed: ×1 plays at the composition's frame rate; the arrow inside the box goes back to it.
-    const speed = new NumberBox({ label: '×', title: 'Playback speed (preview only; exports keep the real speed)', get: () => S.speed, set: v => { S.speed = v; }, min: 0.1, max: 8, step: 0.05, decimals: 2, reset: 1, presets: [0.25, 0.5, 1, 1.5, 2, 4], cls: 'tl-speed', width: 86 });
+    const speed = new NumberBox({ label: '×', title: 'Playback speed (preview only; exports keep the real speed)', get: () => S.speed, set: v => { S.speed = v; Play.resync(); }, min: 0.1, max: 8, step: 0.05, decimals: 2, reset: 1, presets: [0.25, 0.5, 1, 1.5, 2, 4], cls: 'tl-speed', width: 86 });
     speed.el.id = 'tl-speed';
     b.append(
       h('div', { class: 'tl-side' }, tc, tcs),
@@ -374,16 +377,33 @@ export const Timeline = {
     const a = this.tx(lifeIn(L)), b = this.tx(lifeOut(L)), w = Math.max(2, b - a), hh = ROW - 8, Y = y + 3, sel = isSel(L.id);
     x.save();
     x.beginPath(); x.roundRect(a, Y, w, hh, 3);
-    x.fillStyle = L.tag || (isGroup(L) ? '#4f7d9c' : col.acc); x.fill();
+    x.fillStyle = L.type === 'sound' ? SOUND_GREEN : L.tag || (isGroup(L) ? '#4f7d9c' : col.acc); x.fill();
     if (!L.visible || (L.parent && !effVisible(layerById(L.parent)))) { x.fillStyle = 'rgba(48,48,48,.7)'; x.fill(); }
     else if (!sel) { x.fillStyle = 'rgba(0,0,0,.24)'; x.fill(); }
     x.clip();
+    if (L.type === 'sound') this.waveform(x, L, a, b, Y, hh);
     // Lighter top edge, and the two trim grips.
     x.fillStyle = 'rgba(255,255,255,.16)'; x.fillRect(a, Y, w, 1);
     if (w > 14) { x.fillStyle = 'rgba(255,255,255,.34)'; x.fillRect(a, Y, 4, hh); x.fillRect(b - 4, Y, 4, hh); }
     x.restore();
     x.strokeStyle = sel ? 'rgba(255,255,255,.85)' : 'rgba(0,0,0,.45)'; x.lineWidth = 1;
     x.beginPath(); x.roundRect(a + 0.5, Y + 0.5, w - 1, hh - 1, 3); x.stroke();
+  },
+  /** A sound layer's waveform inside its bar, as loud as its Volume makes it at each moment. */
+  waveform(x, L, a: number, b: number, Y: number, hh: number) {
+    const s = soundAsset(L); if (!s?.peaks) return;
+    // Drawn against the sound's own loudest moment, so a quiet sound still shows its shape; Volume scales it from there.
+    const zero = L.shift || 0, mid = Y + hh / 2, half = (hh / 2 - 1.5) / Math.max(0.05, s.peakMax ?? 1), keyed = !!L.props.volume?.k?.length;
+    let vol = Math.min(2, (L.props.volume?.v ?? 100) / 100), lastT = -1;
+    x.fillStyle = 'rgba(200,255,216,.55)';
+    for (let X = Math.max(Math.floor(a), 0); X < Math.min(b, this.W); X++) {
+      const t0 = this.xToF(X) / P.fps, t1 = this.xToF(X + 1) / P.fps;
+      if (keyed && Math.abs(t0 - lastT) > 0.5 / P.fps) { vol = Math.min(2, Math.max(0, evalLayer(L, t0).volume / 100)); lastT = t0; }
+      let i0 = Math.floor((t0 - zero) * PEAKS_PER_SEC), i1 = Math.max(i0 + 1, Math.ceil((t1 - zero) * PEAKS_PER_SEC)), m = 0;
+      if (i1 <= 0 || i0 >= s.peaks.length) continue;
+      for (let i = Math.max(0, i0); i < Math.min(s.peaks.length, i1); i++) m = Math.max(m, s.peaks[i]);
+      const hgt = Math.max(0.5, Math.min(hh / 2 - 1.5, m * vol * half)); x.fillRect(X, mid - hgt, 1, hgt * 2);
+    }
   },
   /**
    * The part of a life bar under the pointer. Keyframes are always asked first (`keysAt`), so the trim grips reach

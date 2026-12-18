@@ -5,12 +5,13 @@ import { PD, layerPropNames } from '@forge/motion/core/model/schema';
 import { ownTrims } from '@forge/motion/core/model/paints';
 import { deep, store, uid } from '@forge/motion/core/util';
 import { toast } from '../ui/components/toast';
+import { addSoundAsset } from '../audio/sound';
 import { loadFonts, packFonts, type ProjectFont } from './project-fonts';
 import { listFiles, readText, removeFile, writeText, fileName } from './storage';
 
 
 /* ================= persistence ================= */
-export function packAssets(only) { const o: any = {}; for (const id in Assets) if (!only || only.has(id)) { const a = Assets[id]; o[id] = a.kind === 'model' ? { kind: 'model', name: a.name, data: a.data, files: a.files } : { name: a.name, data: a.data, w: a.w, h: a.h }; } return o; }
+export function packAssets(only) { const o: any = {}; for (const id in Assets) if (!only || only.has(id)) { const a = Assets[id]; o[id] = a.kind === 'model' ? { kind: 'model', name: a.name, data: a.data, files: a.files } : a.kind === 'sound' ? { kind: 'sound', name: a.name, data: a.data } : { name: a.name, data: a.data, w: a.w, h: a.h }; } return o; }
 /** The pictures that fills and strokes use (picture fills brought from VectorForge). */
 function paintAssets(L) { return Object.values<any>(L.props || {}).flatMap((p) => [p.v, ...(p.k || []).map((k) => k.v)]).filter((v) => v && v.type === 'vf' && v.vf?.type === 'image').map((v) => v.vf.asset); }
 export function layerAssets(L) { return [L.asset, L.pt && L.pt.asset, L.arrowStartImg, L.arrowEndImg, ...paintAssets(L)].filter(Boolean); }
@@ -66,7 +67,7 @@ export const deleteProjectCopy = (name: string) => removeFile('projects', `${nam
 
 export function loadAssetsFrom(obj) {
   const jobs: any[] = [];
-  for (const id in obj || {}) { const a = obj[id]; jobs.push(a.kind === 'model' ? addModelAsset(a.name, a.data, a.files || [], id).catch((e) => toast(`Could not read the 3D model ${a.name}: ${e.message}`, 4000)) : addAsset(a.data, a.name, id, a.w, a.h)); }
+  for (const id in obj || {}) { const a = obj[id]; jobs.push(a.kind === 'model' ? addModelAsset(a.name, a.data, a.files || [], id).catch((e) => toast(`Could not read the 3D model ${a.name}: ${e.message}`, 4000)) : a.kind === 'sound' ? addSoundAsset(a.name, a.data, id).catch(() => toast(`Could not play the sound ${a.name} on this computer (it is kept in the project)`, 4000)) : addAsset(a.data, a.name, id, a.w, a.h)); }
   return Promise.all(jobs);
 }
 /** A 3D model with the textures and material files that came with it; they are saved inside the project. */

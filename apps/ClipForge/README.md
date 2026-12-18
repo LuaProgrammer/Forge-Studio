@@ -8,7 +8,7 @@ Shorts and Reels. It works like Premiere Pro, in one window: no pages to switch 
 
 Install it from the Forge Studio launcher (once it is released), or double-click `ClipForge.exe` beside `WebView2Loader.dll`.
 
-## What it does (0.3.0: cutting)
+## What it does (0.4.0: cutting and saving)
 
 - **Start screen**: pick a **starter** (Long form 1080p, 1440p or 4K at 60 fps; Short form vertical 1080 × 1920 at 30 fps), or
   **Custom size** (any width, height and frame rate from 23.976 to 120 fps). **Save as starter** keeps a size of your own under a
@@ -54,8 +54,16 @@ Install it from the Forge Studio launcher (once it is released), or double-click
 - **Keys**: Premiere Pro's (V, C, B, N, Y, U, J / K / L, I / O, Space, Shift+Delete, Ctrl+K…). Preferences › Keyboard changes
   them and saves sets under your own names, like in every Forge app. **Shift+/** is quick search.
 
-What isn't there yet is greyed out with when it comes (saving, export, effects). **Projects can't be saved yet**: the timeline
-is gone when ClipForge closes.
+- **Projects** (`.cfproj`): File › **Save Project** (Ctrl+S), **Save Project As…** (Ctrl+Shift+S), **Open Project…** (Ctrl+O), or
+  drop a `.cfproj` on the window. A project holds the sequence, the timeline, markers, hidden and muted tracks, and links to the
+  media: nothing is copied. Clips brought in with **Import…** in the desktop app are linked by their place on the disk (and read
+  piece by piece, so long videos needn't fit in memory); clips dropped in are known by name and size only. A clip whose file
+  isn't found shows **offline** (striped red); **File › Find Missing Media…**, or dropping the files in, brings them back by
+  name and size. The status bar and the window title show • while there are unsaved changes; New and Open ask **Save
+  changes?** first. Home › **Recent** lists the projects saved or opened in the desktop app, and **Work from last time** when
+  ClipForge closed with changes that weren't saved (they are kept when it closes, and every minute).
+
+What isn't there yet is greyed out with when it comes (export, effects).
 
 ## Develop
 
@@ -69,7 +77,7 @@ npm test          # unit tests
 
 The look, panels, menus, shortcuts editor, quick search, Preferences and start screen are the suite's (`packages/controls`).
 ClipForge's own parts are in `src/`: `main.ts` (the window, commands, start screen), `keys.ts` (commands and the Premiere
-preset), `sequence.ts` (starters, sizes, timecode), `transport.ts` (the Source and Program playheads, `active()` is the one the keys drive), `edit.ts` (the sequence's clips and every edit, with undo; no screen), `programview.ts` (the sequence on the Program screen), `media.ts` (reading files with
+preset), `sequence.ts` (starters, sizes, timecode), `transport.ts` (the Source and Program playheads, `active()` is the one the keys drive), `edit.ts` (the sequence's clips and every edit, with undo; no screen), `project.ts` (the `.cfproj` file), `programview.ts` (the sequence on the Program screen), `media.ts` (reading files with
 Mediabunny: tracks, codecs, thumbnails), `clipview.ts` (one clip on one screen: frames at the playhead, sound on the sound
 card's clock while playing), `panels/` (bin, player, effects,
 properties, timeline), `icons.ts` (placeholders until ClipForge's own icon set arrives). Branding is in `brand/`

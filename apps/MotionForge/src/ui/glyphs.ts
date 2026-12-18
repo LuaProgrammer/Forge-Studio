@@ -472,6 +472,8 @@ export const ICONS = {
   // 3D model: a cube, its lid and one side solid.
   mfModel: P_('M12 2.2 20.8 7 12 11.8 3.2 7Z') + P_('M3.2 8.9 11 13.2v8.6l-7.8-4.3Z') + P_('M20.8 8.9 13 13.2v8.6l7.8-4.3Z', SOFT),
   // Particles: dots of several sizes.
+  // A speaker and its sound waves.
+  mfSound: P_('M3 9.2h3.6L11.4 5v14l-4.8-4.2H3Z') + P_('M14.2 8.4a5 5 0 0 1 0 7.2l-1.3-1.3a3.2 3.2 0 0 0 0-4.6Zm2.7-2.7a8.8 8.8 0 0 1 0 12.6l-1.3-1.3a7 7 0 0 0 0-10Z', SOFT),
   mfParticles: P_(ci(11, 13, 3.4)) + P_(ci(18.5, 6, 2.4) + ci(5, 6, 1.9)) + P_(ci(18, 18.5, 1.8) + ci(5.5, 19, 1.3) + ci(11.5, 4, 1.1) + ci(21, 12.5, 1), SOFT),
   // Effects: a sparkle.
   mfFx: P_('M11 3c.9 5 3 7.100 8 8-5 .9-7.1 3-8 8-.9-5-3-7.1-8-8 5-.9 7.1-3 8-8Z') + P_('M18.5 2c.4 2 1.100 2.800 3 3.200-1.9 .4-2.6 1.100-3 3.200-.4-2-1.100-2.800-3-3.200 1.900-.4 2.600-1.200 3-3.200Z', SOFT),

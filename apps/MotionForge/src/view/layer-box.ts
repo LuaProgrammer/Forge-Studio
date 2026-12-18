@@ -11,6 +11,7 @@ const point = (m: DOMMatrix, x: number, y: number) => { const q = m.transformPoi
 
 /** A layer's box in another space: `inv` takes composition space there (none: composition space itself). */
 export function boxIn(L, inv?: DOMMatrix, t = S.t): Rect | null {
+  if (L.type === 'sound') return null;   // a sound has no place on the canvas
   if (L.type === 'null') {
     const kids = P.layers.filter((l) => l.parent === L.id && l.visible);
     const bs = kids.map((k) => boxIn(k, inv, t)).filter(Boolean) as Rect[];

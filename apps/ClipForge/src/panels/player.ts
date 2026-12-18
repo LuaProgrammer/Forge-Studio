@@ -108,7 +108,9 @@ export function playerPanel(tell: (msg: string) => void) {
     focus(source); src.view.show(m.ready ? m : null); src.view.media = m;
     redraw(); source.tell();
   }
+  /** Nothing in Source (another project was opened). */
+  function clear() { source.stop(); src.view.show(null); src.view.media = null; sourceClip.length = 0; source.markIn = source.markOut = null; source.t = 0; redraw(); }
   source.on(() => { if (active() === source || PREFS.twoPlayers) redraw(); }); program.on(redraw); onSequence(redraw); onFocus(redraw); onCut(redraw);
   new ResizeObserver(fit).observe(el);
-  return { el, redraw, open, views: { source: src.view, program: prog.view }, setFinder: (f: (id: string) => Media | undefined) => { find = f; } };
+  return { el, redraw, open, clear, views: { source: src.view, program: prog.view }, setFinder: (f: (id: string) => Media | undefined) => { find = f; } };
 }

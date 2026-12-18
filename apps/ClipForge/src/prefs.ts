@@ -24,6 +24,8 @@ export interface Prefs extends SectionPrefs {
   prefsTab?: string;
   propTabs?: Record<string, string>;
   quickRecent?: string[];
+  /** Projects saved or opened in the desktop app, newest first (paths). */
+  recent?: { path: string; time: number }[];
 }
 const KEY = 'cf.prefs';
 const read = (): Prefs => { try { return JSON.parse(localStorage.getItem(KEY) || '{}') as Prefs; } catch { return {}; } };

@@ -30,6 +30,10 @@ import { $$, clamp } from '@forge/motion/core/util';
 import { loadDemo } from '../demos/demos';
 import { Exporter } from '../io/exporter';
 import { FontList, FontSource } from '../io/fonts';
+import { Importer } from '../io/importer';
+import { Play } from '../anim/playback';
+import { Sounds, mixSounds } from '../audio/sound';
+import { Assets } from '@forge/motion/core/model/project';
 import { Autosave, loadAssetsFrom, loadSession, normalizeProject, openProjectObj, projectJSON } from '../io/persistence';
 import { loadFonts } from '../io/project-fonts';
 import { onPaintReady } from '@forge/drawing/renderer/paint';
@@ -111,7 +115,7 @@ export async function init() {
   // Patterns and picture fills load on their own time: draw again when one is ready.
   onPaintReady(() => View.request());
   initFollowPath(evalLayer);
-  (window as any).MF = { get P() { return P; }, activateTool, Fit, Tools, shapeHandles, evalLayer, Builder, UI, normalize: normalizeProject, S, Sheet, Exporter, View, Timeline, renderFrameCanvas, loadDemo, setMode, Hist, setValue, evalProp, runCmd, Docs, Nodes, TextEdit, textToShapes, FontSource, FontList, openProjectObj, projectJSON, enterNodeEdit, selectLayer, setParent, Prefs, gradPoints, layerBounds, layerWorld, KeyMap, warpMap, warpUnmap, Snap, Guides, alignLayers, applyPtPreset, addHelper, Pop, Tip, CMDS, panels, groupLayers, ungroupLayer, moveLayersTo, normalizeOrder, isGroup, Measure, LibraryPanel, Graph, Box, exportVideo, Drawing: { selectionDrawing, pasteDrawing, compositionToDocument, documentSvg, extractBundle } };
+  (window as any).MF = { get P() { return P; }, Importer, Play, Sounds, mixSounds, Assets, activateTool, Fit, Tools, shapeHandles, evalLayer, Builder, UI, normalize: normalizeProject, S, Sheet, Exporter, View, Timeline, renderFrameCanvas, loadDemo, setMode, Hist, setValue, evalProp, runCmd, Docs, Nodes, TextEdit, textToShapes, FontSource, FontList, openProjectObj, projectJSON, enterNodeEdit, selectLayer, setParent, Prefs, gradPoints, layerBounds, layerWorld, KeyMap, warpMap, warpUnmap, Snap, Guides, alignLayers, applyPtPreset, addHelper, Pop, Tip, CMDS, panels, groupLayers, ungroupLayer, moveLayersTo, normalizeOrder, isGroup, Measure, LibraryPanel, Graph, Box, exportVideo, Drawing: { selectionDrawing, pasteDrawing, compositionToDocument, documentSvg, extractBundle } };
 }
 
 /** The tabs from last time. Nothing open (or nothing saved yet) means the app starts on Home. */

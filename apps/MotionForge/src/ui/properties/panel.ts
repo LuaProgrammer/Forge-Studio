@@ -16,6 +16,7 @@ import { clamp, $, deep, fmtNum, h, store } from '@forge/motion/core/util';
 import { SYSTEM_UI, FontList } from '../../io/fonts';
 import { fontField } from '../components/font-field';
 import { Importer } from '../../io/importer';
+import { soundSpan } from '../../audio/sound';
 import { ARROW_TYPES, arrowType } from '@forge/motion/render/draw';
 import { BEZ_LEN, WARP_TYPES } from '@forge/motion/render/warp';
 import { EPS, S, frames, layerById, selLayer, selLayers } from '../../state/app-state';
@@ -77,6 +78,7 @@ const TAB_OF: Record<string, string> = { transform: 'motion', warp: 'motion', mo
 const tabOf = (id: string) => TAB_OF[id] ?? (/^fill/.test(id) ? 'look' : 'object');
 /** What the main sections are for (the ? in their header). */
 const HELP: Record<string, string> = {
+  sound: 'A sound effect that plays with the animation and goes into MP4, MOV, MKV and WebM exports. Its Volume and Pan take keyframes.',
   transform: 'Where the layer is, its size, turn and opacity over time. Click a ◆ to keyframe a value at the playhead.',
   layer: 'The layer’s name, blend mode, parent and mask (matte).',
   stroke: 'The layer’s strokes: color, width, dashes and trim, each with its own keyframes.',
@@ -105,6 +107,7 @@ export const Props = {
     const L0 = selLayer(); if (!L0) { pane.append(this.emptyState()); this.tabs('none'); return; }
     const Ls = [L0, ...selLayers().filter(l => l !== L0)], multi = Ls.length > 1, all = f => Ls.every(f);
     if (multi) pane.append(h('div', { class: 'multihead' }, h('b', null, `${Ls.length} layers selected`), h('span', { class: 'unit' }, ' — edits apply to all · ', h('span', { class: 'mixdot' }, '≠'), ' marks values that differ')));
+    if (all(l => l.type === 'sound')) { pane.append(this.secSound(Ls)); applyOrder(pane, 'props'); this.tabs('sound'); this.update(); this.markCur(); return; }
     pane.append(this.alignBar(Ls));
     pane.append(this.secLayer(Ls));
     const units = dd([['norm', '0 – 1'], ['px', 'Pixels']], Prefs.units === 'px' ? 'px' : 'norm', v => { Prefs.units = v; savePrefs(); Props.build(); Timeline.build(); }, { title: 'Show position, anchor, scale and opacity as 0–1 values (like DaVinci Resolve) or as pixels / percent', style: 'height:19px;font-size:11px;width:68px;flex:none;min-width:0' });
@@ -371,6 +374,20 @@ export const Props = {
         h('div', { class: 'unit', style: 'padding:4px 0 2px 40px;line-height:1.45' }, 'Its anchor point rides the path, so Position is not used while it follows. Keyframe Path progress to change the timing.'));
     } else kids.push(h('div', { class: 'unit', style: 'padding:2px 0 4px 40px;line-height:1.45' }, 'Pick a shape to move along its outline, or select two layers and right-click › Move along path.'));
     return this.section('Motion path', 'motionpath', kids);
+  },
+  /** A sound layer: its file, Volume and Pan (both take keyframes), and where it is in time. */
+  secSound(Ls) {
+    const L = Ls[0], a = Assets[L.asset], span = soundSpan(L);
+    const info = Ls.length > 1 ? `${Ls.length} sounds` : !a ? 'Missing sound' : !a.buffer ? `${a.name} · this computer can’t play it (it stays in the project)` : `${a.name} · ${a.dur.toFixed(2)} s · ${a.buffer.numberOfChannels === 1 ? 'mono' : 'stereo'} · heard ${span.from.toFixed(2)} – ${span.to.toFixed(2)} s`;
+    const rep = Ls.length === 1 ? h('button', { class: 'btn sm', title: 'Use another sound file here (keeps its place, Volume and Pan)', onclick: () => { void importFiles('Replace the sound', KINDS.sounds, L.id); } }, 'Replace…') : null;
+    const here = h('button', { class: 'btn sm', title: 'Move the sound so it starts at the playhead', onclick: () => runCmd('layer.startHere') }, 'Start at playhead');
+    const mute = h('button', { class: 'btn sm', title: L.visible ? 'Silence it (the eye in the timeline does the same)' : 'Hear it again', onclick: () => { for (const l of Ls) l.visible = !L.visible; commit(L.visible ? 'Unmute' : 'Mute'); UI.refreshAll(); } }, L.visible ? 'Mute' : 'Unmute');
+    return this.section('Sound', 'sound', [
+      h('div', { class: 'unit', style: 'padding:2px 0 6px;line-height:1.45' }, info),
+      this.row(Ls, 'volume'), this.row(Ls, 'pan'),
+      h('div', { style: 'display:flex;gap:6px;flex-wrap:wrap;padding:4px 0 2px' }, here, mute, rep),
+      h('div', { class: 'unit', style: 'padding:6px 0 2px;line-height:1.45' }, 'Drag its green bar in the timeline to move it, its ends to trim it. Click ◆ to keyframe Volume or Pan: fade it in, out, or across the speakers.'),
+    ]);
   },
   secImage(L) {
     const a = Assets[L.asset];

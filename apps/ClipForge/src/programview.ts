@@ -5,7 +5,7 @@
 // playhead, the newest asked for. Clips are fitted into the sequence's frame (Motion's scale and position come with
 // effects, step 6).
 import type { CanvasSink, WrappedCanvas } from 'mediabunny';
-import { AHEAD, ears } from './clipview';
+import { AHEAD, ears, heardLate } from './clipview';
 import { cut, endOf, TRACKS, type Clip } from './edit';
 import { pictures, readerOf, sounds, type Media } from './media';
 import type { Transport } from './transport';
@@ -15,7 +15,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 interface Segment { clip: Clip | null; from: number; to: number; it: AsyncGenerator<WrappedCanvas, void, unknown> | null; next: WrappedCanvas | null; fetching: boolean; painted: boolean }
 
 export class ProgramView {
-  private sinks = new Map<string, { w: number; s: CanvasSink }>();
+  private sinks = new Map<string, { w: number; s: CanvasSink; r: unknown }>();
   private gen = 0; private running = false;
   private want: number | null = null; private busy = false; private shown = '';
   private seg: Segment | null = null;
@@ -43,9 +43,9 @@ export class ProgramView {
   }
   private srcT = (c: Clip, t: number) => c.in + (t - c.start);
   private sinkOf(m: Media): CanvasSink | null {
-    const w = Math.min(m.w ?? 1920, Math.max(256, Math.ceil(this.canvas.width / 256) * 256)), had = this.sinks.get(m.id);
-    if (had && had.w === w) return had.s;
-    const s = pictures(m, w); if (s) this.sinks.set(m.id, { w, s }); return s;
+    const w = Math.min(m.w ?? 1920, Math.max(256, Math.ceil(this.canvas.width / 256) * 256)), had = this.sinks.get(m.id), r = readerOf(m);
+    if (had && had.w === w && had.r === r) return had.s;   // (a relinked file has a new reader)
+    const s = pictures(m, w); if (s) this.sinks.set(m.id, { w, s, r }); return s;
   }
   resized() { this.shown = ''; if (!this.running) this.frameAt(this.tr.t); }
   /** Clips changed (an edit, a track hidden or muted): show the change. */
@@ -63,7 +63,7 @@ export class ProgramView {
     if (heard.length) {
       const ctx = ears(); void ctx.resume();
       const c0 = ctx.currentTime + 0.08;
-      tr.clock = () => t0 + Math.max(0, ctx.currentTime - c0);
+      tr.clock = () => t0 + Math.max(0, ctx.currentTime - c0 - heardLate(ctx));
       for (const c of heard) void this.feed(g, c, ctx, c0, t0);
     }
     this.seg = null; this.drawDue();

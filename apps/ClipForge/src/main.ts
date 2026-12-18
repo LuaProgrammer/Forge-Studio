@@ -22,17 +22,18 @@ import { displayKey, shortcutsEditor } from '@forge/controls/shortcuts';
 import { StartScreen } from '@forge/controls/startscreen';
 import { PanelHost, type Layout, type ToolsSlot, type WorkspacePrefs } from '@forge/controls/workspace';
 import { movableBar, placeBar, stripZone } from '@forge/controls/barmove';
-import { native } from '@forge/desktop';
+import { launchFiles, listen, native, onClose } from '@forge/desktop';
+import { EXT, projectOf, readProject, signature } from './project';
 import { BRAND, VERSION } from './brand';
 import { icon } from './icons';
 import { comboOf, keys, later, type Command } from './keys';
-import { cut, dur, endOf } from './edit';
+import { cut, dur, endOf, onCut } from './edit';
 import { binDrag, binPanel, filesOf, media } from './panels/bin';
 import { effectsPanel } from './panels/effects';
 import { playerPanel } from './panels/player';
 import { propertiesPanel } from './panels/properties';
 import { clipsOf, timelinePanel, TL, TOOLS } from './panels/timeline';
-import { STILL_LENGTH, type Media } from './media';
+import { forget, STILL_LENGTH, type Media } from './media';
 import { PREFS, setPrefs } from './prefs';
 import { removeStarter, saveStarter, seq, setSequence, starters, STARTERS, RATES, onSequence, type Starter } from './sequence';
 import { T, active, focus, program, source } from './transport';
@@ -57,6 +58,14 @@ function modal(title: string, body: HTMLElement, wide = false): () => void {
   document.body.append(back);
   return close;
 }
+
+// ───────────── the project in front (saving and opening are further down)
+/** The project in front: its file (a path in the desktop app, a file handle in a browser) and what was last saved. */
+const doc: { path: string | null; name: string | null; handle: FileSystemFileHandle | null; saved: string } = { path: null, name: null, handle: null, saved: '' };
+const current = () => projectOf(media, VERSION);
+const dirty = () => !!seq.cur && signature(current()) !== doc.saved;
+function markSaved() { doc.saved = seq.cur ? signature(current()) : ''; drawStatus(); }
+const baseName = () => (doc.name ?? seq.cur?.name ?? 'Untitled').replace(new RegExp(`\\.${EXT}$`, 'i'), '');
 
 // ───────────── the panels
 const player = playerPanel(tell);
@@ -135,9 +144,11 @@ const goEdit = (dir: 1 | -1) => { const t = program.t, e = cut.edits(); const x 
 keys.add([
   C('file.new', 'New Project…', 'File', () => goHome('new'), { icon: 'newDoc' }),
   C('file.home', 'Home', 'File', () => goHome(), { icon: 'workspace' }),
-  C('file.open', 'Open Project…', 'File', () => {}, later('saving projects')),
-  C('file.save', 'Save Project', 'File', () => {}, later('saving projects')),
-  C('file.import', 'Import…', 'File', () => (bin.el.querySelector('input[type=file]') as HTMLInputElement).click(), { ...hasSeq, icon: 'import' }),
+  C('file.open', 'Open Project…', 'File', () => void openDialog(), { icon: 'bin' }),
+  C('file.save', 'Save Project', 'File', () => void save(false), hasSeq),
+  C('file.saveAs', 'Save Project As…', 'File', () => void save(true), hasSeq),
+  C('file.relink', 'Find Missing Media…', 'File', () => void relink(), { enabled: () => media.some((m) => m.offline), why: () => 'Nothing is missing' }),
+  C('file.import', 'Import…', 'File', () => void bin.importDialog(), { ...hasSeq, icon: 'import' }),
   C('file.export', 'Export…', 'File', () => {}, later('step 5: export')),
   C('edit.undo', 'Undo', 'Edit', () => { const l = cut.undo(); if (l) tell(`Undid: ${l}`); }, { enabled: () => cut.canUndo(), why: () => 'Nothing to undo' }),
   C('edit.redo', 'Redo', 'Edit', () => { const l = cut.redo(); if (l) tell(`Redid: ${l}`); }, { enabled: () => cut.canRedo(), why: () => 'Nothing to redo' }),
@@ -188,7 +199,7 @@ keys.add([
   C('help.about', `About ${BRAND.name}`, 'Help', about),
 ]);
 const MENUS: [string, BarItem[]][] = [
-  ['File', ['file.new', 'file.open', 'file.save', null, 'file.import', 'file.export', null, 'file.home']],
+  ['File', ['file.new', 'file.open', 'file.save', 'file.saveAs', null, 'file.import', 'file.relink', 'file.export', null, 'file.home']],
   ['Edit', ['edit.undo', 'edit.redo', null, 'edit.selectAll', 'edit.deselect', null, 'edit.keys', 'edit.prefs']],
   ['Clip', ['clip.rippleDelete', 'clip.lift', 'clip.addEdit', null, 'clip.insert', 'clip.overwrite', null, 'clip.link', 'clip.closeGaps']],
   ['Sequence', ['play.toggle', 'play.start', 'play.end', 'play.prevEdit', 'play.nextEdit', null, 'view.zoomIn', 'view.zoomOut', 'view.zoomFit', null, 'view.snap', { label: 'Tools', sub: TOOLS.map(([id]) => `tool.${id}`) }]],
@@ -239,11 +250,12 @@ function about() {
 }
 
 // ───────────── start screen: starters, and sizes of your own
-function newProject(s: Pick<Starter, 'name' | 'w' | 'h' | 'fps' | 'preset'>) {
-  cut.reset();
+async function newProject(s: Pick<Starter, 'name' | 'w' | 'h' | 'fps' | 'preset'>) {
+  if (!await canLeave()) return;
+  cut.reset(); for (const m of media.splice(0)) forget(m); bin.redraw(); player.clear(); doc.path = doc.name = null; doc.handle = null;
   setSequence({ name: 'Sequence 1', w: s.w, h: s.h, fps: s.fps, preset: s.preset, length: 60 });
   program.stop(); source.stop(); T.markIn = T.markOut = null; T.seek(0);
-  leaveHome(); tell(`New project: ${s.w} × ${s.h} at ${s.fps} fps`);
+  leaveHome(); markSaved(); tell(`New project: ${s.w} × ${s.h} at ${s.fps} fps`);
 }
 const customForm = () => {
   const v = { name: 'My size', w: 1920, h: 1080, fps: 60 };
@@ -268,7 +280,7 @@ const screen: StartScreen = new StartScreen({
   first: () => 'new',
   atStart: { get: () => PREFS.startScreen !== false, set: (on) => setPrefs({ startScreen: on }), title: 'Off: ClipForge opens straight into a Long form 1080p project' },
   keys: () => document.body.classList.contains('cf-on-home') && !document.querySelector('.cf-modal-back, .qs'),
-  drop: (files) => { if (!seq.cur) newProject(STARTERS[0]); bin.add(files); return true; },
+  drop: (files) => { const proj = files.find((f) => f.name.toLowerCase().endsWith(`.${EXT}`)); if (proj) { void openFile(proj); return true; } void (async () => { if (!seq.cur) await newProject(STARTERS[0]); bin.add(files); })(); return true; },
   pages: [
     { id: 'new', name: 'New project', desc: 'Start from a size, or set your own', icon: 'newDoc', tabs: [{ id: 'starters', name: 'Starters', icon: 'sequence' }, { id: 'custom', name: 'Custom size', icon: 'custom' }],
       full: (tab) => tab === 'custom',
@@ -279,8 +291,7 @@ const screen: StartScreen = new StartScreen({
           forget: s.mine ? () => { removeStarter(s.id); screen.draw(); } : undefined,
         }))),
       ] },
-    { id: 'recent', name: 'Recent', desc: 'Projects you saved', icon: 'history',
-      body: () => [screen.empty({ icon: 'history', title: 'No projects yet', text: 'Projects you save show up here (saving comes with the next steps).' })] },
+    { id: 'recent', name: 'Recent', desc: 'Projects you saved or opened', icon: 'history', body: recentPage },
   ],
 });
 home.append(screen.el);
@@ -290,7 +301,9 @@ function leaveHome() { document.body.classList.remove('cf-on-home'); panels.rend
 // ───────────── status bar, keys, drops
 const drawStatus = () => {
   const s = seq.cur;
-  status.replaceChildren(h('span', {}, s ? `${s.name} · ${s.w} × ${s.h} · ${s.fps} fps` : 'No project'), h('span', { class: 'cf-gap' }),
+  const unsaved = !!s && dirty();
+  document.title = s ? `${unsaved ? '• ' : ''}${baseName()} – ${BRAND.name}` : BRAND.name;
+  status.replaceChildren(h('span', { title: doc.path ?? (doc.name ? doc.name : 'Not saved yet (Ctrl+S)') }, s ? `${doc.name ? baseName() : 'Not saved'}${unsaved ? ' •' : ''} · ${s.name} · ${s.w} × ${s.h} · ${s.fps} fps` : 'No project'), h('span', { class: 'cf-gap' }),
     h('span', { title: 'Shortcuts preset (Preferences › Keyboard)' }, `${keys.sets.presets().find((p) => p.id === keys.sets.current())?.name ?? 'Premiere Pro'} keys · Shift+/ quick search`),
     h('span', { class: 'cf-ver', title: native() ? 'The desktop app' : 'In a browser' }, `${BRAND.name} ${VERSION}`));
 };
@@ -305,11 +318,130 @@ window.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes(
 window.addEventListener('drop', (e) => {
   if (!e.dataTransfer?.types.includes('Files') || document.body.classList.contains('cf-on-home')) return;
   e.preventDefault();
-  void filesOf(e.dataTransfer).then((f) => { const added = bin.add(f); panels.open('bin', true); if (f.length && !added.length) tell('Those are in the Bin already'); });
+  void filesOf(e.dataTransfer).then((f) => {
+    const proj = f.find((x) => x.name.toLowerCase().endsWith(`.${EXT}`)); if (proj) { void openFile(proj); return; }
+    const offline = media.filter((m) => m.offline).length, added = bin.add(f); panels.open('bin', true);
+    if (f.length && !added.length) tell(offline > media.filter((m) => m.offline).length ? 'Found: the missing clips are back' : 'Those are in the Bin already');
+  });
 });
 // Ctrl+W closes nothing (the suite's decision); Space never scrolls the page.
 window.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'w') e.preventDefault(); }, true);
 
-// Start: the start screen, or straight into a Long form 1080p project.
-if (PREFS.startScreen === false) newProject(STARTERS[0]); else goHome();
-(window as unknown as { clipforge: unknown }).clipforge = { cut, endOf, TL, keys, panels, seq, T, source, program, active, setSequence, bin, media, timeline, player, PREFS, screen, newProject };
+// ───────────── projects: saving, opening, recents, unsaved work
+const FILTER = [{ name: 'ClipForge project', extensions: [EXT] }];
+const pickerTypes = [{ description: 'ClipForge project', accept: { 'application/json': [`.${EXT}`] } }];
+type Picker = { showSaveFilePicker?: (o: unknown) => Promise<FileSystemFileHandle>; showOpenFilePicker?: (o: unknown) => Promise<FileSystemFileHandle[]> };
+/** Save (as: always ask where). The desktop app writes the file itself; a browser uses its file picker, or downloads it. */
+async function save(as: boolean): Promise<boolean> {
+  if (!seq.cur) return false;
+  const text = JSON.stringify(current(), null, 1), n = native(), w = window as unknown as Picker;
+  try {
+    if (n) {
+      let path = as ? '' : doc.path ?? '';
+      if (!path) path = await n.os.showSaveDialog('Save project', { defaultPath: `${baseName()}.${EXT}`, filters: FILTER });
+      if (!path) return false;
+      if (!path.toLowerCase().endsWith(`.${EXT}`)) path += `.${EXT}`;
+      await n.filesystem.writeBinaryFile(path, new TextEncoder().encode(text));
+      doc.path = path; doc.name = path.split(/[\\/]/).pop()!; remember(path);
+      const loose = media.filter((m) => !m.path).length;
+      if (loose) tell(`Saved ${doc.name} · ${loose} clip${loose > 1 ? 's were' : ' was'} dropped in, so the project knows only ${loose > 1 ? 'their names' : 'its name'}: when it opens, File › Find Missing Media… finds ${loose > 1 ? 'them' : 'it'} (Import… links files by place)`);
+      else tell(`Saved ${doc.name}`);
+    } else if (w.showSaveFilePicker) {
+      if (as || !doc.handle) doc.handle = await w.showSaveFilePicker({ suggestedName: `${baseName()}.${EXT}`, types: pickerTypes });
+      const out = await doc.handle.createWritable(); await out.write(text); await out.close();
+      doc.name = doc.handle.name; tell(`Saved ${doc.name}`);
+    } else {
+      const a = h('a', { href: URL.createObjectURL(new Blob([text], { type: 'application/json' })), download: `${baseName()}.${EXT}` }) as HTMLAnchorElement;
+      a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); doc.name = a.download; tell(`Downloaded ${a.download}`);
+    }
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') return false;
+    modal('The project wasn’t saved', h('p', { class: 'cf-msg' }, (e as Error).message || String(e))); return false;
+  }
+  markSaved(); return true;
+}
+/** Leaving the project in front (New, Open): unsaved changes are saved or let go first. False: stay. */
+function canLeave(): Promise<boolean> {
+  if (!dirty()) return Promise.resolve(true);
+  return new Promise((done) => {
+    let close = () => {};
+    const btn = (label: string, title: string, primary: boolean, run: () => void) => h('button', { type: 'button', class: `cf-btn${primary ? ' primary' : ''}`, title, onclick: () => { close(); run(); } }, label);
+    close = modal('Save changes?', h('div', { class: 'cf-ask' }, h('p', {}, `“${baseName()}” has changes that aren’t saved.`), h('div', { class: 'row end' },
+      btn('Cancel', 'Stay in this project', false, () => done(false)),
+      btn('Don’t save', 'Let the changes go', false, () => done(true)),
+      btn('Save', 'Save the project, then go on', true, () => void save(false).then(done)))));
+  });
+}
+/** Open: a project from a file picker (or Windows' dialog in the desktop app). */
+async function openDialog() {
+  const n = native(), w = window as unknown as Picker;
+  if (n) { const [p] = await n.os.showOpenDialog('Open project', { filters: FILTER }); if (p) await openPath(p); return; }
+  if (w.showOpenFilePicker) { try { const [hd] = await w.showOpenFilePicker({ types: pickerTypes }); await openFile(await hd.getFile(), hd); } catch { /* cancelled */ } return; }
+  const pick = h('input', { type: 'file', accept: `.${EXT}` }) as HTMLInputElement;
+  pick.onchange = () => { const f = pick.files?.[0]; if (f) void openFile(f); }; pick.click();
+}
+async function openPath(path: string) {
+  const n = native()!;
+  let text: string;
+  try { text = await (await n.filesystem.readBlob(path)).text(); } catch { forget_(path); tell(`Couldn’t read ${path}: it may have moved`); return; }
+  await openText(text, path.split(/[\\/]/).pop()!, path, null);
+}
+const openFile = async (f: File, hd: FileSystemFileHandle | null = null) => openText(await f.text(), f.name, null, hd);
+async function openText(text: string, name: string, path: string | null, handle: FileSystemFileHandle | null, keepUnsaved = false) {
+  let r: ReturnType<typeof readProject>;
+  try { r = readProject(text); } catch (e) { modal('This project can’t be opened', h('p', { class: 'cf-msg' }, (e as Error).message)); return; }
+  if (!await canLeave()) return;
+  program.stop(); source.stop(); player.clear();
+  const probing = bin.restore(r.media);
+  r.apply();
+  Object.assign(doc, { path, name, handle }); if (path) remember(path);
+  leaveHome(); markSaved(); if (keepUnsaved) doc.saved = '';
+  await probing;
+  cut.tell(); timeline.redraw(); markSaved(); if (keepUnsaved) { doc.saved = ''; drawStatus(); }
+  const lost = media.filter((m) => m.offline).length;
+  tell(lost ? `Opened ${name}: ${lost} file${lost > 1 ? 's are' : ' is'} missing. File › Find Missing Media… (or drop ${lost > 1 ? 'them' : 'it'} in)` : `Opened ${name}`);
+}
+/** Find Missing Media: pick the files (or drop them in); each is matched to a missing clip by its name and size. */
+async function relink() {
+  const n = native(), lost = media.filter((m) => m.offline);
+  if (!lost.length) return;
+  if (n) { const paths = await n.os.showOpenDialog(`Find ${lost.length === 1 ? lost[0].name : `${lost.length} missing files`}`, { multiSelections: true }); if (paths.length) await bin.addPaths(paths); }
+  else { const pick = h('input', { type: 'file', multiple: true }) as HTMLInputElement; pick.onchange = () => bin.add([...(pick.files ?? [])]); pick.click(); return; }
+  setTimeout(() => { const still = media.filter((m) => m.offline).length; tell(still ? `${still} still missing (they are matched by name and size)` : 'Everything is found'); }, 600);
+}
+bin.onRelink((m) => { if (player.views.source.media === m) player.open(m); cut.tell(); timeline.redraw(); });
+// Recent projects (the desktop app, by path) and work that wasn't saved when ClipForge closed.
+interface Recent { path: string; time: number }
+function remember(path: string) { setPrefs({ recent: [{ path, time: Date.now() }, ...(PREFS.recent ?? []).filter((r) => r.path !== path)].slice(0, 30) }); }
+function forget_(path: string) { setPrefs({ recent: (PREFS.recent ?? []).filter((r) => r.path !== path) }); }
+const AUTOSAVE = { dir: 'autosave', file: `last.${EXT}` };
+async function recentPage() {
+  const n = native(), out: HTMLElement[] = [];
+  const kept = n ? await n.store.list(AUTOSAVE.dir).catch(() => []) : [];
+  if (kept.some((f) => f.name === AUTOSAVE.file)) out.push(...screen.group('Not saved', [{ name: 'Work from last time', sub: 'ClipForge closed before it was saved', icon: 'history', img: null, title: 'Open the project as it was when ClipForge closed (it isn’t saved anywhere else)',
+    open: async () => { const t = await (await n!.store.read(AUTOSAVE.dir, AUTOSAVE.file)).text(); const o = JSON.parse(t); await openText(t, o.savedAs ? o.savedAs.split(/[\\/]/).pop() : 'Recovered project', o.savedAs ?? null, null, true); },
+    forget: () => { void n!.store.remove(AUTOSAVE.dir, AUTOSAVE.file).then(() => screen.draw()); } }]));
+  const list = (PREFS.recent ?? []) as Recent[];
+  if (!n || !list.length) return out.length ? out : [screen.empty({ icon: 'history', title: 'No projects yet', text: n ? 'Projects you save or open show up here.' : 'In a browser, open projects with File › Open Project… (Ctrl+O).' })];
+  const stats = await Promise.all(list.map((r) => n.filesystem.getStats(r.path).catch(() => null)));
+  out.push(...screen.recents(list.map((r, i) => ({ key: r.path, time: stats[i]?.modified || r.time, missing: !stats[i]?.isFile, name: r.path.split(/[\\/]/).pop()!.replace(new RegExp(`\\.${EXT}$`, 'i'), ''), sub: r.path, icon: 'sequence', img: null, title: r.path,
+    open: () => void openPath(r.path), forget: () => { forget_(r.path); screen.draw(); } }))));
+  return out;
+}
+// Unsaved work is kept when ClipForge closes (and every minute), and offered on the Recent page next time.
+async function keepUnsaved() {
+  const n = native(); if (!n) return;
+  if (seq.cur && dirty()) await n.store.write(AUTOSAVE.dir, AUTOSAVE.file, JSON.stringify({ ...current(), savedAs: doc.path })).catch(() => {});
+  else if (!seq.cur || !dirty()) await n.store.remove(AUTOSAVE.dir, AUTOSAVE.file).catch(() => {});
+}
+onClose(keepUnsaved); setInterval(() => { if (dirty()) void keepUnsaved(); }, 60_000);
+window.addEventListener('beforeunload', (e) => { if (!native() && dirty()) e.preventDefault(); });
+let statusTimer = 0;
+onCut(() => { clearTimeout(statusTimer); statusTimer = window.setTimeout(drawStatus, 150); });
+listen(async (p) => { if (p.toLowerCase().endsWith(`.${EXT}`)) await openPath(p); else { if (!seq.cur) await newProject(STARTERS[0]); await bin.addPaths([p]); } });
+
+// Start: the start screen, or straight into a Long form 1080p project (or the project ClipForge was started with).
+const startWith = launchFiles().find((p) => p.toLowerCase().endsWith(`.${EXT}`));
+if (startWith) void openPath(startWith);
+else if (PREFS.startScreen === false) void newProject(STARTERS[0]); else goHome();
+(window as unknown as { clipforge: unknown }).clipforge = { project: { current, dirty, save, openText: (t: string, n: string) => openText(t, n, null, null), doc }, cut, endOf, TL, keys, panels, seq, T, source, program, active, setSequence, bin, media, timeline, player, PREFS, screen, newProject };

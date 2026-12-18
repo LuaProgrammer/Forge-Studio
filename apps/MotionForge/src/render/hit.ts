@@ -10,7 +10,7 @@ import { paintVisible } from '@forge/motion/render/paint';
 /* hit testing in comp coordinates */
 export function hitLayer(pt, t, ctxHit) {
   for (const L of P.layers) {
-    if (L.type === 'null' || effLocked(L) || !effVisible(L) || !effAlive(L, t)) continue;
+    if (L.type === 'null' || L.type === 'sound' || effLocked(L) || !effVisible(L) || !effAlive(L, t)) continue;
     if (hitTestLayer(L, pt, t, ctxHit)) return L;
   }
   return null;

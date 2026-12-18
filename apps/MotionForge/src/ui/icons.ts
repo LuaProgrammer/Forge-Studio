@@ -63,6 +63,7 @@ export const GLYPH = {
   measure: 'measureLine',
   particles: 'mfParticles',
   model: 'mfModel',
+  sound: 'mfSound',
   model3d: 'mfModel',
   fx: 'mfFx',
   repeat: 'mfRepeat',

@@ -22,7 +22,7 @@ import { drawWarpedRaster, warpFill, warpGradOn, warpOn, warpStroke } from './wa
 
 export const mArr = m => [m.a, m.b, m.c, m.d, m.e, m.f];
 export function drawLayerContent(ctx, L, ev, t, extra?: any, opMul = 1, raw = false) {
-  if (L.type === 'null') return;
+  if (L.type === 'null' || L.type === 'sound') return;
   const op = raw ? 1 : clamp(ev.opacity, 0, 100) / 100 * opMul * (L.parent ? groupOpacity(L, t) : 1); if (op <= 0) return;
   ctx.save();
   if (!raw) { const Wm = layerWorld(L, t, ev); ctx.transform(...mArr(extra ? Wm.multiply(extra) : Wm)); }
@@ -247,6 +247,7 @@ export function drawNode(ctx, L, t, force?: any) {
 export function drawBody(ctx, L, ev, t) { if (L.type === 'null' && warpOn(L, ev)) { ctx.save(); ctx.transform(...mArr(layerWorld(L, t, ev))); drawWarpedRaster(ctx, L, ev, t); ctx.restore(); return; } if (L.type === 'null') { _compG.add(L.id); try { drawKids(ctx, L.id, t); } finally { _compG.delete(L.id); } } else drawLayerBody(ctx, L, ev, t); }
 /* full layer draw with mask + effects (and, over it, motion blur and echo); ctx has comp->pixel base transform */
 export function drawLayer(ctx, L, t, depth = 0) {
+  if (L.type === 'sound') return;   // heard, not seen
   if (!needsTime(L)) { drawLayerAt(ctx, L, t, depth, BLENDS[L.blend] || 'source-over'); return; }
   const d = ++_rd;
   try { drawOverTime(ctx, L, t, d, (c, at, comp) => drawLayerAt(c, L, at, depth, comp, true)); } finally { _rd--; }

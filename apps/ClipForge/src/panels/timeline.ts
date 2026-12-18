@@ -164,8 +164,8 @@ export function timelinePanel(o: TimelineOptions): { el: HTMLElement; redraw: ()
       const items: HTMLElement[] = [];
       for (const c of cut.onTrack(tr)) {
         const a = xOf(c.start), b = xOf(endOf(c)); if (b < -2 || a > w + 2) continue;
-        const m = o.find(c.media), name = m?.name ?? 'Missing media';
-        const div = h('div', { class: `tl-clip ${c.kind}${cut.sel.has(c.id) ? ' sel' : ''}${c.link ? ' linked' : ''}${m ? '' : ' missing'}`, 'data-id': c.id,
+        const m = o.find(c.media), name = m ? `${m.offline ? 'Offline: ' : ''}${m.name}` : 'Missing media';
+        const div = h('div', { class: `tl-clip ${c.kind}${cut.sel.has(c.id) ? ' sel' : ''}${c.link ? ' linked' : ''}${m && !m.offline ? '' : ' missing'}`, 'data-id': c.id,
           title: `${name}\n${timecode(c.start, fps())} – ${timecode(endOf(c), fps())} (${timecode(dur(c), fps())})\nSource ${timecode(c.in, fps())} – ${timecode(c.out, fps())}${c.link ? '\nLinked: Alt acts on this one alone' : ''}\nDouble-click: open in Source`,
           style: { left: `${a}px`, width: `${Math.max(2, b - a)}px` } }, h('span', { class: 'tl-clip-name' }, name));
         if (c.kind === 'video' && m?.thumb) div.style.backgroundImage = `url("${m.thumb}")`;

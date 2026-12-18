@@ -2,11 +2,19 @@
 // decoded on the graphics card through WebCodecs (Mediabunny reads the containers: MP4, MOV, WebM, MKV, MP3, WAV, OGG,
 // FLAC, AAC). What a PC can decode depends on it: HEVC needs hardware support, ProRes isn't supported at all; such a file
 // still shows in the Bin, with what is wrong.
-import { ALL_FORMATS, AudioBufferSink, BlobSource, CanvasSink, Input, type InputAudioTrack, type InputVideoTrack } from 'mediabunny';
+import { ALL_FORMATS, AudioBufferSink, BlobSource, CanvasSink, Input, StreamSource, type InputAudioTrack, type InputVideoTrack, type Source } from 'mediabunny';
+import { native } from '@forge/desktop';
 
 export type MediaKind = 'video' | 'audio' | 'image' | 'other';
 export interface Media {
-  id: string; name: string; kind: MediaKind; size: number; file: File;
+  id: string; name: string; kind: MediaKind; size: number;
+  /** Where it is read from: a file handed to the page (dropped, or picked in a browser), or a path on this computer (the
+   *  desktop app's Import…, or a saved project), read piece by piece as it plays. Neither: offline until it is relinked. */
+  file?: File; path?: string;
+  /** Last change (ms since 1970): with the name and size, how a moved file is recognized when relinking. */
+  modified?: number;
+  /** Its file isn't where the project says (relink it: File › Find Missing Media). */
+  offline?: boolean;
   /** Seconds; a picture gets 5 (Premiere's default still length). */
   duration?: number;
   w?: number; h?: number; fps?: number;
@@ -35,21 +43,45 @@ export function kindOf(f: File): MediaKind {
   if (f.type.startsWith('audio/') || EXT_AUDIO.test(f.name)) return 'audio';
   return /\.(png|jpe?g|gif|webp|bmp|avif)$/i.test(f.name) ? 'image' : 'other';
 }
+export const newMediaId = () => `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 export function newMedia(f: File): Media {
-  return { id: `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, name: f.name, kind: kindOf(f), size: f.size, file: f };
+  return { id: newMediaId(), name: f.name, kind: kindOf(f), size: f.size, file: f, modified: f.lastModified };
 }
+/** A file on this computer by its path (the desktop app): nothing is read until it is probed. */
+export function mediaAt(path: string, size: number, modified: number): Media {
+  const name = path.split(/[\\/]/).pop() || path;
+  return { id: newMediaId(), name, kind: kindOf({ name, type: '' } as File), size, path, modified };
+}
+/** Whether a file is the one a media item points to (same name and size). */
+export const sameFile = (m: Media, f: { name: string; size: number }) => m.name.toLowerCase() === f.name.toLowerCase() && m.size === f.size;
+/** Read the file at a path in pieces, as Mediabunny asks for them (a long video never has to fit in memory). */
+function pathSource(path: string, size: number): Source {
+  const fs = native()!.filesystem;
+  return new StreamSource({ getSize: () => size, read: async (start, end) => new Uint8Array(await fs.readBinaryFile(path, { pos: start, size: end - start })), prefetchProfile: 'fileSystem', maxCacheSize: 32 << 20 });
+}
+const sourceOf = (m: Media): Source | null => (m.file ? new BlobSource(m.file) : m.path && native() ? pathSource(m.path, m.size) : null);
+/** A picture's bytes. */
+const blobOf = async (m: Media): Promise<Blob | null> => (m.file ? m.file : m.path && native() ? native()!.filesystem.readBlob(m.path) : null);
 
 /** Read what a file holds: length, size, frame rate, codecs, and a first picture for the Bin. */
 export async function probe(m: Media): Promise<void> {
+  forget(m); m.problem = undefined; m.ready = false;
+  if (!m.file && !m.path) { m.offline = true; m.problem = 'Offline: File › Find Missing Media… points it to the file'; return; }
+  if (m.path && !m.file) {
+    const st = await native()?.filesystem.getStats(m.path).catch(() => null);
+    if (!st?.isFile) { m.offline = true; m.problem = `Offline: nothing at ${m.path} (File › Find Missing Media…)`; return; }
+    m.size = st.size; if (st.modified) m.modified = st.modified;
+  }
+  m.offline = false;
   try {
     if (m.kind === 'image') {
-      const still = await createImageBitmap(m.file);
+      const still = await createImageBitmap((await blobOf(m))!);
       readers.set(m.id, { input: null, video: null, audio: null, still });
       Object.assign(m, { w: still.width, h: still.height, duration: STILL_LENGTH, fps: 30, ready: true, thumb: thumbOf(still, still.width, still.height) });
       return;
     }
     if (m.kind === 'other') { m.problem = 'Not a video, sound or picture file'; return; }
-    const input = new Input({ source: new BlobSource(m.file), formats: ALL_FORMATS });
+    const input = new Input({ source: sourceOf(m)!, formats: ALL_FORMATS });
     if (!(await input.canRead().catch(() => false))) { m.problem = 'ClipForge can’t read this kind of file yet'; input.dispose(); return; }
     const video = await input.getPrimaryVideoTrack(), audio = await input.getPrimaryAudioTrack();
     if (!video && !audio) { m.problem = 'No picture or sound in this file'; input.dispose(); return; }

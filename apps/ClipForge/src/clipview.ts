@@ -11,6 +11,9 @@ let audioCtx: AudioContext | null = null;
 export const ears = () => (audioCtx ??= new AudioContext({ latencyHint: 'playback' }));
 /** How far ahead sound is handed to the sound card. */
 export const AHEAD = 0.6;
+/** How long after the sound card's clock a sample is actually heard (its buffer and the speakers' delay; Bluetooth
+ *  headphones can add a fifth of a second). The playhead follows what is heard, so pictures land with their sound. */
+export const heardLate = (ctx: AudioContext) => Math.min(0.5, Math.max(0, ctx.outputLatency || ctx.baseLatency || 0));
 
 export class ClipView {
   media: Media | null = null;
@@ -52,7 +55,7 @@ export class ClipView {
     if (this.snd) {
       const ctx = ears(); void ctx.resume();
       const c0 = ctx.currentTime + 0.05;            // a little room to get the first sound ready
-      tr.clock = () => t0 + Math.max(0, ctx.currentTime - c0);
+      tr.clock = () => t0 + Math.max(0, ctx.currentTime - c0 - heardLate(ctx));
       void this.feed(g, this.snd.buffers(t0), ctx, c0, t0);
     }
     if (this.media!.kind !== 'audio' && this.media!.kind !== 'image') { this.sinkFor(); this.frames = this.pics?.canvases(t0) ?? null; this.next = null; this.pull(g); }

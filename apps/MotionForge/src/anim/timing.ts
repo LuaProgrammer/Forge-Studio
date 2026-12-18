@@ -5,7 +5,7 @@
 // `L.shift` remembers the move so things driven by the clock (particles, wiggle, spin…) move too.
 // Nothing can be dragged to before the composition's first frame or past its end.
 import { sortKeys } from '@forge/motion/core/model/interp';
-import { P } from '@forge/motion/core/model/project';
+import { Assets, P } from '@forge/motion/core/model/project';
 import { descendantsOf, isGroup } from '@forge/motion/core/groups';
 import { clamp } from '@forge/motion/core/util';
 import { EPS, S, fr, frames, isSel, selLayers, tf, topSelLayers } from '../state/app-state';
@@ -71,12 +71,18 @@ export function keyMoveRange(times: Iterable<number>): [number, number] {
   return first > last ? [0, 0] : [Math.min(0, -first), Math.max(0, P.duration - last)];
 }
 
+/** A sound layer's bar can't be trimmed past the sound itself (frames: its first and its last). */
+function soundEnds(L): [number, number] {
+  if (L.type !== 'sound') return [-Infinity, Infinity];
+  const zero = L.shift || 0, dur = Assets[L.asset]?.dur;
+  return [fr(zero), dur ? Math.ceil((zero + dur) * P.fps - 1e-6) : Infinity];
+}
 /** Trim the start or end of bars by whole frames. */
 export function trimLives(snap: LifeSnap, side: 'in' | 'out', df: number) {
   for (const s of snap) {
-    const a = fr(s.in), b = fr(s.out);
-    if (side === 'in') s.L.in = tf(clamp(a + df, Math.min(0, a), b - 1));
-    else s.L.out = tf(clamp(b + df, a + 1, Math.max(frames(), b)));
+    const a = fr(s.in), b = fr(s.out), [first, last] = soundEnds(s.L);
+    if (side === 'in') s.L.in = tf(clamp(a + df, Math.max(first, Math.min(0, a)), b - 1));
+    else s.L.out = tf(clamp(b + df, a + 1, Math.min(last, Math.max(frames(), b))));
     tidy(s.L);
   }
 }

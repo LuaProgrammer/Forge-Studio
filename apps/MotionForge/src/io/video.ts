@@ -10,6 +10,7 @@ import { engineUrl } from '../engine';
 import { makeZip } from '../engine/zip';
 import { renderComp } from '@forge/motion/render/draw';
 import { Play } from '../anim/playback';
+import { hasSound, mixSounds } from '../audio/sound';
 import { frames } from '../state/app-state';
 import type { FileStream } from './files';
 import { count, gifHeader, newHistogram, palette } from './gif-core';
@@ -34,7 +35,7 @@ export const ableFormats = () => (able ??= (async () => {
   return out;
 })());
 export interface VideoOptions { format: VideoFormat; scale: number; /** 1 small … 3 best. */ quality: number; /** How many times the composition plays (videos). */ repeat: number; /** What see-through parts are drawn on; null keeps them (WebM and GIF). */ background: number[] | null; fps?: number; from?: number; to?: number }
-export interface VideoResult { /** Null when it went straight to `file`. */ blob: Blob | null; size: number; ms: number; frames: number; hardware: boolean | null }
+export interface VideoResult { /** Null when it went straight to `file`. */ blob: Blob | null; size: number; ms: number; frames: number; hardware: boolean | null; /** The sound layers: in the file, left out (why), or none. */ sound?: 'in' | string }
 export class Cancelled extends Error {}
 
 export const videoSize = (o: VideoOptions) => { const w = Math.max(1, Math.round(P.w * o.scale)), h = Math.max(1, Math.round(P.h * o.scale)); return !KIND[o.format].codec ? [w, h] : [w + (w & 1), h + (h & 1)]; };
@@ -65,9 +66,18 @@ export async function exportVideo(o: VideoOptions, progress: (done: number, tota
   const fastStart = file ? 'reserve' as const : 'in-memory' as const, out = new mb.Output({ format: kind.box === 'mp4' ? new mb.Mp4OutputFormat({ fastStart }) : kind.box === 'mov' ? new mb.MovOutputFormat({ fastStart }) : kind.box === 'mkv' ? new mb.MkvOutputFormat() : new mb.WebMOutputFormat(), target });
   const src = new mb.VideoSampleSource({ codec, bitrate, alpha, latencyMode: 'quality', keyFrameInterval: 2, hardwareAcceleration: hardware ? 'prefer-hardware' : 'no-preference' });
   out.addVideoTrack(src, { frameRate: fps, maximumPacketCount: N * o.repeat + 8 });
+  // Sound layers, mixed into one stereo track (AAC, or Opus in WebM), as many times as the picture repeats.
+  let sound: VideoResult['sound'], mix: AudioBuffer | null = null, track: InstanceType<typeof mb.AudioBufferSource> | null = null;
+  if (hasSound()) {
+    mix = await mixSounds(first / fps, (first + N) / fps);
+    const ac = kind.box === 'webm' ? 'opus' : 'aac';
+    if (mix && await mb.canEncodeAudio(ac, { numberOfChannels: 2, sampleRate: mix.sampleRate, bitrate: 192e3 }).catch(() => false)) { track = new mb.AudioBufferSource({ codec: ac, bitrate: 192e3 }); out.addAudioTrack(track); sound = 'in'; }
+    else if (mix) sound = `this computer can’t encode ${ac === 'aac' ? 'AAC' : 'Opus'} sound`;
+  }
   const total = N * o.repeat, kept: ImageBitmap[] = [], keep = o.repeat > 1 && N * W * H * 4 < 3e8;
   try {
     await out.start();
+    if (track && mix) { for (let r = 0; r < o.repeat; r++) await track.add(mix); track.close(); }
     for (let i = 0; i < total; i++) {
       const f = i % N, pic = kept[f]; if (!pic) draw((first + f) / fps);
       // A repeat reuses the pictures of the first time through.
@@ -79,9 +89,9 @@ export async function exportVideo(o: VideoOptions, progress: (done: number, tota
     }
     src.close(); await out.finalize();
   } catch (e) { await out.cancel().catch(() => {}); await file?.cancel(); throw e; } finally { for (const b of kept) b.close(); }
-  if (file) { await file.done(); return { blob: null, size, ms: performance.now() - t0, frames: total, hardware }; }
+  if (file) { await file.done(); return { blob: null, size, ms: performance.now() - t0, frames: total, hardware, sound }; }
   const blob = new Blob([(target as InstanceType<typeof mb.BufferTarget>).buffer!], { type: kind.mime });
-  return { blob, size: blob.size, ms: performance.now() - t0, frames: total, hardware };
+  return { blob, size: blob.size, ms: performance.now() - t0, frames: total, hardware, sound };
 }
 
 /** Formats made of whole pictures: PNG or WebP frames packed by several workers at once, then put in one file. */

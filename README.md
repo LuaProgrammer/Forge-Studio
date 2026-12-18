@@ -79,7 +79,7 @@ comes back from MotionForge, unless its shape was changed there. A message says 
    [ClipForge spec](https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS). ✅ Step 2, the frame (0.1.0: `apps/ClipForge`). ✅ Step 1:
    MotionForge's model and renderer are `packages/motion`, the time ruler is shared. ✅ Step 3, import and play (0.2.0). ✅ Step 4,
    cutting (0.3.0): clips on the timeline, Premiere's tools, ripple delete, linked sound, undo, the sequence playing in Program.
-   Next: saving projects, then step 5 (export).
+   ✅ Saving projects (0.4.0: `.cfproj`, media linked, offline clips found again). Next: step 5 (export).
 
 ## Working on it
 

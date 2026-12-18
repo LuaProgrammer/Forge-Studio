@@ -43,6 +43,7 @@ export function decompose(m: DOMMatrix, anchor: number[], near: { rotation: numb
 }
 /* local -> composition matrix, following the parent chain */
 export function layerWorld(L, t, ev?: any, depth = 0) {
+  if (L.type === 'sound') return new DOMMatrix();   // a sound has no place on the canvas
   const m = layerMatrix(ev || evalLayer(L, t));
   const par = L.parent && depth < 24 ? P.layers.find(x => x.id === L.parent) : null;
   return par ? layerWorld(par, t, null, depth + 1).multiply(m) : m;
@@ -208,6 +209,7 @@ export function layerBounds(L, ev) {
   return rawBounds(L, ev);
 }
 export function rawBounds(L, ev) {
+  if (L.type === 'sound') return { x: 0, y: 0, w: 0, h: 0 };
   if (L.type === 'image') return imageBounds(L, ev);
   if (L.type === 'text') { const t = textLayout(L, ev); return { x: t.x, y: t.y, w: t.W, h: t.H }; }
   if (L.type === 'model') { const s = Math.max(1, ev.modelSize); return { x: -s / 2, y: -s / 2, w: s, h: s }; }

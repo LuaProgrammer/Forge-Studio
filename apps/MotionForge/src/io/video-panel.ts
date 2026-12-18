@@ -10,6 +10,7 @@ import { numInput } from '../ui/components/number-input';
 import { checkField } from '../ui/components/check-field';
 import { toast } from '../ui/components/toast';
 import { pickSave, type FileKind } from './files';
+import { hasSound } from '../audio/sound';
 import { Cancelled, KIND, LOOPS, ableFormats, exportVideo, gifRate, maxVideoSide, videoBitrate, videoSize, type VideoFormat, type VideoOptions } from './video';
 
 const FORMATS: Record<VideoFormat, { label: string; kind: FileKind; note: string }> = {
@@ -65,8 +66,8 @@ async function run(o: VideoOptions) {
     const r = await exportVideo(o, (i, n) => { bar.style.width = `${i / n * 100}%`; const ms = performance.now() - t0; lbl.textContent = `Frame ${i} of ${n} · ${Math.round(i / ms * 1000)} a second · ${secs(ms / Math.max(1, i) * (n - i))} left`; }, () => stop, out?.file);
     lbl.textContent = 'Saving…'; const saved = r.blob ? await to.write(r.blob) : out!.name;
     ended = true; d.close(null);
-    toast(`Saved ${saved} · ${size(r.size)} · ${r.frames} frames in ${secs(r.ms)}`, 5000);
-    (window as any).__lastVideo = { ms: r.ms, frames: r.frames, hardware: r.hardware, size: r.size };
+    toast(`Saved ${saved} · ${size(r.size)} · ${r.frames} frames in ${secs(r.ms)}${r.sound === 'in' ? ' · with sound' : r.sound ? ` · without sound (${r.sound})` : hasSound() && !KIND[o.format].codec ? ' · this format has no sound' : ''}`, 5000);
+    (window as any).__lastVideo = { ms: r.ms, frames: r.frames, hardware: r.hardware, size: r.size, sound: r.sound ?? null };
   } catch (e) {
     ended = true; d.close(null);
     if (e instanceof Cancelled) { toast('Export stopped'); return; }

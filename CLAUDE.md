@@ -133,6 +133,10 @@ not create releases: don't look for a way around it. The last message says which
 - Grids are shared: `packages/drawing/src/grid.ts` (`GRID_TYPES`, `gridView` = what shows at a zoom, `gridSnap`, `gridCell` for the paint bucket, `drawGrid`; a new kind is an entry
   there) and `packages/controls/src/gridsettings.ts` (`gridSettings`, `checkRow`: the settings rows). A document keeps its own in `doc.grid`, `desk*`, `check*`. VectorForge:
   `core/docgrid.ts`, `ui/canvassettings.ts`; MotionForge: `view/grid.ts`, `ui/canvas-settings.ts`, `render/backdrop.ts`. A grid snaps only while it shows. MotionForge has no paint bucket.
+- MotionForge sound layers (0.22.0): `type: 'sound'`, asset `kind: 'sound'` (data URL saved in the project), props only `volume` and `pan` (SOUND_PROPS in
+  packages/motion schema; drawing, bounds, hit tests and canvas boxes skip them). `src/audio/sound.ts`: `addSoundAsset` (decode, peaks), `soundSpan` (first sample at
+  `L.shift`, heard from `lifeIn` to `lifeOut`), `Sounds` (preview; its `clock` moves the playhead in anim/playback.ts), `mixSounds` (OfflineAudioContext for exports:
+  io/video.ts adds an AAC or Opus track). Timeline `waveform` draws it in the green bar. Test: `apps/MotionForge/tests/e2e-sound.mjs` (preview on 4199).
 - MotionForge strokes each have a trim of their own: `trimStart2`, `trimEnd2`, `trimOffset2`… (the first one's have no number) (`ownTrims`, `isTrimmed` in core/model/paints.ts; a paint's `trim: true`). Old files share one trim.
 - VectorForge CMYK: `core/color/cmyk.ts` (`CMYK_PROFILES`, `loadCmykProfile`), grids in `core/color/luts/` made by `scripts/build_cmyk_luts.py` from colord's CC0 profiles.
 - Ctrl+W closes nothing in any app (the user's decision): it is swallowed in the exes; a browser tab can't stop it.
@@ -170,11 +174,12 @@ go wherever the user likes. They will be improved later, after they are shared. 
 
 The video editor is **ClipForge** (Dec 18): Premiere-like, one window, no pages or nodes, dark yellow accent (#C9A227 to start), the user's
 own icon set later, Premiere's shortcuts as the first preset, MotionForge animations as live vector clips. Its spec is the Claude Doc
-https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS (build steps at its end). Built so far: step 2, the frame (0.1.0), step 1 (packages/motion, timeruler), step 3, import and play (0.2.0), and step 4, cutting (0.3.0), all Dec 18. Next: saving projects (`.cfproj`: ask the user before naming what gets saved) and step 5 (export).
+https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS (build steps at its end). Built so far: step 2, the frame (0.1.0), step 1 (packages/motion, timeruler), step 3, import and play (0.2.0), step 4, cutting (0.3.0), and saving projects (0.4.0), all Dec 18. Next: step 5 (export). The user releases only when they decide a version is stable (Dec 18): don't ask them to press Run workflow, say what is waiting.
 
 ## ClipForge (apps/ClipForge)
 
-- Rules skill: clipforge-rules. Accent #C9A227 (brand/brand.json), port 37441, project files `.cfproj` (not saved yet: the user may still rename it),
+- Rules skill: clipforge-rules. Accent #C9A227 (brand/brand.json), port 37441, project files `.cfproj` (the user's choice; `project.ts`: format `clipforge`, version 1,
+  media as links: `path` when known, else name + size; ids frozen once released), unsaved work kept in the app store `autosave/last.cfproj` (main.ts `keepUnsaved`),
   settings `cf.prefs` (one object: prefs.ts). Icons in `src/icons.ts` are placeholders until the user's own set: swap them there, by name.
 - The player is the window's middle (`.center`, like the canvas in the other apps); Bin, Effects, Properties and Timeline are panels (`main.ts`
   `WORKSPACES`: editing, effects). Commands are one table (`keys.add` in main.ts) that menus, quick search and the keyboard read; `PREMIERE` in
@@ -192,6 +197,9 @@ https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS (build steps at its end). Buil
   clip's source is. Unit tests: `tests/edit.test.ts`. The Timeline (`panels/timeline.ts`) draws clips as divs in the lanes, one pointer handler picks what a press does
   (`doing`: move, trim-/ripple- head or tail, roll, razor, slip, slide, hand; Alt alone, Ctrl ripple / insert), `snapBy` (reach() px); Bin drags read `binDrag` (bin.ts).
   `programview.ts` plays the sequence in Program (topmost visible video clip, every unmuted audio clip scheduled on the sound card; `program.playEnd` = `cut.end()`).
-  Not yet: saving, more tracks than four, waveforms (step 8), a clip's Properties (step 6), offering to match the sequence to the first clip. Test: `tests/e2e-clipforge.mjs` (preview on 4197; launch Chrome with `--autoplay-policy=no-user-gesture-required`) with clips in
+  Saving (0.4.0): `projectOf` / `readProject` / `signature` (what counts as a change); main.ts `save`, `openText`, `canLeave`, `relink`, `recentPage` (PREFS.recent).
+  A `Media` is read from `file` (dropped, picked in a browser) or `path` (desktop Import…: a Mediabunny StreamSource over `fs/read` ranges); neither or gone = `offline`,
+  relinked by name + size (bin.ts `add` / `addPaths`, `onRelink`). Sync: the clocks take `heardLate` (the sound card's output latency) off, in Source and Program.
+  Not yet: more tracks than four, waveforms (step 8), a clip's Properties (step 6), offering to match the sequence to the first clip. Test: `tests/e2e-clipforge.mjs` (preview on 4197; launch Chrome with `--autoplay-policy=no-user-gesture-required`) with clips in
   `apps/ClipForge/tests/media/` (made with ffmpeg: frame number = gray of the top-left block, so a test reads which frame shows), and its unit tests.
   Headless Google Chrome decodes H.264 / AAC / VP9 / Opus in software: nothing here measures real speed.

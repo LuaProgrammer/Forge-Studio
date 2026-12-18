@@ -1,4 +1,4 @@
-// ClipForge's frame (spec step 2), importing and playing (step 3) and cutting (step 4), with a real mouse and real keys: the start screen's starters, a project of each shape,
+// ClipForge's frame (spec step 2), importing and playing (step 3), cutting (step 4) and saving projects, with a real mouse and real keys: the start screen's starters, a project of each shape,
 // the player's frame and safe zones, two players, track heights and the video / audio divider, the playhead (ruler, Space,
 // J K L, arrows, I and O), the Premiere keys, quick search, Preferences › Keyboard, a starter saved under a name, and
 // panels moved by the Window menu. Step 3: files imported into the Bin (read, pictures, what can't play), a clip opened in
@@ -223,6 +223,28 @@ check('a sound dragged from the Bin shows where it goes and lands on A2', droppe
 const bc = await at('.bin-item[title^="counter.mp4"]'); await p.mouse.click(...bc); await press('Delete');
 check('a clip on the timeline can’t leave the Bin', await cf(() => window.clipforge.media.some((m) => m.name === 'counter.mp4')));
 await shot('cut');
+// ── saving and opening a project (.cfproj): links to the media, the timeline, markers; a project opened elsewhere finds
+// its files again when they are dropped in (in a browser no paths are known, so every clip starts offline).
+check('the status bar says the project isn’t saved', await cf(() => window.clipforge.project.dirty() && document.querySelector('.cf-status').textContent.includes('Not saved •')));
+const saved = await cf(() => JSON.stringify(window.clipforge.project.current()));
+const P1 = JSON.parse(saved);
+check('a project holds the sequence, the clips, the markers and links to the media', P1.format === 'clipforge' && P1.version === 1 && P1.clips.length === (await cf(() => window.clipforge.cut.clips.length)) && P1.markers.length === 1 && P1.media.some((m) => m.name === 'counter.mp4' && m.size > 0), JSON.stringify({ ...P1, clips: P1.clips.length }).slice(0, 400));
+const opening = cf((t) => window.clipforge.project.openText(t, 'Test.cfproj'), saved);
+await wait(400);
+check('opening another project asks first: Save changes?', await cf(() => !!document.querySelector('.cf-modal')?.textContent.includes('Save changes?')));
+await shot('save-ask');
+await click('.cf-modal .cf-btn', 'Don’t save'); await opening; await wait(800);
+check('the project opens with its timeline, and its clips are offline until their files are found', await cf(() => { const cf = window.clipforge; return cf.cut.clips.length > 0 && cf.media.every((m) => m.offline) && !cf.cut.canUndo(); }), await cf(() => window.clipforge.media.map((m) => [m.name, !!m.offline])));
+check('File › Find Missing Media… is there to use', await cf(() => window.clipforge.keys.can('file.relink')));
+await shot('offline');
+await (await p.$('.bin input[type=file]')).uploadFile(...['counter.mp4', 'tone.wav', 'counter.webm', 'still.png'].map((f) => join(MEDIA, f)));
+for (let i = 0; i < 40 && await cf(() => window.clipforge.media.some((m) => m.offline && m.name !== 'notes.txt')); i++) await wait(250);
+check('files dropped in again are matched to the missing clips by name and size', await cf(() => window.clipforge.media.filter((m) => m.offline).map((m) => m.name).join() === 'notes.txt' && window.clipforge.media.length === 5), await cf(() => window.clipforge.media.map((m) => [m.name, !!m.offline, m.problem])));
+await cf(() => window.clipforge.program.seek(0.25)); await wait(800);
+check('and Program shows them again (frame 7 at 0.25 s)', (await progShown()) === 7, await progShown());
+check('the opened project counts as saved', await cf(() => !window.clipforge.project.dirty() && document.title.startsWith('Test')), await cf(() => document.title));
+await cf(() => window.clipforge.program.seek(0.75)); await press('M');
+check('a change makes it unsaved again', await cf(() => window.clipforge.project.dirty()));
 // ── a starter of your own
 await p.evaluate(() => window.clipforge.keys.run('file.new')); await wait(500);
 await click('.fst-tab', 'Custom size'); await wait(300);
@@ -230,6 +252,7 @@ await p.evaluate(() => { const [w, h] = document.querySelectorAll('.cf-custom .c
 await click('.cf-btn', 'Save as starter'); await wait(500);
 check('a size of your own is kept as a starter with its name', await p.evaluate(() => [...document.querySelectorAll('.fst-card')].some((c) => c.textContent.includes('Square promo') && c.textContent.includes('1440 × 1440'))));
 await click('.fst-card', 'Square promo'); await wait(500);
+await click('.cf-modal .cf-btn', 'Don’t save'); await wait(500);
 check('and makes projects of that size', await p.evaluate(() => { const s = window.clipforge.seq.cur; return s.w === 1440 && s.h === 1440; }));
 // ── Window menu: panels close and come back
 await click('.menu-btn', 'Window'); await click('.menu-item', 'Bin');

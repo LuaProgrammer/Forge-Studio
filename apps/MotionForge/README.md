@@ -4,7 +4,7 @@ A 2D mostly keyframe animation editor built with the intent of usage for Roblox.
 
 An offline-first PWA written in TypeScript, with a Rust engine (WebAssembly) and a Tauri 2 desktop app in Rust for Windows. It makes
 UI effects and sprite sheets: layers and parenting, a timeline with easing curves, node editing, a shape builder,
-gradients, effects, warps, particles, motion blur, a library of reusable pieces, text to shapes, 3D model layers, PNG
+gradients, effects, warps, particles, motion blur, a library of reusable pieces, text to shapes, 3D model layers, sound effects, PNG
 sequence, sprite sheet, video and GIF export, and Roblox Lua export.
 
 ## Just use it
@@ -57,6 +57,7 @@ npm run icons          # PNG and ICO icons from the SVGs in brand/
 | `src/core/` | History, documents, layer editing. The project model, geometry and easing are shared: `packages/motion/src/core/` (with ClipForge). |
 | `packages/motion/src/render/` | Drawing: shapes, paint, effects, warps, particles (shared with ClipForge; `src/render/` keeps hit testing and the canvas backdrop). |
 | `src/anim/`, `src/view/`, `src/tools/`, `src/sheet/` | Keyframes and playback, the viewport, canvas tools, Sheet mode. |
+| `src/audio/` | Sound layers: reading sounds, their waveforms, playing them with the preview, mixing them for exports. |
 | `src/library/` | Library items: saving, placing, linked copies, previews and the built-in Starter set. |
 | `src/io/` | Files, saving, import / export, fonts, clipboard, the desktop bridge. |
 | `../../packages/controls/` | The controls every app of the suite shares: number box, slider, dropdown. |
@@ -193,6 +194,16 @@ Window › Library (beside Easing), after VectorForge's Libraries: things kept o
 File › **Export video or GIF…** writes MP4 (H.264, HEVC, AV1), MOV (also with transparent PNG frames), MKV, WebM (VP9, AV1, VP8; transparent if you like), GIF, animated WebP, APNG or a ZIP of PNG pictures. Formats this computer can't encode are marked in the list. Frames go straight from the
 canvas to the computer's video encoder (the graphics card's when there is one), with no pictures or files in between. GIFs
 share one palette and are packed by several workers; only what changes between frames is stored.
+
+## Sound effects (0.22)
+
+Layer › New › **Sound…** (or drop a WAV, MP3, OGG, M4A or FLAC file) puts a sound layer at the playhead: a green bar in the
+timeline with the sound's waveform in it, as long as the sound. Drag the bar to move the sound in time, drag its ends to trim
+it (never past the sound itself), and **Start at playhead** puts it where the playhead is. Its only properties are **Volume**
+and **Pan**, and both take keyframes like any other: fade a sound in, out, or across the speakers; the waveform follows the
+volume. The eye mutes it. It plays with the preview, and while it plays the sound card's clock moves the playhead, so a
+subscribe button's pop lands on its frame. Exports: MP4, MOV, MKV (AAC) and WebM (Opus) carry the mixed sound; GIF, WebP,
+APNG and PNG frames have none. Sounds are saved inside the project, like pictures.
 
 ## 3D models
 

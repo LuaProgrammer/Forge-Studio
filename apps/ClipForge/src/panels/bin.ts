@@ -5,7 +5,8 @@ import { h } from '@forge/controls/dom';
 import type { CanvasSink } from 'mediabunny';
 import { icon } from '../icons';
 import { keys } from '../keys';
-import { forget, newMedia, pictures, probe, type Media } from '../media';
+import { native } from '@forge/desktop';
+import { forget, mediaAt, newMedia, pictures, probe, sameFile, type Media } from '../media';
 
 export const media: Media[] = [];
 /** The card being dragged (the Timeline shows where it would go while it moves). */
@@ -47,7 +48,7 @@ export function binPanel(openClip: (m: Media) => void, inUse: (m: Media) => stri
   search.addEventListener('keydown', (e) => e.stopPropagation());
   search.oninput = () => draw();
   const el = h('div', { class: 'bin' },
-    h('div', { class: 'bin-bar' }, search, h('button', { type: 'button', class: 'bin-btn', title: `Import media (${keys.label('file.import')}), or drop files or folders anywhere in the window`, onclick: () => pick.click() }, icon('import', 15), 'Import')),
+    h('div', { class: 'bin-bar' }, search, h('button', { type: 'button', class: 'bin-btn', title: `Import media (${keys.label('file.import')}), or drop files or folders anywhere in the window`, onclick: () => void importDialog() }, icon('import', 15), 'Import')),
     list, pick);
   /** Scrubbing a card: pictures from a small decoder, one at a time, the newest asked for. */
   const scrub = (m: Media, img: HTMLImageElement | null, pic: HTMLElement) => {
@@ -86,15 +87,48 @@ export function binPanel(openClip: (m: Media) => void, inUse: (m: Media) => stri
   };
   /** Take a clip out of the project (the file itself stays). */
   function remove(m: Media) { const i = media.indexOf(m); if (i < 0) return; const why = inUse(m); if (why) { tell(why); return; } media.splice(i, 1); forget(m); draw(); }
+  /** Files handed to the page (dropped, or picked in a browser). One that an offline clip was missing relinks it. */
   function add(files: File[]): Media[] {
     const added: Media[] = [];
     for (const f of files) {
-      if (media.some((m) => m.file.name === f.name && m.file.size === f.size && m.file.lastModified === f.lastModified)) continue;   // already in
+      const lost = media.find((m) => m.offline && sameFile(m, f));
+      if (lost) { lost.file = f; lost.path = undefined; void probe(lost).then(() => { draw(); changed(lost); }); continue; }
+      if (media.some((m) => m.file && sameFile(m, f) && m.file.lastModified === f.lastModified)) continue;   // already in
       const m = newMedia(f); media.push(m); added.push(m);
       void probe(m).then(draw);
     }
     draw(); return added;
   }
+  /** Files by their paths (the desktop app's Import… and Find Missing Media…): read piece by piece, linked by path when saved. */
+  async function addPaths(paths: string[]): Promise<Media[]> {
+    const fs = native()!.filesystem, added: Media[] = [];
+    for (const p of paths) {
+      const st = await fs.getStats(p).catch(() => null); if (!st?.isFile) continue;
+      const name = p.split(/[\\/]/).pop()!, lost = media.find((m) => m.offline && sameFile(m, { name, size: st.size }));
+      if (lost) { lost.path = p; lost.file = undefined; void probe(lost).then(() => { draw(); changed(lost); }); continue; }
+      if (media.some((m) => m.path === p)) continue;
+      const m = mediaAt(p, st.size, st.modified); media.push(m); added.push(m);
+      void probe(m).then(draw);
+    }
+    draw(); return added;
+  }
+  const FILTERS = [{ name: 'Video, sound and pictures', extensions: ['mp4', 'm4v', 'mov', 'mkv', 'webm', 'avi', 'mts', 'm2ts', 'wav', 'mp3', 'm4a', 'aac', 'ogg', 'opus', 'flac', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'] }];
+  /** Import…: Windows' own dialog in the desktop app (the project then links the files by path), the browser's otherwise. */
+  async function importDialog(title = 'Import media') {
+    const n = native();
+    if (!n) { pick.click(); return; }
+    const paths = await n.os.showOpenDialog(title, { filters: FILTERS, multiSelections: true });
+    if (paths.length) await addPaths(paths);
+  }
+  /** A clip's file came back (relinked): whatever shows it draws again. */
+  const changed = (m: Media) => { for (const f of onRelink) f(m); };
+  const onRelink: ((m: Media) => void)[] = [];
+  /** A saved project's media: offline ones wait for their files. */
+  function restore(list: Media[]) {
+    for (const m of media.splice(0)) forget(m);
+    media.push(...list); draw();
+    return Promise.all(list.map((m) => probe(m).then(draw)));
+  }
   draw();
-  return { el, add, find: (id: string) => media.find((m) => m.id === id), redraw: draw };
+  return { el, add, addPaths, importDialog, restore, onRelink: (f: (m: Media) => void) => onRelink.push(f), find: (id: string) => media.find((m) => m.id === id), redraw: draw };
 }

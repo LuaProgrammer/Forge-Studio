@@ -100,6 +100,7 @@ export const CMDS = {
   'new.path': { label: 'Path (Pen tool)', icon: 'pen', run: () => { setTool('pen'); toast('Click on the canvas to place nodes'); } },
   'new.particles': { label: 'Particle emitter', icon: 'particles', run: () => { const L = newLayer('particles', { name: 'Particles ' + (P.layers.filter(l => l.type === 'particles').length + 1), blend: 'add' }); applyPtPreset(L, 'sparkle'); setStatic(L, 'position', [P.w / 2, P.h / 2]); addLayer(L); commit('New particles'); UI.refreshAll(); } },
   'new.image': { label: 'Image…', icon: 'image', run: () => importFiles('Insert an image', KINDS.pictures) },
+  'new.sound': { label: 'Sound…', icon: 'sound', run: () => importFiles('Insert a sound', KINDS.sounds) },
   'new.null': { label: 'Group (empty folder)', icon: 'folder', run: () => { const L = newLayer('null', { name: 'Group ' + (P.layers.filter(l => l.type === 'null').length + 1) }); setStatic(L, 'position', [P.w / 2, P.h / 2]); setStatic(L, 'anchor', [P.w / 2, P.h / 2]); addLayer(L); commit('New group'); } },
   'node.edit': { label: 'Edit nodes', run: () => enterNodeEdit(selLayer()), enabled: () => { const L = selLayer(); return !!L && (L.type === 'path' || L.type === 'shape'); } },
   'layer.toPath': { label: 'Convert shape to path', run: () => { const L = selLayer(); if (L && shapeToPath(L)) { commit('Convert to path'); UI.refreshAll(); } }, enabled: () => { const L = selLayer(); return !!L && L.type === 'shape'; } },

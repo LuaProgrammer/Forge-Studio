@@ -10,6 +10,7 @@ import { deep, h } from '@forge/motion/core/util';
 import { NONE } from '../demos/demos';
 import { addAsset, addModelAsset, openProjectObj, readFileAs } from './persistence';
 import { SIDE_EXT, extOf, isModelFile } from '../model3d/load';
+import { addSoundAsset, isSoundFile } from '../audio/sound';
 import { importVforge, openVforge } from './vforge-import';
 import { centerPath, svgToLayers } from './svg-import';
 import { S, layerById, selLayer } from '../state/app-state';
@@ -57,6 +58,10 @@ export const Importer = {
         if (n.endsWith('.mtl') || n.endsWith('.bin')) { toast(`${f.name} goes with a 3D model: pick or drop them together`, 3500); continue; }
         if (n.endsWith('.mfproj') || n.endsWith('.json')) { await openProjectObj(JSON.parse(await readFileAs(f, 'text')), { name: f.name, path: from.path }); continue; }
         if (n.endsWith('.vforge')) { if (from.asNew || Docs.home) await openVforge(f); else await importVforge(f, at); continue; }
+        if (isSoundFile(f)) {
+          if (from.asNew || Docs.home) Docs.open(newProject({ name: f.name.replace(/\.[^.]+$/, ''), w: Prefs.lastComp?.w ?? 512, h: Prefs.lastComp?.h ?? 512, fps: Prefs.lastComp?.fps ?? 30, duration: Prefs.lastComp?.duration ?? 2 }));
+          await this.sound(f); continue;
+        }
         const svg = n.endsWith('.svg') || f.type === 'image/svg+xml', picture = !svg && /^image\//.test(f.type);
         if (!svg && !picture) { toast('Unsupported file: ' + f.name); continue; }
         if (from.asNew || Docs.home) await newCompositionFor(f);
@@ -76,6 +81,19 @@ export const Importer = {
     addLayer(L); commit('Import 3D model'); UI.refreshAll();
     if (info.missing.length) toast(`Imported without ${info.missing.slice(0, 3).join(', ')}${info.missing.length > 3 ? '…' : ''}: pick the model together with its texture files`, 6000);
     else toast(`Imported ${f.name}: ${info.triangles.toLocaleString('en-US')} triangles, ${info.textures} texture${info.textures === 1 ? '' : 's'}`);
+  },
+  /** A sound layer at the playhead, as long as the sound (cut at the end of the composition). */
+  async sound(f: File) {
+    const data = await readFileAs(f);
+    let id: string;
+    try { id = await addSoundAsset(f.name, data); } catch { toast(`Could not read ${f.name}: this computer can’t decode that kind of sound (WAV, MP3, OGG and M4A work almost everywhere)`, 4500); return; }
+    const a = Assets[id];
+    if (this.replaceFor) { const R = layerById(this.replaceFor); this.replaceFor = null; if (R && R.type === 'sound') { R.asset = id; commit('Replace sound'); UI.refreshAll(); return; } }
+    const t0 = S.t, L = newLayer('sound', { name: f.name.replace(/\.[^.]+$/, ''), asset: id });
+    if (t0 > 0) { L.in = t0; L.shift = t0; }
+    if (t0 + a.dur < P.duration - 1e-6) L.out = t0 + a.dur;
+    addLayer(L); commit('Import sound'); UI.refreshAll();
+    toast(t0 + a.dur > P.duration + 1e-3 ? `${f.name} is longer than the composition: what runs past the end isn’t heard (make the composition longer to hear all of it)` : `Added ${f.name} (${a.dur.toFixed(2)} s): drag its bar to move it, keyframe Volume and Pan in Properties`, 4500);
   },
   async image(data, name, at?: any) {
     const id = await addAsset(data, name), a = Assets[id];

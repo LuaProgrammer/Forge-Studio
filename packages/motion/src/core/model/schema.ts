@@ -117,7 +117,10 @@ function paintNames(L) {
   out.forEach(ensurePaintDef);
   return out;
 }
+/** A sound layer (MotionForge's sound effects) has only these: it draws nothing, so it has no transform. */
+export const SOUND_PROPS = ['volume', 'pan'];
 export function layerPropNames(L) {
+  if (L.type === 'sound') return SOUND_PROPS;
   const kp = KIND_PROPS[L.type === 'shape' ? L.kind : L.type] || [];
   const st = L.type === 'image' || L.type === 'null' || L.type === 'particles' || L.type === 'model' ? [] : L.type === 'text' ? ['fill', 'stroke', 'strokeWidth', ...paintNames(L), ...(L.textAnim ? TEXT_ANIM : [])] : [...STYLE, ...paintNames(L)];
   return [...TRANSFORM, ...kp, ...st, ...extraPropNames(L)];
@@ -197,7 +200,11 @@ Object.assign(PD, {
   ptSpin: { label: 'Spin', type: 'num', def: 0, unit: '°/s' },
   ptEmit: { label: 'Emitter size', type: 'num', def: 0, min: 0 },
   warp: { label: 'Perspective', type: 'list', def: [], hidden: true },
+  // sound layers
+  volume: { label: 'Volume', type: 'num', def: 100, min: 0, max: 400, unit: '%', tip: 'How loud the sound plays: 100 % as recorded, 0 % silent. Keyframe it to fade in or out' },
+  pan: { label: 'Pan', type: 'num', def: 0, min: -100, max: 100, unit: '%', tip: 'Left or right: −100 % only the left speaker, 0 the middle, 100 % only the right' },
   // motion path (anim/follow-path.ts)
   pathProgress: { label: 'Path progress', type: 'num', def: 0, unit: '%', tip: 'How far along the path the layer is: 0 % at its start, 100 % at its end (a closed path goes round again past 100 %)' },
 });
 KIND_PROPS.particles = [];
+KIND_PROPS.sound = [];
