@@ -1,4 +1,4 @@
-import { sectionize } from './sortsections';
+
 import { NumberBox } from '@forge/controls/numbox';
 import { Dropdown } from '@forge/controls/dropdown';
 import { DropButton } from './components/dropbutton';
@@ -12,6 +12,7 @@ import { ICONS } from './icons';
 import { askYesNo, modal } from './dialogs';
 import { comboOf, FIXED_KEYS, keysFor, type Keymap } from './keymap';
 import { shortcutsEditor, type KeyRow } from '@forge/controls/shortcuts';
+import { preferencesBody } from '@forge/controls/prefs';
 import { FIXED_INPUTS, MOD_ACTIONS, modCombo, MODS, TOOL_KEYS, toolKeysFor, type ModAction } from '../core/bindings';
 import { setModCombo } from './modkeys';
 import { LAYERS_PANEL_DEFAULT, NOTIFY_DEFAULTS, SWATCH_DEFAULTS, PICK_DEFAULTS, grabSensitivity, doubleClickMs, notifyRange, PREFS, layersPanelPrefs, setPrefs, type LayersPanelPrefs } from './prefs';
@@ -31,49 +32,20 @@ type Tab = 'interface' | 'canvas' | 'keyboard' | 'editing' | 'files' | 'cache';
 const ROWS = '.prow, .gset-row, .gset-check, label.check, .key-row, .theme-sw, .slider-row';
 
 export function preferencesDialog(keys: Keymap, onChange: () => void, tab: Tab = (PREFS.prefsTab as Tab) ?? 'interface') {
-  const find = h('input', { type: 'search', class: 'prefs-find', placeholder: 'Search settings…' });
-  find.onkeydown = (e) => e.stopPropagation();
-  const nav = h('nav', { class: 'prefs-nav' }, find);
-  const pane = h('div', { class: 'prefs-pane' });
-  const cats: [Tab, string, () => HTMLElement[]][] = [
-    ['interface', 'Interface', () => interfacePane()],
-    ['canvas', 'Canvas', () => canvasPane(onChange)],
-    ['editing', 'Editing', () => editingPane(onChange)],
-    ['keyboard', 'Keyboard', () => keyboardPane(keys, onChange)],
-    ['files', 'Files', () => filesPane()],
-    ['cache', 'Cache', () => cachePane()],
-  ];
-  let cur = tab;
-  const show = (id: Tab) => {
-    cur = id; setPrefs({ prefsTab: id });
-    find.value = '';
-    nav.querySelectorAll<HTMLElement>('button').forEach((b) => { b.classList.toggle('active', b.dataset.id === id); b.querySelector('.prefs-n')?.remove(); });
-    pane.replaceChildren(...cats.find((c) => c[0] === id)![2]());
-    // Each heading and its settings become a foldable, movable section (remembered per page).
-    sectionize(pane, `prefs:${id}`);
-  };
-  // Search: every pane at once, only the matching rows, under each pane's name (counts on the tabs).
-  find.oninput = () => {
-    const q = find.value.trim().toLowerCase();
-    if (!q) { show(cur); return; }
-    nav.querySelectorAll<HTMLElement>('button').forEach((b) => b.classList.remove('active'));
-    const out: HTMLElement[] = [];
-    for (const [id, name, build] of cats) {
-      const box = h('div', { class: 'prefs-sec' }, ...build());
-      let n = 0;
-      box.querySelectorAll<HTMLElement>(ROWS).forEach((r) => { const hit = (r.textContent ?? '').toLowerCase().includes(q) || (r.title ?? '').toLowerCase().includes(q); r.hidden = !hit; if (hit) n++; });
-      // Whole blocks that aren't rows (headings, notes, lists) show only when they match themselves.
-      for (const c of [...box.children] as HTMLElement[]) if (!c.matches(ROWS) && !c.querySelector(ROWS)) c.hidden = !(c.textContent ?? '').toLowerCase().includes(q) || c.tagName === 'H3';
-      const b = nav.querySelector<HTMLElement>(`button[data-id="${id}"]`)!;
-      b.querySelector('.prefs-n')?.remove();
-      if (n) { sectionize(box, `prefs:${id}`, true); b.append(h('span', { class: 'prefs-n' }, String(n))); out.push(h('h2', { class: 'prefs-cat' }, name), box); }
-    }
-    pane.replaceChildren(...(out.length ? out : [h('p', { class: 'hint' }, 'No setting matches.')]));
-  };
-  for (const [id, name] of cats) { const b = h('button', { onclick: () => show(id) }, name); b.dataset.id = id; nav.append(b); }
-  modal('Preferences', h('div', { class: 'prefs' }, nav, pane), { wide: true });
-  show(cats.some((c) => c[0] === tab) ? tab : 'interface');
-  find.focus();
+  // The window's inside is the suite's (packages/controls/src/prefs.ts); the pages are VectorForge's.
+  const body = preferencesBody({
+    pages: [
+      { id: 'interface', name: 'Interface', build: () => interfacePane() },
+      { id: 'canvas', name: 'Canvas', build: () => canvasPane(onChange) },
+      { id: 'editing', name: 'Editing', build: () => editingPane(onChange) },
+      { id: 'keyboard', name: 'Keyboard', build: () => keyboardPane(keys, onChange) },
+      { id: 'files', name: 'Files', build: () => filesPane() },
+      { id: 'cache', name: 'Cache', build: () => cachePane() },
+    ],
+    start: tab, remember: (id) => setPrefs({ prefsTab: id }), rows: ROWS,
+  });
+  modal('Preferences', body.el, { wide: true });
+  body.focus();
 }
 
 function filesPane(): HTMLElement[] {

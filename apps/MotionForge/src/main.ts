@@ -23,6 +23,7 @@ import '@forge/controls/startscreen.css';
 import '@forge/controls/shortcuts.css';
 import '@forge/controls/quicksearch.css';
 import '@forge/controls/filterbar.css';
+import '@forge/controls/menu.css';
 import './styles/components.css';
 import './styles/layout.css';
 import './styles/shell.css';

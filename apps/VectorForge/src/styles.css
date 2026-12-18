@@ -10,6 +10,7 @@
 @import '@forge/controls/shortcuts.css';
 @import '@forge/controls/quicksearch.css';
 @import '@forge/controls/filterbar.css';
+@import '@forge/controls/menu.css';
 /* VectorForge — Illustrator-style gray workspace. Every interface gray is a theme variable (ui/theme.ts),
    so the Dark / Medium Dark / Light / tinted / custom themes and the brightness slider restyle everything. */
 :root {
@@ -464,19 +465,7 @@ h4.key-head { margin: 10px 0 4px; }
 /* ───── themed dropdown lists ───── */
 
 /* ───── context menus (SurfacePaint) ───── */
-.cm { position: fixed; z-index: 500; min-width: 220px; max-height: calc(100vh - 12px); overflow-y: auto; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: calc(var(--r) + 2px); box-shadow: 0 10px 28px var(--shadow); display: flex; flex-direction: column; }
-.cm-item { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 8px 0 6px; border-radius: var(--r); text-align: left; color: var(--text); white-space: nowrap; }
-.cm-item.hot { background: var(--accent); color: #fff; }
-.cm-item.hot .cm-ic, .cm-item.hot .cm-key { color: #fff; }
-.cm-item.disabled { opacity: .4; }
-.cm-ic { width: 18px; display: grid; place-items: center; color: var(--muted); flex: none; }
-.cm-label { flex: 1; padding-right: 18px; }
-.cm-key { display: flex; align-items: center; gap: 1px; color: var(--muted); }
-.cm-key i { font-style: normal; font-size: 10px; color: var(--faint); }
-.cm-key kbd, .vf-tip kbd, .toolcard kbd { display: inline-block; font: 600 10.5px/15px var(--font); padding: 0 5px; min-width: 15px; text-align: center; border-radius: 3px; background: var(--field); border: 1px solid var(--line-2); border-bottom-width: 2px; color: var(--text-hi); }
-.cm-item.hot kbd { background: rgba(255,255,255,.18); border-color: rgba(255,255,255,.35); color: #fff; }
-.cm-sep { height: 1px; margin: 4px 6px; background: var(--line); flex: none; }
-.cm-head { padding: 4px 8px 3px; color: var(--faint); font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+.vf-tip kbd, .toolcard kbd { display: inline-block; font: 600 10.5px/15px var(--font); padding: 0 5px; min-width: 15px; text-align: center; border-radius: 3px; background: var(--field); border: 1px solid var(--line-2); border-bottom-width: 2px; color: var(--text-hi); }
 
 /* ───── tooltips and tool cards ───── */
 .vf-tip { position: fixed; z-index: 600; max-width: 320px; padding: 5px 8px; background: color-mix(in srgb, var(--win) 80%, #000); color: var(--text-hi); border: 1px solid var(--line); border-radius: var(--r); font-size: 12px; line-height: 1.4; box-shadow: 0 6px 18px var(--shadow); pointer-events: none; opacity: 0; transform: translateY(-2px); transition: opacity .1s, transform .1s; }
@@ -530,8 +519,6 @@ h4.key-head { margin: 10px 0 4px; }
 .combined { display: flex; flex-direction: column; }
 .cmb-body[hidden] { display: none; }
 
-.cm-sw { display: block; width: 12px; height: 12px; border-radius: var(--r); box-shadow: inset 0 0 0 1px rgba(0,0,0,.35); }
-.cm-sw.on { box-shadow: 0 0 0 2px var(--text-hi); }
 
 .cb-snap { order: 99; margin-left: auto; gap: 3px; padding-left: 8px; }
 .cb-snap .cb-magnet { width: 32px; height: 26px; border: 1px solid var(--line); }
