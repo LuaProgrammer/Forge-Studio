@@ -54,6 +54,14 @@ function frame(d: Decal) {
   return { two: false, corners: CORNERS.map(([x, y]) => P(x, y)), edges: EDGES.map(([x, y]) => P(x, y)), sz };
 }
 const decalList = (): Decal[] | null => currentDecalHome()?.list || null;
+/** Where the selected decal's frame is on screen (the decal bar sits beside it), and in which view. */
+export function decalScreenBox(): { l: number; t: number; r: number; b: number; two: boolean } | null {
+  const d = DEC.sel; if (!d || !ctx || S.tool !== 'decal') return null;
+  const f = frame(d); const pts = f.corners.map((p) => (f.two ? ctx.uvToScreen(p.x, p.y) : ctx.toScreen(p)));
+  if (pts.some((p) => !p || !isFinite(p.x) || !isFinite(p.y))) return null;
+  const xs = pts.map((p) => p!.x), ys = pts.map((p) => p!.y);
+  return { l: Math.min(...xs), t: Math.min(...ys), r: Math.max(...xs), b: Math.max(...ys), two: f.two };
+}
 
 // ---------------------------------------------------------------- depth arrows
 // A planar decal reaches this far in front of and behind the surface (the projection box's depth). Its two arrows

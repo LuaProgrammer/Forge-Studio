@@ -167,7 +167,6 @@ export function screenStencilSection(rerender: () => void): HTMLElement {
   const P = S.brush.screen; const list = images();
   return section('Screen stencil', [
     note('Tile an image over the view and the brush only paints where it is white, like spray paint through a stencil. Turn the camera and paint again for a different angle.', 'dim'),
-    toggleRow('Paint through the stencil', () => P.on, (v) => { P.on = v; bus.emit('stencil'); rerender(); }),
     P.on ? pictureSlot({ url: P.url, name: P.name, current: P.id, empty: 'No stencil image', pickerTitle: 'Screen stencil',
       items: () => list.map((x) => ({ id: x.id, name: x.name, group: x.id.endsWith(':color') ? 'Materials' : x.id.startsWith('decal') ? 'Decals' : 'Alphas', thumb: x.url, icon: 'srcImage' })),
       onPick: (id) => { const a = list.find((x) => x.id === id); if (!a) return; P.url = a.url; P.id = a.id; P.name = a.name; getTex(a.url); bus.emit('stencil'); rerender(); },
@@ -175,7 +174,7 @@ export function screenStencilSection(rerender: () => void): HTMLElement {
     P.on ? slider({ label: 'Tiles across the view', min: 0.5, max: 30, step: 0.1, def: S0.brush.screen.scale, get: () => P.scale, set: (v) => { P.scale = v; bus.emit('stencil'); }, fmt: (v) => v.toFixed(1) }) : null,
     P.on ? toggleRow('Invert (paint where it is black)', () => P.invert, (v) => { P.invert = v; bus.emit('stencil'); }) : null,
     P.on ? slider({ label: 'Show on screen', min: 0, max: 1, def: S0.brush.screen.show, get: () => P.show, set: (v) => { P.show = v; bus.emit('stencil'); }, fmt: pct }) : null,
-  ].filter(Boolean) as HTMLElement[], { id: 'screenst', startCollapsed: !P.on });
+  ].filter(Boolean) as HTMLElement[], { id: 'screenst', startCollapsed: !P.on, toggle: { get: () => P.on, set: (v) => { P.on = v; bus.emit('stencil'); rerender(); }, title: 'Paint through the stencil: the brush only paints where its picture is white' }, summary: () => P.name || 'no picture' });
 }
 let scrOv: HTMLElement | null = null;
 export function mountScreenStencil() {

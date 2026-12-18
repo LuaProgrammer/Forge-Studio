@@ -2,6 +2,7 @@
 import { NumberBox } from '@forge/controls/numbox';
 import { PREFS, keepPrefs } from '../core/prefs';
 import { applyOrder, foldSection, setSectionMemory } from '@forge/controls/sections';
+import { subGroup } from '@forge/controls/subgroup';
 import { menuKey } from './shortcuts';
 import { h, clamp, esc, isHex, normHex } from '../util';
 import { Slider } from '@forge/controls/slider';
@@ -214,8 +215,37 @@ export function seg(options: { v: any; l: string; title?: string; icon?: string 
 // the whole app (section ids are unique), and what was folded before 0.7 stays folded
 setSectionMemory(() => PREFS, keepPrefs);
 if (!PREFS.folds) try { const f: Record<string, boolean> = {}; for (const id of JSON.parse(localStorage.getItem('sp.collapsed') || '[]') as string[]) f[id.replace(/^!/, '')] = id[0] === '!'; keepPrefs({ folds: { sp: f } }); } catch { /* */ }
-export function section(title: string, body: (HTMLElement | null | false)[], o: { id?: string; right?: HTMLElement; startCollapsed?: boolean } = {}) {
-  return foldSection({ key: 'sp', sk: o.id || title, title, body, open: !o.startCollapsed, actions: o.right ? [o.right] : [], cls: 'sec' });
+export interface SectionExtra {
+  id?: string; right?: HTMLElement; startCollapsed?: boolean;
+  /** What is in it, in two or three words: shown at the right of its heading while it is folded. */
+  summary?: () => string;
+  /** A feature that is switched on and off: its switch sits on the heading (on opens the section, off folds it). */
+  toggle?: { get: () => boolean; set: (on: boolean) => void; title: string };
+}
+export function section(title: string, body: (HTMLElement | null | false)[], o: SectionExtra = {}) {
+  const sum = o.summary ? h('span.vsec-sum') : null;
+  const sw = o.toggle ? h('button.sg-sw', { type: 'button', title: o.toggle.title }) : null;
+  const sec = foldSection({ key: 'sp', sk: o.id || title, title, body, open: !o.startCollapsed, actions: [sum, sw, o.right].filter(Boolean) as HTMLElement[], cls: 'sec' }) as Upd;
+  if (sum || sw) {
+    sec.update = () => {
+      const on = o.toggle ? o.toggle.get() : true;
+      if (sw) { sw.textContent = on ? 'on' : 'off'; sw.classList.toggle('on', on); sw.setAttribute('aria-pressed', String(on)); }
+      if (sum) sum.textContent = o.toggle && !on ? '' : o.summary!();
+    };
+    sw?.addEventListener('click', (e) => { e.stopPropagation(); const on = !o.toggle!.get(); o.toggle!.set(on); if (on === sec.classList.contains('closed')) sec.querySelector<HTMLElement>(':scope > .vsec-h')?.click(); sec.update!(); });
+    let q = 0; const later = () => { if (!q) q = requestAnimationFrame(() => { q = 0; sec.update?.(); }); };
+    for (const ev of ['input', 'change', 'click', 'pointerup', 'keyup']) sec.addEventListener(ev, later);
+    sec.update(); track(sec);
+  }
+  return sec;
+}
+/** A folding group inside a section (Brush › Pen pressure…): folded, it says what is in it; its fold is remembered. */
+export function group(title: string, body: (HTMLElement | null | false)[], o: { summary?: () => string; changed?: () => boolean; toggle?: SectionExtra['toggle']; open?: boolean; id?: string } = {}) {
+  const k = 'sg:' + (o.id || title);
+  const g = subGroup({ title, body, summary: o.summary, changed: o.changed, toggle: o.toggle, open: o.open,
+    memory: { get: () => PREFS.folds?.sp?.[k], set: (open) => keepPrefs({ folds: { ...(PREFS.folds || {}), sp: { ...(PREFS.folds?.sp || {}), [k]: open } } }) } });
+  (g as Upd).update = g.refresh; track(g);
+  return g;
 }
 /** Sections of this list can be dragged into another order: put them in the one that was chosen. */
 export function sortSections(box: HTMLElement) { box.dataset.sorts = ''; applyOrder(box, 'sp'); }

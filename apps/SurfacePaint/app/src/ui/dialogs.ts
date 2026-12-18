@@ -1,4 +1,6 @@
 import { meshThumb, meshThumbCount, clearMeshThumbs } from './meshthumbs';
+import { quickOn } from '../layers/quickmask';
+import { quickHooks } from '../layers/layers';
 import { BRAND, logoImg } from '../brand';
 // Larger dialogs: new project, open project, export, crash recovery, help.
 import { thumbnailPrefs } from '../library/previewmodelsui';
@@ -225,6 +227,7 @@ export async function openProjectDialog() {
 
 // ---------------------------------------------------------------- export
 export async function exportDialog(o: { variants?: boolean } = {}) {
+  if (quickOn()) quickHooks.before(null as any);   // the red quick mask layer is never exported (its mask stays for the next layer)
   if (!M.model) return;
   const size = h('select.sel', { 'aria-label': 'Export size' }, ...SIZES().filter((s) => s <= RES).map((s) => h('option', { value: s, text: sizeLabel(s), selected: s === Math.min(S.exportSize, RES) ? '' : undefined }))) as HTMLSelectElement;
   const checks = MAPS.map((m) => { const cb = h('input', { type: 'checkbox', checked: '' }) as HTMLInputElement; return { m, cb, el: h('label.tg', {}, cb, h('span.tg-box'), h('span.tg-lab', { text: m.label }), h('span.mono.dim', { text: exportBase() + m.suffix + '.png' })) }; });
@@ -484,8 +487,9 @@ export async function preferencesDialog() {
     slider({ label: 'Corner radius', min: 0, max: 10, step: 0.5, def: 3, get: () => PREFS.uiRadius ?? 3, set: (v) => setPrefs({ uiRadius: v }), fmt: (v) => (v === 0 ? 'square' : v + ' px'),
       title: 'How round the corners of buttons, fields, cards, menus and windows are: 0 for square, 3 as designed, up to 10 for soft' }),
     toggleRow('Menu borders', () => !!PREFS.menuBorders, (v) => setPrefs({ menuBorders: v }), 'A light border round menus, dropdowns, pop-ups, tooltips and windows, so they stand out from what is behind them'),
-    slider({ label: 'UI scale', min: 0.9, max: 1.5, step: 0.05, def: 1, get: () => PREFS.uiScale || 1, set: (v) => setPrefs({ uiScale: Math.round(v * 20) / 20 }), fmt: (v) => Math.round(v * 100) + ' %',
-      title: 'The size of the whole interface: text, buttons and panels (for high-resolution or small screens)' }),
+    slider({ label: 'Interface size', min: 0.8, max: 1.5, step: 0.05, def: 1, get: () => PREFS.uiScale || 1, set: (v) => setPrefs({ uiScale: Math.round(v * 20) / 20 }), fmt: (v) => Math.round(v * 100) + ' %',
+      title: 'The size of the whole interface: text, buttons and panels (for high-resolution or small screens). The 3D and 2D views stay sharp' }),
+    toggleRow('Roomy rows', () => !!PREFS.roomy, (v) => setPrefs({ roomy: v }), 'Taller sliders, previews and section bodies, as before 0.16. Off: the tighter rows, closer to Substance'),
     sub('Layout'),
     slider({ label: 'Drop snapping', min: 0, max: 100, step: 5, def: DROP_SNAP_DEFAULT, get: () => PREFS.dropSnap ?? DROP_SNAP_DEFAULT, set: (v) => setPrefs({ dropSnap: Math.round(v) }), fmt: (v) => Math.round(v) + ' %', title: 'How strongly dragged panels, tools and layers snap into place: higher, and places catch them from farther away and hold on longer' }),
     slider({ label: 'Tool bar height', min: 30, max: 64, step: 1, def: 34, get: () => PREFS.topbarH ?? 34, set: (v) => setPrefs({ topbarH: Math.round(v) }), fmt: (v) => Math.round(v) + ' px', title: 'The bar under the menus with the tool settings (Size, Flow…): its buttons and text grow with it' }),
@@ -519,6 +523,7 @@ export async function preferencesDialog() {
     colorRow('Path color', () => PREFS.pathColor, (v) => setPrefs({ pathColor: v }), { def: PREFS_DEFAULT.pathColor }),
     colorRow('Path point color', () => PREFS.pointColor, (v) => setPrefs({ pointColor: v }), { def: PREFS_DEFAULT.pointColor, title: 'The control points of a path' }),
     slider({ label: 'Path point size', min: 0.4, max: 3, step: 0.05, def: PREFS_DEFAULT.pointSize, get: () => PREFS.pointSize, set: (v) => setPrefs({ pointSize: v }), fmt: (v) => Math.round(v * 100) + '%' }),
+    toggleRow('Decal bar', () => PREFS.decalBar !== false, (v) => setPrefs({ decalBar: v }), 'Buttons beside a selected decal: flip, fit to its picture, duplicate, bake, delete'),
     colorRow('Decal frame color', () => PREFS.decalColor, (v) => setPrefs({ decalColor: v }), { def: PREFS_DEFAULT.decalColor }),
    ] }, { id: 'files', name: 'Files', icon: 'folder', rows: () => [
     sub('Autosave'),

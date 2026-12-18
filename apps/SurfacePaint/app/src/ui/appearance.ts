@@ -65,7 +65,8 @@ function patchCoords() {
 export function applyAppearance() {
   applyRadius();
   document.body.classList.toggle('menu-borders', !!PREFS.menuBorders);
-  const z = Math.max(0.9, Math.min(1.5, PREFS.uiScale || 1));
+  document.body.classList.toggle('roomy', !!PREFS.roomy);
+  const z = Math.max(0.8, Math.min(1.5, PREFS.uiScale || 1));
   if (z !== 1) patchCoords(); Z = z;
   document.documentElement.style.setProperty('--ui-scale', String(z));
   const was = document.documentElement.style.zoom || '1';
@@ -73,4 +74,4 @@ export function applyAppearance() {
   if (was !== (document.documentElement.style.zoom || '1')) requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
 }
 let key = '';
-bus.on('prefs', () => { const k = [PREFS.uiRadius, PREFS.menuBorders, PREFS.uiScale].join('|'); if (k !== key) { key = k; applyAppearance(); } });
+bus.on('prefs', () => { const k = [PREFS.uiRadius, PREFS.menuBorders, PREFS.uiScale, PREFS.roomy].join('|'); if (k !== key) { key = k; applyAppearance(); } });

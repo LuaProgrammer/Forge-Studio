@@ -116,7 +116,7 @@ export async function buildProjectZip(o: { snapshots?: boolean } = {}): Promise<
   // read each set's record directly: no switching, so autosave never disturbs what you are doing
   const recs = setRecords().map((t) => ({ t, layers: [...t.layers], maps: { ...t.meshMaps }, active: t.active }));
   for (const [si, r] of recs.entries()) {
-    const layers: any[] = []; for (const L of r.layers) layers.push(await ser(L));
+    const layers: any[] = []; for (const L of r.layers) if (!(L as any).quick) layers.push(await ser(L));   // (not the quick mask)
     const maps: Record<string, string> = {};
     for (const [k, rt] of Object.entries(r.maps)) { if (!rt) continue; const f = `meshmaps/${si}_${k}.png`; zip.file(f, (await rtPng(rt, k === 'height', tmp)).data); maps[k] = f; }
     sets.push({ name: r.t.name, description: r.t.description, visible: r.t.visible, res: r.t.res || RES, active: r.active, layers, meshMaps: maps });

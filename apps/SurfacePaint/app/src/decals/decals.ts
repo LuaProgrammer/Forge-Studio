@@ -751,6 +751,18 @@ export function addDecal(L: Layer, d: Decal, list: Decal[] = ((L as any).decals 
   const undoIt = () => { const i = list.indexOf(d); if (i >= 0) list.splice(i, 1); if (DEC.sel === d) { DEC.sel = null; DEC.layer = null; } schedulePaths(L); bus.emit('decal-sel'); bus.emit('layer-props'); };
   doIt(); pushHistory(structEntry('add decal', doIt, undoIt));
 }
+/** A copy of a decal beside it: on a layer of its own when the decal has one, else in the same layer or mask (one undo step). */
+export function duplicateDecal(d: Decal) {
+  const home = decalHomeOf(d); if (!home) return;
+  const c = cloneDecal(d); delete (c as any).pair; delete (c as any).twin; c.name = d.name.replace(/( copy( \d+)?)?$/, '') + ' copy';
+  if (d.proj === 'uv') c.uv.u = Math.min(1, c.uv.u + Math.max(0.02, c.uv.w * 0.2)); else c.c.addScaledVector(d.t, Math.max(d.w * 0.25, 0.01));
+  beginGroup();
+  if (home.e || !isDecalLayer(home.L)) addDecal(home.L, c, home.list);
+  else { const T = newDecalLayer(c.name); addDecal(T, c); }
+  endGroup('duplicate decal'); bus.emit('layers');
+}
+/** The frame back to the picture's own proportions. */
+export function fitDecalToPicture(d: Decal) { if (d.keepAspect) return; decalEdit(d, 'fit decal to its picture'); d.keepAspect = true; if (d.proj === 'uv') d.uv.h = d.uv.w; commitDecalEdit(); bus.emit('decal-sel'); bus.emit('decal-moved'); bus.emit('layer-props'); }
 export function deleteDecal(d: Decal) {
   // a mirrored pair goes together: deleting either one removes both (one undo step)
   const k = (d as any).pair; const all = [d];

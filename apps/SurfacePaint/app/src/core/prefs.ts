@@ -20,6 +20,10 @@ export const PREFS = {
   customThemes: [] as import('../ui/theme').Theme[],
   /** Corner radius of the interface in px (3: as designed, 0: square), menu borders, and UI scale (ui/appearance.ts). */
   uiRadius: 3, menuBorders: false, uiScale: 1,
+  /** Rows as they were before 0.16 (taller sliders and previews); off: the tighter rows. */
+  roomy: false,
+  /** The bar of buttons beside a selected decal (ui/decalbar.ts). */
+  decalBar: true,
   /** How hard dragged panels, tools and layers snap into place, in percent. */
   dropSnap: DROP_SNAP_DEFAULT,
   /** Look for new versions, and one not to speak of again. */
@@ -32,6 +36,8 @@ export const PREFS = {
   sectionOrder: undefined as Record<string, string[]> | undefined, folds: undefined as Record<string, Record<string, boolean>> | undefined,
   /** Properties: which tab under the brush preview is open ('all' shows everything in one column). */
   toolTab: 'all' as string,
+  /** Properties: the filter tab last used for each kind of selection (paint, fill, decal, mask…). */
+  propTabs: undefined as Record<string, string> | undefined,
   /** The view layout last chosen (2D / 3D, 3D only, 2D only) and which side the 3D view is on: kept between sessions. */
   viewMode: 'split' as '3d' | 'split' | '2d', viewSwap: true,
   /** Decal gizmo: Shift snaps to grid steps (a share of the model's size) and angle steps (degrees); its size. */

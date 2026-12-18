@@ -134,8 +134,21 @@ Run the server from `desktop/target/release/spserver` with `SURFACEPAINT_ROOT` s
   menu `decalMenu`. A low panel gets `.propcol.low`. Test: `tests/e2e-properties.mjs`.
 - Only the active texture set can be drawn (`flushPathRenders`): a layer of another set stays in `pendingLayers` and its set is marked stale (`setHooks.elsewhere`); `switchSet` and
   `refreshStaleSets` flush it. Opening a project loads each set's pictures (`layerPictures`) before drawing it. Before 0.15 decals vanished on reopening. Test: `tests/e2e-reopen.mjs`.
-- Planned with the user, next: filter tabs that hide
-  the rest with folding sub-groups, and last rotation for 3D fills and position for cylindrical and spherical ones, no scale. No release until the user says so (Dec 17, 2026).
+- Properties filter tabs (0.16): `TABS`, `TAB_OF` (section title → tab), `tabFor`, `viewKind` (each kind remembers its tab in `PREFS.propTabs`); the bar is `filterBar`
+  (packages/controls/src/filterbar.ts + filterbar.css; sections carry `data-tab`, hidden ones `.ft-hide`; searching shows all). Folding groups: `group()` in ui/widgets.ts on
+  `subGroup` (packages/controls/src/subgroup.ts; fold memory `PREFS.folds.sp['sg:<title>']`, `toggle` puts a switch on the heading). `section(…, { summary, toggle })` shows
+  what a folded section holds. Alt+click solo is a capture listener in `mountProperties`; `propMenu()` = the ≡ (fold / open all). Brush = 7 rows + groups (`brushSections`).
+  Panel search opens groups (`filterPanel` in panelsearch.ts). The jump tabs (`.tooltab`) are gone.
+- Quick search: ui/palette.ts (`openPalette(kind)`, Shift+/ = `app.quick`, Ctrl+Shift+P = Actions): actions, layers (with masks, effects, decals), `settingEntries()` /
+  `revealSetting()` in properties.ts (reads the rendered sections), Library assets. Tab cycles `KINDS`.
+- Quick mask: layers/quickmask.ts (`QM`, `toggleQuickMask`, `quickOff`, chip `mountQuickChip`); a fill layer marked `quick` on top, skipped by project save (io/project.ts),
+  put away by exportDialog; `quickHooks` in layers.ts: `insertLayer` puts it away (`before`) and gives the kept mask to the new layer (`take`). `C.quickMask()`, Shift+Q.
+- Decal bar: ui/decalbar.ts (rAF while a decal is selected; `decalScreenBox()` in decaltool.ts; `duplicateDecal`, `fitDecalToPicture` in decals.ts; `PREFS.decalBar`).
+- The decal picture field: `pictureSlot({ compact, onFiles })` + `.srcbtns` (Paste = `C.pasteDecalFromClipboard`, needs clipboard-read; `C.importDecalFile`). `.slot.pick`
+  sets `display: grid` because the global `.pick` (a list) made every picture slot a scrolling column before 0.16.
+- Density: `body:not(.roomy)` rules at the end of styles.css (`PREFS.roomy`); Interface size = `PREFS.uiScale` 0.8–1.5 (ui/appearance.ts, CSS zoom with patched coordinates).
+- The Roblox preview is `C.setRobloxLook` (the globe button on the 3D bar, command `view.roblox`); Roblox tone-maps (its HDR curve flattens darks), so it keeps ACES.
+- Planned with the user, next: rotation for 3D fills and position for cylindrical and spherical ones, no scale. No release until the user says so (Dec 17, 2026).
 - `restore()` in decals.ts drops keys the older state didn't have: a new optional field on `Decal` needs nothing else for undo.
 - `readRT` unbinds PIXEL_PACK first: three's background read leaves it bound while it waits, and a direct read then gives zeros.
 - SVG decals: `decals/svgdecal.ts`. What is painted is drawn from the text at the size needed: `vectorOf(src)`, `wantVector(v, px)` (texels from `texelsOf` / `texelDensity` in decals.ts; only grows, at most 33.6 MP), urls `svg:<id>@<px>` loaded by textures.ts through `vectorPicture.draw`, colors premultiplied (`userData.pre`, `uPre` in `matDecal`); the size before stands in while a new one loads (`standIn`). Text decals likewise (`textTexture(st, long)`), finishes 1536 or 3072 px. `look()` in `matDecal` = 16 sharp samples per texel. `renderSvg` makes the embedded PNG (`SVG_PX` 2048: thumbnails and older versions); `trimSvg` takes the empty page off new drawings; `svgColors`, `normColor`; `DecalSrc.svg`; commands `importSvgDecal`, `dropSvgDecal`, `setSvgColor`; decal Properties section *SVG colors*.

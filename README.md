@@ -70,7 +70,7 @@ comes back from MotionForge, unless its shape was changed there. A message says 
    them. What an app doesn't know is kept.
 3. Shared controls (`packages/controls`), one at a time. ✅ Number box, slider, dropdown, dragging things into place, docking with
    the panel strip and workspaces, the Tools panel, movable bars, section cards, the color picker, the gradient editor (with SurfacePaint's smoothness and large window), the rich text box, the layers list, the
-   start screen, and one dark gray look with an accent color per app. Next: improving them, now that a change reaches every app.
+   start screen, and one dark gray look with an accent color per app. Properties' filter tabs and folding groups are in too (SurfacePaint uses them so far). Next: improving them, now that a change reaches every app.
 4. ✅ A small launcher with downloads and updates. Next for it: linked files that update wherever they are used.
 5. A video editor, built from those parts and MotionForge's timeline.
 

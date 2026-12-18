@@ -7,6 +7,7 @@
 @import '@forge/controls/richtext.css';
 @import '@forge/controls/layerlist.css';
 @import '@forge/controls/startscreen.css';
+@import '@forge/controls/filterbar.css';
 /* SurfacePaint: a quiet, dense, Substance-style workbench. Neutral grays so colors are judged fairly;
    one blue for selection and focus; warm amber only for emissive and warnings. */
 @font-face { font-family: 'Source Sans 3'; font-weight: 400; font-display: swap; src: url('fonts/source-sans-3-latin-400-normal.woff2') format('woff2'); }
@@ -1263,6 +1264,13 @@ canvas.bk-ic { width: 16px !important; height: 16px !important; }
 .ps-hide { display: none !important; }
 .sec.ps-open > .vsec-b { display: flex !important; }
 .sec.ps-open > .vsec-h .vsec-arrow { transform: rotate(90deg); }
+.subgrp.ps-open > .sg-b { display: block !important; } .subgrp.ps-open > .sg-h .sg-arrow { transform: rotate(90deg); } .subgrp.ps-open .sg-sum { visibility: hidden; }
+/* a folded section says what is in it */
+.vsec-sum { flex: 0 1 auto; min-width: 0; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11px; font-weight: 400; }
+.vsec:not(.closed) > .vsec-h .vsec-sum { display: none; }
+.vsec-h .sg-sw { margin-left: 6px; }
+.prop-menu { flex: none; }
+.prop-find { display: flex; align-items: center; gap: 4px; padding-right: 6px; } .prop-find > .psearch { flex: 1; min-width: 0; }
 .ps-empty { padding: 14px 10px; font-size: 12px; }
 .lsearch-row { padding: 0 6px 4px; }
 .lsearch-row .psearch { margin: 0; }
@@ -2415,3 +2423,45 @@ body.home .ws-switch { display: none; }
 @container (max-width: 190px) { .numrow-in { grid-auto-flow: row; } }
 .spacetag { display: inline-flex; align-items: center; gap: 4px; }
 .spacetag b { font-size: 10px; letter-spacing: .04em; padding: 1px 5px; border-radius: var(--r); background: rgba(255, 255, 255, .08); color: var(--muted); }
+.dock-body.props > .ft-bar { position: sticky; top: 0; z-index: 4; background: var(--panel); border-bottom: 1px solid var(--line); margin-bottom: 2px; }
+/* the slim picture field (decals): a row, with Paste / Import / Library under it */
+.slot.pick { display: grid; flex-direction: row; max-height: none; overflow: visible; }   /* not the .pick lists' column */
+.slot.pick.compact { min-height: 0; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 7px; padding: 3px 5px 3px 3px; }
+.slot.pick.compact .slot-thumb { width: 32px; height: 32px; }
+.slot.pick.compact .slot-name { font-size: 12px; line-height: 15px; } .slot.pick.compact .slot-sub { font-size: 10.5px; line-height: 13px; }
+.slot.pick.compact.drop { background: color-mix(in srgb, var(--accent) 14%, var(--field)); }
+.row.srcbtns { gap: 4px; margin-top: -2px; } .row.srcbtns > .btn { flex: 1 1 0; min-width: 0; justify-content: center; }
+
+/* Tighter rows (0.16), closer to Substance; Preferences › Interface › Roomy rows brings the old spacing back */
+body:not(.roomy) .sl.slr { padding: 0 0 1px; }
+body:not(.roomy) .sl.slr > .nb { height: 16px; } body:not(.roomy) .sl.slr > .nb .nb-in { height: 14px; }
+body:not(.roomy) .sl-track { height: 12px; }
+body:not(.roomy) .sl-track::before, body:not(.roomy) .sl-fill { top: 5px; }
+body:not(.roomy) .sl-knob { top: 1px; }
+body:not(.roomy) .vsec-b { gap: 3px; padding: 5px 8px 7px; }
+body:not(.roomy) .pv { grid-template-columns: minmax(0, 1fr) 76px; gap: 5px; padding: 5px; }
+body:not(.roomy) .pv canvas { height: 76px; }
+body:not(.roomy) .ft-bar { padding: 3px 8px 4px; } body:not(.roomy) .ft-tab { height: 22px; }
+body:not(.roomy) .slot.pick:not(.compact) { min-height: 56px; padding: 5px 6px; } body:not(.roomy) .slot.pick:not(.compact) .slot-thumb { width: 44px; height: 44px; }
+body:not(.roomy) .note { margin: 1px 0; }
+
+/* Quick search: kinds under the box, pictures of assets, a setting it shows lights up for a moment */
+.cmdp-kinds { display: flex; gap: 4px; padding: 6px 10px; border-bottom: 1px solid #1a1a1a; }
+.cmdp-kind { height: 22px; padding: 0 10px; border: 1px solid transparent; border-radius: 11px; background: none; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
+.cmdp-kind:hover { color: var(--text-hi); background: var(--hover); } .cmdp-kind.on { background: var(--field); border-color: var(--line-2); color: var(--text-hi); }
+.cmdp-th img { width: 18px; height: 18px; object-fit: cover; border-radius: 2px; display: block; }
+@keyframes qs-lit { 0%, 40% { background: color-mix(in srgb, var(--accent) 30%, transparent); } 100% { background: transparent; } }
+.qs-lit { animation: qs-lit 1.4s ease-out; border-radius: 3px; }
+
+/* Quick mask: a chip over the 3D view while it is on, or waiting for the next layer */
+.qm-chip { position: fixed; z-index: 60; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 4px 0 10px; border-radius: 13px;
+  background: rgba(30,30,30,.92); border: 1px solid #ff2d3c88; color: var(--text-hi); font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.4); }
+.qm-chip[hidden] { display: none; }
+.qm-dot { width: 8px; height: 8px; border-radius: 50%; background: #ff2d3c; }
+
+/* The decal bar beside a selected decal */
+.decal-bar { position: fixed; z-index: 55; display: flex; align-items: center; gap: 1px; padding: 2px; border-radius: 6px; background: rgba(32,32,32,.94);
+  border: 1px solid #0c0c0c; box-shadow: 0 3px 10px rgba(0,0,0,.45); }
+.decal-bar[hidden] { display: none; }
+.decal-bar .ib.mini { width: 26px; height: 24px; } .decal-bar .ib[aria-pressed="true"] { color: var(--accent-hi); background: rgba(255,255,255,.06); }
+.db-sep { width: 1px; height: 16px; margin: 0 3px; background: #444; }

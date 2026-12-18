@@ -31,8 +31,10 @@ import { api } from '../io/api';
 import { M } from '../core/model';
 import { bus, h, hexToRgb, rgbToHex, randKey } from '../util';
 import { panelSearch, filterPanel } from './panelsearch';
+import { showPanel } from './dock';
+import { filterBar, type FilterTab } from '@forge/controls/filterbar';
 import { paletteStrip } from './palettes';
-import { flipRow, spaceTag, sortSections, textRow, slider, colorRow, selectRow, toggleRow, seg, section, iconBtn, btn, note, tips, keyRows, emptyState, refreshWidgets, dial, sub, soloable, showMenu, helpTip, showMenuBeside, iconDropdown } from './widgets';
+import { flipRow, spaceTag, sortSections, textRow, slider, colorRow, selectRow, toggleRow, seg, section, group, iconBtn, btn, note, tips, keyRows, emptyState, refreshWidgets, dial, sub, soloable, showMenu, helpTip, showMenuBeside, iconDropdown } from './widgets';
 import { ASSET_MIME } from '../layers/layerspanel';
 import { icon } from './icons';
 import { toast } from './toast';
@@ -50,7 +52,7 @@ import { cfxSections } from '../layers/cfxpanel';
 import { toneOf, TONE0, type LayerTone } from '../layers/contentfx';
 import { pickerButton, pickHint, openPicker, closePicker, type PickItem } from '../library/assetpicker';
 import { embedBlobs, getTex } from '../core/textures';
-import { PREFS, setPrefs } from '../core/prefs';
+import { PREFS, setPrefs, keepPrefs } from '../core/prefs';
 import { findFxAsset, fxThumb, generatorAssets, filterAssets, generatorLabel, filterLabel, generatorParams } from '../library/fxassets';
 import { hasGeoMask } from '../layers/geomask';
 
@@ -61,6 +63,12 @@ try { tab = localStorage.getItem('sp.ptab') || 'brush'; } catch { /* */ }
 
 export function mountProperties(head: HTMLElement, prev: HTMLElement, body: HTMLElement) {
   root = body; title = head; preview = prev;
+  // Alt+click a heading: open that section and fold all the others
+  root.addEventListener('click', (e) => {
+    const hd = (e.target as HTMLElement).closest('.vsec-h'); if (!e.altKey || !hd || (e.target as HTMLElement).closest('button, input, .sec-grip')) return;
+    e.stopPropagation(); e.preventDefault(); const me = hd.parentElement!;
+    for (const x of root.querySelectorAll<HTMLElement>(':scope > section.sec')) if (x.classList.contains('closed') === (x === me)) x.querySelector<HTMLElement>(':scope > .vsec-h')!.click();
+  }, true);
   for (const ev of ['layers', 'layer-props', 'tool', 'brush', 'project', 'texset', 'mode', 'sun', 'display-panel', 'selection']) bus.on(ev, schedule);
   for (const ev of ['tex-loaded', 'library', 'mesh-maps']) bus.on(ev, scheduleIdle);
   bus.on('history', () => { refreshWidgets(); drawPreviews(); });
@@ -74,6 +82,45 @@ export function mountProperties(head: HTMLElement, prev: HTMLElement, body: HTML
   bus.on('paths', schedule); bus.on('geo', schedule); bus.on('gradient-live', () => { if (S.tool === 'gradient' && !!GL.cur !== gradWasLive) { gradWasLive = !!GL.cur; schedule(); } }); bus.on('gradient-edit', () => { if (S.tool === 'gradient') schedule(); }); bus.on('hidden-parts', () => { if (S.tool === 'hide') schedule(); }); bus.on('texset-switch', schedule); bus.on('decal-sel', schedule); bus.on('decal-moved', () => refreshWidgets());
   bus.on('recorder', schedule);
   render();
+}
+/** The ≡ beside the search: fold or open every section shown, show every tab. */
+export function propMenu(): HTMLElement {
+  const all = (open: boolean) => { for (const x of root.querySelectorAll<HTMLElement>(':scope > section.sec:not(.ft-hide)')) if (x.classList.contains('closed') === open) x.querySelector<HTMLElement>(':scope > .vsec-h')!.click(); };
+  const b = iconBtn('menu', 'Fold or open every section', () => showMenuBeside([
+    { label: 'Fold all sections', icon: 'chevronDown', run: () => all(false) }, { label: 'Open all sections', icon: 'chevron', run: () => all(true) },
+    { sep: true }, { label: 'Show every section (All)', icon: 'sliders', run: () => { keepPrefs({ propTabs: {} }); render(); } },
+  ], b), 'mini');
+  b.classList.add('prop-menu'); return b;
+}
+// ---------------------------------------------------------------- quick search (ui/palette.ts)
+export interface SettingHit { label: string; where: string; sec: string; group?: string }
+/** Every setting Properties shows for the current selection, folded or behind another tab too. */
+export function settingEntries(): SettingHit[] {
+  if (!root) return [];
+  const out: SettingHit[] = []; const seen = new Set<string>();
+  for (const sec of root.querySelectorAll<HTMLElement>(':scope > section.sec')) {
+    const st = sec.querySelector(':scope > .vsec-h .vsec-t')?.textContent?.trim() || ''; if (!st) continue;
+    const add = (label: string, group?: string) => { label = label.replace(/\s+/g, ' ').trim(); const k = st + '|' + label; if (!label || label.length > 60 || seen.has(k)) return; seen.add(k); out.push({ label, where: group ? st + ' › ' + group : st, sec: st, group }); };
+    add(st);
+    for (const el of sec.querySelectorAll<HTMLElement>('.sl-lab .sl-t, label.sl-lab, .sl-lab, .tg-lab, .numrow-lab .sl-t, .sg-t, .sub-h')) {
+      const g = el.closest('.subgrp')?.querySelector(':scope > .sg-h .sg-t')?.textContent?.trim();
+      add(el.matches('.sl-lab') ? (el.querySelector('.sl-t')?.textContent || el.textContent || '') : el.textContent || '', el.matches('.sg-t') ? undefined : g);
+    }
+  }
+  return out;
+}
+/** Show one setting: Properties in view, every tab, its section and group open, scrolled to it and lit for a moment. */
+export function revealSetting(x: SettingHit) {
+  showPanel('properties');
+  if (PREFS.propTabs?.[viewKind] && PREFS.propTabs[viewKind] !== 'all') { keepPrefs({ propTabs: { ...PREFS.propTabs, [viewKind]: 'all' } }); render(); }
+  const sec = [...root.querySelectorAll<HTMLElement>(':scope > section.sec')].find((s) => s.querySelector(':scope > .vsec-h .vsec-t')?.textContent?.trim() === x.sec); if (!sec) return;
+  if (sec.classList.contains('closed')) sec.querySelector<HTMLElement>(':scope > .vsec-h')!.click();
+  const all = [...sec.querySelectorAll<HTMLElement>('.sl, .tg, .numrow, .subgrp, .sub-h, .row')];
+  const row = x.label === x.sec ? sec : all.find((r) => (r.matches('.subgrp') ? r.querySelector(':scope > .sg-h .sg-t')?.textContent?.trim() : (r.querySelector('.sl-t, .tg-lab, .sl-lab') || r).textContent?.replace(/\s+/g, ' ').trim()) === x.label) ?? sec;
+  for (let g = row.closest('.subgrp') as HTMLElement | null; g; g = g.parentElement?.closest('.subgrp') as HTMLElement | null) if (g.classList.contains('closed')) g.querySelector<HTMLElement>(':scope > .sg-h')!.click();
+  if (row.matches('.subgrp.closed')) row.querySelector<HTMLElement>(':scope > .sg-h')!.click();
+  requestAnimationFrame(() => { row.scrollIntoView({ block: 'center' }); row.classList.remove('qs-lit'); void row.offsetWidth; row.classList.add('qs-lit'); setTimeout(() => row.classList.remove('qs-lit'), 1400);
+    row.querySelector<HTMLElement>('input:not([type=checkbox]), .sl-track, button')?.focus?.({ preventScroll: true }); });
 }
 /** The search field above the sections. */
 export const propSearch = panelSearch('Search properties', () => { render(); root.scrollTop = 0; });
@@ -130,9 +177,35 @@ function render() {
   seen = now;
   const parts = pick.tool && ownTool() ? toolView() : layerView();
   root.append(...(parts.filter(Boolean) as HTMLElement[])); sortSections(root);
+  // the filter tabs: one kind of section at a time, remembered for each kind of selection
+  for (const x of root.querySelectorAll<HTMLElement>(':scope > section.sec')) x.dataset.tab = tabFor(x);
+  const kind = viewKind;
+  const bar = filterBar({ tabs: TABS, box: root, allIcon: 'sliders', get: () => PREFS.propTabs?.[kind] ?? 'all', set: (k) => keepPrefs({ propTabs: { ...(PREFS.propTabs || {}), [kind]: k } }) });
+  if (bar.el) root.prepend(bar.el);
+  bar.apply(!!propSearch.q());
   filterPanel(root, propSearch.q());
   root.scrollTop = scroll;
   if (!preview.hidden) drawPreviews();
+}
+
+// ---------------------------------------------------------------- filter tabs (the order never changes)
+const TABS: FilterTab[] = [
+  { k: 'tool', label: 'Tool', icon: 'tool' }, { k: 'mask', label: 'Mask', icon: 'mask' }, { k: 'effect', label: 'Effect', icon: 'gen' },
+  { k: 'brush', label: 'Brush', icon: 'brush' }, { k: 'alpha', label: 'Alpha', icon: 'alpha' }, { k: 'texture', label: 'Texture', icon: 'uv', title: 'Show only Texture / UV: the picture itself, in 2D' },
+  { k: 'projection', label: 'Projection', icon: 'projection', title: 'Show only 3D Projection / Transform: where it sits on the model' }, { k: 'material', label: 'Material', icon: 'sphere' },
+  { k: 'layer', label: 'Layer', icon: 'layers', title: 'Show only the layer’s own sections: color adjustments, layer effects, UV transform' }];
+/** What kind of selection is shown (each remembers its own tab). */
+let viewKind = 'none';
+const TAB_OF: Record<string, string> = {
+  'Mask': 'mask', 'Painting into the mask': 'mask', 'Mask value': 'mask',
+  'Brush': 'brush', 'Alpha': 'alpha', 'Screen stencil': 'alpha',
+  'Texture / UV': 'texture', '3D Projection / Transform': 'projection',
+  'Material': 'material', 'Material parameters': 'material', 'Adjustments': 'material', 'Finish': 'material', 'SVG colors': 'material',
+  'Color adjustments': 'layer', 'Layer effects': 'layer', 'Layer UV transform': 'layer', 'Folder': 'layer', 'Anchor point': 'layer', 'Geometry mask': 'layer', 'Decal layer': 'layer',
+};
+function tabFor(sec: HTMLElement): string {
+  const t = sec.querySelector(':scope > .vsec-h .vsec-t')?.textContent?.trim() ?? '';
+  return TAB_OF[t] ?? (viewKind === 'effect' ? 'effect' : 'tool');
 }
 
 /** The line over the sections: what they belong to (each step of the way selects itself) and what kind of thing it is. */
@@ -144,8 +217,10 @@ function headline(ic: string, path: { l: string; go?: () => void }[], kind = '')
 /** A tool whose settings don't belong to a layer. */
 function toolView(): Parts {
   const L = activeLayer(), t = S.tool, name = TOOL_NAMES[t] || 'Tool';
+  viewKind = 'tool-' + t;
   if (t === 'decal') {
     if (DEC.sel) return decalView(DEC.sel);
+    viewKind = 'next-decal';
     headline('decal', [{ l: 'Next decal' }], S.target === 'mask' && L?.mask ? 'Goes into the mask' : 'Decals and text'); return decalSections(renderTool);
   }
   headline(TOOL_ICONS[t] || 'tool', [{ l: name }, ...(t === 'geo' && L ? [{ l: L.name }] : [])], 'Tool');
@@ -161,6 +236,7 @@ function toolLink(): HTMLElement | null {
 
 /** A decal: its picture, its place, its material and finish; on a layer of its own also that layer's settings. */
 function decalView(d: Decal): Parts {
+  viewKind = 'decal';
   const home = decalHomeOf(d), L = home?.L ?? activeLayer(), own = !!L && isDecalLayer(L) && !home?.e;
   headline(d.src.kind === 'text' ? 'text' : 'decal', [...(L && (!own || L.name !== d.name) ? [{ l: L.name, go: () => C.select(L) }] : []), ...(home?.e ? [{ l: 'Mask', go: () => C.select(L, 'mask') }] : []), { l: d.name }], home?.e ? 'Decal in the mask' : own ? 'Decal layer' : 'Decal');
   return [...decalSections(renderTool), ...(own ? [toneSection(L!), ...cfxSections(L!, schedule), decalLayerSection(L), moved(L!), ...extras(L!)] : [])];
@@ -173,6 +249,7 @@ const extras = (L: Layer): Parts => [L.anchor ? anchorSection(L) : null, hasGeoM
 /** What is selected in Layers. */
 function layerView(): Parts {
   const L = activeLayer(); const ctx = context(); const e = activeEffect(); const inMask = paintingMask();
+  viewKind = !L || ctx === 'none' ? 'none' : inMask ? (ctx === 'effect' ? 'effect' : 'mask') : ctx;
   if (!L || ctx === 'none') { headline('layers', [{ l: 'Nothing selected' }]); return [toolLink(), emptyState('paintLayer', 'No layer selected', 'Select a layer to see its settings.')]; }
   // painting tools: their own options always (they decide what the next stroke does)
   const paints = PAINTS.has(S.tool), own = paints && !(ctx === 'folder') ? toolOwn() : [];
@@ -228,44 +305,10 @@ function toolOwn(): HTMLElement[] {
 }
 /** Where strokes land: the tool's own options, the mask when that is what is painted, then brush, alpha, stencil and material. */
 function paintColumn(own: HTMLElement[], mask: HTMLElement[], material: HTMLElement[]): HTMLElement[] {
-  // grouped like Substance's tabs under the brush preview
-  const groups: { k: ToolTab; label: string; icon: string; els: HTMLElement[] }[] = [];
-  if (own.length) groups.push({ k: 'tool', label: TOOL_NAMES[S.tool] || 'Tool', icon: TOOL_ICONS[S.tool] || 'tool', els: own });
-  if (mask.length) groups.push({ k: 'mask', label: 'Mask', icon: 'mask', els: mask });
-  if (S.tool !== 'poly' && S.tool !== 'gradient' && S.tool !== 'cfill') { preview.hidden = false; groups.push({ k: 'brush', label: 'Brush', icon: 'brush', els: brushSections() }, { k: 'alpha', label: 'Alpha', icon: 'alpha', els: [alphaSection()] }, { k: 'stencil', label: 'Stencil', icon: 'projection', els: [screenStencilSection(render)] }); }
-  if (material.length) groups.push({ k: 'material', label: 'Material', icon: 'sphere', els: material });
-  // like Substance: every section is always there; the buttons jump down to theirs (and open it if folded)
-  for (const g of groups) if (g.els[0]) g.els[0].dataset.toolgroup = g.k;
-  const jump = (k: ToolTab) => {
-    const el = tabs.parentElement?.querySelector<HTMLElement>(`[data-toolgroup="${k}"]`); if (!el) return;
-    if (el.classList.contains('closed')) el.querySelector<HTMLElement>('.vsec-h')?.click();
-    const sc = el.closest('.dock-body') as HTMLElement | null; const top = tabs.offsetHeight + 2;
-    if (sc) {
-      // a quick glide (about a sixth of a second, easing out) rather than the browser's slow smooth scroll
-      const from = sc.scrollTop, to = Math.min(sc.scrollHeight - sc.clientHeight, from + el.getBoundingClientRect().top - sc.getBoundingClientRect().top - top);
-      const t0 = performance.now(), T = 170; const step = (now: number) => { const f = Math.min(1, (now - t0) / T); sc.scrollTop = from + (to - from) * (1 - Math.pow(1 - f, 3)); if (f < 1) requestAnimationFrame(step); };
-      requestAnimationFrame(step);
-    } else el.scrollIntoView({ block: 'start' });
-    tabs.querySelectorAll('.tooltab').forEach((b) => b.classList.toggle('on', (b as HTMLElement).dataset.k === k));
-  };
-  const tabs = h('div.tooltabs', { role: 'tablist', 'aria-label': 'Jump to' },
-    ...groups.map((g, i) => h('button.tooltab' + (i === 0 ? '.on' : ''), { type: 'button', 'data-k': g.k, 'aria-label': g.label, 'data-tip': g.label, html: icon(g.icon, 15), onclick: () => jump(g.k) })));
-  // like Substance: scrolling through the column lights the button of the section at the top
-  let gliding = 0;
-  const spy = () => {
-    if (!tabs.isConnected) { sc?.removeEventListener('scroll', spy); return; } if (performance.now() < gliding) return;
-    const top = sc!.getBoundingClientRect().top + tabs.offsetHeight + 12; let cur = groups[0]?.k;
-    for (const g of groups) { const el = g.els[0]; if (el?.isConnected && el.getBoundingClientRect().top <= top) cur = g.k; }
-    // at the very bottom the last section counts (it may never reach the top)
-    if (sc!.scrollTop + sc!.clientHeight >= sc!.scrollHeight - 2) { const last = [...groups].reverse().find((g) => g.els[0]?.isConnected && g.els[0].getBoundingClientRect().top < sc!.getBoundingClientRect().bottom); if (last && sc!.scrollTop > 0) cur = last.k; }
-    tabs.querySelectorAll('.tooltab').forEach((b) => b.classList.toggle('on', (b as HTMLElement).dataset.k === cur));
-  };
-  let sc: HTMLElement | null = null;
-  requestAnimationFrame(() => { sc = tabs.closest('.dock-body') as HTMLElement | null; if (sc) { sc.addEventListener('scroll', spy, { passive: true }); spy(); } });
-  tabs.addEventListener('click', () => { gliding = performance.now() + 260; });
-  return [tabs, ...groups.flatMap((g) => g.els)];
+  const brush = S.tool !== 'poly' && S.tool !== 'gradient' && S.tool !== 'cfill';
+  if (brush) preview.hidden = false;
+  return [...own, ...mask, ...(brush ? [...brushSections(), alphaSection(), screenStencilSection(render)] : []), ...material];
 }
-type ToolTab = 'tool' | 'mask' | 'brush' | 'alpha' | 'stencil' | 'material';
 
 /** Color of a paint or fill layer: as it is, in grayscale or tinted, then hue, saturation and value. */
 function toneSection(L: Layer) {
@@ -281,7 +324,7 @@ function toneSection(L: Layer) {
     S1('Value', 'val', { min: -1, max: 1, fmt: (v) => (v > 0 ? '+' : '') + Math.round(v * 100) }),
     h('div.row', {}, btn('Reset color', () => set('reset color', (x) => Object.assign(x, TONE0), true), 'small ghost')),
     note(L.type === 'fill' ? 'Changes this layer’s base color as it is blended in (works with plain colors and materials).' : 'Changes the color of everything painted on this layer, without repainting it.', 'dim'),
-  ].filter(Boolean) as HTMLElement[], { id: 'tone' });
+  ].filter(Boolean) as HTMLElement[], { id: 'tone', summary: () => { const x = toneOf(L); return x.mode === 'original' ? (x.hue || x.sat !== TONE0.sat || x.val ? 'adjusted' : 'original') : x.mode === 'gray' ? 'grayscale' : 'tint'; } });
 }
 
 function sunSection() {
@@ -339,76 +382,86 @@ function drawPreviews() {
 
 // ---------------------------------------------------------------- paint tabs
 /** Edge brush: brush / eraser strokes only land on the edges or cavities of the baked curvature. */
+/** Edges only, inside Brush: its switch is on the group's heading. */
 function edgeRows(): HTMLElement[] {
   const E = S.brush.edge ?? (S.brush.edge = { ...S0.brush.edge });
   const has = !!meshMaps.curvature; const off = () => !E.on;
-  return [h('div.row.between', {}, sub('Edges only'), helpTip(() => h('div', {},
+  return [h('div.row.between', {}, h('span.dim', { text: 'Paint lands only on sharp edges or cavities.' }), helpTip(() => h('div', {},
       tips(['With <b>Edges only</b> on, the brush and eraser paint just the sharp edges (or the cavities) under them: scrub over a corner and only the corner takes paint.',
         'It reads the texture set’s baked <b>curvature</b> map. <b>Level</b> is how sharp a spot must be; <b>Softness</b> fades in the spots just below it.'])), 'Edges only', 'How to use')),
-    toggleRow('Edges only', () => E.on, (v) => { E.on = v; renderTool(); }, 'Paint only lands on edges or cavities (needs the curvature map)'),
     E.on && !has ? h('div.row.between', {}, h('span.warn', { text: 'Needs a baked curvature map.' }), btn('Bake curvature', () => { void bakeSelected(['curvature']).then(() => renderTool()); }, 'small', 'Bake only the curvature map of this texture set')) : null,
     h('div.row', {}, h('label', { text: 'Where' }), seg([{ v: 'edges', l: 'Edges', title: 'Convex edges and corners' }, { v: 'cavities', l: 'Cavities', title: 'Creases and inner corners' }, { v: 'both', l: 'Both' }], () => E.mode, (v) => { E.mode = v as any; })),
     slider({ label: 'Level', min: 0, max: 100, step: 1, def: S0.brush.edge.level, get: () => E.level, set: (v) => (E.level = v), fmt: (v) => v + '%', disabled: off, title: 'How sharp an edge must be to take paint (higher: only the sharpest)' }),
     slider({ label: 'Softness', min: 0, max: 100, step: 1, def: S0.brush.edge.soft, get: () => E.soft, set: (v) => (E.soft = v), fmt: (v) => v + '%', disabled: off, title: 'Fade in the edges just below the level instead of a hard cut' }),
   ].filter(Boolean) as HTMLElement[];
 }
+const pctS = (v: number) => Math.round(v * 100) + ' %';
+/** Brush: what most strokes change stays in view; the rest folds into groups that say what is in them. */
 function brushSections() {
-  const B = S.brush;
+  const B = S.brush, E = () => S.brush.edge ?? (S.brush.edge = { ...S0.brush.edge });
   const S1 = (label: string, o: any) => slider({ label, ...o, set: (v: number) => { o.set(v); drawPreviews(); } });
+  const n = () => recordedCount();
+  const save = iconBtn('save', 'Save the brush, its shape, the material and the tool as a brush preset (they live in the Assets panel)', (e) => { e.stopPropagation(); C.saveBrushPreset(); }, 'mini');
   return [
     section('Brush', [
-      h('div.row.between', {}, h('span.dim', { text: 'Brush presets live in the Assets panel.' }), btn('Save as preset…', () => C.saveBrushPreset(), 'small ghost')),
-      sub('Size and flow'),
       S1('Size', { min: 2, max: 400, step: 1, def: S0.brush.size, get: () => B.size, set: (v: number) => (B.size = v), fmt: (v: number) => String(v), title: PREFS.brushSpace === 'screen' ? 'Diameter in screen pixels ([ and ]). Preferences › Brush size' : 'Brush size on the model: zooming does not change what it covers ([ and ]). Preferences › Brush size' }),
-      S1('Minimum size (%)', { min: 0, max: 1, def: S0.brush.minSize, get: () => B.minSize, set: (v: number) => (B.minSize = v), fmt: pct, title: 'Smallest size at the lightest pen pressure' }),
       S1('Flow', { min: 0.01, max: 1, def: S0.brush.flow, get: () => B.flow, set: (v: number) => (B.flow = v), fmt: pct }),
-      S1('Minimum flow (%)', { min: 0, max: 1, def: S0.brush.minFlow, get: () => B.minFlow, set: (v: number) => (B.minFlow = v), fmt: pct, disabled: () => !B.pressureFlow }),
       S1('Stroke opacity', { min: 0.01, max: 1, def: S0.brush.opacity, get: () => B.opacity, set: (v: number) => (B.opacity = v), fmt: pct, title: 'The most one stroke can cover' }),
       S1('Spacing', { min: 0.03, max: 2, def: S0.brush.spacing, get: () => B.spacing, set: (v: number) => (B.spacing = v), fmt: pct }),
-      sub('Shape'),
       S1('Hardness', { min: 0, max: 1, def: S0.brush.hardness, get: () => B.hardness, set: (v: number) => (B.hardness = v), fmt: pct, disabled: () => !!B.alpha }),
       dial('Angle', () => B.angle, (v) => { B.angle = v; drawPreviews(); }),
-      S1('Stretch', { min: 0.1, max: 10, step: 0.01, def: 1, curve: 'log', get: () => B.stretch ?? 1, set: (v: number) => { B.stretch = v; drawPreviews(); }, fmt: (v: number) => (Math.abs(v - 1) < 0.005 ? 'round' : v.toFixed(2) + '×'), title: 'Squash or stretch the brush along its angle: below 1 makes it thin, above 1 long (works on round brushes and alphas)' }),
-      S1('Skew', { min: -2, max: 2, step: 0.01, def: 0, get: () => B.skew ?? 0, set: (v: number) => { B.skew = v; drawPreviews(); }, fmt: (v: number) => (Math.abs(v) < 0.005 ? 'none' : (v > 0 ? '+' : '') + v.toFixed(2)), title: 'Slants the brush sideways, like italic letters' }),
       toggleRow('Follow path', () => B.followPath, (v) => (B.followPath = v), 'Rotate the stamp with the stroke direction'),
-      sub('Jitter'),
-      S1('Size jitter', { min: 0, max: 1, def: S0.brush.sizeJitter, get: () => B.sizeJitter, set: (v: number) => (B.sizeJitter = v), fmt: pct }),
-      S1('Flow jitter', { min: 0, max: 1, def: S0.brush.flowJitter, get: () => B.flowJitter, set: (v: number) => (B.flowJitter = v), fmt: pct }),
-      S1('Angle jitter', { min: 0, max: 180, step: 1, def: S0.brush.angleJitter, get: () => B.angleJitter, set: (v: number) => (B.angleJitter = v), fmt: (v: number) => v + '°' }),
-      S1('Position jitter', { min: 0, max: 2, def: S0.brush.posJitter, get: () => B.posJitter, set: (v: number) => (B.posJitter = v), fmt: pct }),
-      sub('Surface'),
-      selectRow('Alignment', [{ v: 'wrap', l: 'Tangent | Wrap' }, { v: 'camera', l: 'Camera' }], () => (B.occlusion ? 'wrap' : 'camera'), (v) => { B.occlusion = v === 'wrap'; }, 'Wrap paints only what the camera sees and follows the surface'),
-      slider({ label: 'Backface culling', min: 30, max: 180, step: 1, def: S0.brush.wrap, get: () => B.wrap, set: (v) => (B.wrap = v), fmt: (v) => v + '°', title: 'How far paint wraps around edges. Lower it to stop paint reaching the back of thin parts.' }),
-      ...edgeRows(),
-      sub('2D view'),
-      selectRow('UV islands', [{ v: 'each', l: 'Stay on islands, cross seams' }, { v: 'start', l: 'Only the start island' }, { v: 'free', l: 'Anywhere' }], () => B.islands ?? 'each', (v) => { B.islands = v as any; },
+      group('Size and flow limits', [
+        S1('Minimum size (%)', { min: 0, max: 1, def: S0.brush.minSize, get: () => B.minSize, set: (v: number) => (B.minSize = v), fmt: pct, title: 'Smallest size at the lightest pen pressure' }),
+        S1('Minimum flow (%)', { min: 0, max: 1, def: S0.brush.minFlow, get: () => B.minFlow, set: (v: number) => (B.minFlow = v), fmt: pct, disabled: () => !B.pressureFlow }),
+      ], { summary: () => `min size ${pctS(B.minSize)}`, changed: () => B.minSize !== S0.brush.minSize || B.minFlow !== S0.brush.minFlow }),
+      group('Shape and jitter', [
+        S1('Stretch', { min: 0.1, max: 10, step: 0.01, def: 1, curve: 'log', get: () => B.stretch ?? 1, set: (v: number) => { B.stretch = v; drawPreviews(); }, fmt: (v: number) => (Math.abs(v - 1) < 0.005 ? 'round' : v.toFixed(2) + '×'), title: 'Squash or stretch the brush along its angle: below 1 makes it thin, above 1 long (works on round brushes and alphas)' }),
+        S1('Skew', { min: -2, max: 2, step: 0.01, def: 0, get: () => B.skew ?? 0, set: (v: number) => { B.skew = v; drawPreviews(); }, fmt: (v: number) => (Math.abs(v) < 0.005 ? 'none' : (v > 0 ? '+' : '') + v.toFixed(2)), title: 'Slants the brush sideways, like italic letters' }),
+        S1('Size jitter', { min: 0, max: 1, def: S0.brush.sizeJitter, get: () => B.sizeJitter, set: (v: number) => (B.sizeJitter = v), fmt: pct }),
+        S1('Flow jitter', { min: 0, max: 1, def: S0.brush.flowJitter, get: () => B.flowJitter, set: (v: number) => (B.flowJitter = v), fmt: pct }),
+        S1('Angle jitter', { min: 0, max: 180, step: 1, def: S0.brush.angleJitter, get: () => B.angleJitter, set: (v: number) => (B.angleJitter = v), fmt: (v: number) => v + '°' }),
+        S1('Position jitter', { min: 0, max: 2, def: S0.brush.posJitter, get: () => B.posJitter, set: (v: number) => (B.posJitter = v), fmt: pct }),
+      ], { summary: () => [Math.abs((B.stretch ?? 1) - 1) > 0.005 ? `stretch ${(B.stretch ?? 1).toFixed(1)}×` : '', Math.abs(B.skew ?? 0) > 0.005 ? 'skew' : '', B.sizeJitter ? `size jitter ${pctS(B.sizeJitter)}` : '', B.flowJitter ? 'flow jitter' : '', B.angleJitter ? `angle ±${B.angleJitter}°` : '', B.posJitter ? 'scatter' : ''].filter(Boolean).slice(0, 2).join(', ') || 'none',
+        changed: () => Math.abs((B.stretch ?? 1) - 1) > 0.005 || Math.abs(B.skew ?? 0) > 0.005 || !!(B.sizeJitter || B.flowJitter || B.angleJitter || B.posJitter) }),
+      group('Surface', [
+        selectRow('Alignment', [{ v: 'wrap', l: 'Tangent | Wrap' }, { v: 'camera', l: 'Camera' }], () => (B.occlusion ? 'wrap' : 'camera'), (v) => { B.occlusion = v === 'wrap'; }, 'Wrap paints only what the camera sees and follows the surface'),
+        slider({ label: 'Backface culling', min: 30, max: 180, step: 1, def: S0.brush.wrap, get: () => B.wrap, set: (v) => (B.wrap = v), fmt: (v) => v + '°', title: 'How far paint wraps around edges. Lower it to stop paint reaching the back of thin parts.' }),
+      ], { summary: () => `${B.occlusion ? 'Wrap' : 'Camera'}, ${B.wrap}°`, changed: () => !B.occlusion || B.wrap !== S0.brush.wrap }),
+      group('Pen pressure', [
+        toggleRow('Pen pressure controls size', () => B.pressureSize, (v) => { B.pressureSize = v; drawPreviews(); }),
+        toggleRow('Pen pressure controls flow', () => B.pressureFlow, (v) => { B.pressureFlow = v; refreshWidgets(); }),
+        pressureCurveEditor(),
+      ], { summary: () => [B.pressureSize ? 'size' : '', B.pressureFlow ? 'flow' : ''].filter(Boolean).join(', ') || 'off' }),
+      group('Lazy mouse', [
+        S1('Lazy distance', { min: 2, max: 200, step: 1, def: S0.brush.lazyDist, get: () => B.lazyDist, set: (v: number) => (B.lazyDist = v), fmt: (v: number) => v + ' px', disabled: () => !B.lazy, title: 'How far the cursor gets ahead of the brush' }),
+      ], { toggle: { get: () => !!B.lazy || (B.smoothing || 0) > 0, set: (v) => { B.lazy = v; if (!v) B.smoothing = 0; if (v && !B.lazyDist) B.lazyDist = 40; bus.emit('brush'); refreshWidgets(); }, title: 'Lazy mouse (D): the brush trails the cursor on a string, for smooth, steady lines' },
+        summary: () => `${B.lazyDist} px` }),
+      group('Edges only', edgeRows(), { toggle: { get: () => E().on, set: (v) => { E().on = v; renderTool(); }, title: 'Paint only lands on edges or cavities (needs the baked curvature map)' },
+        summary: () => `${E().mode === 'both' ? 'edges and cavities' : E().mode}, ${E().level} %` }),
+      group('2D view', [
+        selectRow('UV islands', [{ v: 'each', l: 'Stay on islands, cross seams' }, { v: 'start', l: 'Only the start island' }, { v: 'free', l: 'Anywhere' }], () => B.islands ?? 'each', (v) => { B.islands = v as any; },
         'Strokes in the 2D view: each stamp paints only the UV island under it and carries on across the seams it reaches onto the island on the other side (no hard cut at seams, no paint on islands packed next to it); or only the island the stroke began on; or anywhere in the square'),
-      toggleRow('Pixel brush', () => !!B.pixel, (v) => { B.pixel = v; drawPreviews(); }, 'Hard-edged stamps covering whole texels, for pixel art (in the 2D view they also sit on texel centers). Pair it with Pixel view in the 2D view’s bar'),
-      sub('Lazy mouse'),
-      toggleRow('Lazy mouse (D)', () => !!B.lazy || (B.smoothing || 0) > 0, (v) => { B.lazy = v; if (!v) B.smoothing = 0; if (v && !B.lazyDist) B.lazyDist = 40; bus.emit('brush'); }, 'The brush trails the cursor on a string, for smooth, steady lines'),
-      S1('Lazy distance', { min: 2, max: 200, step: 1, def: S0.brush.lazyDist, get: () => B.lazyDist, set: (v: number) => (B.lazyDist = v), fmt: (v: number) => v + ' px', disabled: () => !B.lazy, title: 'How far the cursor gets ahead of the brush' }),
-      sub('Pen pressure'),
-      toggleRow('Pen pressure controls size', () => B.pressureSize, (v) => { B.pressureSize = v; drawPreviews(); }),
-      toggleRow('Pen pressure controls flow', () => B.pressureFlow, (v) => { B.pressureFlow = v; refreshWidgets(); }),
-      pressureCurveEditor(),
-      sub('Seams'), toggleRow('Paint across UV seams without gaps', () => B.seamPad, (v) => { B.seamPad = v; }, 'Carries each stroke a few pixels past the edge of its UV island, so no thin unpainted line shows where the UVs are split'),
-    ], { id: 'brush' }),
-    recorderSection(),
+        toggleRow('Pixel brush', () => !!B.pixel, (v) => { B.pixel = v; drawPreviews(); }, 'Hard-edged stamps covering whole texels, for pixel art (in the 2D view they also sit on texel centers). Pair it with Pixel view in the 2D view’s bar'),
+        toggleRow('Paint across UV seams without gaps', () => B.seamPad, (v) => { B.seamPad = v; }, 'Carries each stroke a few pixels past the edge of its UV island, so no thin unpainted line shows where the UVs are split'),
+      ], { summary: () => [B.islands === 'free' ? 'anywhere' : B.islands === 'start' ? 'start island' : 'islands', B.pixel ? 'pixels' : '', B.seamPad ? '' : 'no seam padding'].filter(Boolean).join(', '),
+        changed: () => (B.islands ?? 'each') !== 'each' || !!B.pixel || !B.seamPad }),
+      group('Stroke recorder', recorderRows(), { summary: () => (REC.on ? 'recording' : n() ? `${n()} stroke${n() === 1 ? '' : 's'}` : 'empty'), changed: () => REC.on }),
+    ], { id: 'brush', right: save, summary: () => `size ${B.size}, flow ${pctS(B.flow)}` }),
   ];
 }
-/** Record brush strokes on the model and paint them again later: on another layer or texture set, or after changing
- *  the brush or material (stitches, trims, wear you redo often). */
-function recorderSection() {
+function recorderRows(): HTMLElement[] {
   const n = recordedCount();
   const rec = h('button.btn.small' + (REC.on ? '.rec-on' : ''), { type: 'button', html: `<span class="rec-dot"></span>${REC.on ? 'Stop recording' : 'Record strokes'}`,
     title: REC.on ? 'Stop: the strokes so far are kept' : 'Every stroke you paint on the model from now on is recorded', onclick: () => setRecording(!REC.on) });
-  return section('Stroke recorder', [
+  return [
     note(REC.on ? `Recording… ${n} stroke${n === 1 ? '' : 's'} so far. Paint on the model as usual.` : n ? `${n} recorded stroke${n === 1 ? '' : 's'}. Replay paints them with the brush and material you have now, on the selected layer (the eraser erases them).` : 'Record strokes, then replay them on any layer or texture set, or after changing the brush. Their size follows the brush size.', 'dim'),
     h('div.row', {}, rec,
       btn('Replay', () => { if (!replayRecording()) toast('Select a paint layer (or a mask) to replay on'); else toast(`Replayed ${n} stroke${n === 1 ? '' : 's'}`, 'ok'); }, 'small' + (n ? '' : ' ghost'), 'Paint the recorded strokes again (one undo step)'),
       btn('Clear', () => clearRecording(), 'small ghost', 'Forget the recorded strokes')),
-  ], { id: 'recorder', startCollapsed: true });
+  ];
 }
+
 
 export { pickLibraryPicture, pictureSlot } from './picslot';
 import { pickLibraryPicture, pictureSlot } from './picslot';
@@ -1015,7 +1068,7 @@ function transformSection(L: Layer) {
       btn('Reset transform', () => set('reset transform', (y) => Object.assign(y, XF0), true), 'small ghost'),
       L.type === 'paint' && moved ? btn('Apply to the paint', () => { C.applyLayerTransform(L); schedule(); }, 'small', 'Moves the painted pixels for good and resets the transform, so new strokes land under the cursor again') : null),
     note(L.type === 'folder' ? 'Moves everything inside the folder (on top of their own transforms), in the UV square.' : L.type === 'paint' && moved ? 'Moved in the UV square. New strokes are painted where they would be without the move: use Apply to the paint before painting more.' : 'Moves this layer in the UV square, like a Transform filter.', 'dim'),
-  ].filter(Boolean) as HTMLElement[], { id: 'xform', startCollapsed: !moved });
+  ].filter(Boolean) as HTMLElement[], { id: 'xform', startCollapsed: !moved, summary: () => (xfIsIdentity(xfOf(L)) ? 'none' : 'moved') });
 }
 
 /** A projected picture's two sections, for fill layers and pictures in masks alike. Texture / UV (2D): the picture itself, turned

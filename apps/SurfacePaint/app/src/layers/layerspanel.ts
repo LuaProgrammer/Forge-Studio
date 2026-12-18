@@ -1,4 +1,5 @@
 // LAYERS: the stack, newest on top. Folders, masks with effect stacks, per-channel blend and opacity.
+import { quickOn } from './quickmask';
 import { anchorLabel, anchorUsers } from './anchors';
 import { hoverPreview } from '../ui/hoverthumb';
 import { S, CH, CH_LABEL, Ch, Layer, FillLayer, FolderLayer, MaskEffect, BLENDS, BLEND_SHORT, BLEND_MENU, MASK_BLEND_MENU, maskBlendLabel, maskBlendShort, maskBlendMode, maskBlendValue, EFFECT_LABEL, EffectType, activeLayer, findLayer, allLayers } from '../core/state';
@@ -43,6 +44,8 @@ export function effectMenu(L: Layer | null): MenuItem[] {
 }
 export function maskMenu(L: Layer | null): MenuItem[] {
   return [
+    { label: quickOn() ? 'Quick mask: done painting' : 'Quick mask (paint before adding a layer)', icon: 'brush', key: 'Shift Q', run: () => C.quickMask() },
+    { sep: true },
     { label: 'Add white mask', icon: 'maskWhite', run: () => C.addMask(L, 1) },
     { label: 'Add black mask', icon: 'maskBlack', run: () => C.addMask(L, 0) },
     { label: 'Add mask with generator', icon: 'gen', run: () => C.addMask(L, 0, 'generator') },

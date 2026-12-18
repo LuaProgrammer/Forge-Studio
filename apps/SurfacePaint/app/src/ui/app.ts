@@ -1,4 +1,6 @@
 import { pathBar } from './pathbar';
+import { mountDecalBar } from './decalbar';
+import { mountQuickChip } from '../layers/quickmask';
 import { UV_CHECKS, uvCheck, setUVCheck, refreshUVCheck, placeLegend as placeUVLegend, type UVCheck } from '../viewport/uvcheck';
 import { uvEditButton, uvPanelDefs, uvToolStrip, uvToolbar, uvBgMenuItems } from '../uvedit';
 import { bg2DButton } from './bg2d';
@@ -47,7 +49,7 @@ import { embedBlobs } from '../core/textures';
 import { icon } from './icons';
 import { slider, iconBtn, showMenu, closeMenus, MenuItem, refreshWidgets, seg, showMenuBeside, toggleRow } from './widgets';
 import { mountLayers, ASSET_MIME, renameActive } from '../layers/layerspanel';
-import { mountProperties, POLY_MODES, propSearch } from './properties';
+import { mountProperties, POLY_MODES, propSearch, propMenu } from './properties';
 import { mountStencilOverlay, mountScreenStencil } from '../painting/painttools';
 import { attachToolCard } from './toolcards';
 import { mountTextureSet, mountDisplay, mountTexSetList, mountHistory, mountLog } from './settingspanels';
@@ -105,7 +107,7 @@ export function buildApp(root: HTMLElement) {
   const propsHead = h('div.prop-head');
   const propsPreview = h('div.pv', { hidden: true }, h('canvas.pv-stroke', { 'aria-label': 'Brush stroke preview' }), h('canvas.pv-mat', { 'aria-label': 'Material preview' }));
   const propsBody = h('div.dock-body.props');
-  const propsPanel = h('div.pcol.propcol', {}, h('div.prop-top', {}, propsHead, propSearch.el), propsPreview, propsBody);
+  const propsPanel = h('div.pcol.propcol', {}, h('div.prop-top', {}, propsHead, h('div.prop-find', {}, propSearch.el, propMenu())), propsPreview, propsBody);
   // a low panel (docked under the viewport) gives its height to the sections: no preview, name and search on one line
   new ResizeObserver(() => { const low = propsPanel.clientHeight > 0 && propsPanel.clientHeight < 300; if (low !== propsPanel.classList.contains('low')) propsPanel.classList.toggle('low', low); }).observe(propsPanel);
   const tslBody = h('div.tsl');
@@ -185,7 +187,7 @@ export function buildApp(root: HTMLElement) {
   mountMatLab(viewport);
 
   buildMenubar(menubar, host.switcher()); buildToolprops(toolprops);
-  mountProperties(propsHead, propsPreview, propsBody); mountStencilOverlay(); mountScreenStencil();
+  mountProperties(propsHead, propsPreview, propsBody); mountStencilOverlay(); mountScreenStencil(); mountQuickChip(() => C.quickMask()); mountDecalBar();
   mountTexSetList(tslBody); mountLayers(layersBody); mountTextureSet(tssBody);
   mountDisplay(flyPanes.display); mountHistory(flyPanes.history); mountLog(flyPanes.log);
   mountBake(bk);
@@ -389,7 +391,8 @@ function buildMenubar(bar: HTMLElement, switcher: HTMLElement) {
       { label: 'Where to get materials', run: libraryHelp },
     ],
     Help: () => [
-      { label: 'Command palette…', key: 'Ctrl Shift P', run: () => openPalette() },
+      { label: 'Quick search…', key: 'Shift /', icon: 'search', run: () => openPalette('all') },
+      { label: 'Quick actions…', key: 'Ctrl Shift P', run: () => openPalette('action') },
       { label: 'Controls and shortcuts', run: shortcutsDialog },
       { label: 'Using the maps in Roblox', run: robloxHelp },
       { label: 'Check for updates…', run: () => void updates().check(true) },
@@ -945,7 +948,8 @@ function setupShortcuts(canvas: HTMLCanvasElement) {
     { id: 'edit.paste', label: 'Paste layers', group: 'Edit', keys: ['Ctrl+V'], run: () => C.pasteLayersHere(false), when: paint },
     { id: 'edit.pastereplace', label: 'Replace all layers with copied', group: 'Edit', keys: ['Ctrl+Shift+V'], run: () => C.pasteLayersHere(true), when: paint },
     { id: 'edit.prefs', label: 'Preferences', group: 'Edit', keys: ['Ctrl+,'], run: () => preferencesDialog() },
-    { id: 'app.palette', label: 'Command palette', group: 'Edit', keys: ['Ctrl+Shift+P'], run: () => openPalette() },
+    { id: 'app.quick', label: 'Quick search', group: 'Edit', keys: ['Shift+/'], run: () => openPalette('all') },
+    { id: 'app.palette', label: 'Quick actions', group: 'Edit', keys: ['Ctrl+Shift+P'], run: () => openPalette('action') },
     { id: 'layer.rename', label: 'Rename layer', group: 'Layers', keys: ['F2'], run: () => renameActive(), when: () => paint() && !!activeLayer() && (overLayers() || !overViewport()) },
     { id: 'layer.newpaint', label: 'New paint layer', group: 'Layers', keys: ['Ctrl+Alt+P'], run: () => C.addPaintLayer(), when: paint },
     { id: 'layer.newfill', label: 'New fill layer', group: 'Layers', keys: ['Ctrl+Alt+F'], run: () => C.addFillLayer(null), when: paint },
@@ -954,6 +958,8 @@ function setupShortcuts(canvas: HTMLCanvasElement) {
     { id: 'layer.group', label: 'Group into folder', group: 'Layers', keys: ['Ctrl+G'], run: () => C.groupSelection(), when: paint },
     { id: 'layer.merge', label: 'Merge layers / merge down', group: 'Layers', keys: ['Ctrl+E'], run: () => C.mergeLayers(), when: paint },
     { id: 'layer.ungroup', label: 'Ungroup folder', group: 'Layers', keys: ['Ctrl+Shift+G'], run: () => C.ungroupSelected(), when: paint },
+    { id: 'layer.quickmask', label: 'Quick mask on / off', group: 'Layers', keys: ['Shift+Q'], run: () => C.quickMask(), when: paint },
+    { id: 'view.roblox', label: 'Preview like Roblox on / off', group: 'View', keys: [], run: () => C.setRobloxLook(!(S.disp as any).roblox), when: paint },
     { id: 'layer.hide', label: 'Show / hide layer', group: 'Layers', keys: ['H'], run: () => C.toggleSelectedVisible(), when: paint },
     { id: 'layer.delete', label: 'Delete layer', group: 'Layers', keys: ['Delete'], run: () => C.deleteSelected(), when: () => paint() && S.tool !== 'path' && S.tool !== 'decal' },
     tool('brush', 'Paint', ['1', 'B']), tool('eraser', 'Eraser', ['2', 'E']), tool('path', 'Path', ['3', 'P']), tool('poly', 'Polygon fill', ['4', 'G']),
@@ -993,7 +999,9 @@ function setupShortcuts(canvas: HTMLCanvasElement) {
   document.addEventListener('paste', (e) => {
     clearTimeout(pasteTimer);
     if (e.defaultPrevented || typing(e as unknown as KeyboardEvent) || !pasteHere()) return;
-    e.preventDefault(); void C.pasteAny(drawingOn(e.clipboardData));
+    // a picture on the clipboard (a screenshot, a copied image) with the decal tool: the decal's picture
+    const svg = drawingOn(e.clipboardData), pic = !svg && S.tool === 'decal' ? [...(e.clipboardData?.files || [])].find((f) => /^image\/(png|jpeg|webp|bmp)$/.test(f.type)) : undefined;
+    e.preventDefault(); if (pic) { clearTimeout(pasteTimer); void C.importDecalFile(pic); return; } void C.pasteAny(svg);
   });
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Alt') { setAlt(true); e.preventDefault(); }

@@ -22,19 +22,23 @@ export function pickLibraryPicture(anchor: HTMLElement, onPick: (id: string) => 
 export interface PictureSlotOpts {
   url?: string | null; name?: string; sub?: string; current?: string | null; onPick: (id: string) => void; onClear?: () => void;
   title?: string; empty?: string; extra?: HTMLElement | null; items?: () => PickItem[]; pickerTitle?: string; emptyIcon?: string;
+  /** A slim row instead of the big box. */
+  compact?: boolean;
+  /** Files dropped on it from the computer (pictures, drawings). */
+  onFiles?: (f: File) => void;
 }
 export function pictureSlot(o: PictureSlotOpts) {
   const has = !!o.url;
   const clear = has && o.onClear ? iconBtn('close', 'Take the picture away', () => o.onClear!()) : null;
-  const slot = h('div.slot.pick' + (has ? '' : '.empty'), { role: 'button', tabindex: 0, title: (o.title || 'Click to pick a picture from the Library') + ' · drop one from the shelf' },
-    h('span.slot-thumb.checker', {}, has ? h('img', { src: o.url!, alt: '' }) : h('span', { html: icon(o.emptyIcon || 'srcImage', 20) })),
+  const slot = h('div.slot.pick' + (has ? '' : '.empty') + (o.compact ? '.compact' : ''), { role: 'button', tabindex: 0, title: (o.title || 'Click to pick a picture from the Library') + (o.onFiles ? ' · drop one from the shelf or from your computer' : ' · drop one from the shelf') },
+    h('span.slot-thumb.checker', {}, has ? h('img', { src: o.url!, alt: '' }) : h('span', { html: icon(o.emptyIcon || 'srcImage', o.compact ? 16 : 20) })),
     h('div.slot-text', {}, h('div.slot-name', { text: has ? o.name || 'Picture' : o.empty || 'No picture' }), h('div.slot-sub', { text: o.sub || (has ? 'Click to change' : 'Click to pick one from the Library') })),
     h('div.row.tight', {}, o.extra || '', clear || '', h('span.slot-more', { html: icon('chevronDown', 11) })));
   const all = () => (o.items ? o.items() : libraryPictures());
   const open = (e: Event) => { if ((e.target as HTMLElement).closest('button')) return; pickLibraryPicture(slot, o.onPick, o.current, o.pickerTitle || 'Pictures', all()); };
   slot.addEventListener('click', open); slot.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(e); } });
-  slot.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes(ASSET_MIME)) { e.preventDefault(); slot.classList.add('drop'); } });
+  slot.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes(ASSET_MIME) || (o.onFiles && e.dataTransfer?.types.includes('Files'))) { e.preventDefault(); e.stopPropagation(); slot.classList.add('drop'); } });
   slot.addEventListener('dragleave', () => slot.classList.remove('drop'));
-  slot.addEventListener('drop', (e) => { slot.classList.remove('drop'); const id = e.dataTransfer?.getData(ASSET_MIME) || ''; const hit = all().find((x) => x.id === id || x.id === id + ':color'); if (hit) { e.preventDefault(); e.stopPropagation(); o.onPick(hit.id); } });
+  slot.addEventListener('drop', (e) => { slot.classList.remove('drop'); const f = o.onFiles ? e.dataTransfer?.files?.[0] : null; if (f) { e.preventDefault(); e.stopPropagation(); o.onFiles!(f); return; } const id = e.dataTransfer?.getData(ASSET_MIME) || ''; const hit = all().find((x) => x.id === id || x.id === id + ':color'); if (hit) { e.preventDefault(); e.stopPropagation(); o.onPick(hit.id); } });
   return slot;
 }

@@ -24,7 +24,8 @@ import { api, LibMaterial, LibImage, LibSmart } from '../io/api';
 import { applySmart, missingMeshMaps, smartFromLayer, SmartDoc } from '../layers/smart';
 import { renderAllPaths, bakePaths, bakeMaskDecals } from '../paths/paths';
 import { mirrorLayerPaint } from '../painting/mirrorpaint';
-import { DEC, Decal, DecalSrc, DecalProj, decalEdit, commitDecalEdit, selectDecal, decalHomeOf, decalMaps, mirrorUnpaired, unmirrorDecals, unmirroredDecals, mirroredDecals, type DecalChans, DECAL_STYLES } from '../decals/decals';
+import { toggleQuickMask } from '../layers/quickmask';
+import { DEC, Decal, DecalSrc, DecalProj, decalEdit, commitDecalEdit, selectDecal, decalHomeOf, decalMaps, mirrorUnpaired, unmirrorDecals, unmirroredDecals, mirroredDecals, type DecalChans, DECAL_STYLES, defaultText } from '../decals/decals';
 import { faceAtUV } from '../painting/stroke';
 import { decalDown, decalUp } from '../decals/decaltool';
 import * as THREE from 'three';
@@ -109,6 +110,8 @@ export function select(L: Layer | null, target: 'content' | 'mask' = 'content', 
 }
 
 // ---------------------------------------------------------------- layers
+/** Quick mask on and off (Shift+Q): layers/quickmask.ts. */
+export function quickMask() { if (!M.model || S.mode !== 'paint') return; toggleQuickMask(setTool as (t: string) => void, select); }
 export function addPaintLayer() { if (!M.model) return; forSelectedSets('new paint layer', () => insertLayer(newPaintLayer(), undefined, 'new paint layer')); }
 export function addFolder() { if (!M.model) return; forSelectedSets('new folder', () => insertLayer(newFolder(), undefined, 'new folder')); }
 /** Ctrl+E: merge the selected layers into one paint layer, or the active one down into the layer below. */
@@ -770,6 +773,37 @@ export async function setSvgColor(d: Decal, from: string, to: string) {
   const svg = { text: d.src.svg.text, colors: { ...d.src.svg.colors, [from]: to } };
   const r = await renderSvg(svg);
   decalEdit(d, 'SVG color'); d.src = { ...d.src, url: r.url, embedKey: r.embedKey, svg }; commitDecalEdit(); bus.emit('decal-sel'); bus.emit('layer-props');
+}
+/** A file from the computer for the decal: a drawing stays a drawing, anything else is a picture. */
+export async function importDecalFile(f: File) {
+  if (isDrawingFile(f)) { await importSvgDecal(f); return; }
+  if (!/^image\//.test(f.type) && !/\.(png|jpe?g|webp|bmp)$/i.test(f.name)) { toast('That is not a picture or a drawing', 'bad'); return; }
+  const key = randKey(); embedBlobs.set(key, f);
+  setDecalImage({ url: URL.createObjectURL(f), embedKey: key, name: f.name.replace(/\.[^.]+$/, '') || 'Pasted picture', useAlpha: !/\.jpe?g$/i.test(f.name) && f.type !== 'image/jpeg' });
+}
+/** The Paste button of a decal: a drawing, an SVG, a picture or text from the clipboard (what Ctrl+V does). */
+export async function pasteDecalFromClipboard() {
+  const fail = () => toast('The clipboard could not be read from here: press Ctrl+V instead', 'bad');
+  if (!M.model) { toast('Open a model first'); return; }
+  try {
+    const items = await (navigator.clipboard as any).read() as ClipboardItem[];
+    for (const it of items) for (const ty of ['image/svg+xml', 'text/html', 'text/plain']) if (it.types.includes(ty)) {
+      const t = await (await it.getType(ty)).text(); const at = t.search(/<(\?xml|svg)[\s>]/i);
+      if (/<svg[\s>]/i.test(t) && at >= 0) { await setDrawingDecal(t.slice(at), 'Pasted drawing'); return; }
+    }
+    for (const it of items) { const ty = it.types.find((x) => /^image\/(png|jpeg|webp|bmp)$/.test(x)); if (ty) { const b = await it.getType(ty); await importDecalFile(new File([b], 'Pasted picture.' + ty.split('/')[1], { type: ty })); return; } }
+    for (const it of items) if (it.types.includes('text/plain')) { const t = (await (await it.getType('text/plain')).text()).trim(); if (t) { pasteDecalText(t); return; } }
+    toast('The clipboard holds no drawing, picture or text');
+  } catch {
+    try { const t = (await navigator.clipboard.readText()).trim(); if (/<svg[\s>]/i.test(t)) { await setDrawingDecal(t.slice(Math.max(0, t.search(/<(\?xml|svg)/i))), 'Pasted drawing'); return; } if (t) { pasteDecalText(t); return; } fail(); } catch { fail(); }
+  }
+}
+/** Plain text becomes a text decal (the selected one, or the next). */
+function pasteDecalText(t: string) {
+  const d = DEC.sel, st = { ...(d?.src.text || DEC.def.src.text || defaultText()), text: t.slice(0, 2000) }, label = (t.split('\n')[0] || 'Text').slice(0, 24);
+  if (d) { decalEdit(d, 'decal text'); d.src = { ...d.src, kind: 'text', text: st }; d.name = label; commitDecalEdit(); }
+  else { DEC.def.src = { ...DEC.def.src, kind: 'text', text: st }; }
+  bus.emit('decal-sel'); bus.emit('layer-props'); toast(d ? 'Pasted as the decal’s text' : 'Pasted text: click the model to place it', 'ok');
 }
 export function importDecalImage() {
   const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/webp,image/bmp,' + DRAWING_ACCEPT;

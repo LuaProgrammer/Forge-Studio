@@ -401,14 +401,16 @@ function insertionPoint(): { list: Layer[]; index: number } {
   if (f.L.type === 'folder' && f.L.open) return { list: f.L.children, index: f.L.children.length };
   return { list: f.list, index: f.index + 1 };
 }
+/** Quick mask (quickmask.ts): its red layer goes before another is added, and the new layer takes the mask it kept. */
+export const quickHooks = { before: (_L: Layer) => {}, take: (_L: Layer) => {} };
 export function insertLayer(L: Layer, at?: { list: Layer[]; index: number }, label = 'new layer') {
-  normalizeLayer(L);
+  normalizeLayer(L); quickHooks.before(L);
   const { list, index } = at || insertionPoint();
   const prev = S.active, prevT = S.target, prevE = S.effect;
   // a new layer becomes the only selected one (Substance deselects the rest)
   const doIt = () => { list.splice(Math.min(index, list.length), 0, L); S.active = L.id; S.target = 'content'; S.effect = null; multiHooks.selectOnly(L.id); markAll(); bus.emit('layers'); bus.emit('layer-props'); };
   const undoIt = () => { list.splice(list.indexOf(L), 1); S.active = prev; S.target = prevT; S.effect = prevE; multiHooks.selectOnly(prev); markAll(); bus.emit('layers'); bus.emit('layer-props'); };
-  doIt();
+  doIt(); quickHooks.take(L);
   pushHistory(structEntry(label, doIt, undoIt, () => { if (!findLayer(L.id)) disposeLayer(L); }));
 }
 /** Remove / insert without history (the caller records one step for many layers). */

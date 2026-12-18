@@ -55,7 +55,7 @@ export function cfxSections(L: Layer, rerender: () => void): HTMLElement[] {
     note(list.length ? 'Applied top to bottom to this layer’s own paint or fill, before it blends with the layers below.' : 'Filters on this layer’s own content: color correction, levels, blur, sharpen, warp. They do not touch the mask.', 'dim'),
     ...cards,
     addFilterBtn(L, rerender),
-  ], { id: 'cfx' })];
+  ], { id: 'cfx', summary: () => { const n = userCfxOf(L).length; return n ? `${n} effect${n === 1 ? '' : 's'}` : 'none'; } })];
 }
 
 /** "Add filter…": the Library's layer filters in a picker (Substance style). */

@@ -23,7 +23,7 @@ import { peekPlane } from '../painting/symmetry';
 import { flipRow, numRow, spaceTag, slider, colorRow, toggleRow, seg, section, iconBtn, btn, note, sub, selectRow, helpTip, showMenuBeside, type MenuItem } from '../ui/widgets';
 import { icon } from '../ui/icons';
 import * as C from '../ui/commands';
-import { chanControl, pictureSlot, alphaGrid, channelTargets, pickAnyImage, droppedImage, type ChannelImage } from '../ui/properties';
+import { chanControl, pictureSlot, pickLibraryPicture, alphaGrid, channelTargets, pickAnyImage, droppedImage, type ChannelImage } from '../ui/properties';
 import { CH_DOT, CH_LABEL, type Ch } from '../core/state';
 import { ASSET_MIME } from '../layers/layerspanel';
 import { RichText } from '@forge/controls/richtext';
@@ -153,10 +153,16 @@ export function decalSections(rerender: () => void): HTMLElement[] {
   }, true, rerender);
   const kids: (HTMLElement | null)[] = [seg([{ v: 'image', l: 'Image', icon: 'decal' }, { v: 'text', l: 'Text', icon: 'text' }], () => src.kind, setKind)];
   if (src.kind === 'image') {
-    kids.push(pictureSlot({ url: src.url, name: src.name, empty: 'No image yet', sub: src.url ? (decalPicture(d || ({ src } as any)) ? 'Ready · click to change' : 'Loading…') : 'Click to pick one from the Library, or import your own',
-      onPick: (id) => { const im = [...(library.index?.decals || []), ...(library.index?.alphas || [])].find((x) => x.id === id); if (im) C.setDecalImage({ url: api.libUrl(im.path), rel: im.path, name: im.name, useAlpha: im.id.startsWith('decal') }, C.decalKit(im)); },
-      onClear: () => edit('decal image', (x) => { const sr = x ? x.src : DEC.def.src; sr.url = undefined; sr.rel = undefined; sr.name = undefined; sr.svg = undefined; }, true, rerender) }));
-    kids.push(h('div.row', {}, btn('Import image…', () => C.importDecalImage(), 'small'), btn('Import drawing…', () => { void C.importSvgDecal(); }, 'small ghost', 'A VectorForge drawing or an SVG: drawn crisp at 4096 px, its colors swappable. Objects copied in VectorForge or MotionForge can be pasted too (Ctrl+V)')));
+    const kindOf = src.svg ? 'Drawing (SVG) · sharp at any size' : src.rel ? 'From the Library' : src.url ? 'Picture' : '';
+    const pickLib = (id: string) => { const im = [...(library.index?.decals || []), ...(library.index?.alphas || [])].find((x) => x.id === id); if (im) C.setDecalImage({ url: api.libUrl(im.path), rel: im.path, name: im.name, useAlpha: im.id.startsWith('decal') }, C.decalKit(im)); };
+    const slot = pictureSlot({ url: src.url, name: src.name, compact: true, empty: 'Paste, import or pick a picture', pickerTitle: 'Decal picture',
+      sub: src.url ? (decalPicture(d || ({ src } as any)) ? kindOf : 'Loading…') : 'Or drop one here from the shelf or your computer',
+      title: 'Click to pick a picture from the Library', onPick: pickLib, onFiles: (f) => void C.importDecalFile(f),
+      onClear: () => edit('decal image', (x) => { const sr = x ? x.src : DEC.def.src; sr.url = undefined; sr.rel = undefined; sr.name = undefined; sr.svg = undefined; }, true, rerender) });
+    kids.push(slot, h('div.row.srcbtns', {},
+      btn('Paste', () => void C.pasteDecalFromClipboard(), 'small', 'Paste what you copied (Ctrl+V): a drawing or objects from VectorForge or MotionForge, an SVG, a picture, or text'),
+      btn('Import…', () => C.importDecalImage(), 'small ghost', 'A picture (PNG, JPEG, WebP) or a drawing (SVG, .vforge) from your computer. Drawings stay sharp at any size, and their colors can be swapped'),
+      btn('Library', () => pickLibraryPicture(slot, pickLib, null, 'Decal picture'), 'small ghost', 'Pick a decal or alpha from the Library')));
   } else {
     const st = src.text || (src.text = defaultText());
     kids.push(...textControls(st, (label, fn) => edit(label, (x) => { fn(); if (x && label === 'text') x.name = (st.text.split('\n')[0] || 'Text').slice(0, 24); })));
@@ -267,7 +273,7 @@ function decalFinish(d: Decal | null, rerender: () => void): HTMLElement {
       s('Random Seed', 'seed', 'Another arrangement of the same threads', { min: 1, max: 100, step: 1 }));
   }
   if (kind !== 'none') rows.push(note(kind === 'embroider' ? 'Its relief, normals and roughness are painted with its colors. Give Normal, Height or Roughness an image of its own under Material to replace them.' : 'Its relief and roughness are painted with its colors. Switch Height or Roughness to an image of its own under Material to replace them.', 'dim'));
-  return section('Finish', rows, { id: 'decal-finish' });
+  return section('Finish', rows, { id: 'decal-finish', summary: () => { const k = (d || DEC.def).fx?.kind; return k === 'embroider' ? 'Embroidery' : k === 'sticker' ? 'Sticker' : 'Print'; } });
 }
 
 /** The decal's material (what it paints, channel by channel; in a mask its gray) and an SVG's colors. Shown in the

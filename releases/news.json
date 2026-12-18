@@ -4,6 +4,13 @@
     "date": "2026-12-17",
     "notes": {
       "SurfacePaint": [
+        "Quick search: press Shift+/ to find any action, tool, layer, setting or Library asset by typing. Enter runs it, selects it, or opens the setting in Properties. Tab narrows it to actions, layers, settings or assets.",
+        "Properties has filter tabs (Brush, Alpha, Texture, Projection, Material, Layer…): a tab shows only its sections. Each kind of selection remembers its tab.",
+        "Brush keeps its seven everyday settings in view and folds the rest into groups that say what is in them. Lazy mouse, Edges only and Screen stencil have their switch on their heading. Alt+click a section heading to open only that one.",
+        "Quick mask (Shift+Q): paint where something should go first. The next layer, fill, material or smart material you add gets that area as its mask.",
+        "A bar beside a selected decal: flip, fit to its picture, duplicate, bake and delete.",
+        "The decal's picture field is one slim row with Paste, Import and Library buttons. Paste takes drawings, SVGs, pictures and text, and you can drop files on it. Picture fields everywhere are no longer tall scrolling boxes.",
+        "Tighter rows, closer to Substance. Preferences › Interface › Roomy rows brings the old spacing back, and Interface size now goes down to 80 %.",
         "Fixed: decals could be missing after opening a project with several texture sets, until you deleted one and pressed Undo. They are all there now.",
         "Drawings (SVG) and text decals stay sharp at any size: they are drawn again for the size you scale them to. Edges no longer pick up a gray fringe, and the empty page around a pasted drawing is left out.",
         "One Properties panel instead of two. It shows what you picked last, with the path to it at the top: a layer, its mask, an effect, a decal or a tool. Your saved window arrangements open with the one panel.",
