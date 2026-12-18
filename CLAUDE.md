@@ -44,15 +44,18 @@ not create releases: don't look for a way around it. The last message says which
 
 - Servers: `npx vite preview --port 4198` in `apps/VectorForge` and `--port 4199` in `apps/MotionForge` (build first, with `npx vite build`), and SurfacePaint's on
   7420: `cargo build --release -p spserver` in `apps/SurfacePaint/desktop`, then `SURFACEPAINT_ROOT=$PWD desktop/target/release/spserver` in `apps/SurfacePaint`.
-  Then `CHROME=/path/to/chrome node tests/e2e-<controls|drag|color|gradient|text|layers|start|exchange|hub|decals|fills|reopen|properties|quick|fill3d>.mjs`; each file's first lines say more.
+  Then `CHROME=/path/to/chrome node tests/e2e-<controls|drag|color|gradient|text|layers|start|exchange|hub|decals|fills|reopen|properties|quick|fill3d|keys|search|sections|menus|linked>.mjs`; each file's first lines say more.
 - They are slow on software 3D (controls: about 8 minutes). Run one at a time, and stop leftover Chrome and server processes first: a test that hangs or finds
   nothing is usually one of those, or SurfacePaint's `ui_state.json` from the last run (delete it).
 - A shared part that moves into `packages/` gets such a test, with a real mouse, in all three apps.
 
 ## Where things are
 
-- `apps/VectorForge` and `apps/MotionForge` carry identical copies of `desktop/shell`, `src/desktop`, `wasm-geometry` and
-  `scripts/shared.mjs`. Change one, copy to the other, release both. They will move to `packages/`.
+- The desktop side is one copy (Dec 18): `packages/desktop/shell` (the Rust crate `forge-shell`: Tauri window, local server; its tests:
+  `npm run desktop:test` in either app, or `cargo test --release` there) and `packages/desktop/web` (the page's side, imported as `@forge/desktop`,
+  aliases in each app's tsconfig + vite.config). `packages/wasm-geometry` is the Rust geometry engine (VectorForge builds it to its `pkg/` with
+  `npm run wasm`; MotionForge's `wasm-engine` links it). VectorForge, MotionForge and the launcher are built on them: a change there raises all three.
+  `fs/stat` gives `modified` (ms) for linked files.
 - `packages/drawing` (imported as `@forge/drawing/…`; aliases in each app's tsconfig, plus vite.config / esbuild's tsconfig paths) is the one
   copy of the drawing code: model (`model/types.ts`), geometry, paints, SVG export. It is VectorForge's old `src/core`. A change there
   changes every app: check all, release the ones it reaches. It must compile under all three tsconfigs (VectorForge's is strict,
@@ -101,8 +104,23 @@ not create releases: don't look for a way around it. The last message says which
 - The look: `theme.ts` has the themes, their math and `FORGE`, the one dark gray (the same numbers as SurfacePaint's `:root` and the launcher's). Each app's accent: VectorForge and
   MotionForge `brand/brand.json` `accentColor`, SurfacePaint `--accent`. VectorForge and MotionForge give their variables (`LEVELS`) in `ui/theme.ts`; `suiteLook` in their settings
   marks that an old default theme was swapped for `forge` once.
-- Properties parts (from the SurfacePaint spec, Dec 2026), so far used by SurfacePaint only: `filterbar.ts` (`filterBar`: tabs that show only their sections, `data-tab`,
-  scroll lights the tab in All) and `subgroup.ts` (`subGroup`: a folding group inside a section, summary, changed dot, switch on its heading), styles `filterbar.css`.
+- Properties parts, in all three apps: `filterbar.ts` (`filterBar`: tabs that show only their sections, `data-tab`, scroll lights the tab in All; `sectionTabs` puts one over a
+  panel's `.vsec`s, each kind of selection remembering its tab: VectorForge `Panel.tabs` in ui/widgets.ts + `PropertiesPanel.tabs`, MotionForge `Props.tabs`/`TAB_OF`, SurfacePaint
+  `TABS`/`tabFor`) and `subgroup.ts` (`subGroup`, so far SurfacePaint's), styles `filterbar.css`. `foldSection` (sections.ts) takes `help` (a ? in the header), `tab`, `menu`
+  and `reset`; every section has a ⋯ menu (Reset to defaults presses the reset arrows showing in it, `setSectionBatch` can make that one undo step; Open only this one; Fold all;
+  Open all); Alt+click a heading opens only it. A panel whose sections' box has `sec-cols-in` puts them side by side where its parent is 620 px or wider (container query).
+- Shortcuts are one editor (`shortcuts.ts` + `.css`): `shortcutsEditor` (rows from the app: `KeyRow` with keys/set/changed/reset/scope; `canShare` for MotionForge's tools) and
+  `KeySets` (built-in presets + sets saved under a name as `mine:<n>`, written into the app's own key changes so its lookup is unchanged). VectorForge: `Keymap.sets` (PREFS
+  `keyScheme`, `keys`, `keySet`, `keySets`), MotionForge: `keySets` in app/keymap.ts (Prefs `keys`, `keySet`, `keySets`), SurfacePaint: `keySets` in ui/shortcuts.ts (`sp.keys`,
+  `sp.keyset`, `sp.keysets`). `displayKey` is there too. Test: `tests/e2e-keys.mjs`. ClipForge adds a `premiere` preset.
+- Quick search is one box (`quicksearch.ts` + `.css`, `openQuickSearch`, `menuEntries`): the app gives entries and kinds. Shift+/ everywhere. VectorForge `ui/palette.ts`
+  (commands, layers), MotionForge `ui/quicksearch.ts` (`app.quick`, `app.actions`), SurfacePaint `ui/palette.ts` (actions, layers, settings, assets). Test: `tests/e2e-search.mjs`.
+- Menus: `menu.ts` (`contextMenu`, `MenuBar`, items can be command ids via `MenuKeys`) + `menu.css`; VectorForge's and MotionForge's `ui/ctxmenu.ts`/`ui/menubar.ts` re-export
+  it. SurfacePaint still has its own (`showMenu` in ui/widgets.ts: other item format, returns the element). Preferences' inside: `prefs.ts` (`preferencesBody`: pages, search
+  over all of them, counts): VectorForge and MotionForge; SurfacePaint keeps its own window (icons, arrow keys) with the shared shortcuts editor. Test: `tests/e2e-menus.mjs`.
+- Linked files: `filelinks.ts` (`FileLinks`: watches paths by `modified`, reads changed ones while the window is in front). VectorForge: `io/filelink.ts` (File › Place Linked
+  File…, item id `file:<path>` on a `libLink` group, `followFiles` on every load; Properties' Linked file section). Test: `tests/e2e-linked.mjs` (runs the real server headless with
+  `FORGE_DIALOG`). Next: MotionForge and SurfacePaint (needs a stat in its own server), ClipForge's clips.
 - Grids are shared: `packages/drawing/src/grid.ts` (`GRID_TYPES`, `gridView` = what shows at a zoom, `gridSnap`, `gridCell` for the paint bucket, `drawGrid`; a new kind is an entry
   there) and `packages/controls/src/gridsettings.ts` (`gridSettings`, `checkRow`: the settings rows). A document keeps its own in `doc.grid`, `desk*`, `check*`. VectorForge:
   `core/docgrid.ts`, `ui/canvassettings.ts`; MotionForge: `view/grid.ts`, `ui/canvas-settings.ts`, `render/backdrop.ts`. A grid snaps only while it shows. MotionForge has no paint bucket.
@@ -117,8 +135,8 @@ not create releases: don't look for a way around it. The last message says which
   had something MotionForge can't hold). SurfacePaint: `decals/drawing.ts`. `new Store(doc, true)` reads a document without tidying it.
 - `tests/e2e-exchange.mjs` pastes between all three running apps (see its first lines).
 - The launcher is `hub/` (ForgeStudio.exe, at the top of the repository with its own WebView2Loader.dll): page `src/main.ts`, Windows side
-  `desktop/app/src/hub.rs` (one job `hub`, `do=` state, recents, feed, install, progress, start, pull, restart) on VectorForge's copy of
-  `desktop/shell`. It has its own version (`hub/package.json`). `cargo test -p forge-studio --no-default-features` in `hub/desktop`.
+  `desktop/app/src/hub.rs` (one job `hub`, `do=` state, recents, feed, install, progress, start, pull, restart) on
+  `packages/desktop/shell`. It has its own version (`hub/package.json`). `cargo test -p forge-studio --no-default-features` in `hub/desktop`.
   With `--serve`, `FORGE_ROOT`, `FORGE_DATA` and `FORGE_FEED` (a web address with `latest.json` and `<tag>/<files>`) it runs without Windows.
 - `scripts/release.mjs` (`pack` tries it, `publish` is what the button runs; on a computer with `gh` signed in it can be run by hand) makes the zips, the GitHub
   release, and commits `latest.json`, which the launcher and every app's update button (`packages/controls/src/updates.ts`) read. A zip holds only the
@@ -143,5 +161,5 @@ go wherever the user likes. They will be improved later, after they are shared. 
 
 The video editor is **ClipForge** (Dec 18): Premiere-like, one window, no pages or nodes, dark yellow accent (#C9A227 to start), the user's
 own icon set later, Premiere's shortcuts as the first preset, MotionForge animations as live vector clips. Its spec is the Claude Doc
-https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS (build steps at its end). It starts after the shared parts are improved, and gets a
+https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS (build steps at its end). The shared-part improvements it waited for are done (Dec 18): it is next. It gets a
 rules skill (clipforge-rules), a README and notes here with its first build.

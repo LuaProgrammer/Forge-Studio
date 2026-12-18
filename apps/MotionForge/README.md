@@ -39,6 +39,16 @@ npm run icons          # PNG and ICO icons from the SVGs in brand/
 
 `MotionForge.exe` has the app built into it: source changes don't reach it until it is rebuilt.
 
+## Keys, quick search and Properties
+
+* **Quick search** (**Shift+/**, the same box in every Forge app; Help › Quick search, or Quick actions on **Ctrl+Shift+Space**): type any command, tool or layer;
+  ↑ ↓, Enter; Tab switches between All, Actions and Layers. Recent picks come first. (Shift+/ used to open the shortcuts list: it is Help › Keyboard shortcuts.)
+* **Preferences › Keyboard** is the editor every Forge app shares: a **Preset** (MotionForge, or your own: **Save as…** keeps the keys under a name), **Change**,
+  **+** (another key), ↺, **Find by key** and **Reset all**. Tools may share a key (pressing it cycles through them); any other key moves to the command you give it.
+* **Properties** has filter tabs (Motion, Layer, Contents, Appearance; Composition and Grid with nothing selected), each kind of selection remembering its tab.
+  Main sections have a ? that says what they are for; every section has a ⋯ menu (Reset to defaults, Open only this one, Fold all, Open all); Alt+click a heading
+  opens only that one. Docked at the top or bottom, or in a wide window, the sections sit side by side.
+
 ## Layout
 
 | Folder | What's in it |

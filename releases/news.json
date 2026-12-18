@@ -4,6 +4,10 @@
     "date": "2026-12-18",
     "notes": {
       "SurfacePaint": [
+        "Keyboard shortcuts have presets: pick a built-in scheme, change keys, and Save as… keeps them under a name of your own. Change, + (add another key), ↺ per command, Reset all, and Find by key (press keys to see what they run). The same editor in every Forge app.",
+        "Properties sections have a ⋯ menu (Reset to defaults, Open only this one, Fold all, Open all) and main ones a ? that says what they are for.",
+        "Where the Properties panel is wide (docked at the top or bottom, or a wide window), its sections sit side by side.",
+        "Quick search is now the same box as in the other Forge apps.",
         "Fill layers and pictures in masks can turn their 3D projection: Rotation X, Y and Z in 3D Projection / Transform, for Tri-planar, Planar, Spherical and Cylindrical. Spherical and Cylindrical can also move their middle (Position). At zero everything looks exactly as before.",
         "A gizmo on the model turns the projection with rings, and moves it with arrows (Move / Turn) for Spherical and Cylindrical. Shift snaps to steps. It can be hidden in Properties.",
         "Quick search: press Shift+/ to find any action, tool, layer, setting or Library asset by typing. Enter runs it, selects it, or opens the setting in Properties. Tab narrows it to actions, layers, settings or assets.",
@@ -29,6 +33,24 @@
         "Turning symmetry on asks before it mirrors a decal you already placed. Preferences › Editing › Symmetry can make that Always or Never.",
         "Turning symmetry off leaves mirrored copies in place, with a button to remove them.",
         "The layer's Transform is now called Layer UV transform, with U and V, flip buttons that show when they are on, and a scale lock that stays closed when you flip."
+      ],
+      "VectorForge": [
+        "Keyboard shortcuts have presets: pick a built-in scheme, change keys, and Save as… keeps them under a name of your own. Change, + (add another key), ↺ per command, Reset all, and Find by key (press keys to see what they run). The same editor in every Forge app.",
+        "Quick search: press Shift+/ (the same as Inkscape’s ?) to find any command, tool, panel or layer by typing; Enter runs it, Tab switches between All, Actions and Layers. The same box in every Forge app.",
+        "Properties has filter tabs that show only one kind of section, each kind of selection remembering its tab. Every section has a ⋯ menu (Reset to defaults, Open only this one, Fold all, Open all), main sections have a ? that says what they are for, and Alt+click on a heading opens only that one.",
+        "Where the Properties panel is wide (docked at the top or bottom, or a wide window), its sections sit side by side.",
+        "File › Place Linked File…: a .vforge or .svg file placed linked follows the file — save it (in another window, or as SVG from MotionForge) and the copy here updates by itself, keeping its own position, turn and size. Properties shows where it comes from, with Update now, Show file and Unlink.",
+        "Menus, right-click menus and Preferences are now the same code as MotionForge’s."
+      ],
+      "MotionForge": [
+        "Keyboard shortcuts have presets: pick a built-in scheme, change keys, and Save as… keeps them under a name of your own. Change, + (add another key), ↺ per command, Reset all, and Find by key (press keys to see what they run). The same editor in every Forge app.",
+        "Quick search: press Shift+/ to find any command, tool, panel or layer by typing; Enter runs it, Tab switches between All, Actions and Layers. The same box in every Forge app. (Shift+/ used to open the shortcuts list; that is in Help › Keyboard shortcuts.)",
+        "Properties has filter tabs that show only one kind of section, each kind of selection remembering its tab. Every section has a ⋯ menu (Reset to defaults, Open only this one, Fold all, Open all), main sections have a ? that says what they are for, and Alt+click on a heading opens only that one.",
+        "Where the Properties panel is wide (docked at the top or bottom, or a wide window), its sections sit side by side.",
+        "Menus, right-click menus and Preferences are now the same code as VectorForge’s."
+      ],
+      "ForgeStudio": [
+        "Behind the scenes: the launcher is built on the shared desktop part that every Forge exe now uses."
       ]
     }
   },

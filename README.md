@@ -70,10 +70,13 @@ comes back from MotionForge, unless its shape was changed there. A message says 
    them. What an app doesn't know is kept.
 3. Shared controls (`packages/controls`), one at a time. ✅ Number box, slider, dropdown, dragging things into place, docking with
    the panel strip and workspaces, the Tools panel, movable bars, section cards, the color picker, the gradient editor (with SurfacePaint's smoothness and large window), the rich text box, the layers list, the
-   start screen, and one dark gray look with an accent color per app. Properties' filter tabs and folding groups are in too (SurfacePaint uses them so far). Next: improving them, now that a change reaches every app.
-4. ✅ A small launcher with downloads and updates. Next for it: linked files that update wherever they are used.
+   start screen, and one dark gray look with an accent color per app. ✅ Improved (Dec 18): one desktop side for every exe (`packages/desktop`, `packages/wasm-geometry`), one
+   shortcuts editor with presets, quick search (Shift+/) everywhere, Properties' filter tabs, ? help, ⋯ menu and side-by-side sections in all three apps, and one copy of
+   the menus and Preferences for VectorForge and MotionForge (SurfacePaint's own still).
+4. ✅ A small launcher with downloads and updates. ✅ Linked files that follow the file on disk: in VectorForge (File › Place Linked File…); MotionForge,
+   SurfacePaint and ClipForge next.
 5. ClipForge, a video editor like Premiere Pro (dark yellow), built from those parts and MotionForge's timeline. Planned in the
-   [ClipForge spec](https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS); it starts once step 3's improvements are done.
+   [ClipForge spec](https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS); it is next.
 
 ## Working on it
 

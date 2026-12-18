@@ -143,7 +143,7 @@ Run the server from `desktop/target/release/spserver` with `SURFACEPAINT_ROOT` s
   `subGroup` (packages/controls/src/subgroup.ts; fold memory `PREFS.folds.sp['sg:<title>']`, `toggle` puts a switch on the heading). `section(…, { summary, toggle })` shows
   what a folded section holds. Alt+click solo is a capture listener in `mountProperties`; `propMenu()` = the ≡ (fold / open all). Brush = 7 rows + groups (`brushSections`).
   Panel search opens groups (`filterPanel` in panelsearch.ts). The jump tabs (`.tooltab`) are gone.
-- Quick search: ui/palette.ts (`openPalette(kind)`, Shift+/ = `app.quick`, Ctrl+Shift+P = Actions): actions, layers (with masks, effects, decals), `settingEntries()` /
+- Quick search: the box is the suite's (`openQuickSearch` in packages/controls/src/quicksearch.ts; styles `.qs-*`); ui/palette.ts gives its entries (`openPalette(kind)`, Shift+/ = `app.quick`, Ctrl+Shift+P = Actions): actions, layers (with masks, effects, decals), `settingEntries()` /
   `revealSetting()` in properties.ts (reads the rendered sections), Library assets. Tab cycles `KINDS`.
 - Quick mask: layers/quickmask.ts (`QM`, `toggleQuickMask`, `quickOff`, chip `mountQuickChip`); a fill layer marked `quick` on top, skipped by project save (io/project.ts),
   put away by exportDialog; `quickHooks` in layers.ts: `insertLayer` puts it away (`before`) and gives the kept mask to the new layer (`take`). `C.quickMask()`, Shift+Q.
@@ -152,6 +152,9 @@ Run the server from `desktop/target/release/spserver` with `SURFACEPAINT_ROOT` s
   sets `display: grid` because the global `.pick` (a list) made every picture slot a scrolling column before 0.16.
 - Density: `body:not(.roomy)` rules at the end of styles.css (`PREFS.roomy`); Interface size = `PREFS.uiScale` 0.8–1.5 (ui/appearance.ts, CSS zoom with patched coordinates).
 - The Roblox preview is `C.setRobloxLook` (the globe button on the 3D bar, command `view.roblox`); Roblox tone-maps (its HDR curve flattens darks), so it keeps ACES.
+- Shortcuts: the editor and presets are the suite's (packages/controls/src/shortcuts.ts); ui/shortcuts.ts keeps the commands, `comboOf` (by key code) and `keySets`
+  (`sp.keys` = changes, `sp.keyset` = saved preset in use, `sp.keysets`). `[data-own-keys]` boxes keep Enter / Esc inside SurfacePaint's `modal` (widgets.ts). Sections' ? texts: `HELP`
+  in widgets.ts `section()`. Menus and the Preferences window are still SurfacePaint's own (the others share packages/controls/src/menu.ts and prefs.ts).
 - The panel spec's five steps are built (0.13–0.17). Left from step 4: help text behind a question mark, each section's [...] menu with Reset, sections side by side in a low, wide dock. No release until the user says so (Dec 18, 2026): 0.15.0, 0.16.0 and 0.17.0 wait in the first entry of news.json.
 - `restore()` in decals.ts drops keys the older state didn't have: a new optional field on `Decal` needs nothing else for undo.
 - `readRT` unbinds PIXEL_PACK first: three's background read leaves it bound while it waits, and a direct read then gives zeros.

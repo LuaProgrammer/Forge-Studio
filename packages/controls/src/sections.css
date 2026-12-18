@@ -44,8 +44,8 @@
    wide; a side column keeps one. The panel's parent is the container it measures. */
 :has(> .sec-cols-in) { container-type: inline-size; }
 @container (min-width: 620px) {
-  .sec-cols-in { display: block !important; columns: 300px; column-gap: 10px; }
-  .sec-cols-in > .vsec { display: inline-block; width: 100%; vertical-align: top; break-inside: avoid; margin-bottom: 6px; }
-  .sec-cols-in > .vsec[hidden] { display: none; }
-  .sec-cols-in > :not(.vsec) { column-span: all; }
+  /* a grid, not CSS columns: it keeps scrolling down inside a low panel instead of running off to the side */
+  .sec-cols-in { display: grid !important; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); column-gap: 10px; align-items: start; align-content: start; }
+  .sec-cols-in > .vsec { min-width: 0; margin-bottom: 6px; }
+  .sec-cols-in > :not(.vsec) { grid-column: 1 / -1; }
 }
