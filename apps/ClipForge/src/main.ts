@@ -26,11 +26,13 @@ import { native } from '@forge/desktop';
 import { BRAND, VERSION } from './brand';
 import { icon } from './icons';
 import { comboOf, keys, later, type Command } from './keys';
-import { binPanel, filesOf, media } from './panels/bin';
+import { cut, dur, endOf } from './edit';
+import { binDrag, binPanel, filesOf, media } from './panels/bin';
 import { effectsPanel } from './panels/effects';
 import { playerPanel } from './panels/player';
 import { propertiesPanel } from './panels/properties';
-import { timelinePanel, TL, TOOLS } from './panels/timeline';
+import { clipsOf, timelinePanel, TL, TOOLS } from './panels/timeline';
+import { STILL_LENGTH, type Media } from './media';
 import { PREFS, setPrefs } from './prefs';
 import { removeStarter, saveStarter, seq, setSequence, starters, STARTERS, RATES, onSequence, type Starter } from './sequence';
 import { T, active, focus, program, source } from './transport';
@@ -57,9 +59,18 @@ function modal(title: string, body: HTMLElement, wide = false): () => void {
 }
 
 // ───────────── the panels
-const player = playerPanel(tell), timeline = timelinePanel();
-const bin = binPanel((m) => { player.open(m); });
+const player = playerPanel(tell);
+const lengthOf = (m: Media) => (m.kind === 'image' ? STILL_LENGTH : m.duration ?? 0);
+/** The part of a clip that goes on the timeline: In to Out as marked in Source (the whole clip without them). */
+const rangeOf = (m: Media): [number, number] => {
+  const open = player.views.source.media === m, a = (open ? source.markIn : m.markIn) ?? 0, b = (open ? source.markOut : m.markOut) ?? lengthOf(m);
+  return [a, Math.max(a + 1 / (seq.cur?.fps ?? 30), b)];
+};
+const timeline = timelinePanel({ find: (id) => bin.find(id), range: rangeOf, dragged: () => binDrag.m, open: (m) => player.open(m), tell });
+const bin = binPanel((m) => { player.open(m); }, (m) => (cut.clips.some((c) => c.media === m.id) ? `${m.name} is on the timeline: delete its clips first` : null), tell);
 player.setFinder(bin.find);
+// How long each clip's source is (pictures can be any length), so trims stop at the end of the footage.
+cut.lim.source = (c) => { const m = bin.find(c.media); return !m || m.kind === 'image' ? Infinity : m.duration ?? Infinity; };
 const effects = effectsPanel(tell), props = propertiesPanel(tell);
 
 // ───────────── the window: menu row, docks around the player, status bar
@@ -104,6 +115,23 @@ panels.render(); placeStrip(panels.layout);
 // ───────────── commands (menus, quick search and the keyboard all run these)
 const C = (id: string, label: string, cat: string, run: () => void, more: Partial<Command> = {}): Command => ({ id, label, cat, run, ...more });
 const hasSeq = { enabled: () => !!seq.cur, why: () => 'Start a project first' };
+const hasSel = { enabled: () => !!seq.cur && (cut.sel.size > 0 || !!cut.gap), why: () => 'Select clips (or a gap) on the timeline first' };
+/** Put Source's clip (In to Out) into the sequence at Program's In or playhead, on V1 and A1 (Premiere's `,` and `.`). */
+function fromSource(insert: boolean) {
+  const m = player.views.source.media;
+  if (!m || !m.ready) { tell('Open a clip in Source first (double-click it in the Bin)'); return; }
+  const t = program.markIn ?? program.t, clips = clipsOf(m, t, rangeOf(m), 'V1', 'A1');
+  if (!clips.length) { tell(`${m.name} has nothing to place`); return; }
+  cut.run(insert ? 'Insert' : 'Overwrite', () => { if (insert) cut.insert(clips); else cut.place(clips); cut.sel = new Set(clips.map((c) => c.id)); cut.gap = null; });
+  program.markIn = program.markOut = null; program.seek(t + dur(clips[0]));
+}
+function deleteSel(ripple: boolean) {
+  if (cut.gap && !cut.sel.size) { const g = cut.gap; let whole = true; cut.run('Close gap', () => { whole = cut.closeGap(g); cut.gap = null; }); if (!whole) tell('Other tracks have clips in the way: the gap closed as far as it could'); return; }
+  const ids = [...cut.sel]; let whole = true;
+  cut.run(ripple ? 'Ripple delete' : 'Lift', () => { if (ripple) whole = cut.rippleDelete(ids); else cut.lift(ids); });
+  if (!whole) tell('Other tracks have clips in the way: the gap closed as far as it could');
+}
+const goEdit = (dir: 1 | -1) => { const t = program.t, e = cut.edits(); const x = dir > 0 ? e.find((v) => v > t + 1e-6) : e.filter((v) => v < t - 1e-6).at(-1); if (x !== undefined) { program.stop(); program.seek(x); } };
 keys.add([
   C('file.new', 'New Project…', 'File', () => goHome('new'), { icon: 'newDoc' }),
   C('file.home', 'Home', 'File', () => goHome(), { icon: 'workspace' }),
@@ -111,16 +139,26 @@ keys.add([
   C('file.save', 'Save Project', 'File', () => {}, later('saving projects')),
   C('file.import', 'Import…', 'File', () => (bin.el.querySelector('input[type=file]') as HTMLInputElement).click(), { ...hasSeq, icon: 'import' }),
   C('file.export', 'Export…', 'File', () => {}, later('step 5: export')),
-  C('edit.undo', 'Undo', 'Edit', () => {}, later('step 4: cutting')),
-  C('edit.redo', 'Redo', 'Edit', () => {}, later('step 4: cutting')),
+  C('edit.undo', 'Undo', 'Edit', () => { const l = cut.undo(); if (l) tell(`Undid: ${l}`); }, { enabled: () => cut.canUndo(), why: () => 'Nothing to undo' }),
+  C('edit.redo', 'Redo', 'Edit', () => { const l = cut.redo(); if (l) tell(`Redid: ${l}`); }, { enabled: () => cut.canRedo(), why: () => 'Nothing to redo' }),
+  C('edit.selectAll', 'Select All (timeline)', 'Edit', () => { cut.sel = new Set(cut.clips.map((c) => c.id)); cut.gap = null; cut.tell(); }, hasSeq),
+  C('edit.deselect', 'Deselect All', 'Edit', () => { cut.sel.clear(); cut.gap = null; cut.tell(); }, hasSeq),
   C('edit.keys', 'Keyboard Shortcuts…', 'Edit', () => openPrefs('keyboard')),
   C('edit.prefs', 'Preferences…', 'Edit', () => openPrefs(), { icon: 'settings' }),
   ...TOOLS.map(([id, label]) => C(`tool.${id}`, `${label} tool`, 'Tools', () => { TL.tool = id; timeline.redraw(); }, { check: () => TL.tool === id })),
-  C('clip.rippleDelete', 'Ripple Delete', 'Clip', () => {}, later('step 4: cutting')),
-  C('clip.lift', 'Lift (delete, keep the gap)', 'Clip', () => {}, later('step 4: cutting')),
-  C('clip.addEdit', 'Add Edit at the playhead', 'Clip', () => {}, later('step 4: cutting')),
-  C('clip.insert', 'Insert from Source', 'Clip', () => {}, later('step 4: cutting')),
-  C('clip.overwrite', 'Overwrite from Source', 'Clip', () => {}, later('step 4: cutting')),
+  C('clip.rippleDelete', 'Ripple Delete', 'Clip', () => deleteSel(true), hasSel),
+  C('clip.lift', 'Lift (delete, keep the gap)', 'Clip', () => deleteSel(false), hasSel),
+  C('clip.addEdit', 'Add Edit at the playhead', 'Clip', () => { const t = program.t; cut.run('Add edit', () => { if (cut.sel.size) cut.razor(t, null, cut.sel); else cut.razor(t); }); }, hasSeq),
+  C('clip.insert', 'Insert from Source', 'Clip', () => fromSource(true), hasSeq),
+  C('clip.overwrite', 'Overwrite from Source', 'Clip', () => fromSource(false), hasSeq),
+  C('clip.link', 'Link / Unlink', 'Clip', () => {
+    const sel = cut.clips.filter((c) => cut.sel.has(c.id)), linked = sel.some((c) => c.link);
+    cut.run(linked ? 'Unlink' : 'Link', () => { const l = `l${Date.now().toString(36)}`; for (const c of sel) c.link = linked ? undefined : l; });
+    tell(linked ? 'Unlinked: they move and cut on their own' : 'Linked: they move and cut together');
+  }, { enabled: () => cut.sel.size > 0, why: () => 'Select clips on the timeline first' }),
+  C('clip.closeGaps', 'Close All Gaps', 'Clip', () => { let n = 0; cut.run('Close all gaps', () => { n = cut.closeAllGaps(); }); tell(n ? `Closed ${n} gap${n > 1 ? 's' : ''}` : 'No gaps across all tracks'); }, hasSeq),
+  C('play.prevEdit', 'Go to previous edit', 'Playback', () => goEdit(-1), hasSeq),
+  C('play.nextEdit', 'Go to next edit', 'Playback', () => goEdit(1), hasSeq),
   C('play.toggle', 'Play / Stop', 'Playback', () => active().toggle(), hasSeq),
   C('play.back', 'Play backward (faster each press)', 'Playback', () => active().shuttle(-1), hasSeq),
   C('play.stop', 'Stop', 'Playback', () => active().stop(), hasSeq),
@@ -128,7 +166,7 @@ keys.add([
   C('play.prevFrame', 'Back one frame', 'Playback', () => active().step(-1), hasSeq),
   C('play.nextFrame', 'Forward one frame', 'Playback', () => active().step(1), hasSeq),
   C('play.start', 'Go to start', 'Playback', () => { active().stop(); active().seek(0); }, hasSeq),
-  C('play.end', 'Go to end', 'Playback', () => { active().stop(); active().seek(active().length()); }, hasSeq),
+  C('play.end', 'Go to end', 'Playback', () => { const a = active(); a.stop(); a.seek(a === program ? cut.end() : a.length()); }, hasSeq),
   C('play.goIn', 'Go to In', 'Playback', () => { const a = active(); a.stop(); a.seek(a.markIn ?? 0); }, hasSeq),
   C('play.goOut', 'Go to Out', 'Playback', () => { const a = active(); a.stop(); a.seek(a.markOut ?? a.length()); }, hasSeq),
   C('play.source', 'Show Source', 'Playback', () => focus(source), { check: () => active() === source }),
@@ -136,7 +174,7 @@ keys.add([
   C('mark.in', 'Mark In', 'Marker', () => active().mark('in'), hasSeq),
   C('mark.out', 'Mark Out', 'Marker', () => active().mark('out'), hasSeq),
   C('mark.clear', 'Clear In and Out', 'Marker', () => active().mark('clear'), hasSeq),
-  C('mark.add', 'Add Marker', 'Marker', () => {}, later('step 4: cutting')),
+  C('mark.add', 'Add Marker (again: remove it)', 'Marker', () => { const t = program.t; cut.run('Marker', () => cut.toggleMarker(t)); }, hasSeq),
   C('view.snap', 'Snapping', 'View', () => { TL.snap = !TL.snap; timeline.redraw(); }, { check: () => TL.snap }),
   C('view.zoomIn', 'Zoom In (timeline)', 'View', () => timeline.zoom(1.5), hasSeq),
   C('view.zoomOut', 'Zoom Out (timeline)', 'View', () => timeline.zoom(1 / 1.5), hasSeq),
@@ -151,9 +189,9 @@ keys.add([
 ]);
 const MENUS: [string, BarItem[]][] = [
   ['File', ['file.new', 'file.open', 'file.save', null, 'file.import', 'file.export', null, 'file.home']],
-  ['Edit', ['edit.undo', 'edit.redo', null, 'edit.keys', 'edit.prefs']],
-  ['Clip', ['clip.rippleDelete', 'clip.lift', 'clip.addEdit', null, 'clip.insert', 'clip.overwrite']],
-  ['Sequence', ['play.toggle', 'play.start', 'play.end', null, 'view.zoomIn', 'view.zoomOut', 'view.zoomFit', null, 'view.snap', { label: 'Tools', sub: TOOLS.map(([id]) => `tool.${id}`) }]],
+  ['Edit', ['edit.undo', 'edit.redo', null, 'edit.selectAll', 'edit.deselect', null, 'edit.keys', 'edit.prefs']],
+  ['Clip', ['clip.rippleDelete', 'clip.lift', 'clip.addEdit', null, 'clip.insert', 'clip.overwrite', null, 'clip.link', 'clip.closeGaps']],
+  ['Sequence', ['play.toggle', 'play.start', 'play.end', 'play.prevEdit', 'play.nextEdit', null, 'view.zoomIn', 'view.zoomOut', 'view.zoomFit', null, 'view.snap', { label: 'Tools', sub: TOOLS.map(([id]) => `tool.${id}`) }]],
   ['Marker', ['mark.in', 'mark.out', 'mark.clear', null, 'play.goIn', 'play.goOut', null, 'mark.add']],
   ['View', ['play.source', 'play.program', null, 'view.twoPlayers', 'view.safe']],
   ['Window', ['window.bin', 'window.effects', 'window.properties', 'window.timeline', null, 'window.reset']],
@@ -202,6 +240,7 @@ function about() {
 
 // ───────────── start screen: starters, and sizes of your own
 function newProject(s: Pick<Starter, 'name' | 'w' | 'h' | 'fps' | 'preset'>) {
+  cut.reset();
   setSequence({ name: 'Sequence 1', w: s.w, h: s.h, fps: s.fps, preset: s.preset, length: 60 });
   program.stop(); source.stop(); T.markIn = T.markOut = null; T.seek(0);
   leaveHome(); tell(`New project: ${s.w} × ${s.h} at ${s.fps} fps`);
@@ -273,4 +312,4 @@ window.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.ke
 
 // Start: the start screen, or straight into a Long form 1080p project.
 if (PREFS.startScreen === false) newProject(STARTERS[0]); else goHome();
-(window as unknown as { clipforge: unknown }).clipforge = { keys, panels, seq, T, source, program, active, setSequence, bin, media, timeline, player, PREFS, screen, newProject };
+(window as unknown as { clipforge: unknown }).clipforge = { cut, endOf, TL, keys, panels, seq, T, source, program, active, setSequence, bin, media, timeline, player, PREFS, screen, newProject };

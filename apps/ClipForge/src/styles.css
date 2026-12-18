@@ -159,7 +159,32 @@ body.cf-on-home .cf-home { display: grid; place-items: center; padding: 24px; bo
 .tl-ic:hover { background: var(--hover); }
 .tl-grip { position: absolute; left: 0; right: 0; bottom: -3px; height: 6px; cursor: ns-resize; z-index: 2; }
 .tl-grip:hover { background: color-mix(in srgb, var(--accent) 50%, transparent); }
-.tl-lane { flex: none; border-bottom: 1px solid var(--line); box-sizing: border-box; background: color-mix(in srgb, var(--panel) 70%, var(--board)); }
+.tl-lane { position: relative; overflow: hidden; flex: none; border-bottom: 1px solid var(--line); box-sizing: border-box; background: color-mix(in srgb, var(--panel) 70%, var(--board)); }
+.tl-lane.off { background: repeating-linear-gradient(135deg, transparent 0 6px, rgba(0, 0, 0, .18) 6px 12px), color-mix(in srgb, var(--panel) 70%, var(--board)); }
+.tl-head.off b { opacity: .45; } .tl-ic.off { color: var(--accent); }
+/* Clips: pictures along video clips, a plain band on sound (waveforms come with sound, step 8). */
+.tl-clip { position: absolute; top: 1px; bottom: 1px; box-sizing: border-box; border-radius: 3px; overflow: hidden; border: 1px solid rgba(0, 0, 0, .55);
+  background-repeat: repeat-x; background-size: auto 100%; background-position: left center; }
+.tl-clip.video { background-color: color-mix(in srgb, var(--video) 55%, #222); }
+.tl-clip.audio { background: linear-gradient(transparent 46%, rgba(255, 255, 255, .22) 46% 54%, transparent 54%), color-mix(in srgb, var(--audio) 55%, #222); }
+.tl-clip.sel { border: 2px solid var(--accent); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .6); }
+.tl-clip.missing { background: repeating-linear-gradient(135deg, #5a2323 0 6px, #3a1818 6px 12px); }
+.tl-clip-name { position: absolute; left: 4px; top: 2px; right: 4px; font-size: 10.5px; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 2px #000, 0 0 2px #000; pointer-events: none; }
+.tl-clip.linked .tl-clip-name { text-decoration: underline; text-decoration-color: rgba(255, 255, 255, .45); }
+.tl-gapsel { position: absolute; top: 1px; bottom: 1px; border: 1px dashed var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); box-sizing: border-box; pointer-events: none; }
+.tl-ghost { position: absolute; top: 1px; bottom: 1px; box-sizing: border-box; border: 2px dashed var(--accent-hi); background: color-mix(in srgb, var(--accent) 22%, transparent); pointer-events: none; font-size: 10px; color: var(--accent-hi); padding: 2px 4px; }
+.tl-ghost.insert { border-style: solid; }
+.tl-snapline { position: absolute; top: 0; bottom: 0; width: 1px; background: #fff; box-shadow: 0 0 3px var(--accent); pointer-events: none; z-index: 4; }
+.tl-snapline[hidden], .tl-marquee[hidden] { display: none; }
+.tl-marquee { position: absolute; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); pointer-events: none; z-index: 4; }
+.tl:focus { outline: none; }
+/* The pointer says what a press does. */
+.tl-body[data-doing="move"] .tl-lanes { cursor: default; }
+.tl-body[data-doing^="trim-"] .tl-lanes { cursor: ew-resize; }
+.tl-body[data-doing^="ripple-"] .tl-lanes, .tl-body[data-doing="roll"] .tl-lanes { cursor: col-resize; }
+.tl-body[data-doing="razor"] .tl-lanes { cursor: crosshair; }
+.tl-body[data-doing="slip"] .tl-lanes, .tl-body[data-doing="slide"] .tl-lanes { cursor: ew-resize; }
+.tl-body[data-tool="hand"] .tl-lanes { cursor: grab; }
 .tl-split { flex: none; height: 5px; background: var(--line-2); cursor: ns-resize; }
 .tl-split:hover { background: var(--accent); }
 .tl-ph { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--accent); pointer-events: none; z-index: 3; }

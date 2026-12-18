@@ -1,37 +1,76 @@
-// The Timeline: video tracks above, audio tracks below (Premiere's layout). Drag a track's lower edge to change that
-// track's height, drag the line between video and audio to share the height, Shift+wheel over the track names resizes all
-// of them. The ruler shows timecode; click or drag it to move the playhead. Tools sit in the timeline's own bar.
-// (Clips arrive with step 4: cutting. The parts here are the ones that don't need them.)
+// The Timeline: video tracks above, audio tracks below (Premiere's layout), and the clips on them (spec step 4).
+// Tracks: drag a track's lower edge to change its height, drag the line between video and audio to share the height,
+// Shift+wheel over the track names resizes all of them. The ruler shows timecode and markers; click or drag it to move the
+// playhead. The wheel scrolls sideways, Ctrl+wheel up and down, Alt+wheel zooms.
+// Clips: drag them in from the Bin (Ctrl while letting go inserts), or put Source's clip in with , and . (main.ts).
+// The tools work as in Premiere: Selection moves clips (Alt: one of a linked pair alone, Ctrl while letting go: insert) and
+// trims their edges (Ctrl: ripple trim), Ripple and Rolling edit trim edges, Razor cuts (Shift: every track), Slip and
+// Slide move a clip's content or the clip between its neighbors, Hand scrolls. Clicking an empty stretch between clips
+// selects the gap, for ripple delete; dragging from an empty place selects the clips it touches. Snapping pulls what is
+// dragged to cuts, the playhead, In and Out and markers. Every drag is one undo step; Esc puts it back.
 import { h } from '@forge/controls/dom';
+import { reach } from '@forge/controls/dragflow';
+import { drawPlayhead, drawRuler as rulerOn } from '@forge/controls/timeruler';
+import { cut, dur, endOf, newId, onCut, TRACKS, type Clip, type Edge, type Track, type TrimMode } from '../edit';
 import { icon } from '../icons';
 import { keys } from '../keys';
+import type { Media } from '../media';
 import { PREFS, setPrefs } from '../prefs';
 import { onSequence, seq, timecode } from '../sequence';
-import { drawPlayhead, drawRuler as rulerOn } from '@forge/controls/timeruler';
 import { T, onTime } from '../transport';
-const seek = (t: number) => T.seek(t);
 
-export interface Track { id: string; kind: 'video' | 'audio'; name: string }
-export const TRACKS: Track[] = [{ id: 'V2', kind: 'video', name: 'V2' }, { id: 'V1', kind: 'video', name: 'V1' }, { id: 'A1', kind: 'audio', name: 'A1' }, { id: 'A2', kind: 'audio', name: 'A2' }];
+export { TRACKS, type Track };
 const MIN_H = 24, MAX_H = 240, DEF_H = { video: 46, audio: 42 };
 export const trackH = (t: Track) => PREFS.trackH?.[t.id] ?? DEF_H[t.kind];
 function setTrackH(id: string, v: number) { setPrefs({ trackH: { ...(PREFS.trackH ?? {}), [id]: Math.round(Math.max(MIN_H, Math.min(MAX_H, v))) } }); }
+const VIDEO = TRACKS.filter((t) => t.kind === 'video').map((t) => t.id), AUDIO = TRACKS.filter((t) => t.kind === 'audio').map((t) => t.id);
+/** The audio track that goes with a video track (V1 and A1, V2 and A2), and the other way round. */
+const partner = (id: string) => (id.startsWith('V') ? `A${id.slice(1)}` : `V${id.slice(1)}`);
 
 /** The tool in use (the timeline's bar shows it); `snap` is the magnet. */
 export const TL = { tool: 'select', snap: true, pxPerSec: 60, scroll: 0 };
 export const TOOLS: [id: string, label: string, letter: string][] = [['select', 'Selection', 'V'], ['ripple', 'Ripple edit', 'B'], ['roll', 'Rolling edit', 'N'], ['razor', 'Razor', 'C'], ['slip', 'Slip', 'Y'], ['slide', 'Slide', 'U'], ['hand', 'Hand', 'H']];
 
-export function timelinePanel(): { el: HTMLElement; redraw: () => void; zoom: (k: number | 'fit') => void } {
-  const el = h('div', { class: 'tl' });
+/** The clips a piece of media makes on the timeline: its picture on a video track, its sound on an audio track, linked. */
+export function clipsOf(m: Media, start: number, range: [number, number], vTrack: string | null, aTrack: string | null): Clip[] {
+  const link = newId('l'), out: Clip[] = [];
+  const hasV = m.kind === 'video' || m.kind === 'image', hasA = !!m.acodec;
+  const base = { media: m.id, start, in: range[0], out: range[1] };
+  if (hasV && vTrack) out.push({ ...base, id: newId(), kind: 'video', track: vTrack });
+  if (hasA && aTrack) out.push({ ...base, id: newId(), kind: 'audio', track: aTrack });
+  if (out.length > 1) for (const c of out) c.link = link;
+  return out;
+}
+/** The tracks a piece of media goes on when dropped over `lane` (its picture on the video track, its sound on the partner). */
+export function tracksFor(m: Media, lane: string): [string | null, string | null] {
+  const hasV = m.kind === 'video' || m.kind === 'image', hasA = !!m.acodec, onV = lane.startsWith('V');
+  const v = hasV ? (onV ? lane : partner(lane)) : null;
+  const a = hasA ? (onV ? (hasV ? partner(lane) : 'A1') : lane) : null;
+  return [v && VIDEO.includes(v) ? v : hasV ? 'V1' : null, a && AUDIO.includes(a) ? a : hasA ? 'A1' : null];
+}
+
+export interface TimelineOptions {
+  find: (id: string) => Media | undefined;
+  /** The part of a clip that goes on the timeline: its In to its Out (the whole clip without them). */
+  range: (m: Media) => [number, number];
+  /** The clip being dragged from the Bin. */
+  dragged: () => Media | null;
+  open: (m: Media) => void;
+  tell: (msg: string) => void;
+}
+
+export function timelinePanel(o: TimelineOptions): { el: HTMLElement; redraw: () => void; zoom: (k: number | 'fit') => void; focused: () => boolean } {
+  const el = h('div', { class: 'tl', tabindex: '-1' });
   const bar = h('div', { class: 'tl-bar' });
   const ruler = h('canvas', { class: 'tl-ruler', title: 'Click or drag to move the playhead' }) as HTMLCanvasElement;
   const heads = { video: h('div', { class: 'tl-heads video' }), audio: h('div', { class: 'tl-heads audio' }) };
   const lanes = { video: h('div', { class: 'tl-lanes video' }), audio: h('div', { class: 'tl-lanes audio' }) };
   const vArea = h('div', { class: 'tl-area video' }, heads.video, lanes.video), aArea = h('div', { class: 'tl-area audio' }, heads.audio, lanes.audio);
   const split = h('div', { class: 'tl-split', title: 'Drag to share the height between video and audio tracks' });
-  const playhead = h('div', { class: 'tl-ph' });
-  const body = h('div', { class: 'tl-body' }, vArea, split, aArea, playhead);
-  const empty = h('div', { class: 'tl-empty' }, 'Clips go on the timeline with step 4 (cutting). For now: double-click a clip in the Bin to play it in Source.');
+  const playhead = h('div', { class: 'tl-ph' }), snapLine = h('div', { class: 'tl-snapline', hidden: true });
+  const marquee = h('div', { class: 'tl-marquee', hidden: true });
+  const body = h('div', { class: 'tl-body' }, vArea, split, aArea, playhead, snapLine, marquee);
+  const empty = h('div', { class: 'tl-empty' }, 'Drag clips here from the Bin, or open one in Source and press , (insert) or . (overwrite)');
   el.append(bar, h('div', { class: 'tl-top' }, h('div', { class: 'tl-tc', title: 'The playhead’s time' }), ruler), body, empty);
 
   // ── the bar: tools, snapping, zoom
@@ -39,10 +78,13 @@ export function timelinePanel(): { el: HTMLElement; redraw: () => void; zoom: (k
     bar.replaceChildren(
       ...TOOLS.map(([id, label, letter]) => h('button', { type: 'button', class: `tl-tool${TL.tool === id ? ' on' : ''}`, title: `${label} (${keys.label(`tool.${id}`) || letter})`, onclick: () => keys.run(`tool.${id}`) }, letter)),
       h('span', { class: 'tl-gap' }),
-      h('button', { type: 'button', class: `tl-tool wide${TL.snap ? ' on' : ''}`, title: `Snapping: clips snap to cuts, markers and the playhead (${keys.label('view.snap')})`, onclick: () => keys.run('view.snap') }, 'Snap'),
+      h('button', { type: 'button', class: 'tl-tool wide', title: `Undo: ${cut.undoLabel() || 'nothing to undo'} (${keys.label('edit.undo')})`, disabled: !cut.canUndo(), onclick: () => keys.run('edit.undo') }, '↶'),
+      h('button', { type: 'button', class: 'tl-tool wide', title: `Redo: ${cut.redoLabel() || 'nothing to redo'} (${keys.label('edit.redo')})`, disabled: !cut.canRedo(), onclick: () => keys.run('edit.redo') }, '↷'),
+      h('button', { type: 'button', class: `tl-tool wide${TL.snap ? ' on' : ''}`, title: `Snapping: clips snap to cuts, markers, In and Out and the playhead (${keys.label('view.snap')})`, onclick: () => keys.run('view.snap') }, 'Snap'),
       h('button', { type: 'button', class: 'tl-tool', title: `Zoom out (${keys.label('view.zoomOut')})`, onclick: () => keys.run('view.zoomOut') }, '−'),
       h('button', { type: 'button', class: 'tl-tool', title: `Zoom in (${keys.label('view.zoomIn')})`, onclick: () => keys.run('view.zoomIn') }, '+'),
       h('button', { type: 'button', class: 'tl-tool wide', title: `The whole sequence (${keys.label('view.zoomFit')})`, onclick: () => keys.run('view.zoomFit') }, 'Fit'));
+    body.dataset.tool = TL.tool;
   };
 
   // ── tracks: names on the left, lanes on the right, a grip on each lower edge
@@ -58,22 +100,25 @@ export function timelinePanel(): { el: HTMLElement; redraw: () => void; zoom: (k
           grip.addEventListener('pointermove', move);
           grip.addEventListener('pointerup', () => grip.removeEventListener('pointermove', move), { once: true });
         });
-        return h('div', { class: `tl-head ${kind}`, 'data-track': t.id, style: { height: `${trackH(t)}px` } },
-          h('b', {}, t.name), h('button', { type: 'button', class: 'tl-ic', title: kind === 'video' ? `Show or hide ${t.name}` : `Mute ${t.name}` }, icon(kind === 'video' ? 'film' : 'volume', 13)), grip);
+        const off = cut.off.has(t.id);
+        const eye = h('button', { type: 'button', class: `tl-ic${off ? ' off' : ''}`, title: kind === 'video' ? `${off ? 'Show' : 'Hide'} ${t.name} in Program` : `${off ? 'Unmute' : 'Mute'} ${t.name}` },
+          icon(kind === 'video' ? 'film' : off ? 'mute' : 'volume', 13));
+        eye.onclick = () => { if (cut.off.has(t.id)) cut.off.delete(t.id); else cut.off.add(t.id); drawTracks(); drawClips(); cut.tell(); };
+        return h('div', { class: `tl-head ${kind}${off ? ' off' : ''}`, 'data-track': t.id, style: { height: `${trackH(t)}px` } }, h('b', {}, t.name), eye, grip);
       }));
-      lanes[kind].replaceChildren(...list.map((t) => h('div', { class: `tl-lane ${kind}`, 'data-track': t.id, style: { height: `${trackH(t)}px` } })));
+      lanes[kind].replaceChildren(...list.map((t) => h('div', { class: `tl-lane ${kind}${cut.off.has(t.id) ? ' off' : ''}`, 'data-track': t.id, style: { height: `${trackH(t)}px` } })));
     }
+    drawClips();
   };
   const sizeTracks = () => {
     for (const t of TRACKS) for (const x of el.querySelectorAll<HTMLElement>(`[data-track="${t.id}"]`)) x.style.height = `${trackH(t)}px`;
   };
   // Shift+wheel over the names: every track of that kind taller or shorter.
   for (const kind of ['video', 'audio'] as const) heads[kind].addEventListener('wheel', (e) => {
-    if (!e.shiftKey) return; e.preventDefault();
+    if (!e.shiftKey) return; e.preventDefault(); e.stopPropagation();
     for (const t of TRACKS.filter((x) => x.kind === kind)) setTrackH(t.id, trackH(t) - Math.sign(e.deltaY || e.deltaX) * 6);
     sizeTracks();
   }, { passive: false });
-  // Video and audio scroll together sideways, each on its own up and down.
   const share = () => { const v = PREFS.videoShare ?? 0.55; vArea.style.flex = `${v} 1 0`; aArea.style.flex = `${1 - v} 1 0`; };
   split.addEventListener('pointerdown', (e) => {
     e.preventDefault(); split.setPointerCapture(e.pointerId);
@@ -83,56 +128,238 @@ export function timelinePanel(): { el: HTMLElement; redraw: () => void; zoom: (k
     split.addEventListener('pointerup', () => split.removeEventListener('pointermove', move), { once: true });
   });
 
+  // ── time and place
+  const x0 = () => (heads.video.offsetWidth || 96);
+  const laneLeft = () => ruler.getBoundingClientRect().left;
+  const timeAt = (clientX: number) => (clientX - laneLeft() + TL.scroll) / TL.pxPerSec;
+  const xOf = (t: number) => t * TL.pxPerSec - TL.scroll;
+  const fps = () => seq.cur?.fps ?? 30;
+  const q = (t: number) => Math.round(t * fps()) / fps();
+  /** The lane under a point (by its track id), if any. */
+  const laneAt = (x: number, y: number) => {
+    for (const l of el.querySelectorAll<HTMLElement>('.tl-lane')) { const r = l.getBoundingClientRect(); if (y >= r.top && y < r.bottom && x >= r.left - 200 && x < r.right + 200) return l.dataset.track!; }
+    return null;
+  };
+  /** Snapping: the nearest of these times within reach of any of `times` (seconds; null: nothing near). */
+  const snapPoints = (skip: Set<string>) => {
+    const pts = cut.edits(skip); pts.push(T.t, ...cut.markers);
+    if (T.markIn !== null) pts.push(T.markIn); if (T.markOut !== null) pts.push(T.markOut);
+    return pts;
+  };
+  const snapBy = (times: number[], skip: Set<string>, force = false): number => {
+    snapLine.hidden = true;
+    if (!TL.snap && !force) return 0;
+    const far = reach(4, 14) / TL.pxPerSec; let best = Infinity, at = 0;
+    for (const p of snapPoints(skip)) for (const t of times) if (Math.abs(p - t) < Math.abs(best) && Math.abs(p - t) <= far) { best = p - t; at = p; }
+    if (best === Infinity) return 0;
+    snapLine.hidden = false; snapLine.style.left = `${x0() + xOf(at)}px`;
+    return best;
+  };
+
+  // ── clips
+  const drawClips = () => {
+    const w = ruler.getBoundingClientRect().width || 2000;
+    for (const lane of el.querySelectorAll<HTMLElement>('.tl-lane')) {
+      const tr = lane.dataset.track!;
+      const items: HTMLElement[] = [];
+      for (const c of cut.onTrack(tr)) {
+        const a = xOf(c.start), b = xOf(endOf(c)); if (b < -2 || a > w + 2) continue;
+        const m = o.find(c.media), name = m?.name ?? 'Missing media';
+        const div = h('div', { class: `tl-clip ${c.kind}${cut.sel.has(c.id) ? ' sel' : ''}${c.link ? ' linked' : ''}${m ? '' : ' missing'}`, 'data-id': c.id,
+          title: `${name}\n${timecode(c.start, fps())} – ${timecode(endOf(c), fps())} (${timecode(dur(c), fps())})\nSource ${timecode(c.in, fps())} – ${timecode(c.out, fps())}${c.link ? '\nLinked: Alt acts on this one alone' : ''}\nDouble-click: open in Source`,
+          style: { left: `${a}px`, width: `${Math.max(2, b - a)}px` } }, h('span', { class: 'tl-clip-name' }, name));
+        if (c.kind === 'video' && m?.thumb) div.style.backgroundImage = `url("${m.thumb}")`;
+        items.push(div);
+      }
+      if (cut.gap?.track === tr) items.push(h('div', { class: 'tl-gapsel', title: 'A gap: Ripple Delete closes it', style: { left: `${xOf(cut.gap.a)}px`, width: `${Math.max(2, xOf(cut.gap.b) - xOf(cut.gap.a))}px` } }));
+      lane.replaceChildren(...items);
+    }
+    empty.hidden = cut.clips.length > 0;
+  };
+
+  // ── clicking and dragging on the lanes
+  type Hit = { track: string | null; clip: Clip | null; edge: Edge | null };
+  const hit = (e: PointerEvent | MouseEvent): Hit => {
+    const t = e.target as HTMLElement, track = t.closest<HTMLElement>('.tl-lane')?.dataset.track ?? null, ce = t.closest<HTMLElement>('.tl-clip');
+    const clip = ce ? cut.byId(ce.dataset.id!) ?? null : null; let edge: Edge | null = null;
+    if (ce && clip) { const r = ce.getBoundingClientRect(), x = e.clientX - r.left, k = Math.min(8, r.width / 3); edge = x < k ? 'head' : x > r.width - k ? 'tail' : null; }
+    return { track, clip, edge };
+  };
+  /** What pressing here would do, for the pointer's look. */
+  const doing = (hh: Hit, e: { ctrlKey: boolean }): string => {
+    const tool = TL.tool;
+    if (tool === 'hand') return 'hand';
+    if (tool === 'razor') return hh.clip ? 'razor' : '';
+    if (!hh.clip) return '';
+    if (tool === 'slip') return 'slip'; if (tool === 'slide') return 'slide';
+    if (!hh.edge) return tool === 'select' ? 'move' : '';
+    if (tool === 'roll') return 'roll';
+    return tool === 'ripple' || e.ctrlKey ? `ripple-${hh.edge}` : `trim-${hh.edge}`;
+  };
+  body.addEventListener('pointermove', (e) => { if (!e.buttons) body.dataset.doing = doing(hit(e), e); });
+  body.addEventListener('pointerleave', () => { delete body.dataset.doing; });
+  const select = (c: Clip, e: { shiftKey: boolean; altKey: boolean }) => {
+    const ids = cut.group([c.id], e.altKey);
+    if (e.shiftKey) { const on = cut.sel.has(c.id); for (const id of ids) on ? cut.sel.delete(id) : cut.sel.add(id); }
+    else if (!cut.sel.has(c.id) || e.altKey) { cut.sel.clear(); for (const id of ids) cut.sel.add(id); }
+    cut.gap = null; cut.tell();
+  };
+  const LABEL: Record<string, string> = { move: 'Move', roll: 'Rolling edit', slip: 'Slip', slide: 'Slide', 'trim-head': 'Trim', 'trim-tail': 'Trim', 'ripple-head': 'Ripple trim', 'ripple-tail': 'Ripple trim' };
+  body.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || (e.target as HTMLElement).closest('.tl-split, .tl-grip')) return;
+    const hh = hit(e); if (!hh.track && TL.tool !== 'hand') return;
+    const what = doing(hh, e), x0p = e.clientX, y0 = e.clientY, t0 = timeAt(e.clientX);
+    e.preventDefault(); el.focus({ preventScroll: true });
+    if (what === 'hand') {
+      const s0 = TL.scroll;
+      return pointerDrag(e, (m) => { TL.scroll = Math.max(0, s0 - (m.clientX - x0p)); redraw(); });
+    }
+    if (what === 'razor') {
+      const c = hh.clip!, t = q(t0 + snapBy([t0], new Set(), true)); snapLine.hidden = true;
+      cut.run('Razor', () => { if (e.shiftKey) cut.razor(t); else if (e.altKey) cut.split(cut.byId(c.id)!, t); else cut.razor(t, null, new Set([c.id])); });
+      return;
+    }
+    if (!hh.clip) {
+      // An empty place: a click selects the gap there, a drag selects the clips it touches.
+      if (!e.shiftKey) cut.sel.clear();
+      cut.gap = hh.track && TL.tool === 'select' ? cut.gapAt(hh.track, t0) : null; cut.tell();
+      const keep = new Set(cut.sel), br = body.getBoundingClientRect();
+      return pointerDrag(e, (m) => {
+        const a = Math.min(x0p, m.clientX), b = Math.max(x0p, m.clientX), top = Math.min(y0, m.clientY), bot = Math.max(y0, m.clientY);
+        Object.assign(marquee.style, { left: `${a - br.left}px`, top: `${top - br.top}px`, width: `${b - a}px`, height: `${bot - top}px` }); marquee.hidden = false;
+        const ta = timeAt(a), tb = timeAt(b), tracks = [...el.querySelectorAll<HTMLElement>('.tl-lane')].filter((l) => { const r = l.getBoundingClientRect(); return r.bottom > top && r.top < bot; }).map((l) => l.dataset.track);
+        cut.sel = new Set(keep); cut.gap = null;
+        for (const c of cut.clips) if (tracks.includes(c.track) && endOf(c) > ta && c.start < tb) cut.sel.add(c.id);
+        cut.tell();
+      }, () => { marquee.hidden = true; });
+    }
+    const c = hh.clip!;
+    if (TL.tool !== 'razor') select(c, e);
+    if (!what) return;
+    // A press that becomes a drag after a few pixels; every move redoes the edit from where it began.
+    const alone = e.altKey, ids = what === 'move' ? new Set(cut.sel) : new Set([c.id]);
+    const edgeT = hh.edge === 'head' ? c.start : endOf(c);
+    let started = false;
+    pointerDrag(e, (m) => {
+      if (!started) { if (Math.abs(m.clientX - x0p) < 3 && Math.abs(m.clientY - y0) < 3) return; started = true; cut.begin(); }
+      let dt = q(timeAt(m.clientX) - t0);
+      cut.live(() => {
+        if (what === 'move') {
+          const moving = cut.clips.filter((x) => ids.has(x.id));
+          dt += snapBy(moving.flatMap((x) => [x.start + dt, endOf(x) + dt]), ids);
+          const over = laneAt(m.clientX, m.clientY), kinds = over && over[0] === c.track[0] ? (over[0] === 'V' ? VIDEO : AUDIO) : null;
+          const shiftBy = kinds ? kinds.indexOf(over!) - kinds.indexOf(c.track) : 0;
+          const trackOf = (x: Clip) => { if (x.kind !== c.kind || !shiftBy) return x.track; const list = x.kind === 'video' ? VIDEO : AUDIO; return list[Math.max(0, Math.min(list.length - 1, list.indexOf(x.track) + shiftBy))]; };
+          if (m.ctrlKey) cut.moveInsert(ids, q(dt), trackOf); else cut.move(ids, q(dt), trackOf);
+        } else if (what === 'slip') { snapLine.hidden = true; cut.slip(ids, -dt, alone); }
+        else if (what === 'slide') { dt += snapBy([c.start + dt, endOf(c) + dt], cut.group(ids, alone)); cut.slide(ids, q(dt), alone); }
+        else {
+          dt += snapBy([edgeT + dt], cut.group(ids, alone));
+          const mode: TrimMode = what === 'roll' ? 'roll' : what.startsWith('ripple') ? 'ripple' : 'trim';
+          cut.trim(ids, hh.edge!, q(dt), mode, alone);
+        }
+      });
+    }, () => { snapLine.hidden = true; if (started) cut.finish(LABEL[what] ?? 'Edit'); }, () => { snapLine.hidden = true; cut.cancel(); });
+  });
+  /** Follow the pointer until it lets go; Esc stops and calls `cancel`. */
+  function pointerDrag(e: PointerEvent, move: (m: PointerEvent) => void, done?: () => void, cancel?: () => void) {
+    const target = e.target as HTMLElement; try { target.setPointerCapture(e.pointerId); } catch { /* gone */ }
+    let last: PointerEvent | null = null, raf = 0;
+    const mv = (m: PointerEvent) => { last = m; if (!raf) raf = requestAnimationFrame(() => { raf = 0; if (last) move(last); }); };
+    const end = (ok: boolean) => {
+      cancelAnimationFrame(raf); if (ok && last) move(last);
+      window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('keydown', key, true);
+      if (ok) done?.(); else (cancel ?? done)?.();
+    };
+    const up = () => end(true);
+    const key = (k: KeyboardEvent) => { if (k.key === 'Escape') { k.preventDefault(); k.stopPropagation(); end(false); } };
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('keydown', key, true);
+  }
+  body.addEventListener('dblclick', (e) => { const hh = hit(e); const m = hh.clip && o.find(hh.clip.media); if (m && TL.tool === 'select') o.open(m); });
+
+  // ── clips dragged in from the Bin: where they would go shows while dragging; Ctrl while letting go inserts
+  const ghosts: HTMLElement[] = [];
+  const unghost = () => { for (const g of ghosts.splice(0)) g.remove(); snapLine.hidden = true; };
+  const dropPlan = (e: DragEvent) => {
+    const m = o.dragged(), lane = laneAt(e.clientX, e.clientY); if (!m || !lane || !(m.ready || m.kind === 'image')) return null;
+    const range = o.range(m), [v, a] = tracksFor(m, lane);
+    let t = Math.max(0, timeAt(e.clientX)); t = q(t + snapBy([t, t + range[1] - range[0]], new Set()));
+    return { m, t, clips: clipsOf(m, Math.max(0, t), range, v, a) };
+  };
+  body.addEventListener('dragover', (e) => {
+    if (!e.dataTransfer?.types.includes('text/x-cf-media')) return;
+    const plan = dropPlan(e); if (!plan) { unghost(); return; }
+    e.preventDefault(); e.dataTransfer.dropEffect = 'copy';
+    unghost();
+    for (const c of plan.clips) {
+      const lane = el.querySelector<HTMLElement>(`.tl-lane[data-track="${c.track}"]`); if (!lane) continue;
+      const g = h('div', { class: `tl-ghost${e.ctrlKey ? ' insert' : ''}`, style: { left: `${xOf(c.start)}px`, width: `${Math.max(2, dur(c) * TL.pxPerSec)}px` } }, e.ctrlKey ? 'Insert' : '');
+      lane.append(g); ghosts.push(g);
+    }
+  });
+  body.addEventListener('dragleave', (e) => { if (!body.contains(e.relatedTarget as Node)) unghost(); });
+  body.addEventListener('drop', (e) => {
+    const plan = dropPlan(e); unghost(); if (!plan) return;
+    e.preventDefault(); e.stopPropagation();
+    if (!plan.clips.length) { o.tell(`${plan.m.name} has nothing to place`); return; }
+    cut.run(e.ctrlKey ? 'Insert' : 'Overwrite', () => { if (e.ctrlKey) cut.insert(plan.clips); else cut.place(plan.clips); cut.sel = new Set(plan.clips.map((c) => c.id)); cut.gap = null; });
+  });
+
   // ── ruler and playhead
-  const x0 = () => (heads.video.offsetWidth || 72);
-  const timeAt = (clientX: number) => (clientX - ruler.getBoundingClientRect().left + TL.scroll) / TL.pxPerSec;
   const drawRuler = () => {
     const r = ruler.getBoundingClientRect(), dpr = devicePixelRatio || 1;
     if (!r.width) return;
     ruler.width = Math.round(r.width * dpr); ruler.height = Math.round(r.height * dpr);
     const g = ruler.getContext('2d')!; g.scale(dpr, dpr);
-    const cs = getComputedStyle(el), fps = seq.cur?.fps ?? 30, ppf = TL.pxPerSec / fps, len = seq.cur?.length ?? 60;
-    rulerOn(g, { width: r.width, height: r.height, fps, ppf, frames: Math.round(len * fps), x: (f) => f * ppf - TL.scroll, frameAt: (x) => (x + TL.scroll) / ppf }, 'timecode',
+    const cs = getComputedStyle(el), f = fps(), ppf = TL.pxPerSec / f, len = Math.max(T.length(), (TL.scroll + r.width) / TL.pxPerSec);
+    rulerOn(g, { width: r.width, height: r.height, fps: f, ppf, frames: Math.round(len * f), x: (n) => n * ppf - TL.scroll, frameAt: (x) => (x + TL.scroll) / ppf }, 'timecode',
       { label: cs.getPropertyValue('--muted') || '#999', tick: cs.getPropertyValue('--line-2') || '#555' });
-    // In and Out
+    const accent = cs.getPropertyValue('--accent') || '#c9a227';
+    // The sequence's end, In and Out, markers
+    const end = cut.end();
+    if (end > 0) { g.fillStyle = cs.getPropertyValue('--faint') || '#777'; g.globalAlpha = 0.5; g.fillRect(xOf(end), 0, 1, r.height); g.globalAlpha = 1; }
     if (T.markIn !== null || T.markOut !== null) {
-      g.globalAlpha = 0.35; g.fillStyle = cs.getPropertyValue('--accent');
-      const a = (T.markIn ?? 0) * TL.pxPerSec - TL.scroll, b = (T.markOut ?? len) * TL.pxPerSec - TL.scroll; g.fillRect(a, 0, Math.max(1, b - a), 5); g.globalAlpha = 1;
+      g.globalAlpha = 0.35; g.fillStyle = accent;
+      const a = xOf(T.markIn ?? 0), b = xOf(T.markOut ?? T.length()); g.fillRect(a, 0, Math.max(1, b - a), 5); g.globalAlpha = 1;
     }
-    drawPlayhead(g, T.t * TL.pxPerSec - TL.scroll, r.height, cs.getPropertyValue('--accent') || '#c9a227');
+    g.fillStyle = '#4fb3a9';
+    for (const m of cut.markers) { const x = xOf(m); g.beginPath(); g.moveTo(x - 4, 0); g.lineTo(x + 4, 0); g.lineTo(x + 4, 6); g.lineTo(x, 10); g.lineTo(x - 4, 6); g.fill(); }
+    drawPlayhead(g, xOf(T.t), r.height, accent);
   };
   const drawHead = () => {
-    const x = T.t * TL.pxPerSec - TL.scroll;
+    const x = xOf(T.t);
     playhead.style.left = `${x0() + x}px`; playhead.hidden = x < 0;
-    (el.querySelector('.tl-tc') as HTMLElement).textContent = timecode(T.t, seq.cur?.fps ?? 30);
+    (el.querySelector('.tl-tc') as HTMLElement).textContent = timecode(T.t, fps());
   };
   ruler.addEventListener('pointerdown', (e) => {
-    ruler.setPointerCapture(e.pointerId); seek(timeAt(e.clientX));
-    const move = (m: PointerEvent) => seek(timeAt(m.clientX));
+    ruler.setPointerCapture(e.pointerId); T.stop();
+    const at = (x: number) => { const t = timeAt(x); T.seek(t + (e.shiftKey ? snapBy([t], new Set(), true) : 0)); };
+    at(e.clientX);
+    const move = (m: PointerEvent) => at(m.clientX);
     ruler.addEventListener('pointermove', move);
-    ruler.addEventListener('pointerup', () => ruler.removeEventListener('pointermove', move), { once: true });
+    ruler.addEventListener('pointerup', () => { snapLine.hidden = true; ruler.removeEventListener('pointermove', move); }, { once: true });
   });
-  // Alt+wheel zooms around the pointer (Premiere); the wheel alone scrolls sideways over the ruler.
+  // The wheel scrolls sideways (as in Premiere), Ctrl+wheel up and down, Alt+wheel zooms around the pointer.
   el.addEventListener('wheel', (e) => {
-    if (e.altKey) { e.preventDefault(); const t = timeAt(e.clientX); zoom(e.deltaY < 0 ? 1.25 : 0.8); TL.scroll = Math.max(0, t * TL.pxPerSec - (e.clientX - ruler.getBoundingClientRect().left)); redraw(); }
-    else if (e.target === ruler) { e.preventDefault(); TL.scroll = Math.max(0, TL.scroll + (e.deltaX || e.deltaY)); redraw(); }
+    if (e.altKey) { e.preventDefault(); const t = timeAt(e.clientX); zoom(e.deltaY < 0 ? 1.25 : 0.8); TL.scroll = Math.max(0, t * TL.pxPerSec - (e.clientX - laneLeft())); redraw(); }
+    else if (e.ctrlKey) { e.preventDefault(); ((e.target as HTMLElement).closest('.tl-area') ?? vArea).scrollTop += e.deltaY; }
+    else if (!e.shiftKey || !(e.target as HTMLElement).closest('.tl-heads')) { e.preventDefault(); TL.scroll = Math.max(0, TL.scroll + (e.deltaX || e.deltaY)); redraw(); }
   }, { passive: false });
 
   function zoom(k: number | 'fit') {
-    const w = ruler.getBoundingClientRect().width || 600;
-    TL.pxPerSec = k === 'fit' ? Math.max(0.5, w / Math.max(1, seq.cur?.length ?? 60)) : Math.max(0.5, Math.min(3000, TL.pxPerSec * k));
+    const w = ruler.getBoundingClientRect().width || 600, end = cut.end();
+    TL.pxPerSec = k === 'fit' ? Math.max(0.5, w / Math.max(1, end ? end * 1.05 : seq.cur?.length ?? 60)) : Math.max(0.5, Math.min(3000, TL.pxPerSec * k));
     if (k === 'fit') TL.scroll = 0;
     redraw();
   }
-  function redraw() { drawBar(); drawRuler(); drawHead(); el.classList.toggle('no-seq', !seq.cur); }
+  function redraw() { drawBar(); drawRuler(); drawHead(); drawClips(); el.classList.toggle('no-seq', !seq.cur); }
   drawTracks(); share();
   onTime(() => {
-    if (T.speed) { const x = T.t * TL.pxPerSec - TL.scroll, w = ruler.getBoundingClientRect().width; if (x > w - 20 || x < 0) TL.scroll = Math.max(0, T.t * TL.pxPerSec - w * 0.1); }
+    if (T.speed) { const x = xOf(T.t), w = ruler.getBoundingClientRect().width; if (x > w - 20 || x < 0) { TL.scroll = Math.max(0, T.t * TL.pxPerSec - w * 0.1); drawClips(); } }
     drawHead(); drawRuler();
   });
-  // Clips dropped from the Bin: placing them comes with step 4.
-  el.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes('text/x-cf-media')) { e.preventDefault(); e.dataTransfer.dropEffect = 'none'; } });
+  onCut(() => { drawBar(); drawClips(); drawRuler(); });
   onSequence(() => { drawTracks(); requestAnimationFrame(() => zoom('fit')); });
-  new ResizeObserver(() => { drawRuler(); drawHead(); }).observe(el);
-  return { el, redraw, zoom };
+  new ResizeObserver(() => { drawRuler(); drawHead(); drawClips(); }).observe(el);
+  return { el, redraw, zoom, focused: () => el.contains(document.activeElement) };
 }

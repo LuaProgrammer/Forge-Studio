@@ -10,11 +10,11 @@ export interface Command { id: string; label: string; cat: string; run: () => vo
 /** Premiere Pro's keys (Windows) for what ClipForge has. */
 export const PREMIERE: Record<string, string[]> = {
   'file.new': ['Ctrl+Alt+N'], 'file.open': ['Ctrl+O'], 'file.save': ['Ctrl+S'], 'file.import': ['Ctrl+I'], 'file.export': ['Ctrl+M'], 'file.home': [],
-  'edit.undo': ['Ctrl+Z'], 'edit.redo': ['Ctrl+Shift+Z'], 'edit.prefs': ['Ctrl+,'], 'edit.keys': ['Ctrl+Alt+K'],
+  'edit.undo': ['Ctrl+Z'], 'edit.redo': ['Ctrl+Shift+Z'], 'edit.selectAll': ['Ctrl+A'], 'edit.deselect': ['Ctrl+Shift+A'], 'edit.prefs': ['Ctrl+,'], 'edit.keys': ['Ctrl+Alt+K'],
   'tool.select': ['V'], 'tool.razor': ['C'], 'tool.ripple': ['B'], 'tool.roll': ['N'], 'tool.slip': ['Y'], 'tool.slide': ['U'], 'tool.hand': ['H'],
-  'clip.rippleDelete': ['Shift+Delete'], 'clip.lift': ['Delete', 'Backspace'], 'clip.addEdit': ['Ctrl+K'], 'clip.insert': [','], 'clip.overwrite': ['.'],
+  'clip.rippleDelete': ['Shift+Delete'], 'clip.lift': ['Delete', 'Backspace'], 'clip.addEdit': ['Ctrl+K'], 'clip.insert': [','], 'clip.overwrite': ['.'], 'clip.link': ['Ctrl+L'], 'clip.closeGaps': [],
   'play.toggle': ['Space'], 'play.back': ['J'], 'play.stop': ['K'], 'play.fwd': ['L'], 'play.prevFrame': ['Left'], 'play.nextFrame': ['Right'],
-  'play.start': ['Home'], 'play.end': ['End'], 'mark.in': ['I'], 'mark.out': ['O'], 'play.goIn': ['Shift+I'], 'play.goOut': ['Shift+O'], 'play.source': [], 'play.program': [], 'mark.clear': ['Ctrl+Shift+X'], 'mark.add': ['M'],
+  'play.start': ['Home'], 'play.end': ['End'], 'play.prevEdit': ['Up'], 'play.nextEdit': ['Down'], 'mark.in': ['I'], 'mark.out': ['O'], 'play.goIn': ['Shift+I'], 'play.goOut': ['Shift+O'], 'play.source': [], 'play.program': [], 'mark.clear': ['Ctrl+Shift+X'], 'mark.add': ['M'],
   'view.snap': ['S'], 'view.zoomIn': ['='], 'view.zoomOut': ['-'], 'view.zoomFit': ['\\'], 'view.twoPlayers': [], 'view.safe': [],
   'app.quick': ['Shift+?'], 'app.actions': ['Ctrl+Shift+Space'],
 };

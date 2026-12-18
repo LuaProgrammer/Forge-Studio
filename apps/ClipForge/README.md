@@ -8,7 +8,7 @@ Shorts and Reels. It works like Premiere Pro, in one window: no pages to switch 
 
 Install it from the Forge Studio launcher (once it is released), or double-click `ClipForge.exe` beside `WebView2Loader.dll`.
 
-## What it does (0.2.0: import and play)
+## What it does (0.3.0: cutting)
 
 - **Start screen**: pick a **starter** (Long form 1080p, 1440p or 4K at 60 fps; Short form vertical 1080 × 1920 at 30 fps), or
   **Custom size** (any width, height and frame rate from 23.976 to 120 fps). **Save as starter** keeps a size of your own under a
@@ -28,16 +28,34 @@ Install it from the Forge Studio launcher (once it is released), or double-click
   captions on a vertical video, and the title-safe box on a wide one.
 - **Timeline**: video tracks above, audio tracks below. Drag a track's lower edge to make it taller or shorter, Shift+wheel over
   the track names to resize them all, drag the line between video and audio to share the height. Click or drag the ruler to move
-  the playhead; Alt+wheel zooms. The bar has the tools (Selection, Ripple, Rolling, Razor, Slip, Slide, Hand), Snapping and zoom.
+  the playhead (Shift: it snaps); the wheel scrolls sideways, Ctrl+wheel up and down, Alt+wheel zooms. The bar has the tools,
+  undo and redo, Snapping and zoom. The button beside a track's name hides a video track in Program or mutes a sound track.
+- **Placing clips**: drag a clip from the Bin onto a track (where it will land shows while you drag; Ctrl while letting go
+  inserts and pushes the rest later), or open it in Source and press **,** (insert) or **.** (overwrite): Source's In to Out
+  goes in at the sequence's In, or at the playhead, on V1 and A1. A video goes in with its sound, linked: they move, trim and
+  cut together (Alt acts on one alone; Clip › Link / Unlink, Ctrl+L). Double-click a clip on the timeline to open it in Source.
+- **Cutting** (Premiere's tools and keys): **Selection** (V) clicks, Shift+clicks or drags a box around clips, moves them
+  (onto another track too; they overwrite what they land on, Ctrl while letting go inserts) and trims their ends (Ctrl:
+  ripple trim). **Ripple edit** (B) trims and moves everything after; **Rolling edit** (N) moves the cut between two clips;
+  **Razor** (C) cuts where you click (Shift: every track); **Slip** (Y) shows another part of the clip in the same place;
+  **Slide** (U) moves a clip between its neighbors; **Hand** (H) scrolls. **Delete** lifts (the gap stays), **Shift+Delete**
+  ripple deletes; click an empty stretch between clips to select the gap, then Delete closes it. Clip › Close All Gaps, Add Edit
+  (Ctrl+K: cut at the playhead), Up / Down to the previous or next cut, **M** for a marker. **Snapping** (S) pulls what you drag
+  to cuts, the playhead, In and Out and markers. Everything that moves later clips moves every track the same amount, and
+  only as far as the other tracks have room, so sound never drifts from its picture. **Ctrl+Z** / **Ctrl+Shift+Z** undo and
+  redo every edit; Esc during a drag puts it back.
+- **Program** plays the sequence: the clip on the highest video track that isn't hidden, fitted into the frame, and the sound
+  of every track that isn't muted, with the picture following the sound's clock. Playing stops at the last clip.
 - **Bin**: Import… or drop files or whole folders anywhere in the window (nothing is copied). Videos show a picture and their
   length; move the pointer across one to scrub it. The tooltip says size, frame rate and codecs. A file that can't be read or
-  decoded on this PC still shows, with a red mark and what is wrong. Delete takes a clip out of the project (the file stays).
-- **Effects library**: video effects, transitions, sound and titles, with a search. They go on clips, which come next.
+  decoded on this PC still shows, with a red mark and what is wrong. Delete takes a clip out of the project (the file stays; not while it is on the timeline).
+- **Effects library**: video effects, transitions, sound and titles, with a search. Putting them on clips comes with step 6.
 - **Properties**: the sequence's name, size and frame rate, and Save as starter.
 - **Keys**: Premiere Pro's (V, C, B, N, Y, U, J / K / L, I / O, Space, Shift+Delete, Ctrl+K…). Preferences › Keyboard changes
   them and saves sets under your own names, like in every Forge app. **Shift+/** is quick search.
 
-What isn't there yet is greyed out with when it comes (clips on the timeline and cutting, saving, export, effects).
+What isn't there yet is greyed out with when it comes (saving, export, effects). **Projects can't be saved yet**: the timeline
+is gone when ClipForge closes.
 
 ## Develop
 
@@ -51,7 +69,7 @@ npm test          # unit tests
 
 The look, panels, menus, shortcuts editor, quick search, Preferences and start screen are the suite's (`packages/controls`).
 ClipForge's own parts are in `src/`: `main.ts` (the window, commands, start screen), `keys.ts` (commands and the Premiere
-preset), `sequence.ts` (starters, sizes, timecode), `transport.ts` (the Source and Program playheads, `active()` is the one the keys drive), `media.ts` (reading files with
+preset), `sequence.ts` (starters, sizes, timecode), `transport.ts` (the Source and Program playheads, `active()` is the one the keys drive), `edit.ts` (the sequence's clips and every edit, with undo; no screen), `programview.ts` (the sequence on the Program screen), `media.ts` (reading files with
 Mediabunny: tracks, codecs, thumbnails), `clipview.ts` (one clip on one screen: frames at the playhead, sound on the sound
 card's clock while playing), `panels/` (bin, player, effects,
 properties, timeline), `icons.ts` (placeholders until ClipForge's own icon set arrives). Branding is in `brand/`

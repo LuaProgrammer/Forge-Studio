@@ -170,7 +170,7 @@ go wherever the user likes. They will be improved later, after they are shared. 
 
 The video editor is **ClipForge** (Dec 18): Premiere-like, one window, no pages or nodes, dark yellow accent (#C9A227 to start), the user's
 own icon set later, Premiere's shortcuts as the first preset, MotionForge animations as live vector clips. Its spec is the Claude Doc
-https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS (build steps at its end). Built so far: step 2, the frame (0.1.0), step 1 (packages/motion, timeruler) and step 3, import and play (0.2.0), all Dec 18. Next: step 4 (clips on the timeline, cutting, undo), then 5 (export).
+https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS (build steps at its end). Built so far: step 2, the frame (0.1.0), step 1 (packages/motion, timeruler), step 3, import and play (0.2.0), and step 4, cutting (0.3.0), all Dec 18. Next: saving projects (`.cfproj`: ask the user before naming what gets saved) and step 5 (export).
 
 ## ClipForge (apps/ClipForge)
 
@@ -184,6 +184,14 @@ https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS (build steps at its end). Buil
   library MotionForge exports with): `probe`, `pictures` (CanvasSink), `sounds` (AudioBufferSink); a `Media` keeps only what can be saved, decoders are in
   `readerOf`. `clipview.ts`: `ClipView`, one clip on one canvas following a Transport (frames on the sound's clock at 1×, else the frame at the
   playhead, newest wins). The player (`panels/player.ts`, `open(m)`) has Source / Program tabs; each clip keeps its In, Out and playhead (`m.markIn`…). Timeline: track
-  heights (PREFS.trackH), `videoShare`, `TL` (tool, snap, zoom). Test: `tests/e2e-clipforge.mjs` (preview on 4197; launch Chrome with `--autoplay-policy=no-user-gesture-required`) with clips in
+  heights (PREFS.trackH), `videoShare`, `TL` (tool, snap, zoom).
+- Cutting (0.3.0): `edit.ts` is the sequence apart from the screen: `Clip` (media id, track, `start`, source `in` / `out`, `link`), `TRACKS` (V2, V1, A1, A2; the higher video
+  track covers), `cut` (the one `Cut`: `clips`, `markers`, `sel`, `gap`, `off` = hidden / muted tracks). Every edit goes through `cut.run(label, f)` (one undo step) or a drag's
+  `begin` / `live(f)` (redone from the start on every move) / `finish(label)` / `cancel`. Anything that moves later material moves every track (`shift`) only as far as `room`
+  allows (Premiere's sync lock: linked sound never drifts). Halves of a linked pair cut at the same time stay linked (`halfLink`). `cut.lim.source` (main.ts) = how long a
+  clip's source is. Unit tests: `tests/edit.test.ts`. The Timeline (`panels/timeline.ts`) draws clips as divs in the lanes, one pointer handler picks what a press does
+  (`doing`: move, trim-/ripple- head or tail, roll, razor, slip, slide, hand; Alt alone, Ctrl ripple / insert), `snapBy` (reach() px); Bin drags read `binDrag` (bin.ts).
+  `programview.ts` plays the sequence in Program (topmost visible video clip, every unmuted audio clip scheduled on the sound card; `program.playEnd` = `cut.end()`).
+  Not yet: saving, more tracks than four, waveforms (step 8), a clip's Properties (step 6), offering to match the sequence to the first clip. Test: `tests/e2e-clipforge.mjs` (preview on 4197; launch Chrome with `--autoplay-policy=no-user-gesture-required`) with clips in
   `apps/ClipForge/tests/media/` (made with ffmpeg: frame number = gray of the top-left block, so a test reads which frame shows), and its unit tests.
   Headless Google Chrome decodes H.264 / AAC / VP9 / Opus in software: nothing here measures real speed.

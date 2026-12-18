@@ -66,12 +66,12 @@ export async function probe(m: Media): Promise<void> {
     if (video && !okV) m.problem = `This PC can’t decode its picture (${m.vcodec?.toUpperCase()})${okA ? ': only the sound plays' : ''}`;
     else if (!video && !okA) m.problem = `This PC can’t decode its sound (${m.acodec?.toUpperCase()})`;
     else if (audio && !okA) m.problem = `This PC can’t decode its sound (${m.acodec?.toUpperCase()}): only the picture plays`;
-    m.ready = okV || okA;
     if (okV) {
       const sink = new CanvasSink(video!, { width: 192, fit: 'contain', poolSize: 1 });
-      const pic = await sink.getCanvas(Math.min((m.duration ?? 0) / 3, 1));
+      const pic = await sink.getCanvas(Math.min((m.duration ?? 0) / 3, 1)).catch(() => null);
       if (pic) m.thumb = thumbOf(pic.canvas, pic.canvas.width, pic.canvas.height);
     }
+    m.ready = okV || okA;   // after its picture, so the Bin and the Timeline show it at once
   } catch (e) {
     m.problem = `Couldn’t read it: ${(e as Error).message ?? e}`;
   }

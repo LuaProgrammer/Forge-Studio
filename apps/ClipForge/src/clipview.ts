@@ -7,9 +7,10 @@ import { pictures, readerOf, sounds, type Media } from './media';
 import type { Transport } from './transport';
 
 let audioCtx: AudioContext | null = null;
-const ears = () => (audioCtx ??= new AudioContext({ latencyHint: 'playback' }));
+/** The one sound output (Source and Program share it). */
+export const ears = () => (audioCtx ??= new AudioContext({ latencyHint: 'playback' }));
 /** How far ahead sound is handed to the sound card. */
-const AHEAD = 0.6;
+export const AHEAD = 0.6;
 
 export class ClipView {
   media: Media | null = null;

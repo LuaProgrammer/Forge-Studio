@@ -5,6 +5,8 @@
 // titles stay inside (wide ones).
 import { h } from '@forge/controls/dom';
 import { ClipView } from '../clipview';
+import { cut, onCut } from '../edit';
+import { ProgramView } from '../programview';
 import { icon } from '../icons';
 import { keys } from '../keys';
 import type { Media } from '../media';
@@ -14,22 +16,24 @@ import { active, focus, onFocus, program, source, sourceClip, type Transport } f
 
 export function playerPanel(tell: (msg: string) => void) {
   const el = h('div', { class: 'pl' });
-  const screen = (tr: Transport, name: string) => {
+  let find: ((id: string) => Media | undefined) | null = null;
+  /** How long the bar under the picture is: a clip's length, or the sequence up to its last clip. */
+  const span = (tr: Transport) => (tr === program && cut.end() ? cut.end() : tr.length());
+  const screen = <V>(tr: Transport, name: string, make: (c: HTMLCanvasElement) => V) => {
     const canvas = h('canvas', { class: 'pl-canvas' }) as HTMLCanvasElement;
     const none = h('div', { class: 'pl-none' });
     const frame = h('div', { class: 'pl-frame' }, canvas, none, h('div', { class: 'pl-safe' }));
     const label = h('span', { class: 'pl-clip' });
     const box = h('div', { class: 'pl-screen', 'data-screen': tr.name }, h('div', { class: 'pl-name' }, h('b', {}, name), label), h('div', { class: 'pl-stage' }, frame));
     box.addEventListener('pointerdown', () => focus(tr));
-    return { box, frame, canvas, none, label, view: new ClipView(canvas, tr) };
+    return { box, frame, canvas, none, label, view: make(canvas) };
   };
-  const src = screen(source, 'Source'), prog = screen(program, 'Program');
+  const src = screen(source, 'Source', (c) => new ClipView(c, source)), prog = screen(program, 'Program', (c) => new ProgramView(c, program, (id) => find?.(id)));
   src.none.textContent = 'Double-click a clip in the Bin, or drop one here, to see it';
-  prog.none.textContent = 'The sequence (clips go on the timeline with step 4)';
+  prog.none.textContent = 'The sequence: drag clips from the Bin onto the Timeline, or press , (insert) or . (overwrite) to put Source’s clip in';
   // Bin cards dropped on the player open in Source.
   el.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes('text/x-cf-media')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
   el.addEventListener('drop', (e) => { const id = e.dataTransfer?.getData('text/x-cf-media'); if (!id) return; e.preventDefault(); e.stopPropagation(); find?.(id) && open(find(id)!); });
-  let find: ((id: string) => Media | undefined) | null = null;
 
   const tabs = h('div', { class: 'pl-tabs' },
     ...([[source, 'Source'], [program, 'Program']] as const).map(([tr, label]) => h('button', { type: 'button', class: 'pl-tab', 'data-tab': tr.name, title: `Show ${label}: ${tr === source ? 'the clip opened from the Bin' : 'the sequence'}`, onclick: () => focus(tr) }, label)));
@@ -44,7 +48,7 @@ export function playerPanel(tell: (msg: string) => void) {
   const scrub = h('canvas', { class: 'pl-scrub', title: 'Click or drag to move the playhead' }) as HTMLCanvasElement;
   scrub.addEventListener('pointerdown', (e) => {
     const tr = active(); scrub.setPointerCapture(e.pointerId); tr.stop();
-    const at = (x: number) => { const r = scrub.getBoundingClientRect(); tr.seek(((x - r.left) / r.width) * tr.length()); };
+    const at = (x: number) => { const r = scrub.getBoundingClientRect(); tr.seek(((x - r.left) / r.width) * span(tr)); };
     at(e.clientX);
     const move = (m: PointerEvent) => at(m.clientX);
     scrub.addEventListener('pointermove', move);
@@ -65,7 +69,7 @@ export function playerPanel(tell: (msg: string) => void) {
   const drawScrub = () => {
     const tr = active(), r = scrub.getBoundingClientRect(), dpr = devicePixelRatio || 1; if (!r.width) return;
     scrub.width = Math.round(r.width * dpr); scrub.height = Math.round(r.height * dpr);
-    const g = scrub.getContext('2d')!, L = tr.length(), x = (t: number) => (L ? (t / L) * scrub.width : 0), cs = getComputedStyle(el);
+    const g = scrub.getContext('2d')!, L = span(tr), x = (t: number) => (L ? (t / L) * scrub.width : 0), cs = getComputedStyle(el);
     g.fillStyle = cs.getPropertyValue('--field') || '#222'; g.fillRect(0, 0, scrub.width, scrub.height);
     if (!L) return;
     if (tr.markIn !== null || tr.markOut !== null) { g.fillStyle = cs.getPropertyValue('--accent'); g.globalAlpha = 0.45; const a = x(tr.markIn ?? 0), b = x(tr.markOut ?? L); g.fillRect(a, 0, Math.max(dpr, b - a), scrub.height); g.globalAlpha = 1; }
@@ -82,13 +86,13 @@ export function playerPanel(tell: (msg: string) => void) {
     prog.frame.classList.toggle('vert', !!s && vertical(s));
     const m = src.view.media;
     src.frame.classList.toggle('vert', !!m?.w && m.h! > m.w);
-    src.none.hidden = !!m && !m.problem && m.kind !== 'audio'; prog.none.hidden = false;
+    src.none.hidden = !!m && !m.problem && m.kind !== 'audio'; prog.none.hidden = cut.clips.length > 0;
     if (m?.problem) src.none.textContent = m.problem; else if (m?.kind === 'audio') src.none.textContent = `Sound: ${m.name}`; else if (!m) src.none.textContent = 'Double-click a clip in the Bin, or drop one here, to see it';
     src.label.textContent = m ? m.name : '';
     const fps = front.fps();
     tc.textContent = timecode(front.t, fps);
     inout.textContent = front.markIn !== null || front.markOut !== null ? `In ${front.markIn !== null ? timecode(front.markIn, fps) : '—'} · Out ${front.markOut !== null ? timecode(front.markOut, fps) : '—'}` : '';
-    const len = (front.markOut ?? front.length()) - (front.markIn ?? 0);
+    const len = (front.markOut ?? span(front)) - (front.markIn ?? 0);
     dur.textContent = front === source && !m ? '' : `${timecode(Math.max(0, len), fps)}`;
     playBtn.replaceChildren(icon(front.speed ? 'pause' : 'play', 16));
     requestAnimationFrame(fit);
@@ -104,7 +108,7 @@ export function playerPanel(tell: (msg: string) => void) {
     focus(source); src.view.show(m.ready ? m : null); src.view.media = m;
     redraw(); source.tell();
   }
-  source.on(() => { if (active() === source || PREFS.twoPlayers) redraw(); }); program.on(redraw); onSequence(redraw); onFocus(redraw);
+  source.on(() => { if (active() === source || PREFS.twoPlayers) redraw(); }); program.on(redraw); onSequence(redraw); onFocus(redraw); onCut(redraw);
   new ResizeObserver(fit).observe(el);
   return { el, redraw, open, views: { source: src.view, program: prog.view }, setFinder: (f: (id: string) => Media | undefined) => { find = f; } };
 }

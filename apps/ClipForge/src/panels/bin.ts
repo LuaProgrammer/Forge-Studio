@@ -8,6 +8,8 @@ import { keys } from '../keys';
 import { forget, newMedia, pictures, probe, type Media } from '../media';
 
 export const media: Media[] = [];
+/** The card being dragged (the Timeline shows where it would go while it moves). */
+export const binDrag: { m: Media | null } = { m: null };
 const mb = (n: number) => (n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${(n / 1e6).toFixed(1)} MB`);
 const dur = (s?: number) => (s === undefined || !isFinite(s) ? '' : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`);
 const fmtFps = (f?: number) => (f ? `${Math.round(f * 100) / 100} fps` : '');
@@ -18,7 +20,7 @@ function about(m: Media) {
   if (m.vcodec || m.acodec) parts.push([m.vcodec?.toUpperCase(), m.acodec ? `${m.acodec.toUpperCase()}${m.channels ? ` ${m.channels === 1 ? 'mono' : m.channels === 2 ? 'stereo' : `${m.channels} ch`}` : ''}` : ''].filter(Boolean).join(' · '));
   if (m.problem) parts.push(`⚠ ${m.problem}`);
   else if (!m.ready) parts.push('Reading…');
-  else parts.push('Double-click: open in Source · Move across the picture: scrub');
+  else parts.push('Double-click: open in Source · Drag onto the Timeline to place it · Move across the picture: scrub');
   return parts.join('\n');
 }
 
@@ -36,7 +38,8 @@ export async function filesOf(dt: DataTransfer): Promise<File[]> {
   return out.filter((f) => !f.name.startsWith('.'));
 }
 
-export function binPanel(openClip: (m: Media) => void) {
+/** `inUse`: why a clip can't leave the project (it is on the timeline), or null. */
+export function binPanel(openClip: (m: Media) => void, inUse: (m: Media) => string | null = () => null, tell: (msg: string) => void = () => {}) {
   const list = h('div', { class: 'bin-list' });
   const pick = h('input', { type: 'file', multiple: true, accept: 'video/*,audio/*,image/*,.mkv,.mov,.m4a,.flac,.opus', hidden: true }) as HTMLInputElement;
   pick.onchange = () => { add([...(pick.files ?? [])]); pick.value = ''; };
@@ -73,7 +76,8 @@ export function binPanel(openClip: (m: Media) => void) {
         m.duration && m.kind !== 'image' ? h('span', { class: 'bin-dur' }, dur(m.duration)) : null,
         m.problem ? h('span', { class: 'bin-warn', title: m.problem }, '!') : !m.ready ? h('span', { class: 'bin-wait' }, '…') : null);
       const card = h('div', { class: `bin-item ${m.kind}${m.problem ? ' bad' : ''}`, 'data-media': m.id, title: about(m), draggable: 'true', tabindex: '0' }, pic, h('div', { class: 'bin-name' }, m.name));
-      card.addEventListener('dragstart', (e) => { e.dataTransfer?.setData('text/x-cf-media', m.id); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy'; });
+      card.addEventListener('dragstart', (e) => { binDrag.m = m; e.dataTransfer?.setData('text/x-cf-media', m.id); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy'; });
+      card.addEventListener('dragend', () => { binDrag.m = null; });
       card.addEventListener('dblclick', () => openClip(m));
       card.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.stopPropagation(); openClip(m); } else if (e.key === 'Delete' && !e.shiftKey) { e.stopPropagation(); remove(m); } });
       scrub(m, img, pic);
@@ -81,7 +85,7 @@ export function binPanel(openClip: (m: Media) => void) {
     }) : [h('div', { class: 'bin-empty' }, media.length ? 'Nothing matches' : 'Import media or drop files and folders here: videos, sound and pictures')]));
   };
   /** Take a clip out of the project (the file itself stays). */
-  function remove(m: Media) { const i = media.indexOf(m); if (i < 0) return; media.splice(i, 1); forget(m); draw(); }
+  function remove(m: Media) { const i = media.indexOf(m); if (i < 0) return; const why = inUse(m); if (why) { tell(why); return; } media.splice(i, 1); forget(m); draw(); }
   function add(files: File[]): Media[] {
     const added: Media[] = [];
     for (const f of files) {

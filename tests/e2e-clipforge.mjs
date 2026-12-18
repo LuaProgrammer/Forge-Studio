@@ -1,4 +1,4 @@
-// ClipForge's frame (spec step 2) and importing and playing (step 3), with a real mouse and real keys: the start screen's starters, a project of each shape,
+// ClipForge's frame (spec step 2), importing and playing (step 3) and cutting (step 4), with a real mouse and real keys: the start screen's starters, a project of each shape,
 // the player's frame and safe zones, two players, track heights and the video / audio divider, the playhead (ruler, Space,
 // J K L, arrows, I and O), the Premiere keys, quick search, Preferences › Keyboard, a starter saved under a name, and
 // panels moved by the Window menu. Step 3: files imported into the Bin (read, pictures, what can't play), a clip opened in
@@ -70,7 +70,7 @@ await press('V');
 // ── quick search
 await press('Shift', 'Slash'); await p.keyboard.type('ripple'); await wait(300);
 const q = await p.evaluate(() => [...document.querySelectorAll('.qs-it')].map((x) => x.querySelector('.qs-l').textContent + (x.classList.contains('dis') ? ' (not yet)' : '')));
-check('quick search finds Ripple Delete, greyed until cutting arrives', q.some((x) => x.startsWith('Ripple Delete (not yet)')), JSON.stringify(q));
+check('quick search finds Ripple Delete (greyed while nothing is selected)', q.some((x) => x.startsWith('Ripple Delete')), JSON.stringify(q));
 await press('Escape');
 // ── Preferences › Keyboard: the Premiere preset
 await press('Control', ',');
@@ -134,6 +134,95 @@ check('moving across a card scrubs the clip', await p.evaluate(() => !!document.
 await p.mouse.move(700, 600); await wait(200);
 await click('.pl-tab', 'Program');
 check('the Program tab puts the sequence in front; the keys follow', await p.evaluate(() => window.clipforge.active() === window.clipforge.program));
+// ── step 4: cutting. Source's In to Out goes in with . and , then the razor, ripple delete, undo, trims, moves, gaps,
+// markers, hidden tracks and playing the sequence, with the mouse and the Premiere keys.
+const cf = (f, ...a) => p.evaluate(f, ...a);
+const clips = (track) => cf((tr) => window.clipforge.cut.onTrack(tr).map((c) => [+c.start.toFixed(3), +window.clipforge.endOf(c).toFixed(3), +c.in.toFixed(3)]), track);
+const end = () => cf(() => +window.clipforge.cut.end().toFixed(3));
+const progShown = () => cf(() => { const c = document.querySelector('.pl-screen[data-screen="program"] .pl-canvas'), d = c.getContext('2d').getImageData(Math.round(c.width * 0.04), Math.round(c.height * 0.06), 1, 1).data; return Math.round(((d[0] * 219) / 255 + 16) / 8); });
+const progBlack = () => cf(() => { const c = document.querySelector('.pl-screen[data-screen="program"] .pl-canvas'), d = c.getContext('2d').getImageData(c.width >> 1, c.height >> 1, 1, 1).data; return d[0] + d[1] + d[2] < 10; });
+/** Where time `t` is on a track's lane, on screen. */
+const spot = (track, t, dy = 0) => cf(([tr, t, dy]) => { const { TL } = window.clipforge, r = document.querySelector(`.tl-lane[data-track="${tr}"]`).getBoundingClientRect(); return [r.left + t * TL.pxPerSec - TL.scroll, r.top + r.height / 2 + dy]; }, [track, t, dy]);
+const mdrag = async (from, to) => { await p.mouse.move(...from); await p.mouse.down(); await p.mouse.move(from[0] + (to[0] - from[0]) / 3, from[1] + (to[1] - from[1]) / 3, { steps: 4 }); await p.mouse.move(...to, { steps: 8 }); await wait(120); await p.mouse.up(); await wait(300); };
+await dbl('counter.mp4');
+await press('Control', 'Shift', 'X');
+await cf(() => window.clipforge.source.seek(1)); await press('I'); await cf(() => window.clipforge.source.seek(2)); await press('O');
+await click('.pl-tab', 'Program'); await press('Control', 'Shift', 'X'); await press('Home');   // no In on the sequence: it goes at the playhead
+await press('.');
+check('. puts Source’s In to Out into the sequence at the playhead: picture on V1, sound on A1, linked', JSON.stringify(await clips('V1')) === '[[0,1,1]]' && JSON.stringify(await clips('A1')) === '[[0,1,1]]' && await cf(() => { const [a, b] = window.clipforge.cut.clips; return !!a.link && a.link === b.link; }), JSON.stringify([await clips('V1'), await clips('A1')]));
+check('and the playhead moves to its end', Math.abs((await t()) - 1) < 1e-6, await t());
+await dbl('counter.mp4'); await cf(() => window.clipforge.source.seek(2.2)); await press('I'); await cf(() => window.clipforge.source.seek(3.2)); await press('O');
+await click('.pl-tab', 'Program'); await cf(() => window.clipforge.program.seek(0.5)); await press(',');
+check(', inserts: the first clip is cut at the playhead and its second half moves later', JSON.stringify(await clips('V1')) === '[[0,0.5,1],[0.5,1.5,2.2],[1.5,2,1.5]]', JSON.stringify(await clips('V1')));
+await press('Backslash'); await wait(300);
+await cf(() => window.clipforge.program.seek(1)); await wait(700);
+check('Program shows the sequence: at 1 s the inserted clip’s frame (source 2.7 s = frame 21)', (await progShown()) === 21, await progShown());
+await cf(() => window.clipforge.program.seek(0.25)); await wait(700);
+check('and at 0.25 s the first clip’s (source 1.25 s = frame 7)', (await progShown()) === 7, await progShown());
+await shot('cut-placed');
+// The razor, with the mouse.
+await press('C'); await p.mouse.click(...await spot('V1', 1.0)); await wait(300); await press('V');
+check('the Razor cuts the clip and its linked sound where you click', (await clips('V1')).length === 4 && (await clips('A1')).length === 4, JSON.stringify([await clips('V1'), await clips('A1')]));
+// Select the piece from 1.0 to 1.5 and ripple delete it.
+await p.mouse.click(...await spot('V1', 1.25)); await wait(200);
+check('clicking a clip selects it and its linked sound', await cf(() => window.clipforge.cut.sel.size === 2));
+await press('Shift', 'Delete');
+check('Shift+Delete ripple deletes: what comes after closes up', (await end()) === 1.5 && (await clips('V1')).length === 3, JSON.stringify([await end(), await clips('V1')]));
+await press('Control', 'Z'); check('Ctrl+Z puts it back', (await end()) === 2 && (await clips('V1')).length === 4, await end());
+await press('Control', 'Shift', 'Z'); check('Ctrl+Shift+Z does it again', (await end()) === 1.5, await end());
+// Trim the last clip's end with the mouse (Selection tool on its edge), then a ripple trim of the first clip's end (Ctrl).
+let L = await clips('V1'); const last = L.at(-1);
+await press('Backslash'); await wait(300);
+await mdrag(await spot('V1', last[1] - 0.01), await spot('V1', last[1] - 0.25));
+L = await clips('V1');
+check('dragging a clip’s end trims it (its sound too)', Math.abs(L.at(-1)[1] - (last[1] - 0.25)) < 0.05 && Math.abs((await clips('A1')).at(-1)[1] - L.at(-1)[1]) < 1e-6, JSON.stringify([last, L.at(-1), (await clips('A1')).at(-1)]));
+await press('Control', 'Z');
+const e0 = await end();
+await p.keyboard.down('Control'); await mdrag(await spot('V1', 0.49), await spot('V1', 0.3)); await p.keyboard.up('Control');
+L = await clips('V1');
+check('Ctrl+drag on an edge is a ripple trim: the rest follows', L[0][1] < 0.45 && Math.abs((await end()) - (e0 - (0.5 - L[0][1]))) < 1e-3 && Math.abs(L[1][0] - L[0][1]) < 1e-6, JSON.stringify([e0, await end(), L]));
+await press('Control', 'Z');
+// Move the second clip up to V2 with the mouse: its picture goes to V2, its sound stays on A1.
+const v2 = await spot('V2', 0.75), from = await spot('V1', 0.75);
+await mdrag(from, [from[0] + 2, v2[1]]);
+const up = await clips('V2'), onA1 = await clips('A1');
+check('dragging a clip up puts its picture on V2; its linked sound stays on A1, in step', up.length === 1 && Math.abs(up[0][0] - 0.5) < 0.05 && onA1.some((c) => Math.abs(c[0] - up[0][0]) < 1e-6 && Math.abs(c[1] - up[0][1]) < 1e-6), JSON.stringify([up, onA1]));
+await press('Control', 'Z');
+check('undo brings it back down', (await clips('V2')).length === 0 && (await clips('V1')).length === 3, JSON.stringify(await clips('V1')));
+// Lift leaves a gap; clicking the gap selects it; Shift+Delete closes it.
+await p.mouse.click(...await spot('V1', 0.75)); await press('Delete');
+check('Delete lifts: the clip goes, the gap stays', (await end()) === 1.5 && (await clips('V1')).length === 2, JSON.stringify([await end(), await clips('V1')]));
+await p.mouse.click(...await spot('V1', 0.75)); await wait(200);
+check('clicking the gap selects it', await cf(() => !!window.clipforge.cut.gap && !!document.querySelector('.tl-gapsel')));
+await shot('cut-gap');
+await press('Shift', 'Delete');
+check('Shift+Delete on a gap closes it', (await end()) === 1 && (await clips('V1')).length === 2, JSON.stringify([await end(), await clips('V1')]));
+// Markers, edit points, hiding V1
+await cf(() => window.clipforge.program.seek(0.5)); await press('M');
+check('M adds a marker at the playhead', await cf(() => JSON.stringify(window.clipforge.cut.markers) === '[0.5]'));
+await press('Home'); await press('ArrowDown'); check('Down goes to the next edit', Math.abs((await t()) - 0.5) < 1e-6, await t());
+await click('.tl-head[data-track="V1"] .tl-ic'); await wait(700);
+check('hiding V1 leaves Program black', await progBlack());
+await click('.tl-head[data-track="V1"] .tl-ic'); await wait(700);
+check('showing it again brings the picture back', !(await progBlack()));
+// Playing the sequence: the sound's clock moves the playhead, and it stops at the last clip's end.
+await press('Home');
+const pl = await cf(() => new Promise((ok) => { const cf = window.clipforge; cf.keys.run('play.toggle'); setTimeout(() => { const c = !!cf.program.clock, t1 = cf.program.t; setTimeout(() => ok([c, t1, cf.program.speed, cf.program.t]), 1500); }, 500); }));
+check('Space plays the sequence on the sound’s clock and stops at its end', pl[0] && pl[1] > 0.2 && pl[2] === 0 && Math.abs(pl[3] - 1) < 0.05, JSON.stringify(pl));
+// A clip dragged in from the Bin (the drag itself is made by the page: headless Chrome doesn't drag files' cards).
+const dropped = await cf(async ([x, y]) => {
+  const card = document.querySelector('.bin-item[title^="tone.wav"]'), dt = new DataTransfer(); dt.setData('text/x-cf-media', card.dataset.media);
+  card.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
+  const lane = document.elementFromPoint(x, y); lane.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, clientX: x, clientY: y, dataTransfer: dt }));
+  const ghost = !!document.querySelector('.tl-ghost');
+  lane.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, clientX: x, clientY: y, dataTransfer: dt }));
+  card.dispatchEvent(new DragEvent('dragend', { bubbles: true }));
+  return [ghost, window.clipforge.cut.onTrack('A2').length];
+}, await spot('A2', 0.2));
+check('a sound dragged from the Bin shows where it goes and lands on A2', dropped[0] && dropped[1] === 1, JSON.stringify(dropped));
+const bc = await at('.bin-item[title^="counter.mp4"]'); await p.mouse.click(...bc); await press('Delete');
+check('a clip on the timeline can’t leave the Bin', await cf(() => window.clipforge.media.some((m) => m.name === 'counter.mp4')));
+await shot('cut');
 // ── a starter of your own
 await p.evaluate(() => window.clipforge.keys.run('file.new')); await wait(500);
 await click('.fst-tab', 'Custom size'); await wait(300);
