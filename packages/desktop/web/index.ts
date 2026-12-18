@@ -48,7 +48,7 @@ const api = {
     readBlob: async (path: string) => (await call('fs/read', { path })).blob(),
     readBinaryFile: async (path: string, o: { pos?: number; size?: number } = {}) => (await call('fs/read', { path, pos: o.pos, size: o.size })).arrayBuffer(),
     readDirectory: (path: string) => json<Entry[]>(call('fs/list', { path })),
-    getStats: (path: string) => json<{ size: number; isFile: boolean; isDirectory: boolean }>(call('fs/stat', { path })),
+    getStats: (path: string) => json<{ size: number; isFile: boolean; isDirectory: boolean; /** Last change, ms since 1970 (0: unknown). */ modified: number }>(call('fs/stat', { path })),
     createDirectory: async (path: string) => { await call('fs/mkdir', { path }, ''); },
     rename: async (path: string, to: string) => { await call('fs/rename', { path, to }, ''); },
     remove: async (path: string) => { await call('fs/remove', { path }, ''); },

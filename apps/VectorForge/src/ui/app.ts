@@ -129,6 +129,8 @@ import { UNITS } from '@forge/drawing/units';
 import { setRulersVisible } from './canvas-view';
 import { contextMenu, type CtxItem } from './ctxmenu';
 import { Keymap, type Action } from './keymap';
+import { fileLinks, fileSource, followFiles } from '../io/filelink';
+import { placeLinked } from '../core/liblink';
 import { alignNow } from './aligncontrols';
 import { scaleNodes } from '../core/scale';
 import { scaleRules } from './controlbar';
@@ -411,6 +413,7 @@ export class App {
       A('file.save', 'Save', 'File', () => this.save()),
       A('file.saveAs', 'Save As…', 'File', () => this.saveAs()),
       A('file.import', 'Import / Place…', 'File', () => this.importFiles()),
+      A('file.placeLinked', 'Place Linked File…', 'File', () => void this.placeLinkedFile()),
       A('file.export', 'Export…', 'File', () => exportDialog(ed)),
       A('file.exportPNG', 'Quick Export PNG (1×, 2×, 4×)', 'File', () => this.exportPNG([1, 2, 4], true, sel() ? cmd.topLevelSelection(s) : undefined)),
       A('file.exportSVG', 'Export SVG', 'File', () => this.exportSVG(sel() ? cmd.topLevelSelection(s) : undefined)),
@@ -658,7 +661,7 @@ export class App {
     };
     const chk = (id: string, check: () => boolean): MenuItem => ({ label: this.keys.actions.get(id)!.label, run: () => this.keys.run(id), check, key: this.keys.label(id) });
     return [
-      ['File', ['file.new', 'file.open', { label: 'Open Recent', get sub() { return recentMenu(); } }, 'file.close', null, 'file.save', 'file.saveAs', 'file.download', { label: 'Template', sub: ['file.saveTemplate', 'file.clearTemplate'] }, null, 'file.import', null, 'file.export', 'file.exportPNG', 'file.exportSVG', 'file.exportPDF', 'file.exportInkscape', 'file.motion', null, { label: 'Snapshots', sub: ['file.takeSnapshot', 'file.snapshots'] }, null, 'file.docProps', 'file.svgApp']],
+      ['File', ['file.new', 'file.open', { label: 'Open Recent', get sub() { return recentMenu(); } }, 'file.close', null, 'file.save', 'file.saveAs', 'file.download', { label: 'Template', sub: ['file.saveTemplate', 'file.clearTemplate'] }, null, 'file.import', 'file.placeLinked', null, 'file.export', 'file.exportPNG', 'file.exportSVG', 'file.exportPDF', 'file.exportInkscape', 'file.motion', null, { label: 'Snapshots', sub: ['file.takeSnapshot', 'file.snapshots'] }, null, 'file.docProps', 'file.svgApp']],
       ['Edit', ['edit.undo', 'edit.redo', 'panel.history', null, 'edit.cut', 'edit.copy', 'edit.paste', 'edit.pasteInPlace', 'edit.pasteStyle', 'edit.pasteEffects', 'edit.duplicate', { label: 'Clone', sub: ['edit.clone', 'edit.unlinkClone', 'edit.selectOriginal'] }, 'edit.repeatTransform', 'edit.delete', null, { label: 'Edit Colors', sub: ['edit.recolor'] }, 'edit.find', null, 'paint.swap', 'paint.default', null, 'file.prefs']],
       ['Object', ['object.group', 'object.ungroup', null, { label: 'Blend', sub: ['object.blendMake', 'object.blendRelease', 'object.blendExpand'] }, { label: 'Intertwine', sub: ['object.intertwineMake', 'object.intertwineEdit', 'object.intertwineRelease'] }, { label: 'Order', sub: ['object.top', 'object.raise', 'object.lower', 'object.bottom'] }, 'object.arrange', 'object.toSymbol', 'object.toMarker', { label: 'Pattern', sub: ['object.toPattern', 'object.patternToObjects'] },
         { label: 'Align', sub: ['align.left', 'align.hcenter', 'align.right', null, 'align.top', 'align.vcenter', 'align.bottom'] },
@@ -1002,6 +1005,7 @@ export class App {
       if (!(p as { switch?: boolean } | undefined)?.switch) this.canvas.fitArtboard();
       this.editor.unit = s.doc.unit ?? PREFS.unit ?? 'px';
       document.title = `${s.doc.name} — ${BRAND.name}`;
+      this.followLinkedFiles();
     });
     this.docs.onSwitched = () => { this.updateZoomField(); this.autosave(); if (this.docs.count && !this.docs.home) setTimeout(() => void this.noteActiveRecent(), 300); };
     s.on('history', () => {
@@ -1425,6 +1429,24 @@ export class App {
     s.insert(node, parent);
     s.setSelection([node.id]);
     s.commit('Place image');
+  }
+
+  /** File › Place Linked File…: a .vforge or .svg as a linked group that follows the file (io/filelink.ts). */
+  private async placeLinkedFile() {
+    if (!fileLinks.live) { toast('Linked files need the VectorForge app: a browser can’t read a file again when it changes', 'error'); return; }
+    const got = await openDialog('Place linked file', [{ name: `${BRAND.name} and SVG`, ext: ['vforge', 'svg'], mime: 'application/json' }]);
+    if (!got?.length) return;
+    const { file, path } = got[0], s = this.store, vp = this.editor.viewport;
+    const st = await native()!.filesystem.getStats(path).catch(() => null);
+    const src = await fileSource(path, file, st?.modified ?? Date.now());
+    const id = placeLinked(s, src, vp.toWorld({ x: vp.width / 2, y: vp.height / 2 }));
+    s.setSelection([id]); s.commit(`Place linked ${src.name}`);
+    this.followLinkedFiles();
+    toast(`${src.name} is placed linked: saving the file updates it here`);
+  }
+  /** Follow the files the open document has linked copies of. */
+  private followLinkedFiles() {
+    followFiles(this.store, (name, k) => { this.store.commit(`Update ${name}`); this.editor.requestRender(); toast(`${name} changed: ${k} linked cop${k === 1 ? 'y' : 'ies'} updated`); });
   }
 
   private async importFiles() {

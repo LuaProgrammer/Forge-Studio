@@ -8,6 +8,8 @@ import { radialDialog } from '../radialdialog';
 import { INKSCAPE_OPS } from './arrange';
 import type { Editor } from '../../core/editor';
 import { findItem } from '../../io/library';
+import { fileLinks, fileSource, isFileLink, linkPath } from '../../io/filelink';
+import { native } from '@forge/desktop';
 import { typeRows } from './typepanel';
 import { drawOnPlane, planeName } from '../../core/perspgrid';
 import { refreshCopy, unlink } from '../../core/liblink';
@@ -31,7 +33,7 @@ import { PairBox } from '../components/pairbox';
 import { expandBlend, rebuildBlend, releaseBlend } from '../../core/blend';
 import type { IntertwineTool } from '../../core/tools/intertwine-tool';
 import { releaseIntertwine } from '../../core/intertwine';
-import { h, svgIcon } from '../dom';
+import { h, svgIcon, toast } from '../dom';
 import { ICONS, type IconName } from '../icons';
 import { activeStyle, getOpacity, Panel, rememberStrokeWidth, setOpacity, setStyle, styleTargets } from '../widgets';
 import { transformBlock } from '../transformblock';
@@ -173,7 +175,20 @@ export class PropertiesPanel extends Panel {
 
   /** A linked Library copy: which item, whether it is current, and updating either way or unlinking. */
   private libLinkSection(n: GroupNode) {
-    const s = this.ed.store, link = n.libLink!, f = findItem(link.item);
+    const s = this.ed.store, link = n.libLink!;
+    if (isFileLink(link.item)) {
+      // A linked file (File › Place Linked File…): it follows the file on disk.
+      const path = linkPath(link.item), nat = native();
+      this.sub('Linked file',
+        this.hint(`${link.name ?? path}: follows the file — saving it updates this copy.${fileLinks.live ? '' : ' (Only in the VectorForge app: a browser can’t read the file again.)'}`),
+        h('div', { class: 'hint pf-path', title: path }, path),
+        this.row(
+          this.btn('Update now', async () => { if (!nat) return; try { const st = await nat.filesystem.getStats(path); refreshCopy(s, n.id, await fileSource(path, await nat.filesystem.readBlob(path), st.modified)); this.commit(`Update ${link.name ?? 'linked file'}`); } catch { toast('The linked file can’t be read: it was moved or deleted', 'error'); } }, '', 'Read the file again now'),
+          nat ? this.btn('Show file', () => void nat.os.reveal(path), '', 'Show the file in its folder') : null,
+          this.btn('Unlink', () => { unlink(s, [n.id]); this.commit('Unlink'); this.schedule(); }, '', 'Make this an ordinary group that no longer follows the file')));
+      return;
+    }
+    const f = findItem(link.item);
     const state = !f ? 'The library item is gone: this copy keeps its objects.' : (f.item.ver ?? 1) > link.ver ? 'The library has a newer version.' : `Up to date with ${f.lib.name}.`;
     this.sub('Library link',
       this.hint(`${f?.item.name ?? link.name ?? 'Item'}: ${state}`),

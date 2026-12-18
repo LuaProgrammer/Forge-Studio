@@ -239,7 +239,10 @@ async fn api_call(sh: &Arc<Shell>, m: Method, path: &str, q: Query, body: Body) 
             Ok(ok(json!({ "ok": true, "size": save_stream(&p, body).await? })))
         }
         "fs/rename" => { tokio::fs::rename(full(&arg("path"))?, full(&arg("to"))?).await.map_err(|e| e.to_string())?; Ok(ok(json!({ "ok": true }))) }
-        "fs/stat" => match tokio::fs::metadata(full(&arg("path"))?).await { Ok(m) => Ok(ok(json!({ "size": m.len(), "isFile": m.is_file(), "isDirectory": m.is_dir() }))), Err(e) => Ok(fail(404, e)) },
+        "fs/stat" => match tokio::fs::metadata(full(&arg("path"))?).await {
+            // `modified`: milliseconds since 1970 (linked files compare it to see that a file changed).
+            Ok(m) => { let modified = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as u64).unwrap_or(0); Ok(ok(json!({ "size": m.len(), "isFile": m.is_file(), "isDirectory": m.is_dir(), "modified": modified }))) }
+            Err(e) => Ok(fail(404, e)) },
         "fs/list" => {
             let p = full(&arg("path"))?;
             Ok(ok(Value::Array(blocking(move || std::fs::read_dir(p).map(|d| d.flatten().map(|e| json!({ "entry": e.file_name().to_string_lossy(), "type": if e.path().is_dir() { "DIRECTORY" } else { "FILE" } })).collect::<Vec<_>>())).await?.map_err(|e| e.to_string())?)))
