@@ -11,12 +11,14 @@
 import { h } from '@forge/controls/dom';
 import { reach } from '@forge/controls/dragflow';
 import { drawPlayhead, drawRuler as rulerOn } from '@forge/controls/timeruler';
-import { cut, dur, endOf, newId, onCut, TRACKS, type Clip, type Edge, type Track, type TrimMode } from '../edit';
+import { cut, dur, endOf, newId, onCut, srcAt, TRACKS, type Clip, type Edge, type Track, type TrimMode } from '../edit';
 import { icon } from '../icons';
 import { keys } from '../keys';
 import type { Media } from '../media';
 import { fxDrag, type Item } from './effects';
-import { TRANSITION_LENGTH } from '../clipprops';
+import { TRANSITION_LENGTH, val } from '../clipprops';
+import { levelAt } from '../audio';
+import { analyze, onSoundInfo, peakSpan, PEAKS_PER_SEC, soundInfo, waveHeight } from '../soundinfo';
 import { PREFS, setPrefs } from '../prefs';
 import { onSequence, seq, timecode } from '../sequence';
 import { T, onTime } from '../transport';
@@ -183,6 +185,7 @@ export function timelinePanel(o: TimelineOptions): { el: HTMLElement; redraw: ()
           title: `${name}\n${timecode(c.start, fps())} – ${timecode(endOf(c), fps())} (${timecode(dur(c), fps())})\nSource ${timecode(c.in, fps())} – ${timecode(c.out, fps())}${c.link ? '\nLinked: Alt acts on this one alone' : ''}\nDouble-click: open in Source`,
           style: { left: `${a}px`, width: `${Math.max(2, b - a)}px` } }, h('span', { class: 'tl-clip-name' }, name));
         if (c.kind === 'video' && m?.thumb) div.style.backgroundImage = `url("${m.thumb}")`;
+        if (c.kind === 'audio' && m && !m.offline) soundOn(div, c, m, lane, a, b, w);
         if (c.fx?.some((e) => e.on)) div.append(h('span', { class: 'tl-fxb', title: `Effects: ${c.fx.filter((e) => e.on).length}` }, 'fx'));
         if (c.speed) div.append(h('span', { class: 'tl-fxb', title: 'Speed' }, `${Math.round(c.speed * 100)} %`));
         // Transitions: a mark over the stretch they take (the clip before it shares the first half).
@@ -199,6 +202,66 @@ export function timelinePanel(o: TimelineOptions): { el: HTMLElement; redraw: ()
     }
     empty.hidden = cut.clips.length > 0;
   };
+
+  // ── sound clips (step 8): the waveform of the part that shows, the fades (a handle at each end), the volume line
+  const DB_TOP = 12, DB_BOTTOM = -48;
+  /** Where a volume (percent) sits in a lane: +12 dB at the top, −48 dB at the bottom (100 % a fifth of the way down). */
+  const yOfVolume = (v: number) => { const d = v > 0 ? 20 * Math.log10(v / 100) : DB_BOTTOM; return Math.max(0, Math.min(1, (DB_TOP - d) / (DB_TOP - DB_BOTTOM))); };
+  const volumeOfY = (f: number) => { const d = DB_TOP - Math.max(0, Math.min(1, f)) * (DB_TOP - DB_BOTTOM); return f >= 0.999 ? 0 : Math.round(100 * Math.pow(10, d / 20)); };
+  function soundOn(div: HTMLElement, c: Clip, m: Media, lane: HTMLElement, a: number, b: number, w: number) {
+    const info = soundInfo(m); if (!info) void analyze(m);
+    const H = lane.clientHeight || 40, dpr = devicePixelRatio || 1, va = Math.max(a, 0), vb = Math.min(b, w), vw = Math.max(1, Math.round(vb - va));
+    if (info && vw > 1 && H > 8) {
+      const cv = h('canvas', { class: 'tl-wave', style: { left: `${va - a}px`, width: `${vw}px`, height: '100%' } }) as HTMLCanvasElement;
+      cv.width = Math.min(16384, Math.round(vw * dpr)); cv.height = Math.round(H * dpr);
+      const g = cv.getContext('2d')!, chs = info.peaks.length, band = cv.height / chs, k = cv.width / vw;
+      g.fillStyle = 'rgba(190, 235, 200, .75)';
+      for (let x = 0; x < cv.width; x++) {
+        // The source seconds this pixel column covers (speed in), and the loudest sample there.
+        const t0 = (va + x / k + TL.scroll) / TL.pxPerSec, t1 = (va + (x + 1) / k + TL.scroll) / TL.pxPerSec;
+        const s0 = srcAt(c, t0) * PEAKS_PER_SEC, s1 = Math.max(s0 + 1, srcAt(c, t1) * PEAKS_PER_SEC), gain = levelAt(c, (t0 + t1) / 2)[0];
+        for (let ch = 0; ch < chs; ch++) {
+          const pk = peakSpan(info.peaks[ch], s0, s1);
+          const v = waveHeight(pk * gain) * (band / 2 - dpr), mid = band * ch + band / 2;
+          if (v > 0.2) g.fillRect(x, mid - v, 1, v * 2);
+        }
+      }
+      // The volume line (keyframes followed), drawn here when it moves; one line to drag when it doesn't.
+      const vol = c.p?.volume, anim = !!vol?.k?.length;
+      if (anim) {
+        g.strokeStyle = '#f0c94a'; g.lineWidth = dpr; g.beginPath();
+        for (let x = 0; x <= cv.width; x += 2) { const t = (va + x / k + TL.scroll) / TL.pxPerSec, y = yOfVolume(val(c, 'volume', t)) * cv.height; x ? g.lineTo(x, y) : g.moveTo(x, y); }
+        g.stroke();
+      }
+      div.append(cv);
+      div.append(h('div', { class: `tl-level${anim ? ' anim' : ''}`, 'data-clip': c.id, title: anim ? `Volume: keyframed (change it in Properties › Sound)` : `Volume ${Math.round(vol?.v ?? 100)} %: drag up or down`, style: { top: `${yOfVolume(vol?.v ?? 100) * 100}%` } }));
+    }
+    for (const which of ['fadeIn', 'fadeOut'] as const) {
+      const f = c[which] ?? 0, x = which === 'fadeIn' ? f * TL.pxPerSec : b - a - f * TL.pxPerSec;
+      div.append(h('div', { class: `tl-fade ${which}${f ? ' set' : ''}`, 'data-clip': c.id, 'data-fade': which, title: `${which === 'fadeIn' ? 'Fade in' : 'Fade out'}${f ? `: ${f.toFixed(2)} s` : ''}: drag ${which === 'fadeIn' ? 'right' : 'left'} to fade`, style: { left: `${Math.max(4, Math.min(b - a - 4, x))}px` } }));
+      if (f) {
+        const sh = h('div', { class: 'tl-fadeshade', style: { position: 'absolute', top: '0', bottom: '0', pointerEvents: 'none', left: which === 'fadeIn' ? '0' : `${x}px`, width: `${f * TL.pxPerSec}px`, background: `linear-gradient(to ${which === 'fadeIn' ? 'top right' : 'top left'}, rgba(0,0,0,.45) 50%, transparent 50%)` } });
+        div.append(sh);
+      }
+    }
+  }
+  onSoundInfo(() => drawClips());
+  // Dragging a fade handle or the volume line.
+  body.addEventListener('pointerdown', (e) => {
+    const t = e.target as HTMLElement, fade = t.closest<HTMLElement>('.tl-fade'), lvl = t.closest<HTMLElement>('.tl-level');
+    if (e.button !== 0 || !(fade || lvl) || (lvl && lvl.classList.contains('anim'))) return;
+    const id = (fade ?? lvl)!.dataset.clip!, c0 = cut.byId(id); if (!c0) return;
+    e.stopPropagation(); e.preventDefault();
+    if (!cut.sel.has(id)) { cut.sel = new Set([id]); cut.gap = null; }
+    cut.begin();
+    if (fade) {
+      const which = fade.dataset.fade as 'fadeIn' | 'fadeOut';
+      pointerDrag(e, (m) => cut.live(() => { const c = cut.byId(id); if (!c) return; const tt = timeAt(m.clientX), f = Math.max(0, Math.min(dur(c), which === 'fadeIn' ? tt - c.start : endOf(c) - tt)); if (f > 0.02) c[which] = +f.toFixed(3); else delete c[which]; }), () => cut.finish(which === 'fadeIn' ? 'Fade in' : 'Fade out'), () => cut.cancel());
+    } else {
+      const laneEl = lvl!.closest<HTMLElement>('.tl-lane')!;
+      pointerDrag(e, (m) => cut.live(() => { const c = cut.byId(id); if (!c) return; const r = laneEl.getBoundingClientRect(), v = Math.min(400, volumeOfY((m.clientY - r.top) / r.height)); c.p = { ...(c.p ?? {}), volume: { v } }; }), () => cut.finish('Volume'), () => cut.cancel());
+    }
+  }, true);
 
   // ── clicking and dragging on the lanes
   type Hit = { track: string | null; clip: Clip | null; edge: Edge | null };

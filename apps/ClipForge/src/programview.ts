@@ -6,7 +6,8 @@
 // scrubbing or shuttling it draws the frame at the playhead, the newest asked for.
 import { AHEAD, ears, heardLate } from './clipview';
 import { drawCaptions, type CaptionBox } from './captions';
-import { clipOutput, playPiece } from './audio';
+import { busOf, clipOutput, playPiece } from './audio';
+import { noiseFinder, readyFor } from './soundinfo';
 import { Compositor } from './compositor';
 import { cut, endOf, srcAt, TRACKS, type Clip } from './edit';
 import { sounds, type Media } from './media';
@@ -109,7 +110,8 @@ export class ProgramView {
     while (g === this.gen && c.start - now() > AHEAD + 0.4) await sleep(100);
     if (g !== this.gen) return;
     const m = this.find(c.media), sink = m && sounds(m); if (!sink) return;
-    const a = Math.max(c.start, t0), b = endOf(c), out = clipOutput(ctx, c, a, b, c0 + (a - t0));
+    await readyFor(ctx, c, this.find); if (g !== this.gen) return;
+    const a = Math.max(c.start, t0), b = endOf(c), out = clipOutput(ctx, c, a, b, c0 + (a - t0), 1, busOf(ctx), noiseFinder(this.find));
     const it = sink.buffers(srcAt(c, a), srcAt(c, b));
     try {
       for await (const { buffer, timestamp } of it) {

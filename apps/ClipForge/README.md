@@ -8,7 +8,7 @@ Shorts and Reels. It works like Premiere Pro, in one window: no pages to switch 
 
 Install it from the Forge Studio launcher (once it is released), or double-click `ClipForge.exe` beside `WebView2Loader.dll`.
 
-## What it does (0.8.0: cutting, saving, recording, captions, export, effects, a clip's Properties and MotionForge animations)
+## What it does (0.9.0: cutting, saving, recording, captions, export, effects, a clip's Properties, MotionForge animations and sound)
 
 - **Start screen**: pick a **starter** (Long form 1080p, 1440p or 4K at 60 fps; Short form vertical 1080 × 1920 at 30 fps), or
   **Custom size** (any width, height and frame rate from 23.976 to 120 fps). **Save as starter** keeps a size of your own under a
@@ -50,11 +50,11 @@ Install it from the Forge Studio launcher (once it is released), or double-click
   length; move the pointer across one to scrub it. The tooltip says size, frame rate and codecs. A file that can't be read or
   decoded on this PC still shows, with a red mark and what is wrong. Delete takes a clip out of the project (the file stays; not while it is on the timeline).
 - **Effects library**: video effects (Blur, Sharpen, Color correct, Brightness and contrast, Mirror, Vignette), transitions
-  (Cross dissolve, Dip to black, Dip to white, Wipe, Push, Zoom), sound (Fade in, Fade out) and titles (Basic title, Lower
+  (Cross dissolve, Dip to black, Dip to white, Wipe, Push, Zoom), sound (Noise removal, EQ, Normalize, Fade in, Fade out) and titles (Basic title, Lower
   third, Captions), with a search. **Drag** one onto a clip on the Timeline (the clip it lands on lights up; a transition goes on
   the nearest cut), or **double-click** it to add it to the selected clips (a transition goes on the cut nearest the playhead, a
   title in at the playhead on a free video track). Effects stays in front so you can add several. Crop, Transform and Zoom to
-  region are already on every clip (Properties › Motion). Noise removal and EQ come with the sound step.
+  region are already on every clip (Properties › Motion).
 - **Properties** of the selected clip, like DaVinci Resolve's Inspector: **Motion** (Position X and Y as a share of the frame:
   0.5 is the middle, 0 the left or top edge, 1 the right or bottom; Zoom, 1 fits the frame; Rotation in degrees; Crop left,
   right, top and bottom as shares of the picture), **Opacity** (%), **Speed** (%; 200 % plays twice as fast in half the time and
@@ -63,6 +63,15 @@ Install it from the Forge Studio launcher (once it is released), or double-click
   keyframes: click ◆ at the playhead to start, change the value somewhere else to add the next one, ◀ ▶ jump between them, ◆
   on a keyframe takes it away. Values drag, type or take math like the other Forge apps; one drag or one typed value is one undo
   step. With nothing selected, Properties shows the sequence's name, size and frame rate, and Save as starter.
+- **Sound** (step 8): sound clips show their **waveform** on the Timeline (drawn by loudness, so quiet speech still shows in a
+  low track), and a sound file shows its whole waveform in Source with In to Out lit. The yellow **volume line** across a sound
+  clip drags up and down (one undo step; a dashed line means the volume is keyframed: change it in Properties), and the small
+  squares at its ends drag in to **fade** in or out. **Normalize** (G, Clip › Normalize sound, or the button in Properties ›
+  Sound) sets Volume so the loudest moment reaches −1 dB. **Audio meters** beside the Timeline show how loud Source and Program
+  are, left and right, with a peak line and a light that turns red above 0 dB (click it to clear). **Noise removal** (Effects ›
+  Sound) turns down steady background noise: ClipForge learns the noise from the clip's quietest moments, so a second or two of
+  just room tone somewhere in the file helps; **EQ** has a low cut (80 Hz suits most voices), bass, middle and treble. Both are
+  heard while playing and in exports exactly the same, and their values take keyframes.
 - **MotionForge animations** are clips: import a `.mfproj` (Import…, or drop it in) and put it on a video track like a video.
   It is drawn by MotionForge's own renderer, as vectors, at the size it shows on the frame (sharp at any zoom, no video in
   between), see-through where the animation has no background, with its sound layers heard on the linked sound clip and in

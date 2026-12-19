@@ -6,6 +6,7 @@
 // Not yet: smart rendering (copying unchanged stretches without encoding them again).
 import { AudioBufferSource, BufferTarget, CanvasSource, Mp4OutputFormat, Output, StreamTarget, WavOutputFormat, canEncodeAudio, canEncodeVideo } from 'mediabunny';
 import { clipOutput, playPiece } from './audio';
+import { noiseFinder, readyFor } from './soundinfo';
 import { Compositor } from './compositor';
 import { drawTitle, Feed, shownAt } from './scene';
 import { native } from '@forge/desktop';
@@ -30,16 +31,25 @@ export function snapshot(clips: Clip[], off: Set<string>): Pick<ExportJob, 'clip
   return { clips: clips.map((c) => ({ ...c, pos: c.pos ? [...c.pos] as [number, number] : undefined })), off: new Set(off), trackOrder: TRACKS.map((t) => t.id) };
 }
 
-/** The sequence's sound from `a` to `b`, mixed to 48 kHz stereo (muted tracks left out; volume, pan, fades and speed in). */
+/** The sequence's sound from `a` to `b`, mixed to 48 kHz stereo (muted tracks left out; noise removal, EQ, volume, pan,
+ *  fades and speed in). Mixed from a little before `a` and that part dropped, so effects that hold sound back (noise
+ *  removal) are already running at `a`: the 30 s pieces join without a seam. */
+const PRE = 0.25;
 async function mixSound(j: ExportJob, a: number, b: number): Promise<AudioBuffer> {
-  const oc = new OfflineAudioContext(2, Math.max(1, Math.round((b - a) * AUDIO_RATE)), AUDIO_RATE);
+  const pre = PRE, a0 = a - pre;
+  const oc = new OfflineAudioContext(2, Math.max(1, Math.round((b - a0) * AUDIO_RATE)), AUDIO_RATE), noise = noiseFinder(j.find);
   for (const c of j.clips) {
-    if (c.kind !== 'audio' || j.off.has(c.track) || endOf(c) <= a || c.start >= b) continue;
+    if (c.kind !== 'audio' || j.off.has(c.track) || endOf(c) <= a0 || c.start >= b) continue;
     const m = j.find(c.media), sink: SoundSink | null = m ? sounds(m) : null; if (!sink) continue;
-    const x = Math.max(c.start, a), y = Math.min(endOf(c), b), out = clipOutput(oc, c, x, y, x - a);
-    for await (const { buffer, timestamp } of sink.buffers(srcAt(c, x), srcAt(c, y))) playPiece(oc, c, buffer, timestamp, x, y, x - a, out);
+    await readyFor(oc, c, j.find);
+    const x = Math.max(c.start, a0), y = Math.min(endOf(c), b), out = clipOutput(oc, c, x, y, x - a0, 1, oc.destination, noise);
+    for await (const { buffer, timestamp } of sink.buffers(Math.max(0, srcAt(c, x) - 0.05), srcAt(c, y))) playPiece(oc, c, buffer, timestamp, x, y, x - a0, out);
   }
-  return oc.startRendering();
+  const all = await oc.startRendering(), skip = Math.round(pre * AUDIO_RATE);
+  if (!skip) return all;
+  const cut = new AudioBuffer({ numberOfChannels: 2, length: Math.max(1, all.length - skip), sampleRate: AUDIO_RATE });
+  for (let ch = 0; ch < 2; ch++) cut.copyToChannel(all.getChannelData(ch).subarray(skip), ch);
+  return cut;
 }
 
 /** Where the file goes: straight to the disk in the desktop app, into memory (then a download) in a browser. */

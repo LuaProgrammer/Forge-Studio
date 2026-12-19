@@ -37,7 +37,7 @@ function selected() {
 /** What, if changed, needs the panel drawn again (rather than its values brought up to date). */
 const shape = (c: Clip | null) => (c ? JSON.stringify([c.id, c.kind, c.style, (c.fx ?? []).map((e) => [e.id, e.on]), c.tin?.kind ?? '', c.tout?.kind ?? '']) : '');
 
-export function propertiesPanel(tell: (msg: string) => void, find: (id: string) => Media | undefined = () => undefined, editMotion: (m: Media) => void = () => undefined): { el: HTMLElement; editCaption: () => void; editTitle: () => void } {
+export function propertiesPanel(tell: (msg: string) => void, find: (id: string) => Media | undefined = () => undefined, editMotion: (m: Media) => void = () => undefined, normalize?: (ids: string[]) => void): { el: HTMLElement; editCaption: () => void; editTitle: () => void } {
   const el = h('div', { class: 'props sec-cols-in' });
   let shown = '', words: HTMLTextAreaElement | null = null, settings: Settings | null = null, titleBox: HTMLTextAreaElement | null = null;
   /** A caption: its words (typed straight onto the picture), size and place. One undo step per change. */
@@ -77,7 +77,7 @@ export function propertiesPanel(tell: (msg: string) => void, find: (id: string) 
       const c = main ?? sound!, name = c.kind === 'title' ? (c.text?.split('\n')[0] || 'Title') : find(c.media)?.name ?? 'Clip';
       const m = main?.kind === 'video' ? find(main.media) : undefined, mo = m?.kind === 'motion' ? readerOf(m)?.motion : undefined;
       const anim = m && mo ? { name: m.name, path: m.path, texts: mo.texts, edit: () => editMotion(m), reveal: m.path && native() ? () => void native()!.os.reveal(m.path!) : undefined } : null;
-      settings = clipSettings(main, sound, name, (ta) => { titleBox = ta; }, anim);
+      settings = clipSettings(main, sound, name, (ta) => { titleBox = ta; }, anim, normalize);
       el.replaceChildren(...settings.sections); return;
     }
     shown = '';

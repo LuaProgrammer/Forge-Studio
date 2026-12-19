@@ -5,7 +5,7 @@ import { h } from '@forge/controls/dom';
 import { icon } from '../icons';
 import { MOTION_PRESETS } from '../motionpresets';
 
-export type ItemKind = 'fx' | 'motion' | 'transition' | 'sound' | 'title' | 'caption' | 'anim' | 'later';
+export type ItemKind = 'fx' | 'motion' | 'transition' | 'sound' | 'afx' | 'title' | 'caption' | 'anim' | 'later';
 export interface Item { id: string; name: string; kind: ItemKind; tip: string }
 export const GROUPS: [string, string, Item[]][] = [
   ['Video effects', 'effects', [
@@ -23,7 +23,8 @@ export const GROUPS: [string, string, Item[]][] = [
   ['Sound', 'volume', [
     { id: 'volume', name: 'Volume', kind: 'sound', tip: 'Every sound clip has Volume and Pan: Properties › Sound' }, { id: 'fadeIn', name: 'Fade in', kind: 'sound', tip: 'The sound comes up over the first second' },
     { id: 'fadeOut', name: 'Fade out', kind: 'sound', tip: 'The sound goes quiet over the last second' },
-    { id: 'noise', name: 'Noise removal', kind: 'later', tip: 'Comes with step 8 (sound)' }, { id: 'eq', name: 'EQ', kind: 'later', tip: 'Comes with step 8 (sound)' },
+    { id: 'denoise', name: 'Noise removal', kind: 'afx', tip: 'Turns down steady background noise: hum, hiss, fans, room tone' }, { id: 'eq', name: 'EQ', kind: 'afx', tip: 'Bass, middle and treble, and a low cut for rumble' },
+    { id: 'normalize', name: 'Normalize', kind: 'sound', tip: 'Sets Volume so the loudest moment reaches −1 dB' },
   ]],
   ['Titles', 'title', [
     { id: 'title', name: 'Basic title', kind: 'title', tip: 'Big words in the middle of the frame' }, { id: 'lower', name: 'Lower third', kind: 'title', tip: 'A name and what they do, on a band low on the left' },

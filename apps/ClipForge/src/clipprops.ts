@@ -50,6 +50,22 @@ export const FX: Record<string, { label: string; tip: string; params: Record<str
   } },
 };
 
+/* ───── sound effects (step 8): on sound clips, in this order whatever order they were added in: noise removal, then EQ ───── */
+export const AFX: Record<string, { label: string; tip: string; params: Record<string, Def> }> = {
+  denoise: { label: 'Noise removal', tip: 'Turns down steady background noise (hum, hiss, fans, room tone): ClipForge listens to the clip’s quietest moments to learn what the noise sounds like', params: {
+    amount: { label: 'Amount', def: 60, min: 0, max: 100, step: 1, dec: 0, unit: '%', tip: 'How far the noise goes down: 0 % untouched, 100 % about 30 dB quieter (too much can make voices sound thin or watery)' },
+  } },
+  eq: { label: 'EQ', tip: 'Bass, middle and treble, and a low cut for rumble', params: {
+    lowCut: { label: 'Low cut', def: 0, min: 0, max: 500, step: 5, dec: 0, unit: ' Hz', tip: 'Takes away everything deeper than this (rumble, wind, handling noise; 80 Hz suits most voices). 0: off' },
+    bass: { label: 'Bass', def: 0, min: -18, max: 18, step: 0.5, dec: 1, unit: ' dB', tip: 'The deep sounds (around 120 Hz and below): + fuller, − thinner' },
+    mid: { label: 'Middle', def: 0, min: -18, max: 18, step: 0.5, dec: 1, unit: ' dB', tip: 'The middle (around 1 kHz), where voices are: + more forward, − softer' },
+    treble: { label: 'Treble', def: 0, min: -18, max: 18, step: 0.5, dec: 1, unit: ' dB', tip: 'The high sounds (around 8 kHz and up): + brighter and clearer, − duller' },
+  } },
+};
+export const AFX_ORDER = ['denoise', 'eq'];
+/** An effect's description, whether it works on the picture or the sound. */
+export const fxDef = (kind: string) => FX[kind] ?? AFX[kind];
+
 /* ───── transitions: at a cut (on the clip coming in, centered on its start) or at a clip's end with nothing after ───── */
 export interface Transition { kind: string; dur: number }
 export const TRANSITIONS: Record<string, { label: string; tip: string }> = {
@@ -79,7 +95,7 @@ export function at(p: Prop | undefined, def: number, rel: number): number {
 }
 /** A clip's value of `name` at sequence time `t`. */
 export const val = (c: Clip, name: string, t: number) => at(c.p?.[name], DEFS[name].def, t - c.start);
-export const fxVal = (c: Clip, e: Effect, name: string, t: number) => at(e.p[name], FX[e.kind].params[name].def, t - c.start);
+export const fxVal = (c: Clip, e: Effect, name: string, t: number) => at(e.p[name], fxDef(e.kind).params[name].def, t - c.start);
 export const animated = (p: Prop | undefined) => !!p?.k?.length;
 const eps = 1e-4;
 /** The key at `rel` (within a hair), if any. */

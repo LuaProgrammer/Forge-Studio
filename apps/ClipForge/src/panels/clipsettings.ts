@@ -7,7 +7,7 @@ import { h } from '@forge/controls/dom';
 import { Dropdown } from '@forge/controls/dropdown';
 import { NumberBox } from '@forge/controls/numbox';
 import { foldSection } from '@forge/controls/sections';
-import { at, DEFS, FX, keyAt, setAt, toggleKey, TRANSITIONS, type Def, type Effect, type Prop } from '../clipprops';
+import { at, DEFS, fxDef, keyAt, setAt, toggleKey, TRANSITIONS, type Def, type Effect, type Prop } from '../clipprops';
 import { cut, dur, endOf, sp, type Clip } from '../edit';
 import { program } from '../transport';
 import { seq, timecode } from '../sequence';
@@ -51,7 +51,7 @@ function keyRow(label: string, names: string[], defs: Def[], holder: Holder, und
 }
 
 /** The settings of the clips selected: `main` (a picture or title) and `sound` (its sound, or the sound clip selected). */
-export function clipSettings(main: Clip | null, sound: Clip | null, name: string, editTitle: (ta: HTMLTextAreaElement) => void, anim: AnimInfo | null = null): Settings {
+export function clipSettings(main: Clip | null, sound: Clip | null, name: string, editTitle: (ta: HTMLTextAreaElement) => void, anim: AnimInfo | null = null, normalize?: (ids: string[]) => void): Settings {
   const updaters: (() => void)[] = [], sections: HTMLElement[] = [];
   const own = (id: string): Holder => () => { const c = cut.byId(id); return c ? { clip: c, p: (c.p ??= {}) } : null; };
   const row = (label: string, ...kids: HTMLElement[]) => h('div', { class: 'prow' }, h('label', {}, label), ...kids);
@@ -107,17 +107,22 @@ export function clipSettings(main: Clip | null, sound: Clip | null, name: string
         h('div', { class: 'row end' }, h('button', { type: 'button', class: 'cf-btn', title: 'Take the transition away', onclick: () => cut.run('Remove transition', () => { const c = cut.byId(id); if (c) delete c[which]; }) }, 'Remove'))] }));
     }
     // Effects, in their order.
-    for (const e of main.fx ?? []) {
-      const def = FX[e.kind]; if (!def) continue;
+    fxSections(id, main.fx ?? []);
+  }
+  /** The effects on a clip (picture or sound), each a section: On, ×, its values. */
+  function fxSections(id: string, list: Effect[]) {
+    for (const e of list) {
+      const def = fxDef(e.kind); if (!def) continue;
       const eh: Holder = () => { const c = cut.byId(id), x = c?.fx?.find((f) => f.id === e.id); return c && x ? { clip: c, p: x.p } : null; };
-      const on = h('input', { type: 'checkbox', title: 'On or off (off: the clip shows without it)' }) as HTMLInputElement; on.checked = e.on;
+      const on = h('input', { type: 'checkbox', title: 'On or off (off: the clip plays without it)' }) as HTMLInputElement; on.checked = e.on;
       on.onchange = () => cut.run(`${def.label} ${on.checked ? 'on' : 'off'}`, () => { const x = cut.byId(id)?.fx?.find((f) => f.id === e.id); if (x) x.on = on.checked; });
       const del = h('button', { type: 'button', class: 'cf-x', title: `Take ${def.label} off this clip` }, '×');
       del.onclick = (ev) => { ev.stopPropagation(); cut.run(`Remove ${def.label}`, () => { const c = cut.byId(id); if (c?.fx) c.fx = c.fx.filter((f) => f.id !== e.id); }); };
       const rows = Object.entries(def.params).map(([n, d]) => d.toggle
         ? (() => { const b = h('input', { type: 'checkbox', title: d.tip }) as HTMLInputElement; b.checked = (e.p[n]?.v ?? d.def) > 0.5; b.onchange = () => cut.run(d.label, () => { const x = eh(); if (x) x.p[n] = { v: b.checked ? 1 : 0 }; }); return h('label', { class: 'check', title: d.tip }, b, h('span', {}, d.label)); })()
         : keyRow(d.label, [n], [d], eh, `${def.label} ${d.label.toLowerCase()}`, updaters));
-      sections.push(foldSection({ key: 'props', sk: `fx-${e.id}`, title: def.label, help: def.tip, body: [h('div', { class: 'row fx-head' }, h('label', { class: 'check' }, on, h('span', {}, 'On')), del), ...rows] }));
+      const extra = e.kind === 'denoise' ? [h('div', { class: 'props-note', title: 'What noise removal listens for' }, 'It learns the noise from the clip’s quietest moments: best with a second or two of just the background somewhere in the file.')] : [];
+      sections.push(foldSection({ key: 'props', sk: `fx-${e.id}`, title: def.label, help: def.tip, body: [h('div', { class: 'row fx-head' }, h('label', { class: 'check' }, on, h('span', {}, 'On')), del), ...rows, ...extra] }));
     }
   }
   if (sound) {
@@ -125,7 +130,9 @@ export function clipSettings(main: Clip | null, sound: Clip | null, name: string
     const fade = (k: 'fadeIn' | 'fadeOut', label: string, tip: string) => { const b = new NumberBox({ title: tip, min: 0, max: 30, step: 0.05, decimals: 2, suffix: ' s', prop: null, reset: 0, get: () => cut.byId(id)?.[k] ?? 0, set: (v, final) => change(label, final, () => { const c = cut.byId(id); if (c) { if (v > 0) c[k] = Math.min(v, dur(c)); else delete c[k]; } }) }); updaters.push(() => b.sync()); return row(label, b.el); };
     sections.push(foldSection({ key: 'props', sk: 'audio', title: 'Sound', help: 'How loud (whole percent) and where; both take keyframes. Fades in and out at the clip’s ends.', body: [
       r('Volume', ['volume']), r('Pan', ['pan']), fade('fadeIn', 'Fade in', 'How long it takes to come up at the start, in seconds (0: none)'), fade('fadeOut', 'Fade out', 'How long it takes to go quiet at the end'),
+      h('div', { class: 'row end' }, h('button', { type: 'button', class: 'cf-btn', title: 'Set Volume so the loudest moment of this clip reaches −1 dB (as loud as it can be without distorting)', onclick: () => normalize?.([id]) }, 'Normalize')),
     ] }));
+    fxSections(id, sound.fx ?? []);
   }
   const header = main ?? sound!;
   sections.unshift(h('div', { class: 'props-clip', title: 'The clip selected' }, h('b', {}, name), h('span', { class: 'props-note' }, ` ${timecode(header.start, fps)} – ${timecode(endOf(header), fps)}`)));

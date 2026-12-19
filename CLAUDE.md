@@ -176,7 +176,7 @@ go wherever the user likes. They will be improved later, after they are shared. 
 
 The video editor is **ClipForge** (Dec 18): Premiere-like, one window, no pages or nodes, dark yellow accent (#C9A227 to start), the user's
 own icon set later, Premiere's shortcuts as the first preset, MotionForge animations as live vector clips. Its spec is the Claude Doc
-https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS (build steps at its end). Built so far: step 2, the frame (0.1.0), step 1 (packages/motion, timeruler), step 3, import and play (0.2.0), step 4, cutting (0.3.0), saving projects (0.4.0), recording and captions (0.5.0), step 5, export (0.6.0), all Dec 18; step 6, effects and a clip's Properties (0.7.0, Dec 19); step 7, MotionForge animations as live clips (0.8.0, Dec 19). Next: step 8 (sound: waveforms, levels, noise removal, EQ), smart rendering and Make vertical copy still to come. The user releases only when they decide a version is stable (Dec 18): don't ask them to press Run workflow, say what is waiting.
+https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS (build steps at its end). Built so far: step 2, the frame (0.1.0), step 1 (packages/motion, timeruler), step 3, import and play (0.2.0), step 4, cutting (0.3.0), saving projects (0.4.0), recording and captions (0.5.0), step 5, export (0.6.0), all Dec 18; step 6, effects and a clip's Properties (0.7.0, Dec 19); step 7, MotionForge animations as live clips (0.8.0, Dec 19); step 8, sound (0.9.0, Dec 19). Next: step 9, speed (proxies, the frame cache, smart rendering, Make vertical copy). The user releases only when they decide a version is stable (Dec 18): don't ask them to press Run workflow, say what is waiting.
 
 ## ClipForge (apps/ClipForge)
 
@@ -233,6 +233,14 @@ https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS (build steps at its end). Buil
   with the file through its `start` job, which only opens files of the suite's kinds; hub main.rs `opens` has `edit`). Tests: tests/e2e-motionclips.mjs (preview),
   tests/e2e-motionlink.mjs (real server: following, Edit in MotionForge), tests/e2e-hublinks.mjs (the launcher). Fixture: tests/media/sliding.mfproj.
   ClipView redraws whenever its canvas is resized (Source went blank otherwise).
-  Not yet: waveforms (step 8), offering to match the sequence to the first clip, effect presets / copying attributes, a curve editor for keyframes. Test: `tests/e2e-clipforge.mjs` (preview on 4197; launch Chrome with `--autoplay-policy=no-user-gesture-required`) with clips in
+  Step 8 (0.9.0): soundinfo.ts (`analyze(m)`: one pass per file in a queue, `SoundInfo` = peaks per channel at PEAKS_PER_SEC, `max`, `noise` = average √Hann spectrum of
+  the 48 quietest 1024-sample stretches; `peakSpan` reads a 4× pyramid; `waveHeight` = dB from −54; `noiseFinder`, `readyFor`). denoise.ts (`Denoiser`: STFT 1024 / hop 256
+  soft spectral gate, output exactly FRAME samples late; `fft`, `remap`) + denoise-worklet.ts (AudioWorklet `cf-denoise`, `?worker&url`). Sound effects are clip `fx` of
+  kinds in clipprops `AFX` (denoise, eq; `AFX_ORDER`, `fxDef`). audio.ts `clipOutput(ctx, c, from, to, when, rate, dest, noiseOf)`: worklet → EQ biquads → gain → pan →
+  dest; its `lead` makes playPiece start sources FRAME samples early; `soundFxReady(ctx)` loads the worklet once per context. Everything on the sound card goes through
+  `busOf(ctx)` (Source and Program), which `levelsNow` reads for panels/meters.ts. export.ts mixes each 30 s piece from 0.25 s before and drops that (no seams).
+  Timeline `soundOn` (waveform canvas of the visible part, `.tl-level` volume line: +12 dB top / −48 dB bottom, `.tl-fade` handles, drags in a capture handler).
+  ClipView `wave` draws a sound file in Source. main.ts `normalize` (G). Tests: tests/e2e-clipsound.mjs (fixture tests/media/noisy.wav), tests/denoise.test.ts.
+  Not yet: offering to match the sequence to the first clip, effect presets / copying attributes, a curve editor for keyframes. Test: `tests/e2e-clipforge.mjs` (preview on 4197; launch Chrome with `--autoplay-policy=no-user-gesture-required`) with clips in
   `apps/ClipForge/tests/media/` (made with ffmpeg: frame number = gray of the top-left block, so a test reads which frame shows), and its unit tests.
   Headless Google Chrome decodes H.264 / AAC / VP9 / Opus in software: nothing here measures real speed.

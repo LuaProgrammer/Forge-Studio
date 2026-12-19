@@ -4,12 +4,16 @@
 // backward or paused, it shows the frame at the playhead, one decode at a time, always the newest asked for.
 type WrappedCanvas = { canvas: HTMLCanvasElement | OffscreenCanvas; timestamp: number; duration: number };
 type WrappedAudioBuffer = { buffer: AudioBuffer; timestamp: number; duration: number };
+import { busOf } from './audio';
+import { analyze, peakSpan, PEAKS_PER_SEC, soundInfo, waveHeight } from './soundinfo';
 import { hasPictures, pictures, readerOf, sounds, type Media, type PictureSink, type SoundSink } from './media';
 import type { Transport } from './transport';
 
 let audioCtx: AudioContext | null = null;
 /** The one sound output (Source and Program share it). */
 export const ears = () => (audioCtx ??= new AudioContext({ latencyHint: 'playback' }));
+/** The sound output if it was made (the meters don't make one). */
+export const earsIfAny = () => audioCtx;
 /** How far ahead sound is handed to the sound card. */
 export const AHEAD = 0.6;
 /** How long after the sound card's clock a sample is actually heard (its buffer and the speakers' delay; Bluetooth
@@ -45,6 +49,7 @@ export class ClipView {
   }
   private follow() {
     const tr = this.tr; if (!this.media) return;
+    if (this.media.kind === 'audio') this.wave(tr.t);
     if (tr.speed === 1 && !this.running) this.start();
     else if (tr.speed !== 1 && this.running) this.halt();
     if (this.running) this.drawDue();
@@ -66,7 +71,7 @@ export class ClipView {
     try {
       for await (const { buffer, timestamp } of it) {
         if (g !== this.gen) break;
-        const at = c0 + (timestamp - t0), node = ctx.createBufferSource(); node.buffer = buffer; node.connect(ctx.destination);
+        const at = c0 + (timestamp - t0), node = ctx.createBufferSource(); node.buffer = buffer; node.connect(busOf(ctx));
         if (at >= ctx.currentTime) node.start(at); else { const skip = ctx.currentTime - at; if (skip < buffer.duration) node.start(ctx.currentTime, skip); }
         this.playing.push(node); node.onended = () => { this.playing = this.playing.filter((n) => n !== node); };
         while (g === this.gen && timestamp - t0 - (ctx.currentTime - c0) > AHEAD) await new Promise((r) => setTimeout(r, 60));
@@ -96,7 +101,8 @@ export class ClipView {
     const m = this.media; if (!m) return;
     const still = readerOf(m)?.still;
     if (still) { this.paint(still); return; }
-    if (m.kind === 'audio' || !(readerOf(m)?.video || readerOf(m)?.motion)) { this.clear(); return; }
+    if (m.kind === 'audio') { this.wave(t); return; }
+    if (!(readerOf(m)?.video || readerOf(m)?.motion)) { this.clear(); return; }
     this.want = t; if (this.busy) return;
     if (!this.pics) this.sinkFor();
     const go = async () => {
@@ -116,6 +122,28 @@ export class ClipView {
     const k = Math.min(c.width / src.width, c.height / src.height), w = src.width * k, h = src.height * k;
     g.imageSmoothingQuality = 'high'; g.drawImage(src, (c.width - w) / 2, (c.height - h) / 2, w, h);
     this.onDraw?.();
+  }
+  /** A sound file in Source: its whole waveform (once ClipForge has listened to it), In to Out lit, the playhead. */
+  private waveCache: { key: string; img: HTMLCanvasElement } | null = null;
+  private wave(t: number) {
+    const m = this.media!, c = this.canvas, g = c.getContext('2d')!, W = c.width, H = c.height, info = soundInfo(m);
+    g.fillStyle = '#0d0e10'; g.fillRect(0, 0, W, H);
+    if (!info) { void analyze(m).then(() => { if (this.media === m) this.wave(this.tr.t); }); return; }
+    const d = m.duration || info.duration || 1, key = `${m.id}|${W}|${H}`;
+    if (this.waveCache?.key !== key) {
+      const img = document.createElement('canvas'); img.width = W; img.height = H;
+      const w = img.getContext('2d')!, chs = info.peaks.length, band = (H * 0.8) / chs, top = H * 0.1;
+      w.fillStyle = '#5fc27a';
+      for (let x = 0; x < W; x++) for (let ch = 0; ch < chs; ch++) {
+        const v = waveHeight(peakSpan(info.peaks[ch], (x / W) * d * PEAKS_PER_SEC, ((x + 1) / W) * d * PEAKS_PER_SEC)) * (band / 2 - 1), mid = top + band * ch + band / 2;
+        if (v > 0.3) w.fillRect(x, mid - v, 1, v * 2);
+      }
+      this.waveCache = { key, img };
+    }
+    const a = this.tr.markIn, b = this.tr.markOut;
+    if (a !== null || b !== null) { g.fillStyle = 'rgba(201,162,39,.14)'; const x0 = ((a ?? 0) / d) * W, x1 = ((b ?? d) / d) * W; g.fillRect(x0, 0, x1 - x0, H); }
+    g.drawImage(this.waveCache.img, 0, 0);
+    g.fillStyle = '#fff'; g.fillRect(Math.round((t / d) * W), 0, Math.max(1, Math.round(W / 600)), H);
   }
   private clear() { const c = this.canvas, g = c.getContext('2d')!; g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height); }
 }

@@ -36,8 +36,10 @@ import { recordPanel, type RecFile } from './panels/record';
 import { exportsQueue } from './panels/exports';
 import { binDrag, binPanel, filesOf, media } from './panels/bin';
 import { effectsPanel, type Item } from './panels/effects';
-import { TRANSITION_LENGTH } from './clipprops';
+import { metersPanel } from './panels/meters';
+import { AFX_ORDER, TRANSITION_LENGTH } from './clipprops';
 import { presetById } from './motionpresets';
+import { analyze, peakIn } from './soundinfo';
 import { playerPanel } from './panels/player';
 import { propertiesPanel } from './panels/properties';
 import { clipsOf, timelinePanel, TL, TOOLS } from './panels/timeline';
@@ -90,7 +92,8 @@ const bin = binPanel((m) => { player.open(m); }, (m) => (cut.clips.some((c) => c
 player.setFinder(bin.find);
 // How long each clip's source is (pictures can be any length), so trims stop at the end of the footage.
 cut.lim.source = (c) => { const m = bin.find(c.media); return !m || m.kind === 'image' ? Infinity : m.duration ?? Infinity; };
-const effects = effectsPanel((it) => applyItem(it)), props = propertiesPanel(tell, (id) => bin.find(id), (m) => void editInMotionForge(m));
+const meters = metersPanel();
+const effects = effectsPanel((it) => applyItem(it)), props = propertiesPanel(tell, (id) => bin.find(id), (m) => void editInMotionForge(m), (ids) => void normalize(ids));
 /** Where an effect goes: a clip (dropped on it), a cut (a transition dropped there), or a place (a title dropped there). */
 export type FxTarget = { clip?: string; edge?: 'tin' | 'tout'; at?: number; track?: string };
 const pictureClips = () => cut.clips.filter((c) => (c.kind === 'video' || c.kind === 'title') && cut.sel.has(c.id));
@@ -108,6 +111,24 @@ async function placeAnimation(it: Item, t: number, want?: string) {
   const placed = clipsOf(m, t, [0, len], track, a);
   cut.run(`Add ${it.name.toLowerCase()}`, () => { cut.place(placed); cut.sel = new Set(placed.map((c) => c.id)); cut.gap = null; });
   timeline.reveal(track); tell(`${it.name}: change its words in Properties › Animation`);
+}
+/** Volume set so each sound clip's loudest moment reaches −1 dB (a clip with keyframed volume has them all scaled). */
+async function normalize(ids?: string[]) {
+  const list = (ids ?? [...cut.sel]).map((id) => cut.byId(id)).filter((c): c is Clip => !!c && c.kind === 'audio');
+  if (!list.length) { tell('Select a clip with sound first'); return; }
+  tell('Listening to the sound…');
+  const want: [string, number][] = [];
+  for (const c of list) { const m = bin.find(c.media), i = m && await analyze(m); const pk = i ? peakIn(i, c.in, c.out) : 0; if (pk > 1e-4) want.push([c.id, Math.pow(10, -1 / 20) / pk]); }
+  if (!want.length) { tell('Nothing to normalize: the clips are silent (or their sound can’t be read)'); return; }
+  cut.run('Normalize', () => {
+    for (const [id, gain] of want) {
+      const c = cut.byId(id); if (!c) continue; const p = c.p?.volume;
+      if (p?.k?.length) { const top = Math.max(...p.k.map((k) => k.v)), f = (gain * 100) / Math.max(1, top); c.p!.volume = { v: Math.min(400, Math.round(p.v * f)), k: p.k.map((k) => ({ ...k, v: Math.min(400, Math.round(k.v * f)) })) }; }
+      else c.p = { ...(c.p ?? {}), volume: { v: Math.min(400, Math.round(gain * 100)) } };
+    }
+  });
+  const capped = want.some(([, g]) => g > 4);
+  tell(`Normalized ${want.length} clip${want.length > 1 ? 's' : ''}${capped ? ' (some were too quiet to reach −1 dB: Volume stops at 400 %)' : ''}`);
 }
 /** Selects the clip an item went on, so Properties shows it (a panel beside Effects, or behind it as a tab: Effects stays in front to add more). */
 function showSettings(id: string) { cut.sel = cut.linked([id]); cut.gap = null; cut.tell(); if (!panels.isOpen('properties')) panels.open('properties'); }
@@ -147,8 +168,17 @@ function applyItem(it: Item, to: FxTarget = {}) {
     const snd = cut.clips.filter((c) => c.kind === 'audio' && cut.linked(targets.map((x) => x.id)).has(c.id));
     if (!snd.length) { tell('Select a clip with sound first (or drop it on one)'); return; }
     if (it.id === 'volume') { showSettings(snd[0].id); tell('Volume and Pan are in Properties › Sound'); return; }
+    if (it.id === 'normalize') { void normalize(snd.map((c) => c.id)); return; }
     cut.run(it.name, () => { for (const c of snd) { const k = cut.byId(c.id)!; k[it.id as 'fadeIn' | 'fadeOut'] = Math.min(1, dur(k)); } });
     showSettings(snd[0].id); tell(`${it.name}: one second (Properties › Sound)`); return;
+  }
+  if (it.kind === 'afx') {
+    const snd = cut.clips.filter((c) => c.kind === 'audio' && cut.linked(targets.map((x) => x.id)).has(c.id));
+    if (!snd.length) { tell('Select a clip with sound first (or drop it on one)'); return; }
+    cut.run(`Add ${it.name.toLowerCase()}`, () => { for (const c of snd) { const k = cut.byId(c.id)!; k.fx = [...(k.fx ?? []).filter((e) => e.kind !== it.id), { id: newId('e'), kind: it.id, on: true, p: {} }].sort((a, b) => AFX_ORDER.indexOf(a.kind) - AFX_ORDER.indexOf(b.kind)); } });
+    if (it.id === 'denoise') for (const c of snd) { const m = bin.find(c.media); if (m) void analyze(m); }
+    showSettings(snd[0].id); tell(`${it.name} added${snd.length > 1 ? ` to ${snd.length} clips` : ''}: its settings are in Properties`);
+    return;
   }
   const pics = targets.filter((c) => c.kind === 'video' || c.kind === 'title');
   if (!pics.length) { tell('Select a clip first (or drop the effect on one)'); return; }
@@ -276,7 +306,8 @@ app.replaceChildren(menuRow, h('div', { class: 'bar-dock top' }), main, h('div',
 
 const column = (width: number, ...groups: string[][]) => ({ width, groups: groups.map((tabs) => ({ tabs, active: tabs[0] })) });
 const WORKSPACES: Record<string, Layout> = {
-  editing: { left: column(280, ['bin']), right: column(300, ['effects', 'properties']), bottom: column(300, ['timeline']), strip: [], open: [], floats: [] },
+  // The Audio meters sit beside the Timeline, narrow (as in Premiere).
+  editing: { left: column(280, ['bin']), right: column(300, ['effects', 'properties']), bottom: { width: 300, groups: [{ tabs: ['timeline'], active: 'timeline', height: 95 }, { tabs: ['meters'], active: 'meters', height: 5 }] }, strip: [], open: [], floats: [] },
   effects: { left: column(280, ['bin'], ['effects']), right: column(320, ['properties']), bottom: column(260, ['timeline']), strip: [], open: [], floats: [] },
 };
 const LAYOUT_VERSION = 1;
@@ -286,6 +317,7 @@ const panels = new PanelHost<Layout>([
   { id: 'properties', title: 'Properties', icon: 'sliders', el: props.el },
   { id: 'timeline', title: 'Timeline', icon: 'timeline', el: timeline.el, wide: true, fill: true },
   { id: 'record', title: 'Record', icon: 'record', el: recorder.el },
+  { id: 'meters', title: 'Audio meters', icon: 'meters', el: meters.el, fill: true },
 ], {
   builtins: WORKSPACES, comeHome: true, park: true, dockSize: { side: 300, row: 300 },
   floatSize: (id) => (id === 'timeline' ? { w: 900, h: 320 } : { w: 320, h: 460 }),
@@ -358,6 +390,7 @@ keys.add([
   C('record.toggle', 'Record / Stop recording', 'Clip', () => { panels.open('record', true); void recorder.toggle(); }, { icon: 'record', check: () => recorder.recording() }),
   C('seq.addVideo', 'Add Video Track', 'Clip', () => { const id = addTrack('video'); cut.tell(); tell(`Added ${id} (on top)`); }, hasSeq),
   C('seq.addAudio', 'Add Audio Track', 'Clip', () => { const id = addTrack('audio'); cut.tell(); tell(`Added ${id}`); }, hasSeq),
+  C('clip.normalize', 'Normalize sound', 'Clip', () => void normalize(), { icon: 'volume', enabled: () => cut.clips.some((c) => cut.sel.has(c.id) && c.kind === 'audio'), why: () => 'Select a clip with sound first' }),
   C('clip.editMotion', 'Edit in MotionForge', 'Clip', () => { const m = motionOfSel(); if (m) void editInMotionForge(m); }, { icon: 'motion', enabled: () => !!motionOfSel(), why: () => 'Select a MotionForge clip (an animation) on the timeline first' }),
   C('clip.closeGaps', 'Close All Gaps', 'Clip', () => { let n = 0; cut.run('Close all gaps', () => { n = cut.closeAllGaps(); }); tell(n ? `Closed ${n} gap${n > 1 ? 's' : ''}` : 'No gaps across all tracks'); }, hasSeq),
   C('play.prevEdit', 'Go to previous edit', 'Playback', () => goEdit(-1), hasSeq),
@@ -393,7 +426,7 @@ keys.add([
 const MENUS: [string, BarItem[]][] = [
   ['File', ['file.new', 'file.open', 'file.save', 'file.saveAs', null, 'file.import', 'file.relink', null, 'caption.import', 'caption.export', null, 'file.export', 'file.revealExport', null, 'file.home']],
   ['Edit', ['edit.undo', 'edit.redo', null, 'edit.selectAll', 'edit.deselect', null, 'edit.keys', 'edit.prefs']],
-  ['Clip', ['clip.rippleDelete', 'clip.lift', 'clip.addEdit', null, 'clip.insert', 'clip.overwrite', null, 'clip.link', 'clip.closeGaps', null, 'clip.editMotion']],
+  ['Clip', ['clip.rippleDelete', 'clip.lift', 'clip.addEdit', null, 'clip.insert', 'clip.overwrite', null, 'clip.link', 'clip.closeGaps', null, 'clip.normalize', 'clip.editMotion']],
   ['Sequence', ['play.toggle', 'play.start', 'play.end', 'play.prevEdit', 'play.nextEdit', null, 'view.zoomIn', 'view.zoomOut', 'view.zoomFit', null, 'view.snap', { label: 'Tools', sub: TOOLS.map(([id]) => `tool.${id}`) }, null, 'seq.addVideo', 'seq.addAudio', null, 'caption.add', 'caption.speech', 'record.toggle']],
   ['Marker', ['mark.in', 'mark.out', 'mark.clear', null, 'play.goIn', 'play.goOut', null, 'mark.add']],
   ['View', ['play.source', 'play.program', null, 'view.twoPlayers', 'view.safe']],
