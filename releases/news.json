@@ -1,6 +1,6 @@
 [
   {
-    "tag": "",
+    "tag": "v2026.12.19-3",
     "date": "2026-12-19",
     "notes": {
       "VectorForge": [
@@ -12,6 +12,12 @@
       "SurfacePaint": [
         "0.19.1: The code editor lists every syntax mistake, not only the first, and you can select and copy the messages (Copy, Copy all). Ask AI to fix is now Copy prompt for AI: it says when the prompt is copied and that you paste it into your own AI assistant; Paste AI answer puts the assistant's code in place. Tooltips always show above everything, panels and windows included. Don't save throws the changes away for good: no recovery copy of them is offered later."
       ]
+    },
+    "versions": {
+      "VectorForge": "0.20.1",
+      "MotionForge": "0.23.1",
+      "SurfacePaint": "0.19.1",
+      "ForgeStudio": "0.4.1"
     }
   },
   {
