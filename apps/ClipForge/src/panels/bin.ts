@@ -2,11 +2,11 @@
 // files stay where they are. Move the pointer across a video's picture to scrub it; double-click (or Enter) opens it in
 // Source; drag it onto the player to open it there. A file the PC can't play still shows, with what is wrong.
 import { h } from '@forge/controls/dom';
-import type { CanvasSink } from 'mediabunny';
 import { icon } from '../icons';
 import { keys } from '../keys';
 import { native } from '@forge/desktop';
-import { forget, mediaAt, newMedia, pictures, probe, sameFile, type Media } from '../media';
+import { forget, mediaAt, newMedia, newMediaId, pictures, probe, sameFile, type Media, type PictureSink } from '../media';
+import type { MotionFile } from '../motion';
 
 export const media: Media[] = [];
 /** The card being dragged (the Timeline shows where it would go while it moves). */
@@ -17,7 +17,7 @@ const fmtFps = (f?: number) => (f ? `${Math.round(f * 100) / 100} fps` : '');
 function about(m: Media) {
   const parts = [m.name, mb(m.size)];
   if (m.duration && m.kind !== 'image') parts.push(dur(m.duration));
-  if (m.w) parts.push(`${m.w} × ${m.h}${m.fps && m.kind === 'video' ? ` · ${fmtFps(m.fps)}` : ''}`);
+  if (m.w) parts.push(`${m.w} × ${m.h}${m.fps && (m.kind === 'video' || m.kind === 'motion') ? ` · ${fmtFps(m.fps)}` : ''}`);
   if (m.vcodec || m.acodec) parts.push([m.vcodec?.toUpperCase(), m.acodec ? `${m.acodec.toUpperCase()}${m.channels ? ` ${m.channels === 1 ? 'mono' : m.channels === 2 ? 'stereo' : `${m.channels} ch`}` : ''}` : ''].filter(Boolean).join(' · '));
   if (m.problem) parts.push(`⚠ ${m.problem}`);
   else if (!m.ready) parts.push('Reading…');
@@ -52,7 +52,7 @@ export function binPanel(openClip: (m: Media) => void, inUse: (m: Media) => stri
     list, pick);
   /** Scrubbing a card: pictures from a small decoder, one at a time, the newest asked for. */
   const scrub = (m: Media, img: HTMLImageElement | null, pic: HTMLElement) => {
-    let sink: CanvasSink | null = null, want: number | null = null, busy = false; const c = h('canvas', { class: 'bin-scrub' }) as HTMLCanvasElement;
+    let sink: PictureSink | null = null, want: number | null = null, busy = false; const c = h('canvas', { class: 'bin-scrub' }) as HTMLCanvasElement;
     pic.addEventListener('pointermove', (e) => {
       if (m.kind !== 'video' || !m.ready || !m.duration) return;
       sink ??= pictures(m, 192); if (!sink) return;
@@ -73,7 +73,7 @@ export function binPanel(openClip: (m: Media) => void, inUse: (m: Media) => stri
     const q = search.value.trim().toLowerCase(), shown = media.filter((m) => !q || m.name.toLowerCase().includes(q));
     list.replaceChildren(...(shown.length ? shown.map((m) => {
       const img = m.thumb ? h('img', { src: m.thumb, alt: '', draggable: 'false' }) as HTMLImageElement : null;
-      const pic = h('div', { class: 'bin-pic' }, img ?? icon(m.kind === 'audio' ? 'volume' : m.kind === 'image' ? 'custom' : 'film', 22),
+      const pic = h('div', { class: 'bin-pic' }, img ?? icon(m.kind === 'audio' ? 'volume' : m.kind === 'image' ? 'custom' : m.kind === 'motion' ? 'motion' : 'film', 22),
         m.duration && m.kind !== 'image' ? h('span', { class: 'bin-dur' }, dur(m.duration)) : null,
         m.problem ? h('span', { class: 'bin-warn', title: m.problem }, '!') : !m.ready ? h('span', { class: 'bin-wait' }, '…') : null);
       const card = h('div', { class: `bin-item ${m.kind}${m.problem ? ' bad' : ''}`, 'data-media': m.id, title: about(m), draggable: 'true', tabindex: '0' }, pic, h('div', { class: 'bin-name' }, m.name));
@@ -112,7 +112,7 @@ export function binPanel(openClip: (m: Media) => void, inUse: (m: Media) => stri
     }
     draw(); return added;
   }
-  const FILTERS = [{ name: 'Video, sound and pictures', extensions: ['mp4', 'm4v', 'mov', 'mkv', 'webm', 'avi', 'mts', 'm2ts', 'wav', 'mp3', 'm4a', 'aac', 'ogg', 'opus', 'flac', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'] }];
+  const FILTERS = [{ name: 'Video, sound and pictures', extensions: ['mp4', 'm4v', 'mov', 'mkv', 'webm', 'avi', 'mts', 'm2ts', 'wav', 'mp3', 'm4a', 'aac', 'ogg', 'opus', 'flac', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'mfproj'] }];
   /** Import…: Windows' own dialog in the desktop app (the project then links the files by path), the browser's otherwise. */
   async function importDialog(title = 'Import media') {
     const n = native();
@@ -122,6 +122,13 @@ export function binPanel(openClip: (m: Media) => void, inUse: (m: Media) => stri
   }
   /** A clip's file came back (relinked): whatever shows it draws again. */
   const changed = (m: Media) => { for (const f of onRelink) f(m); };
+  /** A MotionForge animation kept in the project (a preset): read before it is placed. */
+  async function addMotion(motion: MotionFile, name: string, preset?: string): Promise<Media> {
+    const m: Media = { id: newMediaId(), name, kind: 'motion', size: 0, motion, preset };
+    media.push(m); await probe(m); draw(); return m;
+  }
+  /** Read a clip's file again (it changed on the disk): what shows follows. */
+  async function reload(m: Media) { await probe(m); draw(); changed(m); }
   const onRelink: ((m: Media) => void)[] = [];
   /** A saved project's media: offline ones wait for their files. */
   function restore(list: Media[]) {
@@ -130,5 +137,5 @@ export function binPanel(openClip: (m: Media) => void, inUse: (m: Media) => stri
     return Promise.all(list.map((m) => probe(m).then(draw)));
   }
   draw();
-  return { el, add, addPaths, importDialog, restore, onRelink: (f: (m: Media) => void) => onRelink.push(f), find: (id: string) => media.find((m) => m.id === id), redraw: draw };
+  return { el, add, addPaths, addMotion, reload, importDialog, restore, list: () => media, onRelink: (f: (m: Media) => void) => onRelink.push(f), find: (id: string) => media.find((m) => m.id === id), redraw: draw };
 }

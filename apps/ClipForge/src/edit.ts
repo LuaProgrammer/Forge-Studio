@@ -45,6 +45,8 @@ export interface Clip {
   tin?: Transition; tout?: Transition;
   /** Sound fading in at the start and out at the end, in seconds. */
   fadeIn?: number; fadeOut?: number;
+  /** A MotionForge clip's text layers with other words (layer id → words), the file itself unchanged. */
+  words?: Record<string, string>;
 }
 export interface State { clips: Clip[]; markers: number[] }
 export type Edge = 'head' | 'tail';

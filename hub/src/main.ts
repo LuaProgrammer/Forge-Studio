@@ -201,8 +201,19 @@ async function pull() {
 }
 async function again() { try { await hub('restart'); await call('window/exit', {}, ''); } catch (e) { fail(e); } }
 
+/** A file to open in another app (forgestudio://edit/MotionForge/<the path's UTF-8 bytes in hex>.edit, from ClipForge's
+ *  Edit in MotionForge): the app is started with it, as the Open button does. The start job only opens files of the
+ *  suite's own kinds that are there. */
+function editLinks(files: string[]) {
+  for (const f of files) {
+    const m = /edit\/(\w+)\/([0-9a-f]+)\.edit\/?$/i.exec(f); if (!m || !(m[1] in ABOUT)) continue;
+    const bytes = new Uint8Array((m[2].match(/../g) ?? []).map((x) => parseInt(x, 16)));
+    void start(m[1], new TextDecoder().decode(bytes));
+  }
+}
 /** An app asked for its update (forgestudio://update/VectorForge.update): do it, if there is one. */
 function asked(files: string[]) {
+  editLinks(files);
   const id = files.map((f) => /(\w+)\.update\/?$/.exec(f)?.[1]).find((x) => x && x in ABOUT), a = state?.apps.find((x) => x.id === id);
   if (!a) return;
   if (state!.git) { if (hasUpdate(a)) void pull(); } else if (hasUpdate(a)) void install(a.id);

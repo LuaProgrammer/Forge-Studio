@@ -1,5 +1,7 @@
 // Step 6 without the screen: keyframed values, speed edits, what shows during a transition, how loud a clip is.
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+// The MotionForge renderer needs a page (canvases): these tests draw nothing.
+vi.mock('../src/motion', () => ({ drawMotion: () => undefined, loadMotion: async () => null, parseMotion: () => null }));
 import { at, setAt, toggleKey, type Prop } from '../src/clipprops';
 import { Cut, endOf, srcAt, type Clip } from '../src/edit';
 import { shownAt } from '../src/scene';

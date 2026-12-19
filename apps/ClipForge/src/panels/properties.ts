@@ -9,7 +9,8 @@ import { CAPTION } from '../captions';
 import { cut, endOf, onCut, type Clip } from '../edit';
 import { clipSettings, type Settings } from './clipsettings';
 import { program } from '../transport';
-import type { Media } from '../media';
+import { readerOf, type Media } from '../media';
+import { native } from '@forge/desktop';
 
 /** Save as starter: a name box opens in place (a browser prompt doesn't show in the exe). */
 function saveRow(s: NonNullable<typeof seq.cur>, tell: (msg: string) => void) {
@@ -36,7 +37,7 @@ function selected() {
 /** What, if changed, needs the panel drawn again (rather than its values brought up to date). */
 const shape = (c: Clip | null) => (c ? JSON.stringify([c.id, c.kind, c.style, (c.fx ?? []).map((e) => [e.id, e.on]), c.tin?.kind ?? '', c.tout?.kind ?? '']) : '');
 
-export function propertiesPanel(tell: (msg: string) => void, find: (id: string) => Media | undefined = () => undefined): { el: HTMLElement; editCaption: () => void; editTitle: () => void } {
+export function propertiesPanel(tell: (msg: string) => void, find: (id: string) => Media | undefined = () => undefined, editMotion: (m: Media) => void = () => undefined): { el: HTMLElement; editCaption: () => void; editTitle: () => void } {
   const el = h('div', { class: 'props sec-cols-in' });
   let shown = '', words: HTMLTextAreaElement | null = null, settings: Settings | null = null, titleBox: HTMLTextAreaElement | null = null;
   /** A caption: its words (typed straight onto the picture), size and place. One undo step per change. */
@@ -65,14 +66,18 @@ export function propertiesPanel(tell: (msg: string) => void, find: (id: string) 
       ],
     }));
   };
+  /** A MotionForge clip's file and words to change: when they change (saved, read again), the panel is drawn again. */
+  const fileKey = (c: Clip | null) => { const m = c ? find(c.media) : undefined; return m?.kind === 'motion' ? `${m.path ?? ''}|${(readerOf(m)?.motion?.texts ?? []).map((x) => x.id).join()}` : ''; };
   const draw = () => {
     const cap = oneCaption(); words = null; settings = null; titleBox = null;
     if (cap) { shown = cap.id; drawCaption(cap); return; }
     const { main, sound } = selected();
     if (main || sound) {
-      shown = shape(main) + shape(sound);
+      shown = shape(main) + shape(sound) + fileKey(main);
       const c = main ?? sound!, name = c.kind === 'title' ? (c.text?.split('\n')[0] || 'Title') : find(c.media)?.name ?? 'Clip';
-      settings = clipSettings(main, sound, name, (ta) => { titleBox = ta; });
+      const m = main?.kind === 'video' ? find(main.media) : undefined, mo = m?.kind === 'motion' ? readerOf(m)?.motion : undefined;
+      const anim = m && mo ? { name: m.name, path: m.path, texts: mo.texts, edit: () => editMotion(m), reveal: m.path && native() ? () => void native()!.os.reveal(m.path!) : undefined } : null;
+      settings = clipSettings(main, sound, name, (ta) => { titleBox = ta; }, anim);
       el.replaceChildren(...settings.sections); return;
     }
     shown = '';
@@ -99,7 +104,7 @@ export function propertiesPanel(tell: (msg: string) => void, find: (id: string) 
   onCut(() => {
     const cap = oneCaption();
     if (cap) { if (cap.id !== shown || !el.contains(document.activeElement)) draw(); return; }
-    const { main, sound } = selected(), key = shape(main) + shape(sound);
+    const { main, sound } = selected(), key = shape(main) + shape(sound) + fileKey(main);
     // The same clips: their values are brought up to date (a box being dragged or typed in keeps going).
     if (key === shown && settings) { settings.update(); return; }
     if (cut.dragging && settings) return;

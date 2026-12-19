@@ -40,7 +40,7 @@ export const TOOLS: [id: string, label: string, letter: string][] = [['select', 
 /** The clips a piece of media makes on the timeline: its picture on a video track, its sound on an audio track, linked. */
 export function clipsOf(m: Media, start: number, range: [number, number], vTrack: string | null, aTrack: string | null): Clip[] {
   const link = newId('l'), out: Clip[] = [];
-  const hasV = m.kind === 'video' || m.kind === 'image', hasA = !!m.acodec;
+  const hasV = m.kind === 'video' || m.kind === 'image' || m.kind === 'motion', hasA = !!m.acodec;
   const base = { media: m.id, start, in: range[0], out: range[1] };
   if (hasV && vTrack) out.push({ ...base, id: newId(), kind: 'video', track: vTrack });
   if (hasA && aTrack) out.push({ ...base, id: newId(), kind: 'audio', track: aTrack });
@@ -49,7 +49,7 @@ export function clipsOf(m: Media, start: number, range: [number, number], vTrack
 }
 /** The tracks a piece of media goes on when dropped over `lane` (its picture on the video track, its sound on the partner). */
 export function tracksFor(m: Media, lane: string): [string | null, string | null] {
-  const hasV = m.kind === 'video' || m.kind === 'image', hasA = !!m.acodec, onV = lane.startsWith('V');
+  const hasV = m.kind === 'video' || m.kind === 'image' || m.kind === 'motion', hasA = !!m.acodec, onV = lane.startsWith('V');
   const v = hasV ? (onV ? lane : partner(lane)) : null;
   const a = hasA ? (onV ? (hasV ? partner(lane) : 'A1') : lane) : null;
   return [v && VIDEO().includes(v) ? v : hasV ? 'V1' : null, a && AUDIO().includes(a) ? a : hasA ? 'A1' : null];
@@ -308,7 +308,7 @@ export function timelinePanel(o: TimelineOptions): { el: HTMLElement; redraw: ()
   const fxTarget = (e: DragEvent) => {
     const it = fxDrag.item, lane = laneAt(e.clientX, e.clientY); if (!it || !lane) return null;
     const t = q(timeAt(e.clientX)), onTrack = cut.onTrack(lane);
-    if (it.kind === 'title') return lane[0] === 'V' ? { it, to: { at: t, track: lane } } : null;
+    if (it.kind === 'title' || it.kind === 'anim') return lane[0] === 'V' ? { it, to: { at: t, track: lane } } : null;
     if (it.kind === 'caption') return { it, to: { at: t } };
     if (it.kind === 'transition') {
       // The nearest clip edge on that lane, within reach.

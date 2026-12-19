@@ -3,8 +3,9 @@
 // transition goes on the cut nearest the playhead; a title goes in at the playhead).
 import { h } from '@forge/controls/dom';
 import { icon } from '../icons';
+import { MOTION_PRESETS } from '../motionpresets';
 
-export type ItemKind = 'fx' | 'motion' | 'transition' | 'sound' | 'title' | 'caption' | 'later';
+export type ItemKind = 'fx' | 'motion' | 'transition' | 'sound' | 'title' | 'caption' | 'anim' | 'later';
 export interface Item { id: string; name: string; kind: ItemKind; tip: string }
 export const GROUPS: [string, string, Item[]][] = [
   ['Video effects', 'effects', [
@@ -28,6 +29,7 @@ export const GROUPS: [string, string, Item[]][] = [
     { id: 'title', name: 'Basic title', kind: 'title', tip: 'Big words in the middle of the frame' }, { id: 'lower', name: 'Lower third', kind: 'title', tip: 'A name and what they do, on a band low on the left' },
     { id: 'caption', name: 'Captions', kind: 'caption', tip: 'A caption at the playhead (the Captions track)' },
   ]],
+  ['Animations (MotionForge)', 'motion', MOTION_PRESETS.map((x) => ({ id: x.id, name: x.name, kind: 'anim' as const, tip: `${x.tip}. Drawn as vectors; change its words in Properties, or the whole animation in MotionForge` }))],
 ];
 export const itemOf = (id: string) => GROUPS.flatMap((g) => g[2]).find((i) => i.id === id);
 /** The item being dragged (the Timeline lights up what it would land on). */
@@ -43,7 +45,7 @@ export function effectsPanel(apply: (item: Item) => void): { el: HTMLElement } {
       const hits = items.filter((x) => !q || x.name.toLowerCase().includes(q) || g.toLowerCase().includes(q));
       if (!hits.length) return [];
       return [h('div', { class: 'fx-group' }, g), ...hits.map((it) => {
-        const how = it.kind === 'transition' ? 'drag onto a cut, or double-click (the cut nearest the playhead)' : it.kind === 'title' || it.kind === 'caption' ? 'double-click: at the playhead (or drag it onto a track)' : it.kind === 'later' ? '' : 'drag onto a clip, or double-click to add it to the selected clips';
+        const how = it.kind === 'transition' ? 'drag onto a cut, or double-click (the cut nearest the playhead)' : it.kind === 'title' || it.kind === 'caption' || it.kind === 'anim' ? 'double-click: at the playhead (or drag it onto a track)' : it.kind === 'later' ? '' : 'drag onto a clip, or double-click to add it to the selected clips';
         const row = h('div', { class: `fx-item${it.kind === 'later' ? ' later' : ''}`, draggable: it.kind === 'later' ? 'false' : 'true', tabindex: '0', 'data-fx': it.id, title: `${it.name}: ${it.tip}${how ? `\n${how[0].toUpperCase()}${how.slice(1)}` : ''}` }, icon(ic, 15), h('span', {}, it.name));
         row.addEventListener('dragstart', (e) => { fxDrag.item = it; e.dataTransfer?.setData('text/x-cf-effect', it.id); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy'; });
         row.addEventListener('dragend', () => { fxDrag.item = null; });

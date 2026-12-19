@@ -4,14 +4,14 @@
 // 30-second pieces as the pictures get there, so a long video never has to fit in memory. In the desktop app the file is
 // written to the disk as it is made. Captions are burned into the picture, written beside it as an .srt, or both.
 // Not yet: smart rendering (copying unchanged stretches without encoding them again).
-import { AudioBufferSink, AudioBufferSource, BufferTarget, CanvasSource, Mp4OutputFormat, Output, StreamTarget, WavOutputFormat, canEncodeAudio, canEncodeVideo } from 'mediabunny';
+import { AudioBufferSource, BufferTarget, CanvasSource, Mp4OutputFormat, Output, StreamTarget, WavOutputFormat, canEncodeAudio, canEncodeVideo } from 'mediabunny';
 import { clipOutput, playPiece } from './audio';
 import { Compositor } from './compositor';
 import { drawTitle, Feed, shownAt } from './scene';
 import { native } from '@forge/desktop';
 import { drawCaptions, toSrt } from './captions';
 import { endOf, srcAt, TRACKS, type Clip } from './edit';
-import { sounds, type Media } from './media';
+import { sounds, type Media, type SoundSink } from './media';
 import { AUDIO_BITRATE, AUDIO_RATE, sizeOf, type CaptionWay, type Preset, type VideoCodec } from './presets';
 
 export class Stopped extends Error { constructor() { super('Stopped'); } }
@@ -35,7 +35,7 @@ async function mixSound(j: ExportJob, a: number, b: number): Promise<AudioBuffer
   const oc = new OfflineAudioContext(2, Math.max(1, Math.round((b - a) * AUDIO_RATE)), AUDIO_RATE);
   for (const c of j.clips) {
     if (c.kind !== 'audio' || j.off.has(c.track) || endOf(c) <= a || c.start >= b) continue;
-    const m = j.find(c.media), sink: AudioBufferSink | null = m ? sounds(m) : null; if (!sink) continue;
+    const m = j.find(c.media), sink: SoundSink | null = m ? sounds(m) : null; if (!sink) continue;
     const x = Math.max(c.start, a), y = Math.min(endOf(c), b), out = clipOutput(oc, c, x, y, x - a);
     for await (const { buffer, timestamp } of sink.buffers(srcAt(c, x), srcAt(c, y))) playPiece(oc, c, buffer, timestamp, x, y, x - a, out);
   }

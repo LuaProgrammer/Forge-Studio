@@ -2,8 +2,9 @@
 // Playing forward at 1× the sound card's clock moves the playhead (Transport.clock), and pictures are drawn when their
 // time comes, so they stay in sync with the sound; frames that come too late are skipped, never slowed down. Faster,
 // backward or paused, it shows the frame at the playhead, one decode at a time, always the newest asked for.
-import type { WrappedAudioBuffer, WrappedCanvas, CanvasSink, AudioBufferSink } from 'mediabunny';
-import { pictures, readerOf, sounds, type Media } from './media';
+type WrappedCanvas = { canvas: HTMLCanvasElement | OffscreenCanvas; timestamp: number; duration: number };
+type WrappedAudioBuffer = { buffer: AudioBuffer; timestamp: number; duration: number };
+import { hasPictures, pictures, readerOf, sounds, type Media, type PictureSink, type SoundSink } from './media';
 import type { Transport } from './transport';
 
 let audioCtx: AudioContext | null = null;
@@ -17,7 +18,7 @@ export const heardLate = (ctx: AudioContext) => Math.min(0.5, Math.max(0, ctx.ou
 
 export class ClipView {
   media: Media | null = null;
-  private pics: CanvasSink | null = null; private snd: AudioBufferSink | null = null; private sinkW = 0;
+  private pics: PictureSink | null = null; private snd: SoundSink | null = null; private sinkW = 0;
   private gen = 0;                              // bumps on every start / stop / new clip: old loops end
   private want: number | null = null; private busy = false;
   private frames: AsyncGenerator<WrappedCanvas, void, unknown> | null = null; private next: WrappedCanvas | null = null; private fetching = false;
@@ -34,7 +35,8 @@ export class ClipView {
     this.clear(); if (m) this.frameAt(this.tr.t);
   }
   /** The canvas changed size: decode at the new size. */
-  resized() { if (this.media && this.sinkFor() && !this.tr.speed) { this.shown = -1; this.frameAt(this.tr.t); } }
+  /** The canvas changed size (which clears it): draw again, at the new size if that needs another decoder. */
+  resized() { if (!this.media) return; this.sinkFor(); if (!this.tr.speed) { this.shown = -1; this.frameAt(this.tr.t); } }
 
   private sinkFor() {
     const m = this.media!, want = Math.min(m.w ?? 1920, Math.max(256, Math.ceil(this.canvas.width / 256) * 256));
@@ -94,7 +96,7 @@ export class ClipView {
     const m = this.media; if (!m) return;
     const still = readerOf(m)?.still;
     if (still) { this.paint(still); return; }
-    if (m.kind === 'audio' || !readerOf(m)?.video) { this.clear(); return; }
+    if (m.kind === 'audio' || !(readerOf(m)?.video || readerOf(m)?.motion)) { this.clear(); return; }
     this.want = t; if (this.busy) return;
     if (!this.pics) this.sinkFor();
     const go = async () => {

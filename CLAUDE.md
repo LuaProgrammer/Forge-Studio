@@ -60,15 +60,17 @@ not create releases: don't look for a way around it. The last message says which
   copy of the drawing code: model (`model/types.ts`), geometry, paints, SVG export. It is VectorForge's old `src/core`. A change there
   changes every app: check all, release the ones it reaches. It must compile under all three tsconfigs (VectorForge's is strict,
   SurfacePaint's TypeScript is older: no `Uint8ClampedArray<ArrayBuffer>`). SurfacePaint's build swaps `harfbuzzjs` for `src/io/noshaping.ts`.
-- `packages/motion` (`@forge/motion/…`; alias in MotionForge's tsconfig + vite.config, ClipForge adds it when it draws MotionForge files, step 7) is
+- `packages/motion` (`@forge/motion/…`; alias in MotionForge's and ClipForge's tsconfig + vite.config) is
   MotionForge's model and renderer: `core/` (model, interp, groups, text, util, color, easing, geometry) and `render/` (`renderFrameCanvas`, `renderComp`).
   It reads the project from the module-level `P` (`setProject` to draw another one) and asks the app through `host.ts` (`setMotionHost`: `time`,
   `playing`, `warpGradients`, `renderModel` = three.js, which stays in MotionForge: `model3d/render.ts`, plugged in by app/init.ts). It must not import
-  anything from an app. Editing stays in MotionForge (`core/group-edit.ts`, history, layer-ops). MotionForge's tsconfig is not strict; ClipForge's is:
-  when ClipForge imports it, check it compiles there. A change there raises MotionForge (and ClipForge once it uses it).
+  anything from an app. Editing stays in MotionForge (`core/group-edit.ts`, history, layer-ops). Reading a file is shared too: `core/model/load.ts` (`normalizeProject`,
+  `addAsset` for pictures) and `core/sound.ts` (sound layers: `addSoundAsset`, `soundSpan`, `mixSounds`; `setSoundDecoder` = MotionForge's AudioContext). A change there
+  raises MotionForge and ClipForge. Its modules make canvases when loaded: unit tests that import ClipForge's `motion.ts` mock it (tests/clipprops.test.ts).
 - The time ruler is shared: `packages/controls/src/timeruler.ts` (`drawRuler` with frame-number or timecode labels, `drawPlayhead`, `timecode`). MotionForge's
   timeline and ClipForge's use it; MotionForge's must stay pixel-identical (compare a screenshot of `#tlcanvas` before and after a change there).
 - The launcher lists ClipForge (`APPS` in hub.rs, `ABOUT` in hub/src/main.ts, logos in hub/scripts/build.mjs) and `scripts/release.mjs` packs it.
+  Links it takes (`opens` in hub/desktop/app/src/main.rs): `forgestudio://update/<App>.update` (an app's update) and `forgestudio://edit/<App>/<hex path>.edit` (open a file in an app).
 - `packages/controls` (`@forge/controls/…`) is the one copy of the shared controls, VectorForge's: `numbox`, `slider`, `dropdown`, `listpop` (the open list),
   `mathfield` (math, glide drag), `dom` (`h`, `svgIcon`), `controls.css` (imported before each app's own styles; colors from the app's variables).
   `host.ts` is what an app plugs in: `setIcons` (VectorForge icons.ts, MotionForge glyphs.ts) and `setReferences` (`Rect.rotation` in a box:
@@ -174,7 +176,7 @@ go wherever the user likes. They will be improved later, after they are shared. 
 
 The video editor is **ClipForge** (Dec 18): Premiere-like, one window, no pages or nodes, dark yellow accent (#C9A227 to start), the user's
 own icon set later, Premiere's shortcuts as the first preset, MotionForge animations as live vector clips. Its spec is the Claude Doc
-https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS (build steps at its end). Built so far: step 2, the frame (0.1.0), step 1 (packages/motion, timeruler), step 3, import and play (0.2.0), step 4, cutting (0.3.0), saving projects (0.4.0), recording and captions (0.5.0), step 5, export (0.6.0), all Dec 18; step 6, effects and a clip's Properties (0.7.0, Dec 19). Next: step 7 (MotionForge animations as live clips), smart rendering and Make vertical copy still to come. The user releases only when they decide a version is stable (Dec 18): don't ask them to press Run workflow, say what is waiting.
+https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS (build steps at its end). Built so far: step 2, the frame (0.1.0), step 1 (packages/motion, timeruler), step 3, import and play (0.2.0), step 4, cutting (0.3.0), saving projects (0.4.0), recording and captions (0.5.0), step 5, export (0.6.0), all Dec 18; step 6, effects and a clip's Properties (0.7.0, Dec 19); step 7, MotionForge animations as live clips (0.8.0, Dec 19). Next: step 8 (sound: waveforms, levels, noise removal, EQ), smart rendering and Make vertical copy still to come. The user releases only when they decide a version is stable (Dec 18): don't ask them to press Run workflow, say what is waiting.
 
 ## ClipForge (apps/ClipForge)
 
@@ -222,6 +224,15 @@ https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS (build steps at its end). Buil
   audio.ts `levelAt` / `clipOutput` (gain + pan automation for preview and the offline mix). Program pixels are read with `views.program.comp.pixel(x, y)` (not a 2D
   context). panels/clipsettings.ts draws the sections (keyframe rows `.kfrow[data-key]`), panels/effects.ts the library (`fxDrag`, `text/x-cf-effect` drops on the
   Timeline), main.ts `applyItem`. Unit tests: tests/clipprops.test.ts.
+  Step 7 (0.8.0): media kind `motion` (a .mfproj; `m.motion` = the file kept inside the project when it has no `path`: presets and dropped files; `m.preset`).
+  motion.ts (`loadMotion`: assets, fonts, sound layers mixed once into `Motion.sound`; `drawMotion` swaps the module-level P in and out, a clip's `words` = text
+  layers' words on that clip), media.ts `PictureSink` / `SoundSink` (an animation's pictures and sound look like Mediabunny's sinks to the players and export),
+  scene.ts `Feed` draws it per clip at its shown size (titles too, each on its own canvas). motionpresets.ts = the animated presets (Effects › Animations, made in
+  MotionForge's format with packages/motion). main.ts `followMotion` (FileLinks on every motion media with a path: read again when it changes, `bin.reload`),
+  `editInMotionForge` (a preset is saved as .mfproj first, then `forgestudio://edit/MotionForge/<path as UTF-8 hex>.edit`: the launcher's page `editLinks` starts the app
+  with the file through its `start` job, which only opens files of the suite's kinds; hub main.rs `opens` has `edit`). Tests: tests/e2e-motionclips.mjs (preview),
+  tests/e2e-motionlink.mjs (real server: following, Edit in MotionForge), tests/e2e-hublinks.mjs (the launcher). Fixture: tests/media/sliding.mfproj.
+  ClipView redraws whenever its canvas is resized (Source went blank otherwise).
   Not yet: waveforms (step 8), offering to match the sequence to the first clip, effect presets / copying attributes, a curve editor for keyframes. Test: `tests/e2e-clipforge.mjs` (preview on 4197; launch Chrome with `--autoplay-policy=no-user-gesture-required`) with clips in
   `apps/ClipForge/tests/media/` (made with ffmpeg: frame number = gray of the top-left block, so a test reads which frame shows), and its unit tests.
   Headless Google Chrome decodes H.264 / AAC / VP9 / Opus in software: nothing here measures real speed.

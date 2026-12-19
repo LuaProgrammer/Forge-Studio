@@ -14,6 +14,8 @@ import { seq, timecode } from '../sequence';
 
 type Holder = () => { clip: Clip; p: Record<string, Prop> } | null;
 export interface Settings { sections: HTMLElement[]; update: () => void }
+/** A MotionForge clip's animation: its file (or preset), its text layers, and what the buttons do. */
+export interface AnimInfo { name: string; path?: string; texts: { id: string; name: string; text: string }[]; edit: () => void; reveal?: () => void }
 
 /** Change values as one undo step, or follow a drag (one step when it ends). */
 function change(label: string, final: boolean, f: () => void) {
@@ -49,7 +51,7 @@ function keyRow(label: string, names: string[], defs: Def[], holder: Holder, und
 }
 
 /** The settings of the clips selected: `main` (a picture or title) and `sound` (its sound, or the sound clip selected). */
-export function clipSettings(main: Clip | null, sound: Clip | null, name: string, editTitle: (ta: HTMLTextAreaElement) => void): Settings {
+export function clipSettings(main: Clip | null, sound: Clip | null, name: string, editTitle: (ta: HTMLTextAreaElement) => void, anim: AnimInfo | null = null): Settings {
   const updaters: (() => void)[] = [], sections: HTMLElement[] = [];
   const own = (id: string): Holder => () => { const c = cut.byId(id); return c ? { clip: c, p: (c.p ??= {}) } : null; };
   const row = (label: string, ...kids: HTMLElement[]) => h('div', { class: 'prow' }, h('label', {}, label), ...kids);
@@ -64,6 +66,24 @@ export function clipSettings(main: Clip | null, sound: Clip | null, name: string
       const style = new Dropdown({ editable: false, title: 'How it looks', options: [{ value: 'title', label: 'Title (big, in the middle)' }, { value: 'lower', label: 'Lower third (a name on a band)' }], value: main.style ?? 'title', onChange: (v) => cut.run('Title look', () => { const c = cut.byId(id); if (c) { c.style = v as 'title' | 'lower'; delete c.pos; delete c.size; } }) });
       sections.push(foldSection({ key: 'props', sk: 'title', title: 'Title', help: 'A title is a clip on a video track: move and trim it like any clip; Motion and Opacity below place and fade it.', body: [ta, row('Look', style.el)] }));
       editTitle(ta);
+    }
+    if (anim) {
+      // Its words, changed on this clip only (the animation itself stays as it is); then the file, to change the rest.
+      const rows = anim.texts.map((tx) => {
+        const box = h('input', { type: 'text', class: 'cf-text anim-words', value: main.words?.[tx.id] ?? tx.text, title: `The words of “${tx.name}” in this clip (the animation keeps its own)`, 'data-own-keys': '', 'data-layer': tx.id }) as HTMLInputElement;
+        box.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Escape') box.blur(); });
+        box.addEventListener('focus', () => cut.begin());
+        box.addEventListener('input', () => cut.live(() => { const c = cut.byId(main.id); if (!c) return; const w = { ...(c.words ?? {}) }; if (box.value === tx.text) delete w[tx.id]; else w[tx.id] = box.value; if (Object.keys(w).length) c.words = w; else delete c.words; }));
+        box.addEventListener('blur', () => cut.finish('Animation words'));
+        return row(tx.name, box);
+      });
+      const where = h('div', { class: 'props-note anim-file', title: anim.path ?? 'Kept inside the project' }, anim.path ? `File: ${anim.path}` : 'Kept inside the project (no file on the disk). Edit in MotionForge saves it as a .mfproj first.');
+      sections.push(foldSection({ key: 'props', sk: 'anim', title: 'Animation', help: 'A MotionForge animation, drawn as vectors at the size it shows. Its words change here for this clip; Edit in MotionForge changes the animation itself, and every clip of it follows when it is saved there.', body: [
+        ...(rows.length ? rows : [h('div', { class: 'props-note' }, 'No words in it to change here.')]), where,
+        h('div', { class: 'row end' },
+          anim.reveal ? h('button', { type: 'button', class: 'cf-btn', title: 'Show the .mfproj file in its folder', onclick: anim.reveal }, 'Show file') : null,
+          h('button', { type: 'button', class: 'cf-btn primary', title: 'Open it in MotionForge to change it (clips here follow when you save it there)', onclick: anim.edit }, 'Edit in MotionForge')),
+      ] }));
     }
     sections.push(foldSection({ key: 'props', sk: 'motion', title: 'Motion', help: 'Where the picture is and how big. Position is a share of the frame (0.5 is the middle); Zoom 1 fits the frame. Every ◆ keyframes its value at the playhead.', body: [
       r('Position', ['posX', 'posY']), r('Zoom', ['zoom']), r('Rotation', ['rot']),

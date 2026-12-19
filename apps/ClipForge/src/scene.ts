@@ -8,6 +8,7 @@ import { DEFS, TRANSITION_LENGTH, val, type Transition } from './clipprops';
 import { endOf, srcAt, type Clip } from './edit';
 import type { Mix } from './compositor';
 import { readerOf, type Media } from './media';
+import { drawMotion } from './motion';
 
 export interface Scene { clips: Clip[]; off: Set<string>; trackOrder: string[]; find: (id: string) => Media | undefined }
 export interface Shown { clip: Clip; src: number; mix?: Mix }
@@ -93,7 +94,8 @@ type Pic = { src: TexImageSource; w: number; h: number };
 export class Feed {
   private sinks = new Map<string, { sink: CanvasSink; reader: unknown }>();
   private runs = new Map<string, { it: AsyncGenerator<WrappedCanvas, void, unknown>; cur: WrappedCanvas | null; next: WrappedCanvas | null; last: number; sink: CanvasSink }>();
-  private titleCanvas: OffscreenCanvas | null = null;
+  /** Titles and animations are drawn by ClipForge, each clip on its own canvas (several can show at once). */
+  private drawn = new Map<string, OffscreenCanvas | HTMLCanvasElement>();
   constructor(private find: (id: string) => Media | undefined, public frameW: number, public frameH: number) { }
   /** How wide to decode a clip: the frame's width at its largest zoom, never more than the file. */
   private width(m: Media, c: Clip) {
@@ -110,11 +112,18 @@ export class Feed {
   /** The picture of `c` at its source moment `src` (`playing`: the next one in order, decoded ahead). */
   async frame(c: Clip, src: number, playing: boolean, W = this.frameW, H = this.frameH): Promise<Pic | null> {
     if (c.kind === 'title') {
-      const cv = (this.titleCanvas ??= new OffscreenCanvas(W, H)); if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+      const cv = this.canvasOf(c.id, W, H, false) as OffscreenCanvas;
       const g = cv.getContext('2d')!; g.clearRect(0, 0, W, H); drawTitle(g, c, W, H);
       return { src: cv, w: W, h: H };
     }
     const m = this.find(c.media), r = m && readerOf(m); if (!m || !r) return null;
+    if (r.motion) {
+      // Drawn as vectors at the size it shows (its largest zoom), never larger than needed: sharp, and as quick as can be.
+      const mo = r.motion, w = this.width(m, c), h = Math.max(16, Math.round((mo.h * w) / Math.max(1, mo.w)));
+      const cv = this.canvasOf(c.id, w, h, true);
+      drawMotion(mo, src, w, h, cv, c.words);
+      return { src: cv, w, h };
+    }
     if (r.still) return { src: r.still, w: r.still.width, h: r.still.height };
     if (!r.video) return null;
     const length = m.duration ?? Infinity, at = Math.max(0, Math.min(src, length - 1e-3));
@@ -131,9 +140,15 @@ export class Feed {
     const w = run.cur ?? run.next;
     return w ? { src: w.canvas as HTMLCanvasElement, w: w.canvas.width, h: w.canvas.height } : null;
   }
+  private canvasOf(id: string, w: number, h: number, dom: boolean) {
+    let cv = this.drawn.get(id);
+    if (!cv || (cv instanceof OffscreenCanvas) === dom) { cv = dom ? document.createElement('canvas') : new OffscreenCanvas(w, h); this.drawn.set(id, cv); }
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    return cv;
+  }
   /** Stop reading ahead (playing stopped). */
   rest() { for (const r of this.runs.values()) void r.it.return(undefined); this.runs.clear(); }
   /** Forget everything (sizes changed, files relinked). */
-  reset() { this.rest(); this.sinks.clear(); }
+  reset() { this.rest(); this.sinks.clear(); this.drawn.clear(); }
 }
 export { CAPTION };

@@ -23,6 +23,7 @@ import { StartScreen } from '@forge/controls/startscreen';
 import { PanelHost, type Layout, type ToolsSlot, type WorkspacePrefs } from '@forge/controls/workspace';
 import { movableBar, placeBar, stripZone } from '@forge/controls/barmove';
 import { launchFiles, listen, native, onClose } from '@forge/desktop';
+import { FileLinks } from '@forge/controls/filelinks';
 import { EXT, projectOf, readProject, signature } from './project';
 import { BRAND, VERSION } from './brand';
 import { icon } from './icons';
@@ -36,6 +37,7 @@ import { exportsQueue } from './panels/exports';
 import { binDrag, binPanel, filesOf, media } from './panels/bin';
 import { effectsPanel, type Item } from './panels/effects';
 import { TRANSITION_LENGTH } from './clipprops';
+import { presetById } from './motionpresets';
 import { playerPanel } from './panels/player';
 import { propertiesPanel } from './panels/properties';
 import { clipsOf, timelinePanel, TL, TOOLS } from './panels/timeline';
@@ -88,10 +90,25 @@ const bin = binPanel((m) => { player.open(m); }, (m) => (cut.clips.some((c) => c
 player.setFinder(bin.find);
 // How long each clip's source is (pictures can be any length), so trims stop at the end of the footage.
 cut.lim.source = (c) => { const m = bin.find(c.media); return !m || m.kind === 'image' ? Infinity : m.duration ?? Infinity; };
-const effects = effectsPanel((it) => applyItem(it)), props = propertiesPanel(tell, (id) => bin.find(id));
+const effects = effectsPanel((it) => applyItem(it)), props = propertiesPanel(tell, (id) => bin.find(id), (m) => void editInMotionForge(m));
 /** Where an effect goes: a clip (dropped on it), a cut (a transition dropped there), or a place (a title dropped there). */
 export type FxTarget = { clip?: string; edge?: 'tin' | 'tout'; at?: number; track?: string };
 const pictureClips = () => cut.clips.filter((c) => (c.kind === 'video' || c.kind === 'title') && cut.sel.has(c.id));
+/** A video track with room from `t` for `len` s, above V1 when it can be (titles and animations go over the picture). */
+function freeVideo(t: number, len: number, want?: string) {
+  const free = TRACKS.filter((k) => k.kind === 'video' && (!want || k.id === want) && !cut.clips.some((c) => c.track === k.id && c.start < t + len && endOf(c) > t));
+  return want && free.length ? want : free.find((k) => k.id !== 'V1')?.id ?? (free.length && !want ? free[0].id : addTrack('video'));
+}
+/** One of ClipForge's animated presets at `t`: kept in the Bin once (the same preset again uses it), placed whole. */
+async function placeAnimation(it: Item, t: number, want?: string) {
+  const p = presetById(it.id); if (!p) return;
+  let m = media.find((x) => x.preset === it.id && !x.path);
+  if (!m) { try { m = await bin.addMotion(p.make(), p.name, p.id); } catch (e) { tell(`${it.name} couldn’t be drawn: ${(e as Error).message}`); return; } }
+  const len = m.duration ?? 3, track = freeVideo(t, len, want), a = m.acodec ? freeAudio(cut, t, t + len)[0] ?? addTrack('audio') : null;
+  const placed = clipsOf(m, t, [0, len], track, a);
+  cut.run(`Add ${it.name.toLowerCase()}`, () => { cut.place(placed); cut.sel = new Set(placed.map((c) => c.id)); cut.gap = null; });
+  timeline.reveal(track); tell(`${it.name}: change its words in Properties › Animation`);
+}
 /** Selects the clip an item went on, so Properties shows it (a panel beside Effects, or behind it as a tab: Effects stays in front to add more). */
 function showSettings(id: string) { cut.sel = cut.linked([id]); cut.gap = null; cut.tell(); if (!panels.isOpen('properties')) panels.open('properties'); }
 /** The Effects library's items, double-clicked (on the selection) or dropped (on `to`). */
@@ -100,9 +117,9 @@ function applyItem(it: Item, to: FxTarget = {}) {
   const t = to.at ?? program.t;
   if (it.kind === 'later') { tell(`${it.name}: ${it.tip}`); return; }
   if (it.kind === 'caption') { addCaption(t); return; }
+  if (it.kind === 'anim') { void placeAnimation(it, t, to.track); return; }
   if (it.kind === 'title') {
-    const len = 5, free = TRACKS.filter((k) => k.kind === 'video' && (!to.track || k.id === to.track) && !cut.clips.some((c) => c.track === k.id && c.start < t + len && endOf(c) > t));
-    const track = to.track && free.length ? to.track : free.find((k) => k.id !== 'V1')?.id ?? (free.length && !to.track ? free[0].id : addTrack('video'));
+    const len = 5, track = freeVideo(t, len, to.track);
     const c: Clip = { id: newId(), media: '', kind: 'title', track, start: t, in: 0, out: len, text: '', style: it.id === 'lower' ? 'lower' : 'title' };
     cut.run(`Add ${it.name.toLowerCase()}`, () => { cut.place([c]); cut.sel = new Set([c.id]); cut.gap = null; });
     panels.open('properties', true); timeline.reveal(track); requestAnimationFrame(() => props.editTitle());
@@ -341,6 +358,7 @@ keys.add([
   C('record.toggle', 'Record / Stop recording', 'Clip', () => { panels.open('record', true); void recorder.toggle(); }, { icon: 'record', check: () => recorder.recording() }),
   C('seq.addVideo', 'Add Video Track', 'Clip', () => { const id = addTrack('video'); cut.tell(); tell(`Added ${id} (on top)`); }, hasSeq),
   C('seq.addAudio', 'Add Audio Track', 'Clip', () => { const id = addTrack('audio'); cut.tell(); tell(`Added ${id}`); }, hasSeq),
+  C('clip.editMotion', 'Edit in MotionForge', 'Clip', () => { const m = motionOfSel(); if (m) void editInMotionForge(m); }, { icon: 'motion', enabled: () => !!motionOfSel(), why: () => 'Select a MotionForge clip (an animation) on the timeline first' }),
   C('clip.closeGaps', 'Close All Gaps', 'Clip', () => { let n = 0; cut.run('Close all gaps', () => { n = cut.closeAllGaps(); }); tell(n ? `Closed ${n} gap${n > 1 ? 's' : ''}` : 'No gaps across all tracks'); }, hasSeq),
   C('play.prevEdit', 'Go to previous edit', 'Playback', () => goEdit(-1), hasSeq),
   C('play.nextEdit', 'Go to next edit', 'Playback', () => goEdit(1), hasSeq),
@@ -375,7 +393,7 @@ keys.add([
 const MENUS: [string, BarItem[]][] = [
   ['File', ['file.new', 'file.open', 'file.save', 'file.saveAs', null, 'file.import', 'file.relink', null, 'caption.import', 'caption.export', null, 'file.export', 'file.revealExport', null, 'file.home']],
   ['Edit', ['edit.undo', 'edit.redo', null, 'edit.selectAll', 'edit.deselect', null, 'edit.keys', 'edit.prefs']],
-  ['Clip', ['clip.rippleDelete', 'clip.lift', 'clip.addEdit', null, 'clip.insert', 'clip.overwrite', null, 'clip.link', 'clip.closeGaps']],
+  ['Clip', ['clip.rippleDelete', 'clip.lift', 'clip.addEdit', null, 'clip.insert', 'clip.overwrite', null, 'clip.link', 'clip.closeGaps', null, 'clip.editMotion']],
   ['Sequence', ['play.toggle', 'play.start', 'play.end', 'play.prevEdit', 'play.nextEdit', null, 'view.zoomIn', 'view.zoomOut', 'view.zoomFit', null, 'view.snap', { label: 'Tools', sub: TOOLS.map(([id]) => `tool.${id}`) }, null, 'seq.addVideo', 'seq.addAudio', null, 'caption.add', 'caption.speech', 'record.toggle']],
   ['Marker', ['mark.in', 'mark.out', 'mark.clear', null, 'play.goIn', 'play.goOut', null, 'mark.add']],
   ['View', ['play.source', 'play.program', null, 'view.twoPlayers', 'view.safe']],
@@ -586,6 +604,39 @@ async function relink() {
   setTimeout(() => { const still = media.filter((m) => m.offline).length; tell(still ? `${still} still missing (they are matched by name and size)` : 'Everything is found'); }, 600);
 }
 bin.onRelink((m) => { if (player.views.source.media === m) player.open(m); cut.tell(); timeline.redraw(); });
+// ── MotionForge files are followed: saved again (in MotionForge), every clip of them shows the new version.
+const links = new FileLinks(native() ? { modified: async (p) => (await native()!.filesystem.getStats(p).catch(() => null))?.modified ?? null, read: (p) => native()!.filesystem.readBlob(p) } : null);
+const following = new Map<string, () => void>();
+function followMotion() {
+  const want = new Map(media.filter((m) => m.kind === 'motion' && m.path && !m.offline).map((m) => [`${m.id}|${m.path}` as string, m] as const));
+  for (const [k, stop] of following) if (!want.has(k)) { stop(); following.delete(k); }
+  for (const [k, m] of want) if (!following.has(k)) following.set(k, links.watch(m.path!, m.modified ?? 0, (_data, modified) => {
+    m.modified = modified;
+    void bin.reload(m).then(() => tell(m.problem && !m.ready ? `${m.name} changed, but can’t be read: ${m.problem}` : `${m.name} changed: its clips show the new version`));
+  }, () => { if (!m.offline) { m.offline = true; m.ready = false; m.problem = `Offline: nothing at ${m.path} (File › Find Missing Media…)`; bin.redraw(); cut.tell(); } }));
+}
+setInterval(followMotion, 1500);
+const hex = (s: string) => [...new TextEncoder().encode(s)].map((b) => b.toString(16).padStart(2, '0')).join('');
+/** Open an animation in MotionForge. One kept only in the project (a preset) is saved as a .mfproj first, and from then on
+ *  the clip follows that file. The desktop apps hand it to MotionForge through the Forge Studio launcher. */
+async function editInMotionForge(m: Media) {
+  const n = native(), text = m.motion ? JSON.stringify(m.motion) : null;
+  if (!m.path) {
+    if (!text) return;
+    if (!n) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = `${m.name.replace(/\.mfproj$/i, '')}.mfproj`; a.click(); tell('Saved as a .mfproj: open it in MotionForge (the desktop app opens it for you, and follows your changes)'); return; }
+    const dir = doc.path ? doc.path.replace(/[\\/][^\\/]*$/, '') : await n.os.getPath('documents').catch(() => '');
+    const p = await n.os.showSaveDialog('Save the animation to change it in MotionForge', { defaultPath: dir ? inFolder(dir, `${m.name.replace(/\.mfproj$/i, '')}.mfproj`) : `${m.name.replace(/\.mfproj$/i, '')}.mfproj`, filters: [{ name: 'MotionForge project', extensions: ['mfproj'] }] });
+    if (!p) return;
+    await n.filesystem.writeBinaryFile(p, new TextEncoder().encode(text));
+    const st = await n.filesystem.getStats(p).catch(() => null);
+    m.path = p; m.name = p.split(/[\\/]/).pop()!; m.size = st?.size ?? text.length; m.modified = st?.modified ?? Date.now(); delete m.motion; delete m.preset;
+    bin.redraw(); followMotion(); cut.tell();
+  }
+  if (!n) return;
+  await n.os.open(`forgestudio://edit/MotionForge/${hex(m.path!)}.edit`).catch(() => undefined);
+  tell(`Opening ${m.name} in MotionForge (through Forge Studio). Save it there: the clips here follow`);
+}
+const motionOfSel = () => { const c = cut.clips.find((x) => cut.sel.has(x.id) && x.kind === 'video'); const m = c && bin.find(c.media); return m?.kind === 'motion' ? m : null; };
 // Recent projects (the desktop app, by path) and work that wasn't saved when ClipForge closed.
 interface Recent { path: string; time: number }
 function remember(path: string) { setPrefs({ recent: [{ path, time: Date.now() }, ...(PREFS.recent ?? []).filter((r) => r.path !== path)].slice(0, 30) }); }

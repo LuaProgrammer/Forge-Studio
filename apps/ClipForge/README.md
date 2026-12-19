@@ -8,7 +8,7 @@ Shorts and Reels. It works like Premiere Pro, in one window: no pages to switch 
 
 Install it from the Forge Studio launcher (once it is released), or double-click `ClipForge.exe` beside `WebView2Loader.dll`.
 
-## What it does (0.7.0: cutting, saving, recording, captions, export, effects and a clip's Properties)
+## What it does (0.8.0: cutting, saving, recording, captions, export, effects, a clip's Properties and MotionForge animations)
 
 - **Start screen**: pick a **starter** (Long form 1080p, 1440p or 4K at 60 fps; Short form vertical 1080 × 1920 at 30 fps), or
   **Custom size** (any width, height and frame rate from 23.976 to 120 fps). **Save as starter** keeps a size of your own under a
@@ -63,6 +63,14 @@ Install it from the Forge Studio launcher (once it is released), or double-click
   keyframes: click ◆ at the playhead to start, change the value somewhere else to add the next one, ◀ ▶ jump between them, ◆
   on a keyframe takes it away. Values drag, type or take math like the other Forge apps; one drag or one typed value is one undo
   step. With nothing selected, Properties shows the sequence's name, size and frame rate, and Save as starter.
+- **MotionForge animations** are clips: import a `.mfproj` (Import…, or drop it in) and put it on a video track like a video.
+  It is drawn by MotionForge's own renderer, as vectors, at the size it shows on the frame (sharp at any zoom, no video in
+  between), see-through where the animation has no background, with its sound layers heard on the linked sound clip and in
+  exports. **Effects › Animations** has ready-made ones (Subscribe button, Lower third, Countdown 3 · 2 · 1): double-click or
+  drag one in at the playhead. **Properties › Animation** changes its words on that clip only, and **Edit in MotionForge**
+  (also Clip › Edit in MotionForge) opens it in MotionForge through the Forge Studio launcher; an animation kept only in the
+  project (a preset, or a file dropped in) is saved as a `.mfproj` first. A file on the disk is **followed**: save it again in
+  MotionForge and every clip of it shows the new version. 3D models in an animation don't show in ClipForge yet (the Bin says so).
 - **Titles** are clips on a video track: type their words in Properties (Enter for a new line), choose *Title* (big, in the
   middle) or *Lower third* (a name and what they do on a band), then move, trim, fade and keyframe them like any clip.
 - **How it is drawn**: Program and export use the same WebGL compositor on the graphics card: every video track from V1 up,

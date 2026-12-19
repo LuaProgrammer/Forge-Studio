@@ -4,8 +4,9 @@
 // still shows in the Bin, with what is wrong.
 import { ALL_FORMATS, AudioBufferSink, BlobSource, CanvasSink, Input, StreamSource, type InputAudioTrack, type InputVideoTrack, type Source } from 'mediabunny';
 import { native } from '@forge/desktop';
+import { drawMotion, loadMotion, parseMotion, type Motion, type MotionFile } from './motion';
 
-export type MediaKind = 'video' | 'audio' | 'image' | 'other';
+export type MediaKind = 'video' | 'audio' | 'image' | 'motion' | 'other';
 export interface Media {
   id: string; name: string; kind: MediaKind; size: number;
   /** Where it is read from: a file handed to the page (dropped, or picked in a browser), or a path on this computer (the
@@ -29,9 +30,21 @@ export interface Media {
   markIn?: number | null; markOut?: number | null;
   /** Where Source's playhead was. */
   at?: number;
+  /** A MotionForge animation kept inside the project: one of ClipForge's presets, or a file dropped in without its place on
+   *  the disk. One with a `path` is read from there instead (and followed). */
+  motion?: MotionFile;
+  /** Which of ClipForge's animated presets it is (Effects › Animations). */
+  preset?: string;
 }
+/** Pictures of a clip at any moment: Mediabunny's CanvasSink for video files, a renderer for animations. */
+export interface PictureSink {
+  getCanvas(t: number): Promise<{ canvas: HTMLCanvasElement | OffscreenCanvas; timestamp: number; duration: number } | null>;
+  canvases(from?: number, to?: number): AsyncGenerator<{ canvas: HTMLCanvasElement | OffscreenCanvas; timestamp: number; duration: number }, void, unknown>;
+}
+/** Sound of a clip in pieces (Mediabunny's AudioBufferSink, or an animation's one mixed sound). */
+export interface SoundSink { buffers(from?: number, to?: number): AsyncGenerator<{ buffer: AudioBuffer; timestamp: number; duration: number }, void, unknown> }
 /** How a clip is read: its tracks and decoders. Kept out of `Media` (which will be saved with projects). */
-export interface Reader { input: Input | null; video: InputVideoTrack | null; audio: InputAudioTrack | null; still: ImageBitmap | null }
+export interface Reader { input: Input | null; video: InputVideoTrack | null; audio: InputAudioTrack | null; still: ImageBitmap | null; motion?: Motion }
 const readers = new Map<string, Reader>();
 export const readerOf = (m: Media) => readers.get(m.id) ?? null;
 
@@ -41,6 +54,7 @@ export function kindOf(f: File): MediaKind {
   if (f.type.startsWith('image/')) return 'image';
   if (f.type.startsWith('video/') || EXT_VIDEO.test(f.name)) return 'video';
   if (f.type.startsWith('audio/') || EXT_AUDIO.test(f.name)) return 'audio';
+  if (/\.mfproj$/i.test(f.name)) return 'motion';
   return /\.(png|jpe?g|gif|webp|bmp|avif)$/i.test(f.name) ? 'image' : 'other';
 }
 export const newMediaId = () => `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -66,7 +80,7 @@ const blobOf = async (m: Media): Promise<Blob | null> => (m.file ? m.file : m.pa
 /** Read what a file holds: length, size, frame rate, codecs, and a first picture for the Bin. */
 export async function probe(m: Media): Promise<void> {
   forget(m); m.problem = undefined; m.ready = false;
-  if (!m.file && !m.path) { m.offline = true; m.problem = 'Offline: File › Find Missing Media… points it to the file'; return; }
+  if (!m.file && !m.path && !m.motion) { m.offline = true; m.problem = 'Offline: File › Find Missing Media… points it to the file'; return; }
   if (m.path && !m.file) {
     const st = await native()?.filesystem.getStats(m.path).catch(() => null);
     if (!st?.isFile) { m.offline = true; m.problem = `Offline: nothing at ${m.path} (File › Find Missing Media…)`; return; }
@@ -80,6 +94,7 @@ export async function probe(m: Media): Promise<void> {
       Object.assign(m, { w: still.width, h: still.height, duration: STILL_LENGTH, fps: 30, ready: true, thumb: thumbOf(still, still.width, still.height) });
       return;
     }
+    if (m.kind === 'motion') { await probeMotion(m); return; }
     if (m.kind === 'other') { m.problem = 'Not a video, sound or picture file'; return; }
     const input = new Input({ source: sourceOf(m)!, formats: ALL_FORMATS });
     if (!(await input.canRead().catch(() => false))) { m.problem = 'ClipForge can’t read this kind of file yet'; input.dispose(); return; }
@@ -108,6 +123,34 @@ export async function probe(m: Media): Promise<void> {
     m.problem = `Couldn’t read it: ${(e as Error).message ?? e}`;
   }
 }
+/** A MotionForge animation: read (from its file, or the copy kept in the project), its size, length and sound. */
+async function probeMotion(m: Media) {
+  const o = m.path || m.file ? parseMotion(await (await blobOf(m))!.text()) : m.motion!;
+  if (!m.path) m.motion = o;   // kept in the project: nowhere else to read it from next time
+  const mo = await loadMotion(o);
+  readers.set(m.id, { input: null, video: null, audio: null, still: null, motion: mo });
+  Object.assign(m, { w: mo.w, h: mo.h, fps: mo.fps, duration: mo.duration, vcodec: 'MotionForge', acodec: mo.sound ? 'MotionForge sound layers' : undefined, channels: mo.sound ? 2 : undefined, rate: mo.sound ? 48000 : undefined });
+  if (!mo.sound) { delete m.acodec; delete m.channels; delete m.rate; }
+  const c = document.createElement('canvas'), k = 192 / Math.max(1, mo.w);
+  drawMotion(mo, mo.duration / 2, 192, Math.max(1, Math.round(mo.h * k)), c);
+  // A dark card under it, so white words on nothing still show in the Bin.
+  const t = document.createElement('canvas'); t.width = c.width; t.height = c.height;
+  const g = t.getContext('2d')!; g.fillStyle = '#1b1b1d'; g.fillRect(0, 0, t.width, t.height); g.drawImage(c, 0, 0);
+  m.thumb = t.toDataURL('image/jpeg', 0.72);
+  if (mo.missing.length) m.problem = `ClipForge can’t show ${mo.missing.join(', ')} in it yet: the rest plays`;
+  m.ready = true;
+}
+/** An animation's pictures, drawn at `width` px wide when asked for (frames at its own rate when played in order). */
+function motionPictures(mo: Motion, width: number): PictureSink {
+  const w = Math.max(16, Math.round(width)), h = Math.max(16, Math.round((mo.h * w) / Math.max(1, mo.w))), step = 1 / mo.fps;
+  const pool = [0, 1, 2].map(() => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; });
+  let n = 0;
+  const draw = (t: number) => { const c = pool[n++ % pool.length]; const q = Math.floor(t / step + 1e-6) * step; drawMotion(mo, q, w, h, c); return { canvas: c, timestamp: q, duration: step }; };
+  return {
+    getCanvas: async (t) => (t > mo.duration + 1e-6 ? null : draw(Math.max(0, t))),
+    async *canvases(from = 0, to = mo.duration) { for (let t = Math.floor(from / step + 1e-6) * step; t < Math.min(to, mo.duration) - 1e-6; t += step) { yield draw(t); await new Promise((r) => setTimeout(r, 0)); } },
+  };
+}
 function thumbOf(src: CanvasImageSource, w: number, h: number) {
   const c = document.createElement('canvas'); c.width = 192; c.height = Math.max(1, Math.round((192 * h) / Math.max(1, w)));
   c.getContext('2d')!.drawImage(src, 0, 0, c.width, c.height);
@@ -115,10 +158,17 @@ function thumbOf(src: CanvasImageSource, w: number, h: number) {
 }
 
 /** Pictures of a clip at any time, `width` px wide at most (the player asks for its own size). */
-export function pictures(m: Media, width: number): CanvasSink | null {
-  const r = readerOf(m); if (!r?.video) return null;
+export function pictures(m: Media, width: number): PictureSink | null {
+  const r = readerOf(m); if (r?.motion) return motionPictures(r.motion, width);
+  if (!r?.video) return null;
   const w = Math.min(m.w ?? width, Math.max(64, Math.round(width)));
   return new CanvasSink(r.video, { width: w, fit: 'contain', poolSize: 3 });
 }
-export function sounds(m: Media): AudioBufferSink | null { const r = readerOf(m); return r?.audio ? new AudioBufferSink(r.audio) : null; }
+export function sounds(m: Media): SoundSink | null {
+  const r = readerOf(m), mix = r?.motion?.sound;
+  if (mix) return { async *buffers() { yield { buffer: mix, timestamp: 0, duration: mix.duration }; } };
+  return r?.audio ? new AudioBufferSink(r.audio) : null;
+}
+/** Whether a clip has pictures to show (a video's decodable picture, a still, an animation). */
+export const hasPictures = (m: Media) => { const r = readerOf(m); return !!(r?.video || r?.still || r?.motion); };
 export function forget(m: Media) { const r = readers.get(m.id); r?.input?.dispose(); r?.still?.close(); readers.delete(m.id); }

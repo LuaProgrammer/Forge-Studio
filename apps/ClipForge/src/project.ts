@@ -4,6 +4,7 @@
 // Once released, the names in here stay as they are, so old projects keep opening.
 import { cut, setTracks, TRACKS, type Clip } from './edit';
 import { newMediaId, type Media, type MediaKind } from './media';
+import type { MotionFile } from './motion';
 import { seq, setSequence, type Sequence } from './sequence';
 import { program } from './transport';
 
@@ -11,6 +12,8 @@ export const FORMAT = 'clipforge', EXT = 'cfproj', VERSION_OF_FORMAT = 1;
 export interface SavedMedia {
   id: string; name: string; kind: MediaKind; size: number; path?: string; modified?: number;
   duration?: number; w?: number; h?: number; fps?: number; markIn?: number | null; markOut?: number | null; at?: number;
+  /** A MotionForge animation kept inside the project (a preset, or one without a file on the disk). */
+  motion?: MotionFile; preset?: string;
 }
 export interface ProjectFile {
   format: typeof FORMAT; version: number; app: string;
@@ -22,7 +25,8 @@ export interface ProjectFile {
 }
 const keep = (m: Media): SavedMedia => {
   const o: SavedMedia = { id: m.id, name: m.name, kind: m.kind, size: m.size };
-  for (const k of ['path', 'modified', 'duration', 'w', 'h', 'fps', 'markIn', 'markOut', 'at'] as const) if (m[k] !== undefined && m[k] !== null) (o as unknown as Record<string, unknown>)[k] = m[k];
+  for (const k of ['path', 'modified', 'duration', 'w', 'h', 'fps', 'markIn', 'markOut', 'at', 'preset'] as const) if (m[k] !== undefined && m[k] !== null) (o as unknown as Record<string, unknown>)[k] = m[k];
+  if (m.motion && !m.path) o.motion = m.motion;
   return o;
 };
 /** The project as it is now. `media`: the Bin's (only what is used or in the Bin is kept). */

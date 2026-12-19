@@ -1,9 +1,8 @@
 import { Docs } from '../core/documents';
 import { parseModel, type SideFile } from '../model3d/load';
-import { Assets, P, newProject } from '@forge/motion/core/model/project';
-import { PD, layerPropNames } from '@forge/motion/core/model/schema';
-import { ownTrims } from '@forge/motion/core/model/paints';
-import { deep, store, uid } from '@forge/motion/core/util';
+import { Assets, P } from '@forge/motion/core/model/project';
+import { addAsset, normalizeProject } from '@forge/motion/core/model/load';
+import { store, uid } from '@forge/motion/core/util';
 import { toast } from '../ui/components/toast';
 import { addSoundAsset } from '../audio/sound';
 import { loadFonts, packFonts, type ProjectFont } from './project-fonts';
@@ -77,28 +76,7 @@ export async function addModelAsset(name: string, data: string, files: SideFile[
   Assets[id].model = await parseModel(name, data, files);
   return id;
 }
-export function addAsset(data, name, id = uid('a'), w0?: any, h0?: any) {
-  return new Promise<any>(res => {
-    const img = new Image();
-    img.onload = () => {
-      let w = w0 || img.naturalWidth, hh = h0 || img.naturalHeight;
-      if (!w || !hh) { w = 300; hh = 300; }
-      Assets[id] = { name, data, img, w, h: hh }; res(id);
-    };
-    img.onerror = () => { Assets[id] = { name, data, img: null, w: w0 || 100, h: h0 || 100 }; res(id); };
-    img.src = data;
-  });
-}
-export function normalizeProject(p) {
-  p = Object.assign(newProject(), p);
-  for (const L of p.layers) { if (L.parent === undefined) L.parent = null; ownTrims(L); for (const n of layerPropNames(L)) if (!L.props[n]) L.props[n] = { v: deep(PD[n].def) }; }
-  // Before 0.11 the shutter was the composition's: its blurred layers take it over.
-  if (p.shutter != null || p.blurSamples != null) {
-    for (const L of p.layers) if (L.mblur) { if (p.shutter != null && !L.props.mbAngle?.k) L.props.mbAngle = { v: p.shutter }; if (p.blurSamples != null) L.mb = { ...(L.mb || {}), samples: p.blurSamples }; }
-    delete p.shutter; delete p.blurSamples;
-  }
-  return p;
-}
+export { addAsset, normalizeProject };
 export interface OpenInfo { name?: string | null; path?: string | null; uid?: string }
 /** Open a .mfproj object in a tab (or go to the tab that already has it). */
 export async function openProjectObj(o, from: OpenInfo = {}) {
