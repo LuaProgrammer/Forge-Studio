@@ -8,7 +8,7 @@ Shorts and Reels. It works like Premiere Pro, in one window: no pages to switch 
 
 Install it from the Forge Studio launcher (once it is released), or double-click `ClipForge.exe` beside `WebView2Loader.dll`.
 
-## What it does (0.6.0: cutting, saving, recording, captions and export)
+## What it does (0.7.0: cutting, saving, recording, captions, export, effects and a clip's Properties)
 
 - **Start screen**: pick a **starter** (Long form 1080p, 1440p or 4K at 60 fps; Short form vertical 1080 × 1920 at 30 fps), or
   **Custom size** (any width, height and frame rate from 23.976 to 120 fps). **Save as starter** keeps a size of your own under a
@@ -49,8 +49,26 @@ Install it from the Forge Studio launcher (once it is released), or double-click
 - **Bin**: Import… or drop files or whole folders anywhere in the window (nothing is copied). Videos show a picture and their
   length; move the pointer across one to scrub it. The tooltip says size, frame rate and codecs. A file that can't be read or
   decoded on this PC still shows, with a red mark and what is wrong. Delete takes a clip out of the project (the file stays; not while it is on the timeline).
-- **Effects library**: video effects, transitions, sound and titles, with a search. Putting them on clips comes with step 6.
-- **Properties**: the sequence's name, size and frame rate, and Save as starter.
+- **Effects library**: video effects (Blur, Sharpen, Color correct, Brightness and contrast, Mirror, Vignette), transitions
+  (Cross dissolve, Dip to black, Dip to white, Wipe, Push, Zoom), sound (Fade in, Fade out) and titles (Basic title, Lower
+  third, Captions), with a search. **Drag** one onto a clip on the Timeline (the clip it lands on lights up; a transition goes on
+  the nearest cut), or **double-click** it to add it to the selected clips (a transition goes on the cut nearest the playhead, a
+  title in at the playhead on a free video track). Effects stays in front so you can add several. Crop, Transform and Zoom to
+  region are already on every clip (Properties › Motion). Noise removal and EQ come with the sound step.
+- **Properties** of the selected clip, like DaVinci Resolve's Inspector: **Motion** (Position X and Y as a share of the frame:
+  0.5 is the middle, 0 the left or top edge, 1 the right or bottom; Zoom, 1 fits the frame; Rotation in degrees; Crop left,
+  right, top and bottom as shares of the picture), **Opacity** (%), **Speed** (%; 200 % plays twice as fast in half the time and
+  what comes after moves up; the sound follows), the clip's **transitions** (kind and length, Remove), each **effect** (on / off,
+  ×, its values) and **Sound** (Volume in whole percent, Pan, Fade in and out in seconds). Every value with a **◆** takes
+  keyframes: click ◆ at the playhead to start, change the value somewhere else to add the next one, ◀ ▶ jump between them, ◆
+  on a keyframe takes it away. Values drag, type or take math like the other Forge apps; one drag or one typed value is one undo
+  step. With nothing selected, Properties shows the sequence's name, size and frame rate, and Save as starter.
+- **Titles** are clips on a video track: type their words in Properties (Enter for a new line), choose *Title* (big, in the
+  middle) or *Lower third* (a name and what they do on a band), then move, trim, fade and keyframe them like any clip.
+- **How it is drawn**: Program and export use the same WebGL compositor on the graphics card: every video track from V1 up,
+  each clip placed, cropped, colored and blended in one pass (blur in two), so effects cost little while playing and export
+  keeps the speed it had: the slow part of exporting is decoding and encoding, which run on the graphics card where the PC lets
+  them, and nothing waits for a second copy of the picture.
 - **Keys**: Premiere Pro's (V, C, B, N, Y, U, J / K / L, I / O, Space, Shift+Delete, Ctrl+K…). Preferences › Keyboard changes
   them and saves sets under your own names, like in every Forge app. **Shift+/** is quick search.
 
@@ -94,7 +112,7 @@ Install it from the Forge Studio launcher (once it is released), or double-click
   the disk as it is made; File › Show the Last Export in Its Folder.
 - Captions left in the usual place at the same time stack, the higher Captions track above.
 
-What isn't there yet is greyed out with when it comes (effects). Not yet in export: smart rendering (copying unchanged stretches
+What isn't there yet is greyed out with when it comes. Not yet in export: smart rendering (copying unchanged stretches
 without encoding them again), and a vertical copy that crops instead of adding black bars.
 
 ## Develop

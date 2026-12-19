@@ -228,3 +228,21 @@ body.cf-on-home .cf-home { display: grid; place-items: center; padding: 24px; bo
 .cf-exp .hint { margin: 0; } .cf-warn:empty { display: none; } .cf-warn { color: #e0b64a; }
 .cf-export { display: inline-flex; align-items: center; gap: 6px; color: var(--accent-hi); } .cf-export[hidden] { display: none; }
 .cf-export .cf-x { width: 18px; height: 18px; font-size: 10px; }
+/* Program draws on the graphics card; the captions are a layer above it (they can be dragged) */
+.pl-overlay { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
+
+/* Step 6: effects, transitions, titles, keyframes */
+.tl-clip.title { background: color-mix(in srgb, #8a5bb8 55%, #222); }
+.tl-clip.drop-on { box-shadow: inset 0 0 0 2px var(--accent-hi), 0 0 8px var(--accent); }
+.tl-fxb { position: absolute; right: 3px; bottom: 2px; font-size: 9px; line-height: 12px; padding: 0 3px; border-radius: 3px; background: rgba(0,0,0,.55); color: var(--accent-hi); pointer-events: none; }
+.tl-fxb + .tl-fxb { right: 22px; }
+.tl-tr { position: absolute; top: 1px; bottom: 1px; z-index: 2; border-radius: 3px; cursor: pointer;
+  background: linear-gradient(to right top, rgba(0,0,0,.45) 49%, rgba(255,255,255,.35) 50%, rgba(0,0,0,.45) 51%), color-mix(in srgb, var(--accent) 45%, transparent); border: 1px solid var(--accent); box-sizing: border-box; }
+.kfrow { gap: 4px !important; } .kfrow > label { flex: none; width: 70px; }
+.kf, .kf-go { flex: none; width: 18px; height: 20px; padding: 0; border: 0; background: none; color: var(--faint); cursor: pointer; font-size: 11px; }
+.kf.anim { color: var(--accent); } .kf.on { color: var(--accent-hi); text-shadow: 0 0 4px var(--accent); }
+.kf-go { color: var(--muted); font-size: 8px; } .kf-go[hidden] { display: none; }
+.kfrow .nb { flex: 1; min-width: 0; }
+.props-clip { padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.props .sub { padding: 6px 0 2px 22px; color: var(--muted); font-size: 11px; }
+.fx-head { justify-content: space-between; } .fx-item.later { opacity: .5; }

@@ -27,14 +27,15 @@ import { EXT, projectOf, readProject, signature } from './project';
 import { BRAND, VERSION } from './brand';
 import { icon } from './icons';
 import { comboOf, keys, later, type Command } from './keys';
-import { addTrack, cut, dur, endOf, freeAudio, onCut, TRACKS } from './edit';
+import { addTrack, cut, dur, endOf, freeAudio, newId, onCut, TRACKS, type Clip } from './edit';
 import { CAPTION, fromSrt, newCaption, toSrt } from './captions';
 import { captionsFromSpeech, LANGUAGES, SPEECH_MODELS, soundFor, transcribe } from './speech';
 import { Dropdown } from '@forge/controls/dropdown';
 import { recordPanel, type RecFile } from './panels/record';
 import { exportsQueue } from './panels/exports';
 import { binDrag, binPanel, filesOf, media } from './panels/bin';
-import { effectsPanel } from './panels/effects';
+import { effectsPanel, type Item } from './panels/effects';
+import { TRANSITION_LENGTH } from './clipprops';
 import { playerPanel } from './panels/player';
 import { propertiesPanel } from './panels/properties';
 import { clipsOf, timelinePanel, TL, TOOLS } from './panels/timeline';
@@ -49,6 +50,8 @@ document.documentElement.style.setProperty('--accent-hi', BRAND.accentColor2);
 
 // ───────────── small things every part uses
 const tell = (msg: string) => {
+  // One message at a time: a new one takes the old one's place (they used to show on top of one another).
+  for (const old of document.querySelectorAll('.cf-toast')) old.remove();
   const t = h('div', { class: 'cf-toast', role: 'status' }, msg);
   document.body.append(t); setTimeout(() => t.classList.add('out'), 2600); setTimeout(() => t.remove(), 3000);
 };
@@ -80,12 +83,62 @@ const rangeOf = (m: Media): [number, number] => {
   const open = player.views.source.media === m, a = (open ? source.markIn : m.markIn) ?? 0, b = (open ? source.markOut : m.markOut) ?? lengthOf(m);
   return [a, Math.max(a + 1 / (seq.cur?.fps ?? 30), b)];
 };
-const timeline = timelinePanel({ find: (id) => bin.find(id), range: rangeOf, dragged: () => binDrag.m, open: (m) => player.open(m), tell, caption: (c, track, t) => (c ? editCaption(c.id) : addCaption(t, track)) });
+const timeline = timelinePanel({ find: (id) => bin.find(id), range: rangeOf, dragged: () => binDrag.m, open: (m) => player.open(m), tell, dropItem: (it, to) => applyItem(it, to), caption: (c, track, t) => (c ? editCaption(c.id) : addCaption(t, track)) });
 const bin = binPanel((m) => { player.open(m); }, (m) => (cut.clips.some((c) => c.media === m.id) ? `${m.name} is on the timeline: delete its clips first` : null), tell);
 player.setFinder(bin.find);
 // How long each clip's source is (pictures can be any length), so trims stop at the end of the footage.
 cut.lim.source = (c) => { const m = bin.find(c.media); return !m || m.kind === 'image' ? Infinity : m.duration ?? Infinity; };
-const effects = effectsPanel(tell), props = propertiesPanel(tell);
+const effects = effectsPanel((it) => applyItem(it)), props = propertiesPanel(tell, (id) => bin.find(id));
+/** Where an effect goes: a clip (dropped on it), a cut (a transition dropped there), or a place (a title dropped there). */
+export type FxTarget = { clip?: string; edge?: 'tin' | 'tout'; at?: number; track?: string };
+const pictureClips = () => cut.clips.filter((c) => (c.kind === 'video' || c.kind === 'title') && cut.sel.has(c.id));
+/** Selects the clip an item went on, so Properties shows it (a panel beside Effects, or behind it as a tab: Effects stays in front to add more). */
+function showSettings(id: string) { cut.sel = cut.linked([id]); cut.gap = null; cut.tell(); if (!panels.isOpen('properties')) panels.open('properties'); }
+/** The Effects library's items, double-clicked (on the selection) or dropped (on `to`). */
+function applyItem(it: Item, to: FxTarget = {}) {
+  if (!seq.cur) { tell('Start a project first'); return; }
+  const t = to.at ?? program.t;
+  if (it.kind === 'later') { tell(`${it.name}: ${it.tip}`); return; }
+  if (it.kind === 'caption') { addCaption(t); return; }
+  if (it.kind === 'title') {
+    const len = 5, free = TRACKS.filter((k) => k.kind === 'video' && (!to.track || k.id === to.track) && !cut.clips.some((c) => c.track === k.id && c.start < t + len && endOf(c) > t));
+    const track = to.track && free.length ? to.track : free.find((k) => k.id !== 'V1')?.id ?? (free.length && !to.track ? free[0].id : addTrack('video'));
+    const c: Clip = { id: newId(), media: '', kind: 'title', track, start: t, in: 0, out: len, text: '', style: it.id === 'lower' ? 'lower' : 'title' };
+    cut.run(`Add ${it.name.toLowerCase()}`, () => { cut.place([c]); cut.sel = new Set([c.id]); cut.gap = null; });
+    panels.open('properties', true); timeline.reveal(track); requestAnimationFrame(() => props.editTitle());
+    return;
+  }
+  if (it.kind === 'transition') {
+    // The cut it goes on: where it was dropped, or the one nearest the playhead (among the selected clips, else all).
+    let id = to.clip, edge = to.edge;
+    if (!id) {
+      const pool = pictureClips().length ? pictureClips() : cut.clips.filter((c) => c.kind === 'video' || c.kind === 'title');
+      let best = Infinity;
+      for (const c of pool) {
+        const nextTo = (x: number) => cut.clips.some((o) => o !== c && o.track === c.track && Math.abs(o.start - x) < 1e-4);
+        for (const [e, x] of [['tin', c.start], ['tout', endOf(c)]] as const) { if (e === 'tout' && nextTo(endOf(c))) continue; if (Math.abs(x - t) < best) { best = Math.abs(x - t); id = c.id; edge = e; } }
+      }
+    }
+    const c = id && cut.byId(id);
+    if (!c || !edge) { tell('Put clips on a video track first: a transition goes on a cut'); return; }
+    cut.run(`Add ${it.name.toLowerCase()}`, () => { const k = cut.byId(c.id)!; k[edge!] = { kind: it.id, dur: Math.min(TRANSITION_LENGTH, dur(k)) }; });
+    showSettings(c.id); tell(`${it.name} at ${edge === 'tin' ? 'the start' : 'the end'} of the clip: its length is in Properties`);
+    return;
+  }
+  const targets = to.clip ? [cut.byId(to.clip)!] : [...cut.sel].map((x) => cut.byId(x)!).filter(Boolean);
+  if (it.kind === 'sound') {
+    const snd = cut.clips.filter((c) => c.kind === 'audio' && cut.linked(targets.map((x) => x.id)).has(c.id));
+    if (!snd.length) { tell('Select a clip with sound first (or drop it on one)'); return; }
+    if (it.id === 'volume') { showSettings(snd[0].id); tell('Volume and Pan are in Properties › Sound'); return; }
+    cut.run(it.name, () => { for (const c of snd) { const k = cut.byId(c.id)!; k[it.id as 'fadeIn' | 'fadeOut'] = Math.min(1, dur(k)); } });
+    showSettings(snd[0].id); tell(`${it.name}: one second (Properties › Sound)`); return;
+  }
+  const pics = targets.filter((c) => c.kind === 'video' || c.kind === 'title');
+  if (!pics.length) { tell('Select a clip first (or drop the effect on one)'); return; }
+  if (it.kind === 'motion') { showSettings(pics[0].id); tell(it.tip); return; }
+  cut.run(`Add ${it.name.toLowerCase()}`, () => { for (const c of pics) { const k = cut.byId(c.id)!; k.fx = [...(k.fx ?? []), { id: newId('e'), kind: it.id, on: true, p: {} }]; } });
+  showSettings(pics[0].id); tell(`${it.name} added${pics.length > 1 ? ` to ${pics.length} clips` : ''}: its settings are in Properties`);
+}
 // ───────────── captions: written here, read from SRT files, or made by speech to text
 /** A new caption at `t` (3 s, or up to the next one), selected, with its words ready to type in Properties. */
 function addCaption(t = program.t, track = 'T1') {
@@ -431,7 +484,9 @@ const drawStatus = () => {
 onSequence(drawStatus); drawStatus();
 document.addEventListener('keydown', (e) => {
   const t = e.target as HTMLElement | null;
-  if (t && (t.closest('input, textarea, select, [contenteditable="true"]') || t.closest('.cf-modal-back, .qs'))) return;
+  // Boxes you type in keep their keys; a ticked box or a button doesn't (Ctrl+Z right after ticking one still undoes).
+  const typing = t?.closest('textarea, select, [contenteditable="true"], input') as HTMLInputElement | null;
+  if (t && ((typing && !(typing.tagName === 'INPUT' && ['checkbox', 'radio', 'button', 'range'].includes(typing.type))) || t.closest('.cf-modal-back, .qs'))) return;
   if (document.body.classList.contains('cf-on-home') && !['app.quick', 'edit.prefs', 'edit.keys'].some((id) => keys.keysFor(id).includes(comboOf(e) ?? ''))) return;
   if (keys.handle(e)) e.stopPropagation();
 });

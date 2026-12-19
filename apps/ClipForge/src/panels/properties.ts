@@ -7,6 +7,9 @@ import { foldSection } from '@forge/controls/sections';
 import { aspect, changed, onSequence, RATES, saveStarter, seq, timecode } from '../sequence';
 import { CAPTION } from '../captions';
 import { cut, endOf, onCut, type Clip } from '../edit';
+import { clipSettings, type Settings } from './clipsettings';
+import { program } from '../transport';
+import type { Media } from '../media';
 
 /** Save as starter: a name box opens in place (a browser prompt doesn't show in the exe). */
 function saveRow(s: NonNullable<typeof seq.cur>, tell: (msg: string) => void) {
@@ -23,9 +26,19 @@ function saveRow(s: NonNullable<typeof seq.cur>, tell: (msg: string) => void) {
 /** The one caption selected (its settings show instead of the sequence's). */
 const oneCaption = (): Clip | null => { const s = [...cut.sel].map((id) => cut.byId(id)).filter(Boolean) as Clip[]; return s.length === 1 && s[0].kind === 'caption' ? s[0] : null; };
 
-export function propertiesPanel(tell: (msg: string) => void): { el: HTMLElement; editCaption: () => void } {
+/** The clips whose settings show: a picture or title, and its sound (or the sound clip selected). */
+function selected() {
+  const s = [...cut.sel].map((id) => cut.byId(id)).filter(Boolean) as Clip[];
+  const main = s.find((c) => c.kind === 'video' || c.kind === 'title') ?? null;
+  const sound = s.find((c) => c.kind === 'audio' && (!main || (main.link && c.link === main.link))) ?? (main ? null : s.find((c) => c.kind === 'audio') ?? null);
+  return { main, sound };
+}
+/** What, if changed, needs the panel drawn again (rather than its values brought up to date). */
+const shape = (c: Clip | null) => (c ? JSON.stringify([c.id, c.kind, c.style, (c.fx ?? []).map((e) => [e.id, e.on]), c.tin?.kind ?? '', c.tout?.kind ?? '']) : '');
+
+export function propertiesPanel(tell: (msg: string) => void, find: (id: string) => Media | undefined = () => undefined): { el: HTMLElement; editCaption: () => void; editTitle: () => void } {
   const el = h('div', { class: 'props sec-cols-in' });
-  let shown = '', words: HTMLTextAreaElement | null = null;
+  let shown = '', words: HTMLTextAreaElement | null = null, settings: Settings | null = null, titleBox: HTMLTextAreaElement | null = null;
   /** A caption: its words (typed straight onto the picture), size and place. One undo step per change. */
   const drawCaption = (c: Clip) => {
     const id = c.id, get = () => cut.byId(id);
@@ -53,8 +66,16 @@ export function propertiesPanel(tell: (msg: string) => void): { el: HTMLElement;
     }));
   };
   const draw = () => {
-    const cap = oneCaption(); shown = cap?.id ?? ''; words = null;
-    if (cap) { drawCaption(cap); return; }
+    const cap = oneCaption(); words = null; settings = null; titleBox = null;
+    if (cap) { shown = cap.id; drawCaption(cap); return; }
+    const { main, sound } = selected();
+    if (main || sound) {
+      shown = shape(main) + shape(sound);
+      const c = main ?? sound!, name = c.kind === 'title' ? (c.text?.split('\n')[0] || 'Title') : find(c.media)?.name ?? 'Clip';
+      settings = clipSettings(main, sound, name, (ta) => { titleBox = ta; });
+      el.replaceChildren(...settings.sections); return;
+    }
+    shown = '';
     const s = seq.cur;
     if (!s) { el.replaceChildren(h('div', { class: 'props-empty' }, 'Start a project to see its settings here.')); return; }
     const name = h('input', { type: 'text', class: 'cf-text', value: s.name, title: 'The sequence’s name', 'data-own-keys': '' }) as HTMLInputElement;
@@ -75,6 +96,17 @@ export function propertiesPanel(tell: (msg: string) => void): { el: HTMLElement;
   };
   onSequence(draw); draw();
   // A different selection draws again; the caption being typed in stays as it is.
-  onCut(() => { const cap = oneCaption(); if ((cap?.id ?? '') !== shown || (cap && !el.contains(document.activeElement))) draw(); });
-  return { el, editCaption: () => { if (!words) draw(); words?.focus(); words?.select(); } };
+  onCut(() => {
+    const cap = oneCaption();
+    if (cap) { if (cap.id !== shown || !el.contains(document.activeElement)) draw(); return; }
+    const { main, sound } = selected(), key = shape(main) + shape(sound);
+    // The same clips: their values are brought up to date (a box being dragged or typed in keeps going).
+    if (key === shown && settings) { settings.update(); return; }
+    if (cut.dragging && settings) return;
+    draw();
+  });
+  // The playhead moved: keyframed values follow it (once a frame at most).
+  let pending = 0;
+  program.on(() => { if (settings && !pending) pending = requestAnimationFrame(() => { pending = 0; settings?.update(); }); });
+  return { el, editCaption: () => { if (!words) draw(); words?.focus(); words?.select(); }, editTitle: () => { if (!titleBox) draw(); titleBox?.focus(); titleBox?.select(); } };
 }

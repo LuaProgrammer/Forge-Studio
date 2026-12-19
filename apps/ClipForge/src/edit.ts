@@ -4,8 +4,9 @@
 // `start`. Everything that moves later material moves every track by the same amount (Premiere's sync lock), and only as
 // far as the other tracks have room, so linked video and sound never drift apart.
 import { seq } from './sequence';
+import type { Effect, Prop, Transition } from './clipprops';
 
-export type Kind = 'video' | 'audio' | 'caption';
+export type Kind = 'video' | 'audio' | 'caption' | 'title';
 export interface Track { id: string; kind: Kind; name: string }
 /** The tracks, top to bottom as the Timeline shows them: the higher video track covers the lower one. */
 export const TRACKS: Track[] = [{ id: 'T1', kind: 'caption', name: 'Captions' }, { id: 'V2', kind: 'video', name: 'V2' }, { id: 'V1', kind: 'video', name: 'V1' }, { id: 'A1', kind: 'audio', name: 'A1' }, { id: 'A2', kind: 'audio', name: 'A2' }];
@@ -34,17 +35,37 @@ export interface Clip {
   /** A caption (kind 'caption', no media): its words, where its middle is in the frame (0…1 of the width and height), and
    *  how tall its letters are (a share of the frame's height). Unset: the usual place and size (captions.ts). */
   text?: string; pos?: [number, number]; size?: number;
+  /** A title (kind 'title', no media, on a video track): 'title' in the middle, 'lower' a lower third on a band. */
+  style?: 'title' | 'lower';
+  /** Its own values with keyframes (clipprops.ts: position, zoom, rotation, crop, opacity, volume, pan) and its effects. */
+  p?: Record<string, Prop>; fx?: Effect[];
+  /** Speed: 2 plays twice as fast (half as long on the sequence), 0.5 half as fast. Unset: 1. */
+  speed?: number;
+  /** A transition into this clip, centered on its start (from the clip before it), and one at its end when nothing follows. */
+  tin?: Transition; tout?: Transition;
+  /** Sound fading in at the start and out at the end, in seconds. */
+  fadeIn?: number; fadeOut?: number;
 }
 export interface State { clips: Clip[]; markers: number[] }
 export type Edge = 'head' | 'tail';
 export type TrimMode = 'trim' | 'ripple' | 'roll';
 
 const EPS = 1e-6;
-export const dur = (c: Clip) => c.out - c.in;
+/** How fast a clip plays (1: as recorded). */
+export const sp = (c: Clip) => c.speed ?? 1;
+/** How long a clip lasts on the sequence. */
+export const dur = (c: Clip) => (c.out - c.in) / sp(c);
+/** The moment of its source a clip shows at sequence time `t`. */
+export const srcAt = (c: Clip, t: number) => c.in + (t - c.start) * sp(c);
+/** Keys are timed from a clip's start: when its start moves by `d` over the same content, they move back by `d`. */
+export function rebase(c: Clip, d: number) {
+  if (!d) return;
+  for (const p of [...Object.values(c.p ?? {}), ...(c.fx ?? []).flatMap((e) => Object.values(e.p))]) for (const k of p.k ?? []) k.t -= d;
+}
 export const endOf = (c: Clip) => c.start + dur(c);
 let counter = 0;
 export const newId = (p = 'c') => `${p}${Date.now().toString(36)}${(counter++).toString(36)}`;
-const clone = (s: State): State => ({ clips: s.clips.map((c) => ({ ...c })), markers: [...s.markers] });
+const clone = (s: State): State => ({ clips: s.clips.map((c) => structuredClone(c)), markers: [...s.markers] });
 const same = (a: State, b: State) => JSON.stringify(a) === JSON.stringify(b);
 /** The link two halves of a linked clip get when both are cut at `t` (so they stay linked to each other). */
 const halfLink = (link: string | undefined, t: number) => (link ? `${link}@${t.toFixed(5)}` : undefined);
@@ -126,9 +147,9 @@ export class Cut implements State {
       const e = endOf(c);
       if (e <= a + EPS || c.start >= b - EPS) continue;
       if (c.start >= a - EPS && e <= b + EPS) this.clips.splice(this.clips.indexOf(c), 1);
-      else if (c.start < a && e > b) { const r = this.split(c, b)!; r.link = halfLink(c.link, b); c.out = c.in + (a - c.start); }
-      else if (c.start < a) c.out = c.in + (a - c.start);
-      else { c.in += b - c.start; c.start = b; }
+      else if (c.start < a && e > b) { const r = this.split(c, b)!; r.link = halfLink(c.link, b); c.out = srcAt(c, a); delete c.tout; }
+      else if (c.start < a) { c.out = srcAt(c, a); delete c.tout; }
+      else { const d = b - c.start; c.in = srcAt(c, b); c.start = b; rebase(c, d); delete c.tin; }
     }
   }
   /** Overwrite: the clips go where they are, over whatever was there. */
@@ -136,8 +157,9 @@ export class Cut implements State {
   /** Cut a clip in two at `t` (on the sequence); the new right half is returned. */
   split(c: Clip, t: number): Clip | null {
     if (t <= c.start + EPS || t >= endOf(c) - EPS) return null;
-    const r: Clip = { ...c, id: newId(), start: t, in: c.in + (t - c.start), link: halfLink(c.link, t) };
-    c.out = c.in + (t - c.start);
+    const r: Clip = { ...structuredClone(c), id: newId(), start: t, in: srcAt(c, t), link: halfLink(c.link, t) };
+    delete r.tin; delete c.tout; rebase(r, t - c.start);
+    c.out = srcAt(c, t);
     this.clips.push(r); return r;
   }
   /** Cut at `t` on these tracks (null: all), or only these clips (and what is linked to them). */
@@ -249,45 +271,45 @@ export class Cut implements State {
     if (mode === 'roll') {
       for (const c of clips) {
         const n = nb.get(c.id)!, o = edge === 'tail' ? (n.touchNext ? n.next : null) : (n.touchPrev ? n.prev : null);
-        if (edge === 'tail') bounds.push([f - dur(c), src(c) - c.out]); else bounds.push([-c.in, dur(c) - f]);
-        if (o) { if (edge === 'tail') bounds.push([-o.in, dur(o) - f]); else bounds.push([f - dur(o), src(o) - o.out]); }
+        if (edge === 'tail') bounds.push([f - dur(c), (src(c) - c.out) / sp(c)]); else bounds.push([-c.in / sp(c), dur(c) - f]);
+        if (o) { if (edge === 'tail') bounds.push([-o.in / sp(o), dur(o) - f]); else bounds.push([f - dur(o), (src(o) - o.out) / sp(o)]); }
         else if (edge === 'tail') bounds.push([-Infinity, (n.next?.start ?? Infinity) - endOf(c)]);
         else bounds.push([(n.prev ? endOf(n.prev) : 0) - c.start, Infinity]);
       }
       const d = this.clamp(dt, bounds);
       for (const c of clips) {
         const n = nb.get(c.id)!, o = edge === 'tail' ? (n.touchNext ? n.next : null) : (n.touchPrev ? n.prev : null);
-        if (edge === 'tail') { c.out += d; if (o) { o.in += d; o.start += d; } }
-        else { c.in += d; c.start += d; if (o) o.out += d; }
+        if (edge === 'tail') { c.out += d * sp(c); if (o) { o.in += d * sp(o); o.start += d; rebase(o, d); } }
+        else { c.in += d * sp(c); c.start += d; rebase(c, d); if (o) o.out += d * sp(o); }
       }
       return d;
     }
     if (mode === 'trim') {
       for (const c of clips) {
         const n = nb.get(c.id)!;
-        if (edge === 'head') bounds.push([Math.max(-c.in, (n.prev ? endOf(n.prev) : 0) - c.start), dur(c) - f]);
-        else bounds.push([f - dur(c), Math.min(src(c) - c.out, (n.next?.start ?? Infinity) - endOf(c))]);
+        if (edge === 'head') bounds.push([Math.max(-c.in / sp(c), (n.prev ? endOf(n.prev) : 0) - c.start), dur(c) - f]);
+        else bounds.push([f - dur(c), Math.min((src(c) - c.out) / sp(c), (n.next?.start ?? Infinity) - endOf(c))]);
       }
       const d = this.clamp(dt, bounds);
-      for (const c of clips) if (edge === 'head') { c.in += d; c.start += d; } else c.out += d;
+      for (const c of clips) if (edge === 'head') { c.in += d * sp(c); c.start += d; rebase(c, d); } else c.out += d * sp(c);
       return d;
     }
     // Ripple: the clip's start stays, everything after it on every track follows its new end.
     const oldEnd = Math.max(...clips.map(endOf)), room = this.room(oldEnd, group);
     for (const c of clips) {
-      if (edge === 'head') bounds.push([-c.in, Math.min(dur(c) - f, room)]);
-      else bounds.push([Math.max(f - dur(c), -room), src(c) - c.out]);
+      if (edge === 'head') bounds.push([-c.in / sp(c), Math.min(dur(c) - f, room)]);
+      else bounds.push([Math.max(f - dur(c), -room), (src(c) - c.out) / sp(c)]);
     }
     const d = this.clamp(dt, bounds);
-    for (const c of clips) if (edge === 'head') c.in += d; else c.out += d;
+    for (const c of clips) if (edge === 'head') { c.in += d * sp(c); rebase(c, d); } else c.out += d * sp(c);
     this.shift(oldEnd, edge === 'head' ? -d : d, group);
     return d;
   }
   /** Slip: the same place and length on the sequence, a different part of the source (`d` > 0: later in the source). */
   slip(ids: Iterable<string>, d: number, alone = false): number {
     const group = this.group(ids, alone), clips = this.clips.filter((c) => group.has(c.id)); if (!clips.length) return 0;
-    d = this.clamp(d, clips.map((c) => [-c.in, this.lim.source(c) - c.out]));
-    for (const c of clips) { c.in += d; c.out += d; }
+    d = this.clamp(d, clips.map((c) => [-c.in / sp(c), (this.lim.source(c) - c.out) / sp(c)]));
+    for (const c of clips) { c.in += d * sp(c); c.out += d * sp(c); }
     return d;
   }
   /** Slide: the clip moves along the sequence, the clips touching it on each side give or take the difference. */
@@ -296,16 +318,29 @@ export class Cut implements State {
     const f = this.lim.frame(), bounds: [number, number][] = [], nb = new Map(clips.map((c) => [c.id, this.neighbors(c, group)]));
     for (const c of clips) {
       const n = nb.get(c.id)!;
-      if (n.touchPrev) bounds.push([f - dur(n.prev!), this.lim.source(n.prev!) - n.prev!.out]); else bounds.push([(n.prev ? endOf(n.prev) : 0) - c.start, Infinity]);
-      if (n.touchNext) bounds.push([-n.next!.in, dur(n.next!) - f]); else bounds.push([-Infinity, (n.next?.start ?? Infinity) - endOf(c)]);
+      if (n.touchPrev) bounds.push([f - dur(n.prev!), (this.lim.source(n.prev!) - n.prev!.out) / sp(n.prev!)]); else bounds.push([(n.prev ? endOf(n.prev) : 0) - c.start, Infinity]);
+      if (n.touchNext) bounds.push([-n.next!.in / sp(n.next!), dur(n.next!) - f]); else bounds.push([-Infinity, (n.next?.start ?? Infinity) - endOf(c)]);
     }
     d = this.clamp(d, bounds);
     for (const c of clips) {
       const n = nb.get(c.id)!; c.start += d;
-      if (n.touchPrev) n.prev!.out += d;
-      if (n.touchNext) { n.next!.start += d; n.next!.in += d; }
+      if (n.touchPrev) n.prev!.out += d * sp(n.prev!);
+      if (n.touchNext) { n.next!.start += d; n.next!.in += d * sp(n.next!); rebase(n.next!, d); }
     }
     return d;
+  }
+  /** Change a clip's speed (and what is linked to it): its source stays, its length on the sequence follows; what comes after
+   *  on its track is pushed later or pulled closer when `ripple` (Premiere's Speed / Duration with Ripple Edit), else it may
+   *  only grow into empty room. Returns the speed set. */
+  setSpeed(ids: Iterable<string>, speed: number, ripple = true): number {
+    const group = this.linked(ids), clips = this.clips.filter((c) => group.has(c.id)); if (!clips.length) return 1;
+    speed = Math.max(0.05, Math.min(20, speed));
+    const oldEnd = Math.max(...clips.map(endOf));
+    for (const c of clips) { const k = sp(c) / speed; for (const p of [...Object.values(c.p ?? {}), ...(c.fx ?? []).flatMap((e) => Object.values(e.p))]) for (const key of p.k ?? []) key.t *= k; c.speed = speed === 1 ? undefined : speed; if (c.speed === undefined) delete c.speed; }
+    const newEnd = Math.max(...clips.map(endOf)), d = newEnd - oldEnd;
+    if (ripple) this.shift(oldEnd, d < 0 ? -Math.min(-d, this.room(oldEnd, group)) : d, group);
+    else for (const c of clips) { const next = this.onTrack(c.track).find((x) => !group.has(x.id) && x.start >= oldEnd - EPS); if (next && endOf(c) > next.start) c.out = srcAt(c, next.start); }
+    return speed;
   }
   /** A marker at `t` (a second one at the same frame takes it off). */
   toggleMarker(t: number) {

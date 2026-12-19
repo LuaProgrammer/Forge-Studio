@@ -139,8 +139,10 @@ check('the Program tab puts the sequence in front; the keys follow', await p.eva
 const cf = (f, ...a) => p.evaluate(f, ...a);
 const clips = (track) => cf((tr) => window.clipforge.cut.onTrack(tr).map((c) => [+c.start.toFixed(3), +window.clipforge.endOf(c).toFixed(3), +c.in.toFixed(3)]), track);
 const end = () => cf(() => +window.clipforge.cut.end().toFixed(3));
-const progShown = () => cf(() => { const c = document.querySelector('.pl-screen[data-screen="program"] .pl-canvas'), d = c.getContext('2d').getImageData(Math.round(c.width * 0.04), Math.round(c.height * 0.06), 1, 1).data; return Math.round(((d[0] * 219) / 255 + 16) / 8); });
-const progBlack = () => cf(() => { const c = document.querySelector('.pl-screen[data-screen="program"] .pl-canvas'), d = c.getContext('2d').getImageData(c.width >> 1, c.height >> 1, 1, 1).data; return d[0] + d[1] + d[2] < 10; });
+// Program draws with WebGL: its compositor reads a pixel back (x, y as shares of the frame).
+const progPx = (x, y) => cf((x, y) => { const v = window.clipforge.player.views.program, c = v.canvas; return [...v.comp.pixel(Math.round(c.width * x), Math.round(c.height * y))]; }, x, y);
+const progShown = async () => { const d = await progPx(0.04, 0.06); return Math.round(((d[0] * 219) / 255 + 16) / 8); };
+const progBlack = async () => { const d = await progPx(0.5, 0.5); return d[0] + d[1] + d[2] < 10; };
 /** Where time `t` is on a track's lane, on screen. */
 const spot = (track, t, dy = 0) => cf(([tr, t, dy]) => { const { TL } = window.clipforge, r = document.querySelector(`.tl-lane[data-track="${tr}"]`).getBoundingClientRect(); return [r.left + t * TL.pxPerSec - TL.scroll, r.top + r.height / 2 + dy]; }, [track, t, dy]);
 const mdrag = async (from, to) => { await p.mouse.move(...from); await p.mouse.down(); await p.mouse.move(from[0] + (to[0] - from[0]) / 3, from[1] + (to[1] - from[1]) / 3, { steps: 4 }); await p.mouse.move(...to, { steps: 8 }); await wait(120); await p.mouse.up(); await wait(300); };
@@ -232,7 +234,7 @@ await p.keyboard.type('Hello world'); await press('Escape'); await wait(400);
 const cap = await cf(() => { const c = window.clipforge.cut.clips.find((x) => x.kind === 'caption'); return [c.text, window.clipforge.cut.undoLabel()]; });
 check('typing writes its words, one undo step', cap[0] === 'Hello world' && cap[1] === 'Caption words', JSON.stringify(cap));
 const capBox = () => cf(() => { const v = window.clipforge.player.views.program, b = v.captionBoxes[0], r = document.querySelector('.pl-screen[data-screen="program"] .pl-frame').getBoundingClientRect(); return b ? [r.x + (b.x + b.w / 2) * r.width, r.y + (b.y + b.h / 2) * r.height, b.y] : null; });
-const white = () => cf(() => { const v = window.clipforge.player.views.program, b = v.captionBoxes[0], c = v.canvas, g = c.getContext('2d'); let n = 0; for (let x = b.x * c.width; x < (b.x + b.w) * c.width; x += 2) { const d = g.getImageData(Math.round(x), Math.round((b.y + b.h / 2) * c.height), 1, 1).data; if (d[0] > 240 && d[1] > 240 && d[2] > 240) n++; } return n; });
+const white = () => cf(() => { const v = window.clipforge.player.views.program, b = v.captionBoxes[0], c = v.overlay, g = c.getContext('2d'); let n = 0; for (let x = b.x * c.width; x < (b.x + b.w) * c.width; x += 2) { const d = g.getImageData(Math.round(x), Math.round((b.y + b.h / 2) * c.height), 1, 1).data; if (d[0] > 240 && d[1] > 240 && d[2] > 240) n++; } return n; });
 let cb = await capBox();
 check('Program draws it over the picture, near the bottom', !!cb && cb[2] > 0.7 && (await white()) > 3, JSON.stringify(cb));
 await shot('caption');
@@ -317,6 +319,122 @@ check('and Program shows them again (frame 7 at 0.25 s)', (await progShown()) ==
 check('the opened project counts as saved', await cf(() => !window.clipforge.project.dirty() && document.title.startsWith('Test')), await cf(() => document.title));
 await cf(() => window.clipforge.program.seek(0.75)); await press('M');
 check('a change makes it unsaved again', await cf(() => window.clipforge.project.dirty()));
+// ── step 6: a clip's Properties (DaVinci-like values: Position as a share of the frame, Volume in whole percent),
+// keyframes, effects, transitions, titles and speed, all drawn by the WebGL compositor in Program and in exports.
+await cf(() => { const c = window.clipforge; c.panels.open('properties', true); c.program.stop(); c.program.seek(0.25); c.timeline.reveal('V1'); }); await wait(300);
+await p.mouse.click(...(await spot('V1', 0.25))); await wait(400);
+const boxIn = (key, i = 0) => at(`.kfrow[data-key="${key}"] .nb:nth-of-type(${i + 1}) .nb-in, .kfrow[data-key="${key}"] .nb-in`);
+const boxVal = (key, i = 0) => cf(([k, i]) => [...document.querySelectorAll(`.kfrow[data-key="${k}"] .nb-in`)][i]?.value ?? null, [key, i]);
+const setBox = async (key, i, v) => { const el = await cf(([k, i]) => { const e = [...document.querySelectorAll(`.kfrow[data-key="${k}"] .nb-in`)][i]; e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }, [key, i]); await p.mouse.click(...el, { count: 3 }); await p.keyboard.type(String(v)); await press('Enter'); await wait(400); };
+const vclip = () => cf(() => { const c = window.clipforge, k = c.cut.onTrack('V1').find((x) => x.start <= 0.25 && c.endOf(x) > 0.25); return JSON.parse(JSON.stringify(k)); });
+const pos0 = await boxVal('posX,posY', 0), vol0 = await boxVal('volume');
+check('Properties shows the clip’s Motion with Position as a share of the frame (0.5 = the middle) and Volume in whole percent', pos0?.startsWith('0.5') && /^100( ?%)?$/.test(vol0 ?? ''), JSON.stringify([pos0, vol0]));
+const before = await progPx(0.1, 0.5);
+await setBox('posX,posY', 0, '0.75');
+const k1 = await vclip();
+check('typing 0.75 in Position X moves the picture right: the left quarter of Program is black', k1.p?.posX?.v === 0.75 && (await progPx(0.1, 0.5)).slice(0, 3).every((x) => x < 6) && !(await progPx(0.6, 0.5)).slice(0, 3).every((x) => x < 6), JSON.stringify([k1.p, before, await progPx(0.1, 0.5)]));
+check('it is one undo step called Position', await cf(() => window.clipforge.cut.undoLabel()) === 'Position', await cf(() => window.clipforge.cut.undoLabel()));
+await press('Control', 'z');
+check('Ctrl+Z puts it back in the middle', ((await vclip()).p?.posX?.v ?? 0.5) === 0.5 && (await boxVal('posX,posY', 0))?.startsWith('0.5'));
+// keyframes: ◆ at the clip's start, then a value further on makes the second one; between them it is in between.
+const clipStart = k1.start;
+await cf((t) => window.clipforge.program.seek(t), clipStart); await wait(300);
+await p.mouse.click(...(await at('.kfrow[data-key="opacity"] .kf')));
+await cf((t) => window.clipforge.program.seek(t), clipStart + 0.4); await wait(300);
+await setBox('opacity', 0, '0');
+const ks = (await vclip()).p?.opacity?.k ?? [];
+await shot('clip-properties');
+check('◆ starts keyframing Opacity; a value further on adds the second keyframe', ks.length === 2 && ks[0].v === 100 && ks[1].v === 0 && Math.abs(ks[1].t - 0.4) < 1e-3, JSON.stringify(ks));
+await cf((t) => window.clipforge.program.seek(t), clipStart + 0.2); await wait(400);
+const mid = Number.parseFloat(await boxVal('opacity')), lit = (await progPx(0.5, 0.5))[2];
+await cf((t) => window.clipforge.program.seek(t), clipStart + 0.02); await wait(400);
+const litFull = (await progPx(0.5, 0.5))[2];
+check('halfway between them Opacity is in between, and Program shows it dimmer', mid > 15 && mid < 85 && lit < litFull, JSON.stringify([mid, lit, litFull]));
+check('the ◆ lights on a keyframe and ◀ ▶ show', await cf(() => { const r = document.querySelector('.kfrow[data-key="opacity"]'); return r.querySelector('.kf').classList.contains('on') === false && !r.querySelector('.kf-go').hidden; }));
+await p.mouse.click(...(await at('.kfrow[data-key="opacity"] .kf-go:last-of-type')));
+check('▶ jumps to the next keyframe', Math.abs((await t()) - (clipStart + 0.4)) < 0.02, await t());
+await press('Control', 'z'); await press('Control', 'z');
+check('two undo steps take both keyframes away', !((await vclip()).p?.opacity?.k?.length), JSON.stringify((await vclip()).p));
+// effects: double-click in the library adds to the selected clips; drag onto a clip on the Timeline
+const pickV1 = async () => { await cf(() => window.clipforge.timeline.reveal('V1')); await wait(250); await p.mouse.click(...(await spot('V1', 0.25))); await wait(350); };
+await cf(() => { window.clipforge.panels.open('effects', true); window.clipforge.program.seek(0.25); }); await wait(300);
+await pickV1();
+await p.mouse.click(...(await at('.fx-item[data-fx="mirror"]')), { count: 2 }); await wait(500);
+check('Effects stays in front to add more (Properties, its tab, already shows the clip)', await cf(() => !!document.querySelector('.fx-item[data-fx="mirror"]')?.offsetParent));
+await cf(() => window.clipforge.panels.open('properties', true)); await wait(300);
+check('double-clicking Mirror puts it on the selected clip; Properties shows its section', ((await vclip()).fx ?? []).some((e) => e.kind === 'mirror' && e.on) && await cf(() => [...document.querySelectorAll('.props .fs-title, .props h3, .props .sec-title, .props header')].some((x) => x.textContent.includes('Mirror')) || document.querySelector('.props').textContent.includes('Flip')), JSON.stringify((await vclip()).fx));
+const tlBadge = await cf(() => !!document.querySelector('.tl-clip .tl-fxb'));
+check('the clip shows an fx mark on the Timeline', tlBadge);
+const swapped = [(await progPx(0.04, 0.06))[0], (await progPx(0.96, 0.06))[0]];
+await p.mouse.click(...(await at('.props label.check', 'Left to right'))); await wait(500);
+const plain = [(await progPx(0.04, 0.06))[0], (await progPx(0.96, 0.06))[0]];
+check('Mirror flips the picture left to right (the counter’s corner block moves to the other side); unticking it puts it back', plain[0] !== plain[1] && Math.abs(swapped[0] - plain[1]) < 3 && Math.abs(swapped[1] - plain[0]) < 3 && (await vclip()).fx.find((e) => e.kind === 'mirror').p.flipX?.v === 0, JSON.stringify([swapped, plain]));
+await press('Control', 'z'); await press('Control', 'z');
+check('undo takes the effect off again', !((await vclip()).fx ?? []).length, JSON.stringify((await vclip()).fx));
+// drag Blur from the library onto the clip (the browser's drag and drop)
+const dropFx = (id, track, tt) => cf(async ([id, tr, tt]) => {
+  const src = document.querySelector(`.fx-item[data-fx="${id}"]`), dt = new DataTransfer(), { TL } = window.clipforge, l = document.querySelector(`.tl-lane[data-track="${tr}"]`).getBoundingClientRect();
+  const x = l.left + tt * TL.pxPerSec - TL.scroll, y = l.top + l.height / 2, body = document.elementFromPoint(x, y);
+  src.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
+  body.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, clientX: x, clientY: y, dataTransfer: dt }));
+  const lit = !!document.querySelector('.tl-clip.drop-on') || !document.querySelector('.tl-snap, .tl-snapline')?.hidden;
+  body.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, clientX: x, clientY: y, dataTransfer: dt }));
+  src.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt }));
+  await new Promise((r) => setTimeout(r, 300)); return lit;
+}, [id, track, tt]);
+await cf(() => { window.clipforge.panels.open('effects', true); window.clipforge.timeline.reveal('V1'); }); await wait(250);
+const litBlur = await dropFx('blur', 'V1', 0.25);
+check('Blur dragged onto the clip lights it and lands on it', litBlur && ((await vclip()).fx ?? []).some((e) => e.kind === 'blur'), JSON.stringify([litBlur, (await vclip()).fx]));
+await press('Control', 'z');
+// transitions: dropped on the cut between the two V1 clips
+const v1s = await clips('V1'), cutAt = v1s.length > 1 ? v1s[1][0] : v1s[0][1];
+await dropFx('dissolve', 'V1', cutAt);
+const withTr = await cf(() => window.clipforge.cut.clips.filter((c) => c.tin || c.tout).map((c) => [c.track, +c.start.toFixed(3), c.tin?.kind, c.tout?.kind, c.tin?.dur ?? c.tout?.dur]));
+check('a Cross dissolve dropped on a cut goes on it, a second long (or as long as the clip)', withTr.length === 1 && withTr[0][0] === 'V1' && (withTr[0][2] === 'dissolve' || withTr[0][3] === 'dissolve'), JSON.stringify([cutAt, v1s, withTr]));
+check('the Timeline marks it', await cf(() => !!document.querySelector('.tl-tr')));
+await shot('transition');
+await press('Control', 'z');
+// titles: Basic title at the playhead on a free video track
+await cf(() => { window.clipforge.program.seek(0.1); window.clipforge.panels.open('effects', true); }); await wait(200);
+await p.mouse.click(...(await at('.fx-item[data-fx="title"]')), { count: 2 }); await wait(600);
+await p.keyboard.type('BIG WORDS'); await p.mouse.click(...(await at('.props-clip'))); await wait(600);
+const title = await cf(() => { const c = window.clipforge.cut.clips.find((x) => x.kind === 'title'); return c && [c.track, +c.start.toFixed(2), c.text, c.style]; });
+check('Basic title goes in at the playhead on a video track, its words box ready to type in', !!title && title[0][0] === 'V' && title[1] === 0.1 && title[2] === 'BIG WORDS' && title[3] === 'title', JSON.stringify(title));
+const titleWhite = await cf(() => { const v = window.clipforge.player.views.program, c = v.canvas; let n = 0; for (let i = 0; i < 60; i++) { const d = v.comp.pixel(Math.round(c.width * (0.3 + i * 0.0067)), Math.round(c.height * 0.5)); if (d[0] > 230 && d[1] > 230 && d[2] > 230) n++; } return n; });
+check('Program draws its words over the picture', titleWhite > 3, titleWhite);
+await shot('title');
+await press('Control', 'z'); await press('Control', 'z');
+check('undo takes it away', await cf(() => !window.clipforge.cut.clips.some((x) => x.kind === 'title')));
+// speed: 200 % halves the clip; what follows moves up
+await cf(() => { window.clipforge.program.seek(0.25); window.clipforge.panels.open('properties', true); }); await pickV1();
+const spId = (await vclip()).id, byId = () => cf((id) => { const c = window.clipforge, k = c.cut.byId(id); return { ...JSON.parse(JSON.stringify(k)), len: c.endOf(k) - k.start }; }, spId);
+const len0 = (await byId()).len, e1 = await end();
+const spIn = await cf(() => { const e = [...document.querySelectorAll('.props .prow')].find((r) => r.querySelector('label')?.textContent === 'Speed')?.querySelector('.nb-in'); e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+await p.mouse.click(...spIn, { count: 3 }); await p.keyboard.type('200'); await press('Enter'); await wait(500);
+const k2 = await byId(), len1 = k2.len;
+check('Speed 200 % plays it twice as fast in half the time', k2.speed === 2 && Math.abs(len1 - len0 / 2) < 1e-3, JSON.stringify([k2.speed, len0, len1, e1, await end()]));
+const frs = []; for (const dt of [0.05, 0.1, 0.15, 0.2]) { await cf((t) => window.clipforge.program.seek(t), k2.start + dt); await wait(500); frs.push([dt, await progShown(), Math.round(((k2.in + dt * 2) * 30) % 30)]); }
+check('Program shows its frames twice as fast (each 0.05 s on = 3 frames of the 30 fps source)', frs.every((f) => Math.abs(f[1] - f[2]) <= 1 || Math.abs(f[1] - f[2]) >= 29), JSON.stringify(frs));
+await press('Control', 'z');
+check('undo gives it its length back', Math.abs((await byId()).len - len0) < 1e-3);
+// An export draws with the same compositor: a clip moved right by Position X 0.75 leaves the left quarter black in the file too.
+{
+  const { mkdtempSync, readdirSync } = await import('node:fs'), { execFileSync } = await import('node:child_process'), { tmpdir } = await import('node:os');
+  const dl = mkdtempSync(join(tmpdir(), 'cf-export6-'));
+  await (await p.createCDPSession()).send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: dl });
+  await cf((id) => { const c = window.clipforge.cut; c.run('Position', () => { const k = c.byId(id); k.p = { ...(k.p ?? {}), posX: { v: 0.75 } }; }); }, spId);
+  await press('Control', 'M'); await wait(400);
+  await cf(() => { const d = [...document.querySelectorAll('.cf-exp select')][0]; d.value = 'youtube1080'; d.dispatchEvent(new Event('change')); const c = [...document.querySelectorAll('.cf-exp select')][2]; if (c) { c.value = 'none'; c.dispatchEvent(new Event('change')); } });
+  const t0 = Date.now();
+  await click('.cf-exp .cf-btn', 'Export'); await wait(300);
+  for (let i = 0; i < 240 && (await cf(() => window.clipforge.exporter.busy()) || !readdirSync(dl).some((f) => f.endsWith('.mp4'))); i++) await wait(250);
+  const secs = (Date.now() - t0) / 1000, f = join(dl, readdirSync(dl).find((x) => x.endsWith('.mp4'))), len = await end();
+  const px = (t, x, y) => execFileSync('ffmpeg', ['-v', 'error', '-ss', String(t), '-i', f, '-frames:v', '1', '-vf', `crop=2:2:iw*${x}:ih*${y}`, '-f', 'rawvideo', '-pix_fmt', 'gray', '-'])[0];
+  const left = px(0.25, 0.1, 0.5), block = Math.round(((px(0.25, 0.29, 0.06) * 219) / 255 + 16) / 8);
+  check('the export moves the picture as Program does: left quarter black, the counter’s block (frame 7) at 0.29 of the width', left < 20 && block === 7, JSON.stringify([left, block]));
+  console.log(`  (export speed here: ${len.toFixed(2)} s of 1080p60 in ${secs.toFixed(1)} s, software encoding in headless Chrome; no GPU)`);
+  await press('Control', 'z');
+}
 // ── a starter of your own
 await p.evaluate(() => window.clipforge.keys.run('file.new')); await wait(500);
 await click('.fst-tab', 'Custom size'); await wait(300);

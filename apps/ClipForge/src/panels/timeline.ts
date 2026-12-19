@@ -15,6 +15,8 @@ import { cut, dur, endOf, newId, onCut, TRACKS, type Clip, type Edge, type Track
 import { icon } from '../icons';
 import { keys } from '../keys';
 import type { Media } from '../media';
+import { fxDrag, type Item } from './effects';
+import { TRANSITION_LENGTH } from '../clipprops';
 import { PREFS, setPrefs } from '../prefs';
 import { onSequence, seq, timecode } from '../sequence';
 import { T, onTime } from '../transport';
@@ -27,7 +29,7 @@ export const trackH = (t: Track) => PREFS.trackH?.[t.id] ?? DEF_H[t.kind];
 function setTrackH(id: string, v: number) { setPrefs({ trackH: { ...(PREFS.trackH ?? {}), [id]: Math.round(Math.max(MIN_H, Math.min(MAX_H, v))) } }); }
 /** The video tracks (top to bottom) and audio tracks, as they are now (tracks can be added). */
 const VIDEO = () => TRACKS.filter((t) => t.kind === 'video').map((t) => t.id), AUDIO = () => TRACKS.filter((t) => t.kind === 'audio').map((t) => t.id), CAPS = () => TRACKS.filter((t) => t.kind === 'caption').map((t) => t.id);
-const listOf = (kind: string) => (kind === 'video' ? VIDEO() : kind === 'audio' ? AUDIO() : CAPS());
+const listOf = (kind: string) => (kind === 'video' || kind === 'title' ? VIDEO() : kind === 'audio' ? AUDIO() : CAPS());
 /** The audio track that goes with a video track (V1 and A1, V2 and A2), and the other way round. */
 const partner = (id: string) => (id.startsWith('V') ? `A${id.slice(1)}` : `V${id.slice(1)}`);
 
@@ -60,6 +62,8 @@ export interface TimelineOptions {
   /** The clip being dragged from the Bin. */
   dragged: () => Media | null;
   open: (m: Media) => void;
+  /** An item from the Effects library dropped on a clip, a cut, or a place. */
+  dropItem: (it: Item, to: { clip?: string; edge?: 'tin' | 'tout'; at?: number; track?: string }) => void;
   /** A double-click on the Captions track: edit that caption, or write a new one at `t`. */
   caption: (c: Clip | null, track: string, t: number) => void;
   tell: (msg: string) => void;
@@ -174,11 +178,20 @@ export function timelinePanel(o: TimelineOptions): { el: HTMLElement; redraw: ()
       const items: HTMLElement[] = [];
       for (const c of cut.onTrack(tr)) {
         const a = xOf(c.start), b = xOf(endOf(c)); if (b < -2 || a > w + 2) continue;
-        const m = c.kind === 'caption' ? null : o.find(c.media), name = c.kind === 'caption' ? (c.text || '(empty caption)') : m ? `${m.offline ? 'Offline: ' : ''}${m.name}` : 'Missing media';
-        const div = h('div', { class: `tl-clip ${c.kind}${cut.sel.has(c.id) ? ' sel' : ''}${c.link ? ' linked' : ''}${c.kind === 'caption' || (m && !m.offline) ? '' : ' missing'}`, 'data-id': c.id,
+        const m = c.kind === 'caption' || c.kind === 'title' ? null : o.find(c.media), name = c.kind === 'caption' ? (c.text || '(empty caption)') : c.kind === 'title' ? (c.text?.split('\n')[0] || (c.style === 'lower' ? 'Lower third' : 'Title')) : m ? `${m.offline ? 'Offline: ' : ''}${m.name}` : 'Missing media';
+        const div = h('div', { class: `tl-clip ${c.kind}${cut.sel.has(c.id) ? ' sel' : ''}${c.link ? ' linked' : ''}${c.kind === 'caption' || c.kind === 'title' || (m && !m.offline) ? '' : ' missing'}`, 'data-id': c.id,
           title: `${name}\n${timecode(c.start, fps())} – ${timecode(endOf(c), fps())} (${timecode(dur(c), fps())})\nSource ${timecode(c.in, fps())} – ${timecode(c.out, fps())}${c.link ? '\nLinked: Alt acts on this one alone' : ''}\nDouble-click: open in Source`,
           style: { left: `${a}px`, width: `${Math.max(2, b - a)}px` } }, h('span', { class: 'tl-clip-name' }, name));
         if (c.kind === 'video' && m?.thumb) div.style.backgroundImage = `url("${m.thumb}")`;
+        if (c.fx?.some((e) => e.on)) div.append(h('span', { class: 'tl-fxb', title: `Effects: ${c.fx.filter((e) => e.on).length}` }, 'fx'));
+        if (c.speed) div.append(h('span', { class: 'tl-fxb', title: 'Speed' }, `${Math.round(c.speed * 100)} %`));
+        // Transitions: a mark over the stretch they take (the clip before it shares the first half).
+        for (const which of ['tin', 'tout'] as const) {
+          const tr = c[which]; if (!tr) continue;
+          const d = tr.dur || TRANSITION_LENGTH, before = which === 'tin' && cut.clips.some((o) => o !== c && o.track === c.track && Math.abs(endOf(o) - c.start) < 1e-4);
+          const from = which === 'tin' ? (before ? c.start - d / 2 : c.start) : endOf(c) - d;
+          items.push(h('div', { class: `tl-tr ${which}`, 'data-clip': c.id, title: `${tr.kind === 'dissolve' ? 'Cross dissolve' : tr.kind} · ${d.toFixed(2)} s: click for its settings`, style: { left: `${xOf(from)}px`, width: `${Math.max(4, d * TL.pxPerSec)}px` } }));
+        }
         items.push(div);
       }
       if (cut.gap?.track === tr) items.push(h('div', { class: 'tl-gapsel', title: 'A gap: Ripple Delete closes it', style: { left: `${xOf(cut.gap.a)}px`, width: `${Math.max(2, xOf(cut.gap.b) - xOf(cut.gap.a))}px` } }));
@@ -290,6 +303,42 @@ export function timelinePanel(o: TimelineOptions): { el: HTMLElement; redraw: ()
     if (hh.clip?.kind === 'caption' || (!hh.clip && hh.track?.startsWith('T'))) { o.caption(hh.clip, hh.track!, q(timeAt(e.clientX))); return; }
     const m = hh.clip && o.find(hh.clip.media); if (m && TL.tool === 'select') o.open(m);
   });
+
+  // ── items from the Effects library: what they would land on lights up
+  const fxTarget = (e: DragEvent) => {
+    const it = fxDrag.item, lane = laneAt(e.clientX, e.clientY); if (!it || !lane) return null;
+    const t = q(timeAt(e.clientX)), onTrack = cut.onTrack(lane);
+    if (it.kind === 'title') return lane[0] === 'V' ? { it, to: { at: t, track: lane } } : null;
+    if (it.kind === 'caption') return { it, to: { at: t } };
+    if (it.kind === 'transition') {
+      // The nearest clip edge on that lane, within reach.
+      const far = reach(10, 30) / TL.pxPerSec; let best: { clip: string; edge: 'tin' | 'tout'; x: number } | null = null, gapBest = far;
+      for (const c of onTrack) {
+        if (c.kind !== 'video' && c.kind !== 'title') continue;
+        if (Math.abs(c.start - t) < gapBest) { gapBest = Math.abs(c.start - t); best = { clip: c.id, edge: 'tin', x: c.start }; }
+        if (!onTrack.some((o) => Math.abs(o.start - endOf(c)) < 1e-4) && Math.abs(endOf(c) - t) < gapBest) { gapBest = Math.abs(endOf(c) - t); best = { clip: c.id, edge: 'tout', x: endOf(c) }; }
+      }
+      return best ? { it, to: { clip: best.clip, edge: best.edge }, x: best.x } : null;
+    }
+    const c = onTrack.find((k) => k.start <= t && endOf(k) > t);
+    return c ? { it, to: { clip: c.id } } : null;
+  };
+  const unlight = () => { for (const x of el.querySelectorAll('.tl-clip.drop-on')) x.classList.remove('drop-on'); snapLine.hidden = true; };
+  body.addEventListener('dragover', (e) => {
+    if (!e.dataTransfer?.types.includes('text/x-cf-effect')) return;
+    const g = fxTarget(e); unlight(); if (!g) return;
+    e.preventDefault(); e.dataTransfer.dropEffect = 'copy';
+    if (g.to.clip && !('x' in g)) el.querySelector(`.tl-clip[data-id="${g.to.clip}"]`)?.classList.add('drop-on');
+    if ('x' in g && g.x !== undefined) { snapLine.hidden = false; snapLine.style.left = `${x0() + xOf(g.x)}px`; }
+  });
+  body.addEventListener('drop', (e) => {
+    if (!e.dataTransfer?.types.includes('text/x-cf-effect')) return;
+    const g = fxTarget(e); unlight(); fxDrag.item = null; if (!g) return;
+    e.preventDefault(); e.stopPropagation(); o.dropItem(g.it, g.to);
+  });
+  body.addEventListener('dragleave', (e) => { if (!body.contains(e.relatedTarget as Node)) unlight(); });
+  // A transition's mark selects its clip (its settings show in Properties).
+  body.addEventListener('pointerdown', (e) => { const tr = (e.target as HTMLElement).closest<HTMLElement>('.tl-tr'); if (!tr) return; e.stopPropagation(); cut.sel = new Set([tr.dataset.clip!]); cut.gap = null; cut.tell(); }, true);
 
   // ── clips dragged in from the Bin: where they would go shows while dragging; Ctrl while letting go inserts
   const ghosts: HTMLElement[] = [];

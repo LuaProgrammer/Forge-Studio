@@ -174,7 +174,7 @@ go wherever the user likes. They will be improved later, after they are shared. 
 
 The video editor is **ClipForge** (Dec 18): Premiere-like, one window, no pages or nodes, dark yellow accent (#C9A227 to start), the user's
 own icon set later, Premiere's shortcuts as the first preset, MotionForge animations as live vector clips. Its spec is the Claude Doc
-https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS (build steps at its end). Built so far: step 2, the frame (0.1.0), step 1 (packages/motion, timeruler), step 3, import and play (0.2.0), step 4, cutting (0.3.0), saving projects (0.4.0), recording and captions (0.5.0), step 5, export (0.6.0), all Dec 18. Next: step 6 (effects and a clip's Properties), smart rendering and Make vertical copy still to come. The user releases only when they decide a version is stable (Dec 18): don't ask them to press Run workflow, say what is waiting.
+https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS (build steps at its end). Built so far: step 2, the frame (0.1.0), step 1 (packages/motion, timeruler), step 3, import and play (0.2.0), step 4, cutting (0.3.0), saving projects (0.4.0), recording and captions (0.5.0), step 5, export (0.6.0), all Dec 18; step 6, effects and a clip's Properties (0.7.0, Dec 19). Next: step 7 (MotionForge animations as live clips), smart rendering and Make vertical copy still to come. The user releases only when they decide a version is stable (Dec 18): don't ask them to press Run workflow, say what is waiting.
 
 ## ClipForge (apps/ClipForge)
 
@@ -213,6 +213,15 @@ https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS (build steps at its end). Buil
   (`runExport` from a `snapshot`: `Pictures` decodes the topmost video clip per frame at the output size with CanvasSinks, `mixSound` mixes 30 s pieces at 48 kHz,
   CanvasSource + AudioBufferSource into an MP4 (fastStart 'reserve' when streaming to a path via fs/writeAt, else in memory → download), WAV for sound only;
   AAC else Opus), panels/exports.ts (window, queue, status bar box). The e2e test checks exports with ffprobe/ffmpeg. Not yet: smart rendering, vertical crop.
-  Not yet: waveforms (step 8), a clip's Properties (step 6), offering to match the sequence to the first clip. Test: `tests/e2e-clipforge.mjs` (preview on 4197; launch Chrome with `--autoplay-policy=no-user-gesture-required`) with clips in
+  Step 6 (0.7.0): a clip's values are `p` (name → `{v}` or keyframes `{v, k: [{t, v, e?}]}`, t from the clip's start; clipprops.ts `DEFS`, `FX`,
+  `TRANSITIONS`, `at` / `setAt` / `toggleKey`). Values like DaVinci (the user's choice, Dec 19): Position and Crop as shares of the frame (0.5 = middle), Zoom 1 = fit,
+  Opacity %, Volume whole % (0–400), Pan %. `fx` = effects in order, `tin` / `tout` = transitions (a `tin` beside the clip before is centered on the cut), `speed`,
+  `fadeIn` / `fadeOut`; kind `title` = text clip on a video track (`style` title | lower). edit.ts is speed-aware (`sp`, `srcAt`, `setSpeed`). Drawing: compositor.ts
+  (WebGL2, one shader per layer: fit → zoom → rotate → position, crop, color ops, sharpen, vignette, mirror, dim / wipe; blur in two FBO passes) used by programview.ts
+  (+ the `.pl-overlay` 2D canvas for captions) and export.ts; scene.ts `shownAt` (what shows, bottom to top, with transitions) and `Feed` (CanvasSinks per media);
+  audio.ts `levelAt` / `clipOutput` (gain + pan automation for preview and the offline mix). Program pixels are read with `views.program.comp.pixel(x, y)` (not a 2D
+  context). panels/clipsettings.ts draws the sections (keyframe rows `.kfrow[data-key]`), panels/effects.ts the library (`fxDrag`, `text/x-cf-effect` drops on the
+  Timeline), main.ts `applyItem`. Unit tests: tests/clipprops.test.ts.
+  Not yet: waveforms (step 8), offering to match the sequence to the first clip, effect presets / copying attributes, a curve editor for keyframes. Test: `tests/e2e-clipforge.mjs` (preview on 4197; launch Chrome with `--autoplay-policy=no-user-gesture-required`) with clips in
   `apps/ClipForge/tests/media/` (made with ffmpeg: frame number = gray of the top-left block, so a test reads which frame shows), and its unit tests.
   Headless Google Chrome decodes H.264 / AAC / VP9 / Opus in software: nothing here measures real speed.
