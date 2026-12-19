@@ -1,5 +1,14 @@
 [
   {
+    "tag": "",
+    "date": "2026-12-19",
+    "notes": {
+      "ForgeStudio": [
+        "0.4.1: the video editor is gone from the launcher; VectorForge, MotionForge and SurfacePaint are unchanged."
+      ]
+    }
+  },
+  {
     "tag": "v2026.12.19",
     "date": "2026-12-19",
     "notes": {
