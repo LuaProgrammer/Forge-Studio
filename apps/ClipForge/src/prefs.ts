@@ -30,6 +30,10 @@ export interface Prefs extends SectionPrefs {
   speechModel?: string; speechLanguage?: string;
   /** The export preset last picked, when it isn't the sequence's own. */
   exportPreset?: string;
+  /** Program shows the vertical copy (step 9). */
+  showVertical?: boolean;
+  /** Proxies: 'auto' (made for heavy files, used while playing), 'on' (always, for every video), 'off'. */
+  proxies?: 'auto' | 'on' | 'off';
   /** Projects saved or opened in the desktop app, newest first (paths). */
   recent?: { path: string; time: number }[];
 }

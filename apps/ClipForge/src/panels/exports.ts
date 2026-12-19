@@ -4,18 +4,18 @@
 import { h } from '@forge/controls/dom';
 import { Dropdown } from '@forge/controls/dropdown';
 import { native } from '@forge/desktop';
-import { runExport, snapshot, Stopped, type ExportJob } from '../export';
+import { runExport, snapshot, Stopped, type ExportJob, type ExportResult } from '../export';
 import { mbps, presetOf, PRESETS, sizeOf, type CaptionWay } from '../presets';
 import { PREFS, setPrefs } from '../prefs';
 import { aspect } from '../sequence';
-import type { Clip } from '../edit';
+import type { Clip, Vertical } from '../edit';
 import type { Media } from '../media';
 
 export interface ExportsOptions {
   modal: (title: string, body: HTMLElement) => () => void;
   tell: (msg: string) => void;
   /** What is being edited now. */
-  now: () => { seq: { w: number; h: number; fps: number; preset: string; name: string } | null; clips: Clip[]; off: Set<string>; end: number; markIn: number | null; markOut: number | null; name: string; folder: Promise<string> };
+  now: () => { seq: { w: number; h: number; fps: number; preset: string; name: string } | null; clips: Clip[]; off: Set<string>; vertical: Vertical | null; end: number; markIn: number | null; markOut: number | null; name: string; folder: Promise<string> };
   find: (id: string) => Media | undefined;
 }
 const CAPTION_WAYS: [CaptionWay, string][] = [['srt', 'A separate .srt beside the video'], ['burn', 'Burned into the picture'], ['both', 'Both'], ['none', 'Left out']];
@@ -24,6 +24,8 @@ const secs = (ms: number) => (ms < 60000 ? `${(ms / 1000).toFixed(1)} s` : `${Ma
 
 export function exportsQueue(o: ExportsOptions) {
   const queue: ExportJob[] = [];
+  /** The last finished export (tests read it). */
+  let lastResult: ExportResult | null = null;
   let running: ExportJob | null = null, stop = false, note = '';
   const box = h('span', { class: 'cf-export', hidden: true });
   const stopBtn = h('button', { type: 'button', class: 'cf-x', title: 'Stop this export (the ones waiting go on)', onclick: () => { stop = true; } }, '■');
@@ -38,7 +40,8 @@ export function exportsQueue(o: ExportsOptions) {
       const fs = native()?.filesystem;
       if (r.srt) { if (j.path && fs) await fs.writeBinaryFile(j.path.replace(/\.[^.\\/]+$/, '.srt'), new TextEncoder().encode(r.srt)); else download(new Blob([r.srt], { type: 'text/plain' }), j.name.replace(/\.[^.]+$/, '.srt')); }
       if (r.blob) download(r.blob, j.name);
-      o.tell(`Exported ${j.name} · ${sizeText(r.size)} in ${secs(r.ms)}${r.video ? ` · ${r.video}${r.hardware ? ' on the graphics card' : ' on the processor'}` : ''}${r.audio ? ` · ${r.audio} sound` : ''}${r.srt ? ' · captions in an .srt beside it' : ''}`);
+      o.tell(`Exported ${j.name} · ${sizeText(r.size)} in ${secs(r.ms)}${r.video ? ` · ${r.smart === true ? `${r.video}: smart rendered, nothing encoded again` : `${r.video}${r.hardware ? ' on the graphics card' : ' on the processor'}`}` : ''}${r.audio ? ` · ${r.audio} sound` : ''}${r.srt ? ' · captions in an .srt beside it' : ''}`);
+      lastResult = r;
       (window as unknown as { __lastExport: unknown }).__lastExport = { ...r, blob: null, name: j.name, path: j.path };
       if (j.path) lastPath = j.path;
     } catch (e) {
@@ -65,7 +68,9 @@ export function exportsQueue(o: ExportsOptions) {
     const show = () => {
       const p = presetOf(preset.value), z = sizeOf(p, s);
       desc.textContent = p.video ? `${p.desc}. This sequence: ${z.w} × ${z.h} at ${s.fps} fps → ${mbps(p.bitrate(z.w, z.h, s.fps))}.` : p.desc;
-      warn.textContent = p.video && aspect(z) !== aspect(s) ? `The sequence is ${aspect(s)} and this preset ${aspect(z)}: the picture gets black bars. (Make vertical copy comes later.)` : '';
+      const vcopy = !!o.now().vertical && z.h > z.w && s.w > s.h;
+      warn.textContent = !p.video || aspect(z) === aspect(s) ? '' : vcopy ? `This uses the vertical copy: the 9:16 frame where its keyframes put it.` : `The sequence is ${aspect(s)} and this preset ${aspect(z)}: the picture gets black bars.${z.h > z.w && s.w > s.h ? ' Sequence › Make vertical copy cuts a 9:16 frame out of it instead.' : ''}`;
+      warn.classList.toggle('ok', vcopy);
       name.value = `${n.name}${p.id === s.preset ? '' : ` - ${p.name.split(' (')[0].replace(/[^\p{L}\p{N} _.-]+/gu, ' ').replace(/\s+/g, ' ').trim()}`}.${p.ext}`;
     };
     preset.select.addEventListener('change', () => { capWay.value = presetOf(preset.value).captions; show(); });
@@ -82,7 +87,7 @@ export function exportsQueue(o: ExportsOptions) {
         file = path.split(/[\\/]/).pop()!;
       }
       close();
-      queue.push({ preset: p, from, to, captions: (caps ? capWay.value : 'none') as CaptionWay, path, name: file, seq: { w: s.w, h: s.h, fps: s.fps }, ...snapshot(nn.clips, nn.off), find: o.find });
+      queue.push({ preset: p, from, to, captions: (caps ? capWay.value : 'none') as CaptionWay, path, name: file, seq: { w: s.w, h: s.h, fps: s.fps }, ...snapshot(nn.clips, nn.off, nn.vertical), find: o.find });
       if (running) o.tell(`${file} waits for the export running now`);
       void next();
     };
@@ -93,5 +98,5 @@ export function exportsQueue(o: ExportsOptions) {
     const close = o.modal('Export', body);
     show();
   }
-  return { open, box, busy: () => !!running || queue.length > 0, reveal: () => { if (lastPath) void native()?.os.reveal(lastPath); } };
+  return { open, box, busy: () => !!running || queue.length > 0, last: () => lastResult, reveal: () => { if (lastPath) void native()?.os.reveal(lastPath); } };
 }

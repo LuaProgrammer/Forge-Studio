@@ -8,7 +8,7 @@ Shorts and Reels. It works like Premiere Pro, in one window: no pages to switch 
 
 Install it from the Forge Studio launcher (once it is released), or double-click `ClipForge.exe` beside `WebView2Loader.dll`.
 
-## What it does (0.9.0: cutting, saving, recording, captions, export, effects, a clip's Properties, MotionForge animations and sound)
+## What it does (0.10.0: cutting, saving, recording, captions, export, effects, a clip's Properties, MotionForge animations, sound and speed)
 
 - **Start screen**: pick a **starter** (Long form 1080p, 1440p or 4K at 60 fps; Short form vertical 1080 × 1920 at 30 fps), or
   **Custom size** (any width, height and frame rate from 23.976 to 120 fps). **Save as starter** keeps a size of your own under a
@@ -63,6 +63,22 @@ Install it from the Forge Studio launcher (once it is released), or double-click
   keyframes: click ◆ at the playhead to start, change the value somewhere else to add the next one, ◀ ▶ jump between them, ◆
   on a keyframe takes it away. Values drag, type or take math like the other Forge apps; one drag or one typed value is one undo
   step. With nothing selected, Properties shows the sequence's name, size and frame rate, and Save as starter.
+- **Speed** (step 9):
+  - **Smart rendering**: when the picture of an export is only plain cuts of video files that already are what the export
+    asks for (the same codec, size and frame rate, nothing changed on them, each starting on a key frame), their pictures are
+    copied into the file as they are: nothing is encoded again, no quality is lost, and it takes a fraction of the time. The
+    sound is still mixed. Otherwise the export encodes as before, and its message says why it couldn't copy. **Same as the
+    footage (fastest)** is the preset that matches your files.
+  - **Proxies**: for heavy footage (4K, high frame rates, HEVC / AV1 / VP9 above full HD), and for any file Program can't keep
+    up with while playing, ClipForge makes a small copy in the background (a P in the Bin; a bar while it is made) and shows
+    it in Source and Program. Exports always use the originals. Clip › Make Proxy makes one by hand; View › Use Proxies
+    switches them off. They go to a Proxies folder beside the project (Videos › ClipForge Proxies before it is saved).
+  - **The frame cache**: Program keeps the pictures it has drawn, and while you wait it draws the ¾ second on each side of the
+    playhead ahead of time, so scrubbing back and forth there is instant. Any edit starts it again.
+  - **Make vertical copy** (Sequence menu, or the button in Properties with nothing selected): a wide sequence also becomes a
+    9:16 one for Shorts, TikTok and Reels. The phone button under Program shows it: drag across the picture to move the frame,
+    and keyframe its place in Properties › Vertical copy so it follows the action. Exports to the Shorts / TikTok / Reels preset
+    use it; captions are placed in the 9:16 frame.
 - **Sound** (step 8): sound clips show their **waveform** on the Timeline (drawn by loudness, so quiet speech still shows in a
   low track), and a sound file shows its whole waveform in Source with In to Out lit. The yellow **volume line** across a sound
   clip drags up and down (one undo step; a dashed line means the volume is keyframed: change it in Properties), and the small

@@ -22,6 +22,8 @@ export const ICONS: Record<string, string> = {
   transition: R(3, 6, 9, 12, 1.5) + P('M12 6h7.5A1.5 1.5 0 0 1 21 7.5v9a1.5 1.5 0 0 1-1.5 1.5H12z', 0.5),
   title: P('M5 5h14v3.5h-2.5V7.5H13V17h2v2H9v-2h2V7.5H7.5v1H5z'),
   // A MotionForge animation: a shape with its path of motion.
+  // The vertical copy: a phone standing up.
+  phone: `<rect x="7" y="2.5" width="10" height="19" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="10" y="18" width="4" height="1.4" rx=".7"/>`,
   // Audio meters: two level bars with a peak mark.
   meters: `<rect x="5" y="9" width="5" height="11" rx="1"/><rect x="14" y="6" width="5" height="14" rx="1"/><rect x="5" y="5" width="5" height="2" opacity=".6"/><rect x="14" y="2.5" width="5" height="2" opacity=".6"/>`,
   motion: `<path d="M3 19c3-1 5-4 7-8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2 2" opacity=".6"/>` + `<circle cx="16" cy="7.5" r="4.5"/>`,

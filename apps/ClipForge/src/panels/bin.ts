@@ -7,6 +7,7 @@ import { keys } from '../keys';
 import { native } from '@forge/desktop';
 import { forget, mediaAt, newMedia, newMediaId, pictures, probe, sameFile, type Media, type PictureSink } from '../media';
 import type { MotionFile } from '../motion';
+import { hasProxy } from '../proxies';
 
 export const media: Media[] = [];
 /** The card being dragged (the Timeline shows where it would go while it moves). */
@@ -75,6 +76,8 @@ export function binPanel(openClip: (m: Media) => void, inUse: (m: Media) => stri
       const img = m.thumb ? h('img', { src: m.thumb, alt: '', draggable: 'false' }) as HTMLImageElement : null;
       const pic = h('div', { class: 'bin-pic' }, img ?? icon(m.kind === 'audio' ? 'volume' : m.kind === 'image' ? 'custom' : m.kind === 'motion' ? 'motion' : 'film', 22),
         m.duration && m.kind !== 'image' ? h('span', { class: 'bin-dur' }, dur(m.duration)) : null,
+        hasProxy(m) ? h('span', { class: 'bin-proxy', title: 'Has a proxy: a small copy Source and Program show while you edit (exports use the original)' }, 'P') : null,
+        m.proxyProgress !== undefined ? h('span', { class: 'bin-making', title: `Making its proxy: ${Math.round(m.proxyProgress * 100)} %` }, h('span', { style: { width: `${Math.round(m.proxyProgress * 100)}%` } })) : null,
         m.problem ? h('span', { class: 'bin-warn', title: m.problem }, '!') : !m.ready ? h('span', { class: 'bin-wait' }, '…') : null);
       const card = h('div', { class: `bin-item ${m.kind}${m.problem ? ' bad' : ''}`, 'data-media': m.id, title: about(m), draggable: 'true', tabindex: '0' }, pic, h('div', { class: 'bin-name' }, m.name));
       card.addEventListener('dragstart', (e) => { binDrag.m = m; e.dataTransfer?.setData('text/x-cf-media', m.id); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy'; });

@@ -6,7 +6,7 @@
 // Needs:  (cd apps/ClipForge && npx vite build) && cargo build --release --manifest-path apps/ClipForge/desktop/Cargo.toml -p clipforge --no-default-features
 //   CHROME=/path/to/chrome node tests/e2e-record.mjs     SHOTS=/some/folder
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -66,5 +66,14 @@ const tracks = await cf(() => [window.clipforge.TRACKS.map((t) => t.id), window.
 check('recording again over them adds A3 and A4', JSON.stringify(tracks) === '[["T1","V2","V1","A1","A2","A3","A4"],["A1","A2","A3","A4"]]', JSON.stringify(tracks));
 check('Ctrl+Z takes the recording off the timeline (one step)', await cf(() => { const c = window.clipforge; c.keys.run('edit.undo'); return c.cut.clips.length === 2; }));
 await shot('recorded-twice');
+// Proxies on the disk (step 9): a video file's proxy goes to Videos › ClipForge Proxies (the project isn't saved), and the
+// project keeps where it is.
+await cf((f) => window.clipforge.bin.addPaths([f]), join(root, 'apps/ClipForge/tests/media/smart.mp4'));
+for (let i = 0; i < 40 && await cf(() => !window.clipforge.media.find((m) => m.name === 'smart.mp4')?.ready); i++) await wait(250);
+await cf(() => { const c = window.clipforge, m = c.media.find((x) => x.name === 'smart.mp4'); c.player.open(m); c.program.seek(5); c.keys.run('clip.overwrite'); const v = c.cut.clips.find((k) => k.media === m.id && k.kind === 'video'); c.cut.sel = new Set([v.id]); c.cut.tell(); c.keys.run('clip.makeProxy'); });
+for (let i = 0; i < 120 && !(await cf(() => !!window.clipforge.media.find((m) => m.name === 'smart.mp4')?.proxy)); i++) await wait(250);
+const proxy = await cf(() => window.clipforge.media.find((m) => m.name === 'smart.mp4')?.proxy ?? null);
+const pdir = join(videos, 'ClipForge Proxies');
+check('a proxy is written to Videos › ClipForge Proxies, and the project keeps its path', !!proxy && proxy.startsWith(pdir) && existsSync(proxy) && statSync(proxy).size > 1000 && await cf((p) => window.clipforge.project.current().media.some((m) => m.proxy === p), proxy), JSON.stringify([proxy, existsSync(pdir) && readdirSync(pdir)]));
 check('no errors', !errs.length, errs.join('\n'));
 await b.close(); srv.kill(); console.log(bad ? `${bad} FAILED` : 'ALL PASSED'); process.exit(bad ? 1 : 0);

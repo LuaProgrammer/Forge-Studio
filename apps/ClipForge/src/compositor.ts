@@ -8,7 +8,7 @@ import type { Clip } from './edit';
 
 /** How a clip is drawn during a transition. */
 export interface Mix { opacity?: number; dim?: [number, number, number, number]; wipe?: number; shiftX?: number; zoom?: number }
-export interface Layer { src: TexImageSource; w: number; h: number; clip: Clip | null; t: number; mix?: Mix }
+export interface Layer { src: TexImageSource; w: number; h: number; clip: Clip | null; t: number; mix?: Mix; /** Over the whole output as it is (not laid out in the sequence's frame). */ whole?: boolean }
 
 const VS = `#version 300 es
 in vec2 a; uniform mat3 uM; uniform vec4 uCrop; out vec2 vUv;
@@ -60,6 +60,16 @@ export class Compositor {
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
   }
+  /** Laying the scene out in another frame (the sequence's) and cutting this one out of it: the vertical copy. The
+   *  sequence's frame covers this one, `x` (0…1) says where across it the cut is. Null: the scene is laid out in this frame. */
+  private view: { LW: number; LH: number; s: number; ox: number; oy: number } | null = null;
+  setView(v: { w: number; h: number; x: number } | null) {
+    if (!v) { this.view = null; return; }
+    const s = Math.max(this.W / v.w, this.H / v.h);
+    this.view = { LW: v.w, LH: v.h, s, ox: Math.max(0, Math.min(1, v.x)) * (v.w * s - this.W), oy: (v.h * s - this.H) / 2 };
+  }
+  /** The frame things are laid out in, in this canvas's pixels (decoding sizes follow it). */
+  layoutSize() { const v = this.view; return v ? { w: v.LW * v.s, h: v.LH * v.s } : { w: this.W, h: this.H }; }
   resize(W: number, H: number) { if (this.canvas.width !== W) this.canvas.width = W; if (this.canvas.height !== H) this.canvas.height = H; this.W = W; this.H = H; }
   /** A new frame: black (or `bg`). */
   begin(bg: [number, number, number] = [0, 0, 0]) {
@@ -114,12 +124,15 @@ export class Compositor {
     }
     if (blur > 0.001) tex = this.blurred(tex, L.w, L.h, blur * 0.03 * L.h);
     // Where it goes: fitted into the frame, then zoomed, turned and moved; the crop cuts the picture's own edges.
-    const W = this.W, H = this.H, k = Math.min(W / L.w, H / L.h) * v('zoom') * (mix.zoom ?? 1), dw = L.w * k, dh = L.h * k;
-    const cx = (v('posX') + (mix.shiftX ?? 0)) * W, cy = v('posY') * H, a = (v('rot') * Math.PI) / 180, cs = Math.cos(a), sn = Math.sin(a);
+    // Laid out in the sequence's frame (scaled to this canvas: the same unless this is the vertical copy), then cut out.
+    const vw = L.whole ? null : this.view, S = vw?.s ?? 1, W = vw ? vw.LW * S : this.W, H = vw ? vw.LH * S : this.H, OX = vw?.ox ?? 0, OY = vw?.oy ?? 0;
+    const k = Math.min(W / L.w, H / L.h) * v('zoom') * (mix.zoom ?? 1), dw = L.w * k, dh = L.h * k;
+    const cx = (v('posX') + (mix.shiftX ?? 0)) * W - OX, cy = v('posY') * H - OY, a = (v('rot') * Math.PI) / 180, cs = Math.cos(a), sn = Math.sin(a);
     // clip ← pixels: x' = x / W * 2 − 1, y' = 1 − y / H * 2; pixels ← picture uv: rotate (u − ½, v − ½)·(dw, dh) about the middle.
     const m00 = cs * dw, m01 = -sn * dh, m10 = sn * dw, m11 = cs * dh, tx = cx - 0.5 * (m00 + m01), ty = cy - 0.5 * (m10 + m11);
     gl.useProgram(this.prog);
-    gl.uniformMatrix3fv(this.u.uM, false, [(2 * m00) / W, (-2 * m10) / H, 0, (2 * m01) / W, (-2 * m11) / H, 0, (2 * tx) / W - 1, 1 - (2 * ty) / H, 1]);
+    const OW = this.W, OH = this.H;
+    gl.uniformMatrix3fv(this.u.uM, false, [(2 * m00) / OW, (-2 * m10) / OH, 0, (2 * m01) / OW, (-2 * m11) / OH, 0, (2 * tx) / OW - 1, 1 - (2 * ty) / OH, 1]);
     gl.uniform4f(this.u.uCrop, v('cropL'), v('cropT'), v('cropR'), v('cropB'));
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(this.u.uT, 0);
     gl.uniform2f(this.u.uTexel, 1 / L.w, 1 / L.h); gl.uniform2f(this.u.uFlip, flip[0], flip[1]);
@@ -131,7 +144,7 @@ export class Compositor {
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
   /** A picture over the whole frame as it is (titles and captions drawn by the 2D canvas). */
-  overlay(src: TexImageSource, w: number, h: number) { this.draw({ src, w, h, clip: null, t: 0 }); }
+  overlay(src: TexImageSource, w: number, h: number) { this.draw({ src, w, h, clip: null, t: 0, whole: true }); }
   /** One pixel of what was drawn (tests). */
   pixel(x: number, y: number) { const gl = this.gl, d = new Uint8Array(4); gl.readPixels(Math.round(x), this.H - 1 - Math.round(y), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, d); return [...d]; }
 }

@@ -176,7 +176,7 @@ go wherever the user likes. They will be improved later, after they are shared. 
 
 The video editor is **ClipForge** (Dec 18): Premiere-like, one window, no pages or nodes, dark yellow accent (#C9A227 to start), the user's
 own icon set later, Premiere's shortcuts as the first preset, MotionForge animations as live vector clips. Its spec is the Claude Doc
-https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS (build steps at its end). Built so far: step 2, the frame (0.1.0), step 1 (packages/motion, timeruler), step 3, import and play (0.2.0), step 4, cutting (0.3.0), saving projects (0.4.0), recording and captions (0.5.0), step 5, export (0.6.0), all Dec 18; step 6, effects and a clip's Properties (0.7.0, Dec 19); step 7, MotionForge animations as live clips (0.8.0, Dec 19); step 8, sound (0.9.0, Dec 19). Next: step 9, speed (proxies, the frame cache, smart rendering, Make vertical copy). The user releases only when they decide a version is stable (Dec 18): don't ask them to press Run workflow, say what is waiting.
+https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS (build steps at its end). Built so far: step 2, the frame (0.1.0), step 1 (packages/motion, timeruler), step 3, import and play (0.2.0), step 4, cutting (0.3.0), saving projects (0.4.0), recording and captions (0.5.0), step 5, export (0.6.0), all Dec 18; step 6, effects and a clip's Properties (0.7.0, Dec 19); step 7, MotionForge animations as live clips (0.8.0, Dec 19); step 8, sound (0.9.0, Dec 19); step 9, speed (0.10.0, Dec 19). Every build step of the spec is built: next is what the user finds when testing. The user releases only when they decide a version is stable (Dec 18): don't ask them to press Run workflow, say what is waiting.
 
 ## ClipForge (apps/ClipForge)
 
@@ -241,6 +241,16 @@ https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS (build steps at its end). Buil
   `busOf(ctx)` (Source and Program), which `levelsNow` reads for panels/meters.ts. export.ts mixes each 30 s piece from 0.25 s before and drops that (no seams).
   Timeline `soundOn` (waveform canvas of the visible part, `.tl-level` volume line: +12 dB top / −48 dB bottom, `.tl-fade` handles, drags in a capture handler).
   ClipView `wave` draws a sound file in Source. main.ts `normalize` (G). Tests: tests/e2e-clipsound.mjs (fixture tests/media/noisy.wav), tests/denoise.test.ts.
+  Step 9 (0.10.0): smartrender.ts (`copyPlan`: the whole export's picture copied or not at all, an MP4 track has one decoder config; reasons as strings; `copyPictures`
+  re-times packets with `clone`; export.ts tries it before encoding, `ExportResult.smart` = true or why not; preset `source`). proxies.ts (`isHeavy`, `makeProxy` queue with
+  Mediabunny `Conversion` to 960 px H.264, key frame every 0.5 s, hardware then software; `proxyTrack(m)` read by `Feed` when `proxies` is on (Program, Source via
+  `pictures(m, w, true)`), never export; `m.proxy` path saved, browser blobs in memory; Auto from main.ts's 1.5 s loop and ProgramView `onSlow` (under 60 % of frames for 2 s);
+  `proxyState()` in the frame cache's key). framecache.ts (`FrameCache`: ImageBitmaps per rev / frame / size / look, 320 MB, furthest from the playhead first) in
+  programview.ts (`draw` quantizes to frames, `compose`, `prefill` ±¾ s on its own Compositor + Feed while paused, `checkCache` = signature of what shows, `forget()`).
+  Vertical copy: `cut.vertical` ({x: keyframed prop in sequence time}, in undo state and the project), vertical.ts (`frameX`, `showingVertical`, `verticalSize`),
+  Compositor `setView({w, h, x})` lays the scene out in the sequence's frame and cuts this one out (`layoutSize()` for decode sizes, `Layer.whole` for overlays),
+  player.ts (phone button, drag across Program = `setAt` at the playhead), clipsettings `verticalSettings`. Tests: tests/e2e-speed.mjs (fixture tests/media/smart.mp4:
+  1080p60 H.264 with B-frames, key frame every 0.5 s, gray block = frame mod 30, red block top-right), tests/speed.test.ts, proxies on disk in tests/e2e-record.mjs.
   Not yet: offering to match the sequence to the first clip, effect presets / copying attributes, a curve editor for keyframes. Test: `tests/e2e-clipforge.mjs` (preview on 4197; launch Chrome with `--autoplay-policy=no-user-gesture-required`) with clips in
   `apps/ClipForge/tests/media/` (made with ffmpeg: frame number = gray of the top-left block, so a test reads which frame shows), and its unit tests.
   Headless Google Chrome decodes H.264 / AAC / VP9 / Opus in software: nothing here measures real speed.

@@ -48,7 +48,10 @@ export interface Clip {
   /** A MotionForge clip's text layers with other words (layer id → words), the file itself unchanged. */
   words?: Record<string, string>;
 }
-export interface State { clips: Clip[]; markers: number[] }
+/** The vertical copy (step 9): a 9:16 frame cut out of the sequence, `x` = where it sits across (0 left … 0.5 middle … 1 right),
+ *  keyframed over the sequence's time. Null: the sequence has no vertical copy. */
+export interface Vertical { x: { v: number; k?: { t: number; v: number; e?: 'linear' | 'ease' | 'hold' }[] } }
+export interface State { clips: Clip[]; markers: number[]; vertical: Vertical | null }
 export type Edge = 'head' | 'tail';
 export type TrimMode = 'trim' | 'ripple' | 'roll';
 
@@ -67,7 +70,7 @@ export function rebase(c: Clip, d: number) {
 export const endOf = (c: Clip) => c.start + dur(c);
 let counter = 0;
 export const newId = (p = 'c') => `${p}${Date.now().toString(36)}${(counter++).toString(36)}`;
-const clone = (s: State): State => ({ clips: s.clips.map((c) => structuredClone(c)), markers: [...s.markers] });
+const clone = (s: State): State => ({ clips: s.clips.map((c) => structuredClone(c)), markers: [...s.markers], vertical: s.vertical ? structuredClone(s.vertical) : null });
 const same = (a: State, b: State) => JSON.stringify(a) === JSON.stringify(b);
 /** The link two halves of a linked clip get when both are cut at `t` (so they stay linked to each other). */
 const halfLink = (link: string | undefined, t: number) => (link ? `${link}@${t.toFixed(5)}` : undefined);
@@ -80,7 +83,7 @@ export interface Limits {
 }
 
 export class Cut implements State {
-  clips: Clip[] = []; markers: number[] = [];
+  clips: Clip[] = []; markers: number[] = []; vertical: Vertical | null = null;
   /** Selected clips, or a gap (between clips on one track) for ripple delete. */
   sel = new Set<string>(); gap: { track: string; a: number; b: number } | null = null;
   /** Hidden video tracks and muted audio tracks (not part of undo). */
@@ -115,7 +118,7 @@ export class Cut implements State {
 
   // ── undo
   snapshot(): State { return clone(this); }
-  private restore(s: State) { this.clips = clone(s).clips; this.markers = [...s.markers]; }
+  private restore(s: State) { const c = clone(s); this.clips = c.clips; this.markers = c.markers; this.vertical = c.vertical; }
   /** One edit, one undo step. */
   run(label: string, f: () => void) {
     const before = this.snapshot(); f();
@@ -139,7 +142,7 @@ export class Cut implements State {
   undo() { const u = this.undos.pop(); if (!u) return ''; this.redos.push({ label: u.label, s: this.snapshot() }); this.restore(u.s); this.gap = null; this.tell(); return u.label; }
   redo() { const r = this.redos.pop(); if (!r) return ''; this.undos.push({ label: r.label, s: this.snapshot() }); this.restore(r.s); this.gap = null; this.tell(); return r.label; }
   /** A new project: nothing on the timeline, no history. */
-  reset() { setTracks(undefined); this.clips = []; this.markers = []; this.undos = []; this.redos = []; this.sel.clear(); this.gap = null; this.base = null; this.tell(); }
+  reset() { setTracks(undefined); this.clips = []; this.markers = []; this.vertical = null; this.undos = []; this.redos = []; this.sel.clear(); this.gap = null; this.base = null; this.tell(); }
 
   // ── the building blocks (no undo of their own: call them inside `run` or `live`)
   /** Empty `[a, b)` on a track: clips inside go, clips across its edges are cut back, one across all of it is split. */

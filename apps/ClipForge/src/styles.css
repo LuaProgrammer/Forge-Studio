@@ -259,3 +259,10 @@ body.cf-on-home .cf-home { display: grid; place-items: center; padding: 24px; bo
 .tl-level { position: absolute; left: 0; right: 0; height: 7px; margin-top: -3px; z-index: 2; cursor: ns-resize; }
 .tl-level::after { content: ''; position: absolute; left: 0; right: 0; top: 3px; border-top: 1px solid #f0c94a; opacity: .85; }
 .tl-level.anim { cursor: default; } .tl-level.anim::after { border-top-style: dashed; }
+
+/* Step 9: proxies in the Bin, the vertical copy in Program */
+.bin-proxy { position: absolute; left: 4px; bottom: 4px; font: 600 9px/13px system-ui, sans-serif; padding: 0 4px; border-radius: 3px; background: rgba(0,0,0,.7); color: var(--accent-hi); }
+.bin-making { position: absolute; left: 4px; right: 4px; bottom: 2px; height: 3px; border-radius: 2px; background: rgba(0,0,0,.6); overflow: hidden; }
+.bin-making > span { display: block; height: 100%; background: var(--accent); }
+.pl-frame.reframe { cursor: ew-resize; outline: 1px dashed color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 2px; }
+.cf-warn.ok { color: var(--muted); }

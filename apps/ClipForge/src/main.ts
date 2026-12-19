@@ -39,6 +39,8 @@ import { effectsPanel, type Item } from './panels/effects';
 import { metersPanel } from './panels/meters';
 import { AFX_ORDER, TRANSITION_LENGTH } from './clipprops';
 import { presetById } from './motionpresets';
+import { canBeVertical, showingVertical } from './vertical';
+import { autoProxy, hasProxy, makeProxy, onProxy, proxyMode, setProxyFolder, slowFiles } from './proxies';
 import { analyze, peakIn } from './soundinfo';
 import { playerPanel } from './panels/player';
 import { propertiesPanel } from './panels/properties';
@@ -130,6 +132,14 @@ async function normalize(ids?: string[]) {
   const capped = want.some(([, g]) => g > 4);
   tell(`Normalized ${want.length} clip${want.length > 1 ? 's' : ''}${capped ? ' (some were too quiet to reach −1 dB: Volume stops at 400 %)' : ''}`);
 }
+/** Make vertical copy: the 9:16 frame in the middle, shown in Program to place (and keyframe) at once. */
+function makeVertical() {
+  if (!canBeVertical()) { tell('Only a wide sequence can have a vertical copy'); return; }
+  if (!cut.vertical) cut.run('Make vertical copy', () => { cut.vertical = { x: { v: 0.5 } }; });
+  setPrefs({ showVertical: true }); focus(program); player.redraw(); player.views.program.changed();
+  cut.sel.clear(); cut.gap = null; cut.tell(); panels.open('properties', true);
+  tell('Vertical copy made: drag across Program to move its frame, ◆ in Properties to keyframe it. Exports to a vertical preset use it');
+}
 /** Selects the clip an item went on, so Properties shows it (a panel beside Effects, or behind it as a tab: Effects stays in front to add more). */
 function showSettings(id: string) { cut.sel = cut.linked([id]); cut.gap = null; cut.tell(); if (!panels.isOpen('properties')) panels.open('properties'); }
 /** The Effects library's items, double-clicked (on the selection) or dropped (on `to`). */
@@ -201,7 +211,7 @@ player.onEditCaption(editCaption);
 // Export: a window, then a queue that runs in the background (progress and Stop in the status bar).
 const exporter = exportsQueue({
   modal, tell, find: (id) => bin.find(id),
-  now: () => ({ seq: seq.cur, clips: cut.clips, off: cut.off, end: cut.end(), markIn: program.markIn, markOut: program.markOut, name: baseName(),
+  now: () => ({ seq: seq.cur, clips: cut.clips, off: cut.off, vertical: cut.vertical, end: cut.end(), markIn: program.markIn, markOut: program.markOut, name: baseName(),
     folder: !native() ? Promise.resolve('') : doc.path ? Promise.resolve(doc.path.replace(/[\\/][^\\/]*$/, '')) : native()!.os.getPath('videos') }),
 });
 async function importSrt() {
@@ -391,6 +401,8 @@ keys.add([
   C('seq.addVideo', 'Add Video Track', 'Clip', () => { const id = addTrack('video'); cut.tell(); tell(`Added ${id} (on top)`); }, hasSeq),
   C('seq.addAudio', 'Add Audio Track', 'Clip', () => { const id = addTrack('audio'); cut.tell(); tell(`Added ${id}`); }, hasSeq),
   C('clip.normalize', 'Normalize sound', 'Clip', () => void normalize(), { icon: 'volume', enabled: () => cut.clips.some((c) => cut.sel.has(c.id) && c.kind === 'audio'), why: () => 'Select a clip with sound first' }),
+  C('clip.makeProxy', 'Make Proxy', 'Clip', () => { const ms = [...new Set(cut.clips.filter((c) => cut.sel.has(c.id) && c.kind === 'video').map((c) => bin.find(c.media)).filter((m): m is Media => m?.kind === 'video'))]; for (const m of ms) makeProxy(m); tell(ms.length ? `Making ${ms.length > 1 ? `${ms.length} proxies` : 'a proxy'} in the background` : 'Select a video clip first'); }, { icon: 'film', enabled: () => cut.clips.some((c) => cut.sel.has(c.id) && c.kind === 'video' && bin.find(c.media)?.kind === 'video'), why: () => 'Select a video clip on the timeline first' }),
+  C('view.proxies', 'Use Proxies', 'View', () => { setPrefs({ proxies: proxyMode() === 'off' ? 'auto' : 'off' }); player.views.program.forget(); player.views.source.proxyChanged(); bin.redraw(); tell(proxyMode() === 'off' ? 'Proxies off: Source and Program show the original files' : 'Proxies on: made for heavy files, used while editing (never in exports)'); }, { check: () => proxyMode() === 'auto' }),
   C('clip.editMotion', 'Edit in MotionForge', 'Clip', () => { const m = motionOfSel(); if (m) void editInMotionForge(m); }, { icon: 'motion', enabled: () => !!motionOfSel(), why: () => 'Select a MotionForge clip (an animation) on the timeline first' }),
   C('clip.closeGaps', 'Close All Gaps', 'Clip', () => { let n = 0; cut.run('Close all gaps', () => { n = cut.closeAllGaps(); }); tell(n ? `Closed ${n} gap${n > 1 ? 's' : ''}` : 'No gaps across all tracks'); }, hasSeq),
   C('play.prevEdit', 'Go to previous edit', 'Playback', () => goEdit(-1), hasSeq),
@@ -417,7 +429,10 @@ keys.add([
   C('view.zoomFit', 'Zoom to Sequence', 'View', () => timeline.zoom('fit'), hasSeq),
   C('view.twoPlayers', 'Source and Program side by side', 'View', () => { setPrefs({ twoPlayers: !PREFS.twoPlayers }); player.redraw(); }, { check: () => !!PREFS.twoPlayers, icon: 'split' }),
   C('view.safe', 'Safe Zones', 'View', () => { setPrefs({ safeZones: !PREFS.safeZones }); player.redraw(); }, { check: () => !!PREFS.safeZones, icon: 'safe' }),
-  ...(['bin', 'effects', 'properties', 'timeline', 'record'] as const).map((id) => C(`window.${id}`, { bin: 'Bin', effects: 'Effects', properties: 'Properties', timeline: 'Timeline', record: 'Record' }[id], 'Window', () => panels.toggle(id), { check: () => panels.isOpen(id) })),
+  C('view.vertical', 'Show Vertical Copy', 'View', () => { if (!cut.vertical) { makeVertical(); return; } setPrefs({ showVertical: !PREFS.showVertical }); focus(program); player.redraw(); player.views.program.changed(); }, { check: () => showingVertical(), icon: 'phone', enabled: () => canBeVertical(), why: () => 'Only a wide sequence has a vertical copy' }),
+  C('seq.makeVertical', 'Make Vertical Copy', 'Sequence', () => makeVertical(), { icon: 'phone', enabled: () => canBeVertical() && !cut.vertical, why: () => (cut.vertical ? 'This sequence has its vertical copy already: View › Show Vertical Copy' : 'Only a wide sequence can have a vertical copy') }),
+  C('seq.removeVertical', 'Remove Vertical Copy', 'Sequence', () => { cut.run('Remove vertical copy', () => { cut.vertical = null; }); player.redraw(); }, { enabled: () => !!cut.vertical }),
+  ...(['bin', 'effects', 'properties', 'timeline', 'record', 'meters'] as const).map((id) => C(`window.${id}`, { bin: 'Bin', effects: 'Effects', properties: 'Properties', timeline: 'Timeline', record: 'Record', meters: 'Audio meters' }[id], 'Window', () => panels.toggle(id), { check: () => panels.isOpen(id) })),
   C('window.reset', 'Reset Panel Layout', 'Window', () => panels.resetWorkspace()),
   C('app.quick', 'Quick Search…', 'Help', () => quick('all'), { icon: 'effects' }),
   C('app.actions', 'Quick Actions…', 'Help', () => quick('action')),
@@ -426,10 +441,10 @@ keys.add([
 const MENUS: [string, BarItem[]][] = [
   ['File', ['file.new', 'file.open', 'file.save', 'file.saveAs', null, 'file.import', 'file.relink', null, 'caption.import', 'caption.export', null, 'file.export', 'file.revealExport', null, 'file.home']],
   ['Edit', ['edit.undo', 'edit.redo', null, 'edit.selectAll', 'edit.deselect', null, 'edit.keys', 'edit.prefs']],
-  ['Clip', ['clip.rippleDelete', 'clip.lift', 'clip.addEdit', null, 'clip.insert', 'clip.overwrite', null, 'clip.link', 'clip.closeGaps', null, 'clip.normalize', 'clip.editMotion']],
-  ['Sequence', ['play.toggle', 'play.start', 'play.end', 'play.prevEdit', 'play.nextEdit', null, 'view.zoomIn', 'view.zoomOut', 'view.zoomFit', null, 'view.snap', { label: 'Tools', sub: TOOLS.map(([id]) => `tool.${id}`) }, null, 'seq.addVideo', 'seq.addAudio', null, 'caption.add', 'caption.speech', 'record.toggle']],
+  ['Clip', ['clip.rippleDelete', 'clip.lift', 'clip.addEdit', null, 'clip.insert', 'clip.overwrite', null, 'clip.link', 'clip.closeGaps', null, 'clip.normalize', 'clip.makeProxy', 'clip.editMotion']],
+  ['Sequence', ['play.toggle', 'play.start', 'play.end', 'play.prevEdit', 'play.nextEdit', null, 'view.zoomIn', 'view.zoomOut', 'view.zoomFit', null, 'view.snap', { label: 'Tools', sub: TOOLS.map(([id]) => `tool.${id}`) }, null, 'seq.addVideo', 'seq.addAudio', null, 'seq.makeVertical', 'seq.removeVertical', null, 'caption.add', 'caption.speech', 'record.toggle']],
   ['Marker', ['mark.in', 'mark.out', 'mark.clear', null, 'play.goIn', 'play.goOut', null, 'mark.add']],
-  ['View', ['play.source', 'play.program', null, 'view.twoPlayers', 'view.safe']],
+  ['View', ['play.source', 'play.program', null, 'view.twoPlayers', 'view.safe', 'view.vertical', null, 'view.proxies']],
   ['Window', ['window.bin', 'window.effects', 'window.properties', 'window.timeline', 'window.record', null, 'window.reset']],
   ['Help', ['app.quick', 'app.actions', null, 'help.about']],
 ];
@@ -648,7 +663,15 @@ function followMotion() {
     void bin.reload(m).then(() => tell(m.problem && !m.ready ? `${m.name} changed, but can’t be read: ${m.problem}` : `${m.name} changed: its clips show the new version`));
   }, () => { if (!m.offline) { m.offline = true; m.ready = false; m.problem = `Offline: nothing at ${m.path} (File › Find Missing Media…)`; bin.redraw(); cut.tell(); } }));
 }
-setInterval(followMotion, 1500);
+setInterval(() => { followMotion(); for (const m of media) if (m.ready && !m.offline) autoProxy(m); }, 1500);
+// ── proxies (step 9): made in the background for heavy footage (and footage Program can't keep up with), used while editing.
+setProxyFolder(async () => {
+  const n = native(); if (!n) return null;
+  const dir = doc.path ? inFolder(doc.path.replace(/[\\/][^\\/]*$/, ''), 'Proxies') : inFolder(await n.os.getPath('videos'), 'ClipForge Proxies');
+  await n.filesystem.createDirectory(dir).catch(() => undefined); return dir;
+});
+onProxy((m) => { bin.redraw(); if (m.proxyProgress === undefined) { player.views.program.forget(); player.views.source.proxyChanged(); } });
+player.views.program.onSlow = (ms) => { const fresh = ms.filter((m) => !hasProxy(m) && m.proxyProgress === undefined); if (fresh.length && proxyMode() === 'auto') { slowFiles(fresh); tell(`Making a proxy for ${fresh.map((m) => m.name).join(', ')}: it plays smoothly once it is done`); } };
 const hex = (s: string) => [...new TextEncoder().encode(s)].map((b) => b.toString(16).padStart(2, '0')).join('');
 /** Open an animation in MotionForge. One kept only in the project (a preset) is saved as a .mfproj first, and from then on
  *  the clip follows that file. The desktop apps hand it to MotionForge through the Forge Studio launcher. */

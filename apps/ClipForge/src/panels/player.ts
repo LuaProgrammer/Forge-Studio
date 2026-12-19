@@ -12,6 +12,8 @@ import { icon } from '../icons';
 import { keys } from '../keys';
 import type { Media } from '../media';
 import { PREFS } from '../prefs';
+import { setAt } from '../clipprops';
+import { canBeVertical, frameX, showingVertical, verticalSize } from '../vertical';
 import { onSequence, seq, timecode, vertical } from '../sequence';
 import { active, focus, onFocus, program, source, sourceClip, type Transport } from '../transport';
 
@@ -44,7 +46,8 @@ export function playerPanel(tell: (msg: string) => void) {
   const playBtn = btn('play.toggle', 'play', 'Play or stop');
   const twoBtn = h('button', { type: 'button', class: 'pl-btn', title: 'One player, or Source and Program side by side', onclick: () => keys.run('view.twoPlayers') }, icon('split', 16));
   const safeBtn = h('button', { type: 'button', class: 'pl-btn', title: 'Safe zones: where platforms put their buttons and captions (vertical), where titles stay inside (wide)', onclick: () => keys.run('view.safe') }, icon('safe', 16));
-  const controls = h('div', { class: 'pl-controls' }, tc, inout, h('span', { class: 'pl-gap' }), btn('mark.in', 'markIn', 'Mark In'), btn('play.prevFrame', 'stepBack', 'Back one frame'), playBtn, btn('play.nextFrame', 'stepFwd', 'Forward one frame'), btn('mark.out', 'markOut', 'Mark Out'), h('span', { class: 'pl-gap' }), dur, safeBtn, twoBtn);
+  const vertBtn = h('button', { type: 'button', class: 'pl-btn', title: `Show the vertical copy in Program (drag across the picture to move its frame) (${keys.label('view.vertical')})`, onclick: () => keys.run('view.vertical') }, icon('phone', 16));
+  const controls = h('div', { class: 'pl-controls' }, tc, inout, h('span', { class: 'pl-gap' }), btn('mark.in', 'markIn', 'Mark In'), btn('play.prevFrame', 'stepBack', 'Back one frame'), playBtn, btn('play.nextFrame', 'stepFwd', 'Forward one frame'), btn('mark.out', 'markOut', 'Mark Out'), h('span', { class: 'pl-gap' }), dur, vertBtn, safeBtn, twoBtn);
   // A thin bar under the picture: where the playhead is in the clip, and In / Out. Click or drag to move the playhead.
   const scrub = h('canvas', { class: 'pl-scrub', title: 'Click or drag to move the playhead' }) as HTMLCanvasElement;
   scrub.addEventListener('pointerdown', (e) => {
@@ -58,7 +61,7 @@ export function playerPanel(tell: (msg: string) => void) {
   el.append(tabs, h('div', { class: 'pl-screens' }, src.box, prog.box), scrub, controls);
 
   const fit = () => {
-    for (const [s, size] of [[src, src.view.media && src.view.media.w ? { w: src.view.media.w, h: src.view.media.h! } : seq.cur], [prog, seq.cur]] as const) {
+    for (const [s, size] of [[src, src.view.media && src.view.media.w ? { w: src.view.media.w, h: src.view.media.h! } : seq.cur], [prog, showingVertical() && seq.cur ? verticalSize(seq.cur) : seq.cur]] as const) {
       const box = size ?? { w: 1920, h: 1080 }, st = s.frame.parentElement!, r = st.getBoundingClientRect(); if (!r.width || !r.height) continue;
       const k = Math.min(r.width / box.w, r.height / box.h), w = Math.max(1, Math.floor(box.w * k)), hh = Math.max(1, Math.floor(box.h * k));
       s.frame.style.width = `${w}px`; s.frame.style.height = `${hh}px`;
@@ -84,7 +87,9 @@ export function playerPanel(tell: (msg: string) => void) {
     src.box.classList.toggle('front', two && front === source); prog.box.classList.toggle('front', two && front === program);
     twoBtn.classList.toggle('on', two); safeBtn.classList.toggle('on', !!PREFS.safeZones);
     for (const f of [src.frame, prog.frame]) f.classList.toggle('safe', !!PREFS.safeZones);
-    prog.frame.classList.toggle('vert', !!s && vertical(s));
+    prog.frame.classList.toggle('vert', !!s && (vertical(s) || showingVertical()));
+    vertBtn.hidden = !cut.vertical || !canBeVertical(); vertBtn.classList.toggle('on', showingVertical());
+    prog.frame.classList.toggle('reframe', showingVertical());
     const m = src.view.media;
     src.frame.classList.toggle('vert', !!m?.w && m.h! > m.w);
     src.none.hidden = !!m && !m.problem && m.kind !== 'audio'; prog.none.hidden = cut.clips.length > 0;
@@ -134,6 +139,18 @@ export function playerPanel(tell: (msg: string) => void) {
     };
     prog.frame.addEventListener('pointermove', move);
     prog.frame.addEventListener('pointerup', () => { prog.frame.removeEventListener('pointermove', move); cut.finish('Move caption'); }, { once: true });
+  });
+  // The vertical copy in Program: drag across the picture to move the 9:16 frame (a keyframe at the playhead once it is keyframed).
+  prog.frame.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || !showingVertical() || capAt(e).box || !cut.vertical || !seq.cur) return;
+    e.preventDefault(); focus(program);
+    const s = seq.cur, r = prog.frame.getBoundingClientRect(), x0 = e.clientX, t = program.t, from = frameX(cut.vertical, t);
+    // How far the picture moves for the whole way across: the wide frame (scaled to this height) less the 9:16 one.
+    const room = (s.w * (r.height / s.h)) - r.width;
+    prog.frame.setPointerCapture(e.pointerId); cut.begin();
+    const move = (m: PointerEvent) => cut.live(() => { if (!cut.vertical) return; const x = Math.max(0, Math.min(1, from - (m.clientX - x0) / Math.max(1, room))); setAt(cut.vertical as never, 'x', 0.5, t, Math.round(x * 1000) / 1000); });
+    prog.frame.addEventListener('pointermove', move);
+    prog.frame.addEventListener('pointerup', () => { prog.frame.removeEventListener('pointermove', move); cut.finish('Move vertical frame'); }, { once: true });
   });
   source.on(() => { if (active() === source || PREFS.twoPlayers) redraw(); }); program.on(redraw); onSequence(redraw); onFocus(redraw); onCut(redraw);
   new ResizeObserver(fit).observe(el);

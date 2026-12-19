@@ -7,6 +7,7 @@ import { h } from '@forge/controls/dom';
 import { Dropdown } from '@forge/controls/dropdown';
 import { NumberBox } from '@forge/controls/numbox';
 import { foldSection } from '@forge/controls/sections';
+import { VERTICAL_FRAME } from '../vertical';
 import { at, DEFS, fxDef, keyAt, setAt, toggleKey, TRANSITIONS, type Def, type Effect, type Prop } from '../clipprops';
 import { cut, dur, endOf, sp, type Clip } from '../edit';
 import { program } from '../transport';
@@ -139,3 +140,17 @@ export function clipSettings(main: Clip | null, sound: Clip | null, name: string
   return { sections, update: () => { for (const f of updaters) f(); } };
 }
 export type { Effect };
+
+/** The vertical copy's section (Properties with nothing selected): its frame's place across, keyframed over the sequence. */
+export function verticalSettings(show: () => void, remove: () => void): Settings | null {
+  if (!cut.vertical) return null;
+  const updaters: (() => void)[] = [];
+  const holder: Holder = () => (cut.vertical ? { clip: { start: 0 } as Clip, p: cut.vertical as unknown as Record<string, Prop> } : null);
+  const sec = foldSection({ key: 'props', sk: 'vertical', title: 'Vertical copy', help: 'A 9:16 frame cut out of this wide sequence for Shorts, TikTok and Reels. Drag across Program (with the Vertical button on) to move it, and click ◆ to keyframe it so it follows the action. Exports to a vertical preset use it.', body: [
+    keyRow('Frame', ['x'], [VERTICAL_FRAME], holder, 'Vertical frame', updaters),
+    h('div', { class: 'row end' },
+      h('button', { type: 'button', class: 'cf-btn', title: 'Remove the vertical copy (its keyframes too)', onclick: remove }, 'Remove'),
+      h('button', { type: 'button', class: 'cf-btn primary', title: 'Show it in Program', onclick: show }, 'Show in Program')),
+  ] });
+  return { sections: [sec], update: () => { for (const f of updaters) f(); } };
+}

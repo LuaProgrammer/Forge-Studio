@@ -5,6 +5,7 @@
 import { ALL_FORMATS, AudioBufferSink, BlobSource, CanvasSink, Input, StreamSource, type InputAudioTrack, type InputVideoTrack, type Source } from 'mediabunny';
 import { native } from '@forge/desktop';
 import { drawMotion, loadMotion, parseMotion, type Motion, type MotionFile } from './motion';
+import { proxyTrack } from './proxies';
 
 export type MediaKind = 'video' | 'audio' | 'image' | 'motion' | 'other';
 export interface Media {
@@ -30,6 +31,10 @@ export interface Media {
   markIn?: number | null; markOut?: number | null;
   /** Where Source's playhead was. */
   at?: number;
+  /** Its proxy on the disk (step 9): a small, easy-to-decode copy used while editing, never for export. */
+  proxy?: string;
+  /** How far making its proxy has got (0…1), while it is made. */
+  proxyProgress?: number;
   /** A MotionForge animation kept inside the project: one of ClipForge's presets, or a file dropped in without its place on
    *  the disk. One with a `path` is read from there instead (and followed). */
   motion?: MotionFile;
@@ -69,11 +74,11 @@ export function mediaAt(path: string, size: number, modified: number): Media {
 /** Whether a file is the one a media item points to (same name and size). */
 export const sameFile = (m: Media, f: { name: string; size: number }) => m.name.toLowerCase() === f.name.toLowerCase() && m.size === f.size;
 /** Read the file at a path in pieces, as Mediabunny asks for them (a long video never has to fit in memory). */
-function pathSource(path: string, size: number): Source {
+export function pathSource(path: string, size: number): Source {
   const fs = native()!.filesystem;
   return new StreamSource({ getSize: () => size, read: async (start, end) => new Uint8Array(await fs.readBinaryFile(path, { pos: start, size: end - start })), prefetchProfile: 'fileSystem', maxCacheSize: 32 << 20 });
 }
-const sourceOf = (m: Media): Source | null => (m.file ? new BlobSource(m.file) : m.path && native() ? pathSource(m.path, m.size) : null);
+export const sourceOf = (m: Media): Source | null => (m.file ? new BlobSource(m.file) : m.path && native() ? pathSource(m.path, m.size) : null);
 /** A picture's bytes. */
 const blobOf = async (m: Media): Promise<Blob | null> => (m.file ? m.file : m.path && native() ? native()!.filesystem.readBlob(m.path) : null);
 
@@ -158,8 +163,9 @@ function thumbOf(src: CanvasImageSource, w: number, h: number) {
 }
 
 /** Pictures of a clip at any time, `width` px wide at most (the player asks for its own size). */
-export function pictures(m: Media, width: number): PictureSink | null {
+export function pictures(m: Media, width: number, proxy = false): PictureSink | null {
   const r = readerOf(m); if (r?.motion) return motionPictures(r.motion, width);
+  const px = proxy ? proxyTrack(m) : null; if (px) return new CanvasSink(px, { width: Math.min(width, px.displayWidth), fit: 'contain', poolSize: 2 });
   if (!r?.video) return null;
   const w = Math.min(m.w ?? width, Math.max(64, Math.round(width)));
   return new CanvasSink(r.video, { width: w, fit: 'contain', poolSize: 3 });

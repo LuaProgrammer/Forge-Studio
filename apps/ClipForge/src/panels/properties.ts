@@ -7,7 +7,9 @@ import { foldSection } from '@forge/controls/sections';
 import { aspect, changed, onSequence, RATES, saveStarter, seq, timecode } from '../sequence';
 import { CAPTION } from '../captions';
 import { cut, endOf, onCut, type Clip } from '../edit';
-import { clipSettings, type Settings } from './clipsettings';
+import { clipSettings, verticalSettings, type Settings } from './clipsettings';
+import { canBeVertical } from '../vertical';
+import { keys } from '../keys';
 import { program } from '../transport';
 import { readerOf, type Media } from '../media';
 import { native } from '@forge/desktop';
@@ -89,6 +91,8 @@ export function propertiesPanel(tell: (msg: string) => void, find: (id: string) 
     const num = (label: string, get: () => number, set: (v: number) => void, title: string) => new NumberBox({ label, title, get, set: (v, final) => { if (final) { set(Math.max(16, Math.min(8192, Math.round(v / 2) * 2))); changed(); } }, min: 16, max: 8192, step: 2, integer: true, suffix: ' px', prop: null, live: false }).el;
     const rate = new Dropdown({ options: RATES.map((r) => ({ value: String(r), label: `${r} fps` })), value: String(s.fps), editable: false, title: 'Frames per second (keep the rate the video was recorded at)', onChange: (v) => { s.fps = Number(v); changed(); } });
     const row = (label: string, ...kids: HTMLElement[]) => h('div', { class: 'prow' }, h('label', {}, label), ...kids);
+    const vs = verticalSettings(() => keys.run('view.vertical'), () => keys.run('seq.removeVertical'));
+    settings = vs; shown = `|v${!!cut.vertical}`;
     el.replaceChildren(foldSection({
       key: 'props', title: 'Sequence', help: 'The size and frame rate of what you are editing, and what Export makes. Keep the frame rate the footage was recorded at.',
       body: [
@@ -96,15 +100,16 @@ export function propertiesPanel(tell: (msg: string) => void, find: (id: string) 
         row('Size', num('W', () => s.w, (v) => { s.w = v; }, 'Width in pixels'), num('H', () => s.h, (v) => { s.h = v; }, 'Height in pixels'), h('span', { class: 'props-note', title: 'Aspect ratio' }, aspect(s))),
         row('Frame rate', rate.el),
         saveRow(s, tell),
+        ...(canBeVertical() && !cut.vertical ? [h('div', { class: 'row end' }, h('button', { type: 'button', class: 'cf-btn', title: 'A 9:16 copy of this sequence for Shorts, TikTok and Reels: a frame cut out of it that you place and keyframe', onclick: () => keys.run('seq.makeVertical') }, 'Make vertical copy'))] : []),
       ],
-    }));
+    }), ...(vs?.sections ?? []));
   };
   onSequence(draw); draw();
   // A different selection draws again; the caption being typed in stays as it is.
   onCut(() => {
     const cap = oneCaption();
     if (cap) { if (cap.id !== shown || !el.contains(document.activeElement)) draw(); return; }
-    const { main, sound } = selected(), key = shape(main) + shape(sound) + fileKey(main);
+    const { main, sound } = selected(), key = main || sound ? shape(main) + shape(sound) + fileKey(main) : `|v${!!cut.vertical}`;
     // The same clips: their values are brought up to date (a box being dragged or typed in keeps going).
     if (key === shown && settings) { settings.update(); return; }
     if (cut.dragging && settings) return;

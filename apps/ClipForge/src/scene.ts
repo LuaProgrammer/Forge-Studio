@@ -9,6 +9,7 @@ import { endOf, srcAt, type Clip } from './edit';
 import type { Mix } from './compositor';
 import { readerOf, type Media } from './media';
 import { drawMotion } from './motion';
+import { proxyTrack } from './proxies';
 
 export interface Scene { clips: Clip[]; off: Set<string>; trackOrder: string[]; find: (id: string) => Media | undefined }
 export interface Shown { clip: Clip; src: number; mix?: Mix }
@@ -96,7 +97,8 @@ export class Feed {
   private runs = new Map<string, { it: AsyncGenerator<WrappedCanvas, void, unknown>; cur: WrappedCanvas | null; next: WrappedCanvas | null; last: number; sink: CanvasSink }>();
   /** Titles and animations are drawn by ClipForge, each clip on its own canvas (several can show at once). */
   private drawn = new Map<string, OffscreenCanvas | HTMLCanvasElement>();
-  constructor(private find: (id: string) => Media | undefined, public frameW: number, public frameH: number) { }
+  /** `proxies`: show proxies where there are (Source and Program; never exports). */
+  constructor(private find: (id: string) => Media | undefined, public frameW: number, public frameH: number, public proxies = false) { }
   /** How wide to decode a clip: the frame's width at its largest zoom, never more than the file. */
   private width(m: Media, c: Clip) {
     const zooms = [c.p?.zoom?.v ?? DEFS.zoom.def, ...(c.p?.zoom?.k ?? []).map((k) => k.v)], z = Math.max(1, ...zooms);
@@ -104,9 +106,9 @@ export class Feed {
     return Math.max(16, Math.min(m.w ?? 1920, Math.ceil(((m.w ?? 1920) * fit * z) / 16) * 16));
   }
   private sinkFor(m: Media, c: Clip) {
-    const w = this.width(m, c), key = `${m.id}@${w}`, r = readerOf(m), had = this.sinks.get(key);
+    const px = this.proxies ? proxyTrack(m) : null, w = this.width(m, c), key = `${m.id}@${w}${px ? 'p' : ''}`, r = px ?? readerOf(m), had = this.sinks.get(key);
     if (had && had.reader === r) return had.sink;
-    const sink = new CanvasSink(r!.video!, { width: w, fit: 'contain', poolSize: 10 });
+    const sink = new CanvasSink(px ?? readerOf(m)!.video!, { width: px ? Math.min(w, px.displayWidth) : w, fit: 'contain', poolSize: 10 });
     this.sinks.set(key, { sink, reader: r }); return sink;
   }
   /** The picture of `c` at its source moment `src` (`playing`: the next one in order, decoded ahead). */

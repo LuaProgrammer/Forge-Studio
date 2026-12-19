@@ -33,6 +33,7 @@ export const PRESETS: Preset[] = [
   { id: 'youtube4k', name: 'YouTube 4K', desc: '3840 × 2160, H.264 (HEVC where H.264 can’t), 45 Mbps (68 at 48–60 fps), AAC 384 kbps', w: 3840, h: 2160, video: ['avc', 'hevc'], bitrate: (_w, _h, f) => (high(f) ? 68e6 : 45e6), audio: 'aac', ext: 'mp4', captions: 'srt' },
   { id: 'shorts', name: 'Shorts / TikTok / Reels', desc: '1080 × 1920 vertical, H.264, 8 Mbps (12 at 48–60 fps), AAC 384 kbps, captions burned in', w: 1080, h: 1920, video: ['avc'], bitrate: (_w, _h, f) => (high(f) ? 12e6 : 8e6), audio: 'aac', ext: 'mp4', captions: 'burn' },
   { id: 'master', name: 'High quality master', desc: 'The sequence’s own size, HEVC (H.264 where it can’t), a high bitrate: for keeping, not uploading', w: null, h: null, video: ['hevc', 'avc'], bitrate: (w, h, f) => perPixel(w, h, f, 0.25), audio: 'aac', ext: 'mp4', captions: 'srt' },
+  { id: 'source', name: 'Same as the footage (fastest)', desc: 'The sequence’s own size in the footage’s own codec: plain cuts of matching files are copied without encoding again (smart rendering), anything else is encoded in H.264 at a high bitrate', w: null, h: null, video: ['avc', 'hevc', 'av1'], bitrate: (w, h, f) => perPixel(w, h, f, 0.15), audio: 'aac', ext: 'mp4', captions: 'srt' },
   { id: 'audio', name: 'Sound only (WAV)', desc: 'The sequence’s sound, 48 kHz stereo, uncompressed', w: null, h: null, video: null, bitrate: () => 0, audio: 'wav', ext: 'wav', captions: 'none' },
 ];
 export const presetOf = (id: string | undefined) => PRESETS.find((p) => p.id === id) ?? PRESETS[0];

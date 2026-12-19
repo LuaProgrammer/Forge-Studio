@@ -5,6 +5,7 @@
 type WrappedCanvas = { canvas: HTMLCanvasElement | OffscreenCanvas; timestamp: number; duration: number };
 type WrappedAudioBuffer = { buffer: AudioBuffer; timestamp: number; duration: number };
 import { busOf } from './audio';
+import { proxyState } from './proxies';
 import { analyze, peakSpan, PEAKS_PER_SEC, soundInfo, waveHeight } from './soundinfo';
 import { hasPictures, pictures, readerOf, sounds, type Media, type PictureSink, type SoundSink } from './media';
 import type { Transport } from './transport';
@@ -38,13 +39,14 @@ export class ClipView {
     this.halt(); this.media = m; this.pics = null; this.snd = m ? sounds(m) : null; this.sinkW = 0; this.shown = -1;
     this.clear(); if (m) this.frameAt(this.tr.t);
   }
-  /** The canvas changed size: decode at the new size. */
   /** The canvas changed size (which clears it): draw again, at the new size if that needs another decoder. */
   resized() { if (!this.media) return; this.sinkFor(); if (!this.tr.speed) { this.shown = -1; this.frameAt(this.tr.t); } }
 
   private sinkFor() {
     const m = this.media!, want = Math.min(m.w ?? 1920, Math.max(256, Math.ceil(this.canvas.width / 256) * 256));
-    if (!this.pics || want !== this.sinkW) { this.pics = pictures(m, want); this.sinkW = want; return true; }
+    // A proxy where there is one (it may come while the clip is open: `proxyKey` changes then).
+    const pk = proxyState();
+    if (!this.pics || want !== this.sinkW || pk !== this.proxyKey) { this.pics = pictures(m, want, true); this.sinkW = want; this.proxyKey = pk; return true; }
     return false;
   }
   private follow() {
@@ -124,6 +126,9 @@ export class ClipView {
     this.onDraw?.();
   }
   /** A sound file in Source: its whole waveform (once ClipForge has listened to it), In to Out lit, the playhead. */
+  private proxyKey = '';
+  /** A proxy came (or went): read pictures from it from now on. */
+  proxyChanged() { if (this.media && this.sinkFor()) { this.shown = -1; if (!this.tr.speed) this.frameAt(this.tr.t); } }
   private waveCache: { key: string; img: HTMLCanvasElement } | null = null;
   private wave(t: number) {
     const m = this.media!, c = this.canvas, g = c.getContext('2d')!, W = c.width, H = c.height, info = soundInfo(m);
