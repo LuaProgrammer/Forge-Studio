@@ -1,4 +1,6 @@
 import { pathBar } from './pathbar';
+import { extensionItems, installExtensions } from './extensions';
+import { addExtraCommand, removeExtraCommand } from './shortcuts';
 import { mountDecalBar } from './decalbar';
 import { mountQuickChip } from '../layers/quickmask';
 import { UV_CHECKS, uvCheck, setUVCheck, refreshUVCheck, placeLegend as placeUVLegend, type UVCheck } from '../viewport/uvcheck';
@@ -358,6 +360,7 @@ function buildMenubar(bar: HTMLElement, switcher: HTMLElement) {
       { label: 'Painting', checked: S.mode === 'paint', run: C.exitBake },
       { label: 'Baking', key: 'Ctrl B', checked: S.mode === 'bake', run: C.enterBake, disabled: !M.model },
     ],
+    Extensions: () => extensionItems(),
     Window: () => [
       ...panelList().map((p) => ({ label: p.title, checked: p.open, key: p.inBar ? 'side bar' : '', run: () => (p.open ? closePanel(p.id) : showPanel(p.id)) })),
       { sep: true },
@@ -930,6 +933,7 @@ function gizmoSettings(anchor: HTMLElement) {
 
 // ---------------------------------------------------------------- keyboard
 function setupShortcuts(canvas: HTMLCanvasElement) {
+  installExtensions({ addCommand: (id, label, run) => addExtraCommand({ id, label, group: 'Extensions', keys: [], run }), removeCommand: removeExtraCommand });
   const paint = () => S.mode === 'paint'; const pathTool = () => S.tool === 'path' && S.mode === 'paint';
   const nextCh = () => { const keys = Object.keys(VIEWS).slice(1, 7); const i = keys.indexOf(S.disp.view); C.view(keys[(i + 1) % keys.length]); };
   const tool = (id: ToolId, label: string, keys: string[]) => ({ id: 'tool.' + id, label, group: 'Tools', keys, run: () => C.setTool(id), when: paint });

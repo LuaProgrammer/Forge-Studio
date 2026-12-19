@@ -23,7 +23,7 @@ import { cornerSel } from '../view/corner-widgets';
 addEventListener('keydown', e => {
   if (Keys.alt !== e.altKey) { Keys.alt = e.altKey; View.request(); }
   if (e.key === 'Alt' && !typing(e)) e.preventDefault();
-  if ($('#modal').classList.contains('on') || ColorPop.el && ColorPop.el.contains(e.target)) return;
+  if ($('#modal').classList.contains('on') || ColorPop.el && ColorPop.el.contains(e.target) || (e.target as HTMLElement)?.closest?.('.xw-back')) return;
   if (typing(e)) { if (e.key === 'Escape') (e.target as HTMLElement).blur(); return; }
   // On Home there is no composition to edit: only the commands that work there.
   if (Docs.home) { KeyMap.run(e); return; }

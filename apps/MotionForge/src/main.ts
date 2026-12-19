@@ -22,6 +22,8 @@ import '@forge/controls/layerlist.css';
 import '@forge/controls/startscreen.css';
 import '@forge/controls/shortcuts.css';
 import '@forge/controls/quicksearch.css';
+import '@forge/controls/codeeditor.css';
+import '@forge/controls/extensions.css';
 import '@forge/controls/filterbar.css';
 import '@forge/controls/menu.css';
 import './styles/components.css';

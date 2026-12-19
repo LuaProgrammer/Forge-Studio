@@ -9,6 +9,8 @@
 @import '@forge/controls/startscreen.css';
 @import '@forge/controls/shortcuts.css';
 @import '@forge/controls/quicksearch.css';
+@import '@forge/controls/codeeditor.css';
+@import '@forge/controls/extensions.css';
 @import '@forge/controls/filterbar.css';
 @import '@forge/controls/menu.css';
 /* VectorForge — Illustrator-style gray workspace. Every interface gray is a theme variable (ui/theme.ts),
@@ -1428,26 +1430,6 @@ body.vf-home .doc-new { display: none; }
 .pl-seg .icon-btn.small { width: 30px; height: 26px; }
 
 /* ───────── CodeEditor (components/codeeditor.ts): line numbers, colors, current line ───────── */
-.ce { display: flex; flex-direction: column; min-height: 0; flex: 1; border: 1px solid var(--line); border-radius: var(--r); background: var(--field); overflow: hidden; }
-.ce:focus-within { border-color: var(--accent); }
-.ce-bar { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 70%, var(--field)); }
-.ce-bar .ce-lang { height: 22px; }
-.ce-body { position: relative; display: flex; flex: 1; min-height: 160px; overflow: hidden; font: 12px/18px ui-monospace, 'Cascadia Code', Consolas, 'SF Mono', Menlo, monospace; tab-size: 2; }
-.ce-gutter { flex: none; min-width: 34px; padding: 8px 8px 8px 6px; text-align: right; white-space: pre; color: var(--muted); opacity: .6; user-select: none; overflow: hidden; border-right: 1px solid var(--line); background: color-mix(in srgb, var(--field) 85%, var(--panel)); font: inherit; }
-.ce-scroll { position: relative; flex: 1; min-width: 0; overflow: hidden; }
-.ce-hl, .ce-input { position: absolute; inset: 0; margin: 0; padding: 8px 10px; font: inherit; white-space: pre; tab-size: inherit; letter-spacing: 0; word-spacing: 0; }
-.ce-hl { color: var(--text); pointer-events: none; overflow: visible; will-change: transform; }
-.ce-input { width: 100%; height: 100%; resize: none; border: 0; outline: none; background: transparent; color: transparent; caret-color: var(--text-hi); overflow: auto; }
-.ce-input::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); color: transparent; }
-.ce-input::placeholder { color: var(--muted); }
-.ce-line { position: absolute; left: 0; right: 0; background: color-mix(in srgb, var(--text) 6%, transparent); pointer-events: none; }
-.ce.ro .ce-input { caret-color: transparent; }
-.ce-kw { color: #c792ea; } .ce-str { color: #c3e88d; } .ce-num { color: #f78c6c; } .ce-com { color: #6f7a8e; font-style: italic; }
-.ce-lit { color: #ff9cac; } .ce-fn { color: #82aaff; } .ce-bi { color: #ffcb6b; } .ce-key { color: #89ddff; } .ce-op { color: #89ddff; opacity: .85; } .ce-br { color: #d0d4dc; }
-body.theme-light .ce-kw { color: #7c3aed; } body.theme-light .ce-str { color: #2e7d32; }
-body.theme-light .ce-num { color: #c2410c; } body.theme-light .ce-fn { color: #1d4ed8; }
-body.theme-light .ce-key, body.theme-light .ce-op { color: #0e7490; }
-body.theme-light .ce-bi { color: #a16207; } body.theme-light .ce-br { color: #374151; } body.theme-light .ce-lit { color: #be185d; }
 
 /* ───────── Extension forms (extui.ts): every field type of vf.ui.dialog / vf.ui.panel ───────── */
 .xf-form { display: flex; flex-direction: column; gap: 6px; min-width: 0; }

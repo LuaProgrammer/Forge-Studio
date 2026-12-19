@@ -1,0 +1,47 @@
+/* CodeEditor (codeeditor.ts): the code box of every app. Colors come from the app's variables. */
+.ce { display: flex; flex-direction: column; min-height: 0; flex: 1; border: 1px solid var(--line); border-radius: var(--r, 4px); background: var(--field); overflow: hidden; position: relative; }
+.ce-bar { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 70%, var(--field)); }
+.ce-bar .ce-lang { height: 22px; }
+.ce-bar .spacer { flex: 1; }
+.ce-body { position: relative; display: flex; flex: 1; min-height: 160px; overflow: hidden; font: 12px/18px ui-monospace, 'Cascadia Code', Consolas, 'SF Mono', Menlo, monospace; tab-size: 2; }
+.ce-gutter { position: relative; flex: none; min-width: 34px; overflow: hidden; border-right: 1px solid var(--line); background: color-mix(in srgb, var(--field) 85%, var(--panel)); user-select: none; cursor: default; }
+.ce-nums { position: absolute; left: 0; right: 0; top: 0; will-change: transform; }
+.ce-lno { height: 18px; padding: 0 8px 0 14px; text-align: right; color: var(--muted); opacity: .6; position: relative; }
+.ce-lno.error, .ce-lno.warning { opacity: 1; cursor: pointer; }
+.ce-lno.error { color: #ff6b6b; } .ce-lno.warning { color: #e8b34a; }
+.ce-lno.error::before, .ce-lno.warning::before { content: ''; position: absolute; left: 4px; top: 6px; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.ce-scroll { position: relative; flex: 1; min-width: 0; overflow: hidden; }
+.ce-hl { position: absolute; left: 0; top: 0; padding: 0 10px; margin: 0; font: inherit; white-space: pre; color: var(--text); pointer-events: none; will-change: transform; }
+.ce-ln { height: 18px; }
+.ce-input { position: absolute; inset: 0; margin: 0; padding: 8px 10px; font: inherit; white-space: pre; tab-size: inherit; letter-spacing: 0; word-spacing: 0; width: 100%; height: 100%; resize: none; border: 0; outline: none; background: transparent; color: transparent; caret-color: var(--text-hi, var(--text)); overflow: auto; }
+.ce-input::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); color: transparent; }
+.ce-input::placeholder { color: var(--muted); }
+.ce-line { position: absolute; left: 0; right: 0; background: color-mix(in srgb, var(--text) 6%, transparent); pointer-events: none; }
+.ce-marks { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.ce-squiggle { position: absolute; height: 3px; background: repeating-linear-gradient(135deg, transparent 0 2px, #ff6b6b 2px 3px, transparent 3px 4px); pointer-events: auto; }
+.ce-squiggle.warning { background: repeating-linear-gradient(135deg, transparent 0 2px, #e8b34a 2px 3px, transparent 3px 4px); }
+.ce-hit { position: absolute; background: color-mix(in srgb, #ffd75e 30%, transparent); outline: 1px solid color-mix(in srgb, #ffd75e 60%, transparent); border-radius: 2px; }
+.ce.ro .ce-input { caret-color: transparent; }
+.ce-status { flex: none; padding: 2px 8px; font-size: 11px; color: var(--muted); border-top: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 70%, var(--field)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ce.has-problems .ce-status { color: #ff8a8a; }
+.ce-problems { flex: none; max-height: 96px; overflow: auto; border-top: 1px solid var(--line); background: color-mix(in srgb, #ff6b6b 6%, var(--field)); }
+.ce-problem { display: flex; gap: 8px; width: 100%; padding: 2px 8px; border: 0; background: none; color: var(--text); text-align: left; font: 11px/16px system-ui, sans-serif; cursor: pointer; }
+.ce-problem:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
+.ce-problem .ce-where { flex: none; color: #ff8a8a; font-family: ui-monospace, Consolas, monospace; }
+.ce-problem.warning .ce-where { color: #e8b34a; }
+.ce-find { position: absolute; right: 14px; top: 4px; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; max-width: calc(100% - 28px); padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); box-shadow: 0 4px 14px rgba(0,0,0,.35); font: 12px system-ui, sans-serif; }
+.ce-find[hidden] { display: none; }
+.ce-find input { height: 22px; width: 160px; padding: 0 6px; border: 1px solid var(--line); border-radius: 3px; background: var(--field); color: var(--text); font: 12px ui-monospace, Consolas, monospace; }
+.ce-find .ce-repl { display: none; flex-basis: 100%; gap: 4px; align-items: center; }
+.ce-find.with-replace .ce-repl { display: flex; }
+.ce-opt { height: 22px; min-width: 24px; padding: 0 4px; border: 1px solid transparent; border-radius: 3px; background: none; color: var(--muted); cursor: pointer; font: 11px ui-monospace, Consolas, monospace; }
+.ce-opt.on { color: var(--text-hi, var(--text)); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.ce-count { min-width: 60px; color: var(--muted); font-size: 11px; }
+.ce-x { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 15px; padding: 0 4px; }
+.ce-kw { color: #c792ea; } .ce-str { color: #c3e88d; } .ce-num { color: #f78c6c; } .ce-com { color: #6f7a8e; font-style: italic; }
+.ce-lit { color: #ff9cac; } .ce-fn { color: #82aaff; } .ce-bi { color: #ffcb6b; } .ce-key { color: #89ddff; } .ce-op { color: #89ddff; opacity: .85; } .ce-br { color: #d0d4dc; }
+body.theme-light .ce-kw { color: #7c3aed; } body.theme-light .ce-str { color: #2e7d32; }
+body.theme-light .ce-num { color: #c2410c; } body.theme-light .ce-fn { color: #1d4ed8; }
+body.theme-light .ce-key, body.theme-light .ce-op { color: #0e7490; }
+body.theme-light .ce-bi { color: #a16207; } body.theme-light .ce-br { color: #374151; } body.theme-light .ce-lit { color: #be185d; }
+.ce:focus-within { border-color: var(--accent); }

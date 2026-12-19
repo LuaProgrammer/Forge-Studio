@@ -464,3 +464,22 @@ The built engine is committed, so this is only needed after changing Rust code.
 * Saved data uses the `.mfproj` extension, the `motionforge` project format and `mf.*` settings keys.
 * The docking system, menus, input components, desktop shell and exe build are cloned from
   [VectorForge](https://github.com/LuaProgrammer/VectorForge).
+
+## Extensions
+
+**Extensions › Manage Extensions…**: add your own commands as small JavaScript files, the same way as in every Forge Studio
+app. **New…** opens the code editor with a working sample; **Import file…**, **Paste** (an AI assistant's whole answer
+works) and **Add example** add one; each can be turned off, edited, exported as a `.mfext.js` file or removed. An extension
+calls `mf.register({ id, name, menu, run })` and gets one object, `mf`, for reading layers, values and keyframes and adding keyframes (one undo step per command, or a dialog with a live preview). Its commands show in the
+Extensions menu and in quick search, and can get shortcuts.
+
+**Write an Extension with AI…**: say what it should do, **Copy prompt** (how extensions work, MotionForge's whole API from
+[docs/EXTENSIONS.md](docs/EXTENSIONS.md), and your request), paste it into any AI assistant, copy its answer and press
+**Paste answer**: the code opens in the editor, checked, ready to run.
+
+The code editor holds long files and shows mistakes with their line: syntax errors as you type (a red dot by the line
+number, a wavy line, the list under the code), errors while a command runs in the message, on the extension's row and
+in the code; `console.log` prints to the Log with its line. Save and run (Ctrl+S), Ask AI to fix…, Ctrl+F / Ctrl+H find
+and replace, Ctrl+G go to a line.
+
+Built in: **Wiggle / Shake…** (Extensions › Animate): random jitter on Position, Rotation, Scale or Opacity of the selected layers, made of real keyframes added to the animation already there — a steady wiggle, or a shake that dies down; amount, wiggles a second, length and seed, previewed live.

@@ -166,3 +166,22 @@ card's clock while playing), `panels/` (bin, player, effects,
 properties, timeline), `icons.ts` (placeholders until ClipForge's own icon set arrives). Branding is in `brand/`
 (`npm run brand`, `npm run icons`). End-to-end test: `tests/e2e-clipforge.mjs` at the top of the repository; its clips are in `tests/media/` (made with ffmpeg:
 the frame number is the gray of the top-left block, the sound a tone).
+
+## Extensions
+
+**Extensions › Manage Extensions…**: add your own commands as small JavaScript files, the same way as in every Forge Studio
+app. **New…** opens the code editor with a working sample; **Import file…**, **Paste** (an AI assistant's whole answer
+works) and **Add example** add one; each can be turned off, edited, exported as a `.cfext.js` file or removed. An extension
+calls `cf.register({ id, name, menu, run })` and gets one object, `cf`, for the sequence: clips, tracks, markers and the playhead, cutting, removing (with ripple), moving, clip properties and keyframes, captions, and how loud a clip is over time (one undo step per command, or a dialog with a live preview on the timeline). Its commands show in the
+Extensions menu and in quick search, and can get shortcuts.
+
+**Write an Extension with AI…**: say what it should do, **Copy prompt** (how extensions work, ClipForge's whole API from
+[docs/EXTENSIONS.md](docs/EXTENSIONS.md), and your request), paste it into any AI assistant, copy its answer and press
+**Paste answer**: the code opens in the editor, checked, ready to run.
+
+The code editor holds long files and shows mistakes with their line: syntax errors as you type (a red dot by the line
+number, a wavy line, the list under the code), errors while a command runs in the message, on the extension's row and
+in the code; `console.log` prints to the Log with its line. Save and run (Ctrl+S), Ask AI to fix…, Ctrl+F / Ctrl+H find
+and replace, Ctrl+G go to a line.
+
+Built in: **Cut the Silences…** (Extensions › Sound): select talking clips (a video counts through its sound) and the quiet stretches are taken out and the gaps closed — how quiet, how long, and how much quiet to keep around the words; the cut shows on the timeline while you choose, and the linked video is cut with it.

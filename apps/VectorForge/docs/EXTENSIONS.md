@@ -1,21 +1,9 @@
-# Writing a VectorForge extension (build instructions)
+## About VectorForge
 
-You are helping a user write an **extension for VectorForge**, a vector graphics editor (like Inkscape / Illustrator)
-used to make art and UI for Roblox. Read all of this before writing code. Then ask the user what the extension should
-do if they haven't said, and reply with **one complete JavaScript file** in a single code block, plus two or three
-lines on how to use it. Don't explain these instructions back to them.
-
-## How extensions work
-
-- An extension is **one plain JavaScript file** (no imports, no `require`, no build step, no TypeScript). The user adds
-  it in VectorForge under **Extensions › Custom › Manage Extensions…** (New…, Import file…, or Paste) and it runs once
-  when loaded and again each time the app starts.
-- The code runs in strict mode and gets **one global object, `vf`** (API version `vf.version === 1`). Use only `vf`
-  and standard browser JavaScript (Math, Array, JSON, Promise, async/await, Blob). Don't touch `document`, `window`,
-  the DOM, `localStorage` or the network: build user interfaces with `vf.ui` (dialogs, panels, menus — below).
-- The file **registers commands** with `vf.register(...)`; each appears in the menu **Extensions › Custom** (inside a
-  submenu if it has `menu`), and in the command palette (Ctrl+Shift+P), where users can give it a keyboard shortcut.
-- Start the file with a header comment: `// @name Your Extension Name`, then a line or two describing it.
+VectorForge is a vector graphics editor (like Inkscape / Illustrator) used to make art and UI for Roblox. Extensions
+add commands to its **Extensions** menu (inside a submenu when they give `menu`) and to quick search (Shift+/), where
+users can give them shortcuts. The user adds them under **Extensions › Custom › Manage Extensions…** or **Write an
+Extension with AI…**; the file name ends in `.vfext.js`.
 
 ```js
 // @name Example
@@ -122,9 +110,16 @@ Colors
 - `vf.colors.gray(hex)`, `vf.colors.hsl(hex)` → `{ h: 0…360, s: 0…100, l: 0…100 }`,
   `vf.colors.fromHsl(h, s, l)`, `vf.colors.rgb(hex)` → `{ r, g, b }` (0…255), `vf.colors.fromRgb(r, g, b)`
 
+Swatches (the document's own, shown in the Swatches panel; part of the undo step like any change)
+- `vf.swatches.list()` → `[{ id, name, color, global }]` (`color` is `null` for gradient or pattern swatches)
+- `vf.swatches.add(colors, { global })` → new ids. `colors` is a list of `'#rrggbb'` strings or `{ color, name }`;
+  `global: true` makes them global colors (paints linked to them change when they do).
+
 History and app
 - `vf.commit(label)` — one undo step; `vf.revert()` — drop changes not committed yet
 - `vf.toast(message)` — a short message to the user (use it for "Select something first" and the like)
+- `console.log(...)` / `vf.log(...)` — a line in Manage Extensions › Log, with the line number it came from (for
+  checking values while writing an extension; leave few or none in finished ones)
 - `vf.run(commandId)` — run a built-in command, e.g. `'object.group'`, `'path.union'`, `'align.hcenter'`,
   `'edit.duplicate'`; `vf.commands()` lists them all as `{ id, label }`. Built-in commands commit on their own.
 - `await vf.png(ids, scale = 1)` → a PNG `Blob` of those objects; `vf.download(blobOrText, 'file-name.png')` saves it
@@ -240,7 +235,8 @@ vf.ui.dialog({
 3. Make objects with `vf.create`, never by hand; set `name` so they're easy to find in the Layers panel.
 4. Keep everything in page coordinates and use `vf.bounds` / `vf.fit` for placing things.
 5. One command = one undo step (`vf.commit` once at the end, or let `vf.ui.dialog` do it).
-6. Throwing an error is fine: the user sees its message and nothing is committed.
+6. Throwing an error is fine: the user sees its message and its line, and nothing is committed. Throw early with a
+   message that says what to do (`throw new Error('Select at least two objects')`).
 7. Keep it to one file, no external libraries, and comment the non-obvious parts.
 8. For anything about color, use the color fields: `colorslider` / `hsv` for hue, saturation and brightness (their
    lines show the result live), `swatches` to show or pick the selection's colors (`vf.colors.list`), and

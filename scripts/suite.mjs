@@ -28,7 +28,7 @@ if (!forge[what] || what === 'dir' || !pick.length) { console.error(`usage: suit
 
 const failed = [];
 // The shared code has a few packages of its own; every app needs them.
-if (what === 'setup') { console.log('\n── packages/drawing: npm ci'); execSync('npm ci --no-audit --no-fund', { cwd: join(root, 'packages/drawing'), stdio: 'inherit' }); }
+if (what === 'setup') for (const p of ['packages/drawing', 'packages/controls']) { console.log(`\n── ${p}: npm ci`); execSync('npm ci --no-audit --no-fund', { cwd: join(root, p), stdio: 'inherit' }); }
 for (const name of pick) {
   const cwd = join(root, 'apps', name, APPS[name].dir);
   for (const cmd of APPS[name][what]) {

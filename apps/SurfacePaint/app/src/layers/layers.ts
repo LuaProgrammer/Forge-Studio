@@ -263,7 +263,7 @@ export function syncLayerTextures() {
 }
 
 // ---------------------------------------------------------------- parameter undo
-interface Snap { json: string; mat: MaterialSource | null; effects: MaskEffect[] | null; mask: Mask | null }
+export interface Snap { json: string; mat: MaterialSource | null; effects: MaskEffect[] | null; mask: Mask | null }
 function snapObj(L: Layer) {
   const o: any = { name: L.name, visible: L.visible, chb: L.chb, cho: L.cho };
   if (L.type === 'fill') o.fill = L.fill;
@@ -276,10 +276,10 @@ function snapObj(L: Layer) {
   if (L.mask) o.mask = { enabled: L.mask.enabled, base: L.mask.base, invert: !!L.mask.invert, effects: L.mask.effects.map((e) => ({ id: e.id, type: e.type, name: e.name, visible: e.visible, opacity: e.opacity, blend: e.blend, p: e.p })) };
   return o;
 }
-function snap(L: Layer): Snap {
+export function snap(L: Layer): Snap {
   return { json: JSON.stringify(snapObj(L)), mat: L.type === 'fill' ? L.mat : null, effects: L.mask ? [...L.mask.effects] : null, mask: L.mask };
 }
-function applySnap(L: Layer, s: Snap) {
+export function applySnap(L: Layer, s: Snap) {
   const o = JSON.parse(s.json);
   L.name = o.name; L.visible = o.visible; L.chb = o.chb; L.cho = o.cho;
   if (L.type === 'fill') { L.fill = o.fill; L.mat = s.mat; L.fillDirty = true; }

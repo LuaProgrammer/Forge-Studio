@@ -1,13 +1,11 @@
-// Custom extensions: small JavaScript files you write (or have an AI assistant write from the prompt in
-// docs/EXTENSIONS.md, copied from Extensions › Manage Extensions…). Each one runs once at start-up with a `vf` object
-// and registers commands with `vf.register({...})`; the commands show under Extensions › Custom (and in the command
-// palette, where they can get shortcuts). Extensions are kept in the app's settings (localStorage), so they survive
-// restarts; Export saves one as a .js file to share.
+// Custom extensions: small JavaScript files you write (or have an AI assistant write: Extensions › Write with AI…).
+// Running them, errors with their lines, the log, the code editor, Manage Extensions and the AI prompt are shared by
+// every app (packages/controls/src/extensions.ts); this file is VectorForge's part: the `vf` object, its dialogs and
+// panels (the app's own components), and the extensions that ship with the app.
 //
 // `vf` is the only door into the app, and it is versioned (`vf.version`): it works with plain copies of nodes and
 // page-space boxes, and every change goes through the store, so Undo works and nothing is left half done (`vf.commit`
-// makes one undo step; `vf.revert` drops changes not yet committed). Dialogs are built from the app's own input
-// components (number boxes, dropdowns, color boxes), with a live preview.
+// makes one undo step; `vf.revert` drops changes not yet committed).
 import type { Editor } from '../core/editor';
 import { byPaintOrder, centerNewPivots, centerPivot, cloneSubtree, indexInParent, topLevelSelection } from '@forge/drawing/commands';
 import { selectionBounds } from '@forge/drawing/geometry/compute';
@@ -20,13 +18,14 @@ import type { GroupNode, Style, TextNode, VNode } from '@forge/drawing/model/typ
 import { invert, matrixToTransform, multiply, type Mat, type Rect } from '@forge/drawing/math/matrix';
 import { hexToRgb, rgbToHex } from '@forge/drawing/renderer/paint';
 import { hexToHsv, hslToRgb, hsvToHex, rgbToHsl, shiftHsv } from './colormath';
+import { swatchList } from './swatch-lib';
 import { mapPaint, paintColors } from './recolor';
 import { renderRaster } from '../io/png-export';
 import { encodePNG } from '../io/png-encode';
-import { download, pickFile, safeName } from '../io/download';
+import { download, safeName } from '../io/download';
 import { modal } from './dialogs';
+import { ExtHost, extensionsManager as manager, writeWithAI, type ApiContext } from '@forge/controls/extensions';
 import { contextMenu } from './ctxmenu';
-import { CodeEditor, type CodeLang } from './components/codeeditor';
 import { h, svgIcon, toast } from './dom';
 import { ICONS, type IconName } from './icons';
 import { buildForm, type ExtField, type FormController } from './extui';
@@ -34,11 +33,13 @@ import type { Keymap } from './keymap';
 import PROMPT from '../../docs/EXTENSIONS.md?raw';
 import OBJECT_WRAPPER from '../../docs/examples/object-wrapper.vfext.js?raw';
 import HUE_CHANGER from '../../docs/examples/hue-changer.vfext.js?raw';
+import PALETTE from '../../docs/examples/palette-from-art.vfext.js?raw';
 import STICKER from '../../docs/examples/sticker-outline.vfext.js?raw';
 import LONG_SHADOW from '../../docs/examples/long-shadow.vfext.js?raw';
 
 /** Examples that come with the app (Manage Extensions › Add example). */
 export const EXAMPLES: { name: string; code: string }[] = [
+  { name: 'Color Palette from Art (the built-in one, as an editable copy)', code: PALETTE },
   { name: 'Object Wrapper & Whiten', code: OBJECT_WRAPPER },
   { name: 'Hue Changer (the built-in one, as an editable copy)', code: HUE_CHANGER },
   { name: 'Sticker Outline (the built-in one, as an editable copy)', code: STICKER },
@@ -53,33 +54,17 @@ const BUILTIN: { code: string; ids: Record<string, string> }[] = [
   { code: HUE_CHANGER, ids: { 'hue-changer': 'ext.hueChanger' } },
   { code: STICKER, ids: { 'sticker-outline': 'ext.stickerOutline' } },
   { code: LONG_SHADOW, ids: { 'long-shadow': 'ext.longShadow' } },
+  { code: PALETTE, ids: { 'palette-from-art': 'ext.paletteFromArt' } },
 ];
 
 export const EXT_API_VERSION = 1;
 export const EXTENSION_PROMPT: string = PROMPT;
 
-/** A stored extension (its source and whether it loads). */
-export interface StoredExtension { id: string; name: string; code: string; enabled: boolean }
-/** A command an extension registered. */
-export interface ExtCommand { id: string; name: string; menu?: string; description?: string; needsSelection?: boolean; run: () => void | Promise<void>; ext: string }
 export type { ExtField } from './extui';
-
-const KEY = 'vf.extensions';
-export const EXT = { list: [] as StoredExtension[], commands: [] as ExtCommand[], errors: new Map<string, string>() };
-
-function loadList(): StoredExtension[] {
-  try { return JSON.parse(localStorage.getItem(KEY) ?? '[]') as StoredExtension[]; } catch { return []; }
-}
-function saveList() { try { localStorage.setItem(KEY, JSON.stringify(EXT.list)); } catch { toast('Couldn’t save the extensions (storage full?)', 'error'); } }
-
-/** The name in a `// @name …` header line, else the first registered command's, else "Extension". */
-export function extName(code: string): string {
-  return /^\s*\/\/\s*@name\s+(.+)$/m.exec(code)?.[1].trim() ?? /name\s*:\s*['"`]([^'"`]+)['"`]/.exec(code)?.[1] ?? 'Extension';
-}
 
 // ───────────── the API ─────────────
 
-function makeApi(ed: Editor, keys: Keymap, extId: string, builtin?: Record<string, string>) {
+function makeApi(ed: Editor, keys: Keymap, ctx: ApiContext) {
   const s = ed.store;
   const copy = <T>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
   const need = (id: string) => { const n = s.get(id); if (!n) throw new Error(`No object with id "${id}"`); return n; };
@@ -117,15 +102,8 @@ function makeApi(ed: Editor, keys: Keymap, extId: string, builtin?: Record<strin
   };
   const vf = {
     version: EXT_API_VERSION,
-    /** Add a command (Extensions › Custom › menu › name). */
-    register(c: { id: string; name: string; menu?: string; description?: string; needsSelection?: boolean; run: () => void | Promise<void> }) {
-      if (!c || typeof c.run !== 'function' || !c.name) throw new Error('vf.register needs at least { id, name, run }');
-      const id = builtin?.[c.id] ?? `ext.user.${extId}.${String(c.id || c.name).replace(/[^\w-]+/g, '-')}`;
-      EXT.commands = EXT.commands.filter((x) => x.id !== id);
-      // Built-in extensions (written with this same API) get the app's own command ids and menus.
-      if (!builtin) EXT.commands.push({ id, name: c.name, menu: c.menu, description: c.description, needsSelection: c.needsSelection, ext: extId, run: c.run });
-      keys.register({ id, label: c.name, cat: 'Extensions', run: () => { void runSafe(c.name, c.run); }, enabled: c.needsSelection ? () => s.selection.length > 0 : undefined });
-    },
+    /** Add a command (Extensions › menu › name). */
+    register: (c: { id: string; name: string; menu?: string; description?: string; needsSelection?: boolean; run: () => void | Promise<void> }) => ctx.register(c),
     // ── document and selection
     doc: () => ({ width: s.doc.width, height: s.doc.height, name: s.doc.name, unit: ed.unit }),
     selection: () => topLevelSelection(s),
@@ -278,11 +256,25 @@ function makeApi(ed: Editor, keys: Keymap, extId: string, builtin?: Record<strin
       rgb: (hex: string) => { const [r, g, b] = hexToRgb(hex); return { r, g, b }; },
       fromRgb: (r: number, g: number, b: number) => rgbToHex(r, g, b),
     },
+    // ── swatches (the document's, the Swatches panel)
+    swatches: {
+      /** The document's swatches: `[{ id, name, color, global }]` (color only for plain colors). */
+      list: () => swatchList(ed).map((w) => ({ id: w.id, name: w.name, color: w.paint.type === 'solid' ? w.paint.color : null, global: !!w.global })),
+      /** Add plain-color swatches (`[{ color, name? }]` or hex strings); `global: true` makes them global colors. Returns their ids. */
+      add: (colors: (string | { color: string; name?: string })[], o: { global?: boolean } = {}) => {
+        const add = colors.map((c) => (typeof c === 'string' ? { color: c } : c)).filter((c) => /^#[0-9a-f]{6}$/i.test(c.color))
+          .map((c) => ({ id: uid(o.global ? 'g' : 'sw'), name: c.name ?? c.color.toUpperCase(), paint: { type: 'solid' as const, color: c.color.toLowerCase(), alpha: 1 }, global: o.global || undefined }));
+        s.doc.swatches = [...swatchList(ed), ...add]; s.emit('change');
+        return add.map((w) => w.id);
+      },
+    },
     // ── history
     commit: (label = 'Extension') => { centerNewPivots(s, s.newSinceCommit()); s.emit('change'); s.commit(label); ed.requestRender(); },
     revert: () => { s.revert(); ed.requestRender(); },
     // ── app
     toast: (msg: string) => toast(String(msg)),
+    /** console.log, shown in Manage Extensions › Log with the line it came from. */
+    log: (...a: unknown[]) => ctx.console.log(...a),
     /** Run one of the app's commands by id (see vf.commands()). */
     run: (actionId: string) => keys.run(actionId),
     commands: () => [...keys.actions.entries()].map(([id, a]) => ({ id, label: a.label })),
@@ -295,12 +287,12 @@ function makeApi(ed: Editor, keys: Keymap, extId: string, builtin?: Record<strin
        * on OK — and, with `live: true`, on every change for a preview (changes are reverted before each call and
        * committed on OK as one undo step). Returns the form's controller (get / set values, close).
        */
-      dialog: (o: DialogSpec) => extDialog(ed, o),
+      dialog: (o: DialogSpec) => extDialog(ed, o, ctx.guard),
       /**
        * A tool window (dockable like the app's panels) that stays open: every change calls `onChange(values, key)`,
        * and what it changed on the canvas becomes one undo step when the change is done (the end of a drag).
        */
-      panel: (o: PanelSpec) => extPanel(ed, o),
+      panel: (o: PanelSpec) => extPanel(ed, o, ctx.guard),
       /** Ask yes / no. */
       confirm: (message: string, o: { title?: string; okLabel?: string; cancelLabel?: string; danger?: boolean } = {}) => askConfirm(message, o),
       /** Ask for a line of text (null when cancelled). */
@@ -323,12 +315,14 @@ function makeApi(ed: Editor, keys: Keymap, extId: string, builtin?: Record<strin
 }
 export type VF = ReturnType<typeof makeApi>;
 /** The same `vf` object extensions get (tests and the console use it as `window.vectorforge.ext`). */
-export const extApi = (ed: Editor, keys: Keymap) => makeApi(ed, keys, 'console');
+export const extApi = (ed: Editor, keys: Keymap) => makeApi(ed, keys, { extId: 'console', register: (c) => host?.o.addCommand({ ...c, ext: 'console', run: () => void c.run() }), guard: runSafeApp, console });
 
-async function runSafe(name: string, f: () => void | Promise<void>) {
-  try { await f(); }
-  catch (e) { toast(`${name}: ${(e as Error).message ?? e}`, 'error'); console.error(e); }
-}
+type Guard = <T>(name: string, f: () => T | Promise<T>) => Promise<T | undefined>;
+/** Runs `f`, showing an error instead of throwing (the app's own dialogs; extensions' go through their host). */
+const runSafeApp: Guard = async (name, f) => {
+  try { return await f(); }
+  catch (e) { toast(`${name}: ${(e as Error).message ?? e}`, 'error'); console.error(e); return undefined; }
+};
 
 export interface DialogSpec {
   title: string; fields: ExtField[]; okLabel?: string; cancelLabel?: string; live?: boolean; wide?: boolean; icon?: string;
@@ -358,7 +352,7 @@ const lastPointer = { x: 200, y: 200 };
 if (typeof window !== 'undefined') window.addEventListener('pointerdown', (e) => { lastPointer.x = e.clientX; lastPointer.y = e.clientY; }, true);
 
 /** `vf.ui.dialog`: the fields as the app's components, OK / Cancel, optional live preview. Built-in extensions use it too. */
-export function extDialog(ed: Editor, o: DialogSpec): FormController {
+export function extDialog(ed: Editor, o: DialogSpec, runSafe: Guard = runSafeApp): FormController {
   const s = ed.store, values: Record<string, unknown> = {};
   let kept = false;
   // At most one preview per frame (a slider drag sends a change per pixel); `flush` runs a waiting one at once.
@@ -385,7 +379,7 @@ export function extDialog(ed: Editor, o: DialogSpec): FormController {
 }
 
 /** `vf.ui.panel`: a window that stays open; each finished change is one undo step. */
-function extPanel(ed: Editor, o: PanelSpec): FormController {
+function extPanel(ed: Editor, o: PanelSpec, runSafe: Guard = runSafeApp): FormController {
   const s = ed.store, values: Record<string, unknown> = {};
   const form = buildForm(ed, o.fields ?? [], values, (key, final) => {
     void runSafe(o.title, async () => { await o.onChange?.(values, key, final, form.ui); if (final) { centerNewPivots(s, s.newSinceCommit()); s.commit(o.title); } else s.emit('change'); ed.requestRender(); });
@@ -420,57 +414,31 @@ function askPrompt(ed: Editor, title: string, label: string, value: string): Pro
 
 // ───────────── loading ─────────────
 
-let ctx: { ed: Editor; keys: Keymap } | null = null;
-
-/** Run one stored extension's code (its commands register themselves). */
-function load(x: StoredExtension) {
-  if (!ctx) return;
-  // Its old commands go first.
-  for (const c of EXT.commands.filter((c) => c.ext === x.id)) ctx.keys.actions.delete(c.id);
-  EXT.commands = EXT.commands.filter((c) => c.ext !== x.id);
-  EXT.errors.delete(x.id);
-  if (!x.enabled) return;
-  try {
-    // The extension's code sees `vf` and nothing of the app's modules (it's still ordinary page JavaScript).
-    new Function('vf', `"use strict";\n${x.code}\n//# sourceURL=vf-extension-${x.id}.js`)(makeApi(ctx.ed, ctx.keys, x.id));
-  } catch (e) {
-    EXT.errors.set(x.id, (e as Error).message ?? String(e));
-    console.error(`Extension "${x.name}"`, e);
-  }
-}
+let host: ExtHost | null = null;
+/** The extensions host (tests read `EXT.list`, `EXT.errors`, `EXT.log`). */
+export const EXT = { get host() { return host; }, get list() { return host?.list ?? []; }, get commands() { return host?.commands ?? []; }, get errors() { return host?.errors ?? new Map(); }, get log() { return host?.log ?? []; } };
 
 export function installUserExtensions(ed: Editor, keys: Keymap) {
-  ctx = { ed, keys };
-  for (const b of BUILTIN) {
-    try { new Function('vf', `"use strict";\n${b.code}`)(makeApi(ed, keys, 'builtin', b.ids)); } catch (e) { console.error('Built-in extension', e); }
-  }
-  EXT.list = loadList();
-  for (const x of EXT.list) load(x);
+  host = new ExtHost({
+    app: 'VectorForge', global: 'vf', storageKey: 'vf.extensions', fileSuffix: '.vfext.js', apiVersion: EXT_API_VERSION,
+    apiDoc: EXTENSION_PROMPT, sample: SAMPLE, examples: [...EXAMPLES, { name: 'Row of Squares (the New… sample)', code: SAMPLE }], builtins: BUILTIN,
+    makeApi: (ctx) => makeApi(ed, keys, ctx),
+    addCommand: (c) => keys.register({ id: c.id, label: c.name, cat: 'Extensions', run: c.run, enabled: c.enabled }),
+    removeCommand: (id) => { keys.actions.delete(id); },
+    hasSelection: () => ed.store.selection.length > 0,
+    toast: (m, kind) => toast(m, kind === 'error' ? 'error' : undefined),
+  });
+  host.install();
 }
 
-export function addExtension(code: string, name = extName(code)): StoredExtension {
-  const x: StoredExtension = { id: uid('x'), name, code, enabled: true };
-  EXT.list.push(x); saveList(); load(x);
-  return x;
-}
-export function updateExtension(id: string, patch: Partial<StoredExtension>) {
-  const x = EXT.list.find((e) => e.id === id); if (!x) return;
-  Object.assign(x, patch); saveList(); load(x);
-}
-export function removeExtension(id: string) {
-  const x = EXT.list.find((e) => e.id === id); if (!x) return;
-  x.enabled = false; load(x);
-  EXT.list = EXT.list.filter((e) => e.id !== id); saveList();
-}
+export function addExtension(code: string, name?: string) { return host!.add(code, name); }
+export function updateExtension(id: string, patch: Parameters<ExtHost['update']>[1]) { host?.update(id, patch); }
+export function removeExtension(id: string) { host?.remove(id); }
 
-/** Extensions › Custom: Manage…, then each command, grouped by its `menu`. */
+/** Extensions › Custom: Manage…, Write with AI…, then each command, grouped by its `menu`. */
 export function customMenu(): (string | null | { label: string; sub: (string | null)[] })[] {
-  const out: (string | null | { label: string; sub: (string | null)[] })[] = ['ext.manage'];
-  if (EXT.commands.length) out.push(null);
-  const groups = new Map<string, string[]>();
-  for (const c of EXT.commands) { if (c.menu) { groups.set(c.menu, [...(groups.get(c.menu) ?? []), c.id]); } else out.push(c.id); }
-  for (const [label, sub] of groups) out.push({ label, sub });
-  return out;
+  const cmds = host?.menu() ?? [];
+  return ['ext.manage', 'ext.writeAI', ...(cmds.length ? [null] : []), ...cmds];
 }
 
 // ───────────── the manager ─────────────
@@ -502,52 +470,8 @@ vf.register({
 });
 `;
 
-/** A code editor window: the shared CodeEditor (line numbers, colors, Format), Save with Ctrl+S. */
-function codeEditor(title: string, text: string, onSave: ((t: string) => void) | null, lang: CodeLang = 'js') {
-  const ed = new CodeEditor({ value: text, lang, readOnly: !onSave, toolbar: true, minHeight: 380, cls: 'ux-code', onSave: onSave ? (t) => { onSave(t); close(); } : undefined });
-  const body = h('div', { class: 'ux-ed' }, ed.el,
-    h('div', { class: 'row' },
-      h('button', { class: 'btn', onclick: () => { void navigator.clipboard?.writeText(ed.value).then(() => toast('Copied')); } }, svgIcon(ICONS.copy, 12), 'Copy'),
-      h('span', { class: 'hint' }, onSave ? 'Tab indents · Ctrl+/ comments · Ctrl+D duplicates · Alt+↑↓ moves lines · Ctrl+Shift+F formats' : ''),
-      h('span', { class: 'spacer' }),
-      h('button', { class: 'btn', onclick: () => close() }, onSave ? 'Cancel' : 'Close'),
-      onSave ? h('button', { class: 'btn primary', title: 'Save and reload the extension (Ctrl+S)', onclick: () => { onSave(ed.value); close(); } }, 'Save') : null));
-  const close = modal(title, body, { wide: true, resizable: true });
-  setTimeout(() => ed.focus(), 0);
-}
-
 export function extensionsManager(ed: Editor) {
   void ed;
-  const list = h('div', { class: 'ux-list' });
-  const draw = () => {
-    list.replaceChildren(...(EXT.list.length ? EXT.list.map((x) => {
-      const on = h('input', { type: 'checkbox', title: 'Load this extension' }); on.checked = x.enabled;
-      on.onchange = () => { updateExtension(x.id, { enabled: on.checked }); draw(); };
-      const cmds = EXT.commands.filter((c) => c.ext === x.id), err = EXT.errors.get(x.id);
-      const btn = (icon: keyof typeof ICONS, title: string, fn: () => void) => h('button', { class: 'icon-btn small', title, onclick: fn }, svgIcon(ICONS[icon], 13));
-      return h('div', { class: `ux-row${err ? ' err' : ''}` },
-        h('label', { class: 'check' }, on),
-        h('div', { class: 'ux-main' }, h('b', {}, x.name),
-          h('span', { class: 'ux-sub' }, err ? `Error: ${err}` : x.enabled ? (cmds.length ? cmds.map((c) => c.name).join(' · ') : 'No commands registered') : 'Off')),
-        btn('edit', 'Edit the code', () => codeEditor(`Edit — ${x.name}`, x.code, (t) => { updateExtension(x.id, { code: t, name: extName(t) }); draw(); })),
-        btn('download', 'Export as a .js file', () => download(x.code, `${safeName(x.name)}.vfext.js`, 'text/javascript')),
-        btn('trash', 'Remove', () => { void askConfirm(`Remove “${x.name}”? Its code is deleted from VectorForge and its commands leave the Extensions menu. This can't be undone — export it first if you may want it back.`, { title: 'Remove extension', okLabel: 'Remove', danger: true }).then((yes) => { if (yes) { removeExtension(x.id); draw(); } }); }));
-    }) : [h('p', { class: 'hint' }, 'No custom extensions yet. Write one (New…), import a .js file, or copy the AI prompt and ask an assistant to write one for you.')]));
-  };
-  draw();
-  const body = h('div', { class: 'ux' },
-    h('p', { class: 'hint' }, 'Extensions are small JavaScript files that add commands to Extensions › Custom. They can do anything the app can, so only add code you trust.'),
-    list,
-    h('div', { class: 'row' },
-      h('button', { class: 'btn', onclick: () => codeEditor('New extension', SAMPLE, (t) => { addExtension(t); draw(); }) }, 'New…'),
-      h('button', { class: 'btn', onclick: async () => { const files = await pickFile('.js,.txt,text/javascript', true); for (const f of files) { const t = await f.text(); addExtension(t, extName(t) === 'Extension' ? f.name.replace(/(\.vfext)?\.js$/i, '') : extName(t)); } draw(); } }, 'Import file…'),
-      h('button', { class: 'btn', title: 'Add an example extension that comes with the app', onclick: (e: MouseEvent) => {
-        const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-        contextMenu(r.left, r.bottom + 2, [...EXAMPLES.map((x) => ({ label: x.name, run: () => { addExtension(x.code); draw(); } })), ...(SAMPLE ? [{ label: 'Row of Squares (the New… sample)', run: () => { addExtension(SAMPLE); draw(); } }] : [])]);
-      } }, 'Add example'),
-      h('button', { class: 'btn', title: 'Paste an extension’s code from the clipboard', onclick: async () => { const t = await navigator.clipboard?.readText().catch(() => ''); if (t?.includes('vf.register')) { addExtension(t); draw(); } else toast('The clipboard has no extension code (it should call vf.register)'); } }, 'Paste'),
-      h('span', { class: 'spacer' }),
-      h('button', { class: 'btn', title: 'See the build instructions for AI assistants', onclick: () => codeEditor('Extension build instructions (for AI assistants)', EXTENSION_PROMPT, null, 'markdown') }, 'View AI prompt'),
-      h('button', { class: 'btn primary', title: 'Copy the build instructions, then paste them into Gemini, ChatGPT, Claude… with what you want the extension to do', onclick: () => { void navigator.clipboard?.writeText(EXTENSION_PROMPT).then(() => toast('AI prompt copied — paste it into your assistant, then describe the extension you want')); } }, svgIcon(ICONS.copy, 12), 'Copy AI prompt')));
-  modal('Manage Extensions', body, { wide: true });
+  if (host) manager(host, (items, at) => { const r = at.getBoundingClientRect(); contextMenu(r.left, r.bottom + 2, items.map((x) => ({ label: x.label, run: x.run }))); });
 }
+export function extensionsWithAI() { if (host) writeWithAI(host); }

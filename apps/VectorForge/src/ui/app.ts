@@ -4,7 +4,7 @@ import { ShapesTool } from '../core/tools/shapes-tool';
 import { PatternTool } from '../core/tools/pattern-tool';
 import { recolorDialog } from './recolor';
 import { iconBoxesDialog } from './iconboxes';
-import { customMenu, extApi, extensionsManager, installUserExtensions } from './userext';
+import { customMenu, extApi, extensionsManager, extensionsWithAI, installUserExtensions } from './userext';
 import { spriteSheetDialog } from './spritesheet';
 import { HalftonePanel } from './panels/halftone';
 import { CleanupPanel } from './panels/cleanup';
@@ -572,6 +572,7 @@ export class App {
       A('ext.lorem', 'Lorem Ipsum…', 'Extensions', () => loremDialog(ed)),
       A('ext.cmyk', 'CMYK Checker…', 'Extensions', () => this.openPanel('cmyk')),
       A('ext.manage', 'Manage Extensions…', 'Extensions', () => extensionsManager(ed)),
+      A('ext.writeAI', 'Write an Extension with AI…', 'Extensions', () => extensionsWithAI()),
       A('ext.nineSlice', '9-Slice…', 'Extensions', () => nineSlicePreview(ed, cmd.topLevelSelection(s)[0]), () => cmd.topLevelSelection(s).length === 1),
       ...([['Left', 1, 0], ['Right', -1, 0], ['Up', 0, 1], ['Down', 0, -1]] as const).map(([d, x, y]) => A(`view.pan${d}`, `Scroll View ${d}`, 'View', () => { ed.viewport.panX += x * 40; ed.viewport.panY += y * 40; ed.requestRender(); })),
       A('view.zoomIn', 'Zoom In', 'View', () => this.canvas.zoomBy(1.25)),
@@ -646,7 +647,7 @@ export class App {
       'align.left': 'alignL', 'align.hcenter': 'alignHC', 'align.right': 'alignR', 'align.top': 'alignT', 'align.vcenter': 'alignVC', 'align.bottom': 'alignB',
       'view.zoomIn': 'zoomT', 'view.outline': 'outline', 'view.guides': 'guides', 'view.snapping': 'magnet', 'view.grid': 'snapGrid', 'view.pixelSnap': 'snapPixel', 'view.pointSnap': 'snapNodes', 'view.smartGuides': 'snapSmart',
       'help.shortcuts': 'keyboard', 'help.about': 'info', 'view.snapControls': 'magnet', 'view.gridSettings': 'snapGrid', 'file.motion': 'motion',
-      'ext.dynamicOffset': 'outset', 'ext.linkedOffset': 'link', 'ext.traceBitmap': 'image', 'ext.fillBetween': 'combine', 'ext.radial': 'radial', 'ext.nineSlice': 'slice', 'ext.spriteSheet': 'tileGrid', 'ext.iconBoxes': 'iconBox', 'ext.manage': 'extensions', 'effect.colorHalftone': 'halftone', 'effect.extrude': 'solidExtrude', 'effect.revolve': 'solidRevolve', 'effect.inflate': 'solidInflate', 'effect.rotate3d': 'solidPlane', 'effect.materials': 'solidMaterials', 'panel.solid3d': 'solid3d', 'ext.lorem': 'lorem', 'ext.cmyk': 'cmyk', 'ext.import3d': 'model3d', 'ext.hueChanger': 'hueShift', 'ext.stickerOutline': 'sticker', 'ext.longShadow': 'longShadow',
+      'ext.dynamicOffset': 'outset', 'ext.linkedOffset': 'link', 'ext.traceBitmap': 'image', 'ext.fillBetween': 'combine', 'ext.radial': 'radial', 'ext.nineSlice': 'slice', 'ext.spriteSheet': 'tileGrid', 'ext.iconBoxes': 'iconBox', 'ext.manage': 'extensions', 'ext.writeAI': 'extensions', 'effect.colorHalftone': 'halftone', 'effect.extrude': 'solidExtrude', 'effect.revolve': 'solidRevolve', 'effect.inflate': 'solidInflate', 'effect.rotate3d': 'solidPlane', 'effect.materials': 'solidMaterials', 'panel.solid3d': 'solid3d', 'ext.lorem': 'lorem', 'ext.cmyk': 'cmyk', 'ext.import3d': 'model3d', 'ext.hueChanger': 'hueShift', 'ext.paletteFromArt': 'swatches', 'ext.stickerOutline': 'sticker', 'ext.longShadow': 'longShadow',
     };
   }
 
@@ -678,7 +679,7 @@ export class App {
         chk('view.outline', () => ed.outlineMode), chk('view.seamless', () => !!this.store.doc.seamless), chk('view.rulers', () => PREFS.rulers !== false), chk('view.showGrid', () => !!this.store.doc.grid?.show), chk('view.isoGrid', () => !!this.store.doc.grid?.show && this.store.doc.grid.type === 'iso'), 'view.gridSettings', chk('view.pixelGrid', () => ed.showPixelGrid), chk('view.guides', () => sn.guides),
         { label: 'Perspective Grid', sub: [chk('view.perspGrid', () => !!this.store.doc.perspective?.show), null, chk('view.persp1', () => this.store.doc.perspective?.mode === 1), chk('view.persp2', () => this.store.doc.perspective?.mode === 2), chk('view.persp3', () => this.store.doc.perspective?.mode === 3), null, chk('view.perspLock', () => !!this.store.doc.perspective?.locked), 'tool.perspgrid', null, 'object.perspAttach', 'object.perspRelease', 'object.perspExpand'] }, null,
         chk('view.snapping', () => sn.enabled), chk('view.smartGuides', () => sn.smart), chk('view.pointSnap', () => sn.point), chk('view.grid', () => sn.grid), chk('view.pixelSnap', () => sn.pixel)]],
-      ['Extensions', [{ label: 'Offsets', sub: ['ext.dynamicOffset', 'ext.linkedOffset'] }, { label: 'Pixelate', sub: ['effect.colorHalftone'] }, null, 'ext.traceBitmap', null, { label: 'Generate from Path', sub: ['ext.fillBetween'] }, { label: '3D', sub: ['ext.import3d'] }, { label: 'Text', sub: ['ext.lorem'] }, { label: 'Color', sub: ['ext.hueChanger', 'ext.cmyk'] }, { label: 'Stylize', sub: ['ext.stickerOutline', 'ext.longShadow'] }, { label: 'Roblox', sub: ['ext.iconBoxes', 'ext.nineSlice', 'ext.spriteSheet', 'ext.radial'] }, null, { label: 'Custom', get sub() { return customMenu(); } }]],
+      ['Extensions', [{ label: 'Offsets', sub: ['ext.dynamicOffset', 'ext.linkedOffset'] }, { label: 'Pixelate', sub: ['effect.colorHalftone'] }, null, 'ext.traceBitmap', null, { label: 'Generate from Path', sub: ['ext.fillBetween'] }, { label: '3D', sub: ['ext.import3d'] }, { label: 'Text', sub: ['ext.lorem'] }, { label: 'Color', sub: ['ext.hueChanger', 'ext.paletteFromArt', 'ext.cmyk'] }, { label: 'Stylize', sub: ['ext.stickerOutline', 'ext.longShadow'] }, { label: 'Roblox', sub: ['ext.iconBoxes', 'ext.nineSlice', 'ext.spriteSheet', 'ext.radial'] }, null, { label: 'Custom', get sub() { return customMenu(); } }]],
       ['Window', [
         { label: 'Workspace', sub: [...host().workspaces().map((n) => ({ label: n, run: () => host().switchWorkspace(n), check: () => host().current === n })), null,
           { label: 'Reset Workspace', run: () => host().resetWorkspace() }, { label: 'New Workspace…', run: () => host().newWorkspaceDialog() }, { label: 'Manage Workspaces…', run: () => host().manageDialog() }] },

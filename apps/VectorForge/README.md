@@ -214,27 +214,35 @@ window starts again from the artwork as it is now (Cancel takes back only what i
 
 ### Custom extensions
 
-**Extensions › Custom › Manage Extensions…**: add your own commands as small JavaScript files. **New…** opens a code
-editor with a working sample, **Import file…** and **Paste** add one you have, and each can be turned off, edited,
-exported as a `.js` file or removed (errors show on its row; removing asks first, since it can't be undone). An extension calls `vf.register({ id, name, menu, run })`
+**Extensions › Custom › Manage Extensions…**: add your own commands as small JavaScript files. **New…** opens the code
+editor with a working sample, **Import file…** and **Paste** add one you have (a whole answer from an AI assistant works:
+its code block is taken out), **Add example** installs one that comes with the app, and each can be turned off, edited,
+exported as a `.vfext.js` file or removed (removing asks first). Extensions work the same way in every Forge Studio app
+(MotionForge `mf`, SurfacePaint `sp`, ClipForge `cf`); here an extension calls `vf.register({ id, name, menu, run })`
 and gets one object, `vf`, for everything: the selection and objects (as plain copies), creating, changing, grouping
-and moving them, page-space geometry helpers (`bounds`, `fit`, `scale`, `rotate`…), color mapping, PNG export, running
-any built-in command, Undo (`vf.commit` makes one step) and **dialogs built from the app's own input boxes** with a live
-preview — including the app's **color sliders** (`colorslider` / `hsv` fields: hue, saturation, brightness, lightness, RGB and
-alpha lines painted with the colors they give, absolute or as relative shifts) and **swatch chips** (`swatches`), with
-`vf.colors.list / hsv / shift` to read and change colors exactly as the sliders show. **Shape operations** (`vf.path.boolean`, `offset`, `sweep`) make new paths from
-what objects paint, `vf.duplicate` copies, and `vf.data` / `vf.setData` keep an extension's settings on an object so its
-effect can be edited again later. Its commands appear under Extensions › Custom (in submenus by `menu`) and in the command palette, where they
-can get shortcuts. They're kept in the app's settings, so they load every time it starts.
+and moving them, page-space geometry helpers (`bounds`, `fit`, `scale`, `rotate`…), color mapping, the document's
+swatches (`vf.swatches`), PNG export, running any built-in command, Undo (`vf.commit` makes one step) and **dialogs built
+from the app's own input boxes** with a live preview — including the app's **color sliders** (`colorslider` / `hsv`) and
+**swatch chips** (`swatches`). **Shape operations** (`vf.path.boolean`, `offset`, `sweep`) make new paths from what objects
+paint, and `vf.data` / `vf.setData` keep an extension's settings on an object so its effect can be edited again later.
+Its commands appear under Extensions › Custom (in submenus by `menu`) and in quick search, where they can get shortcuts.
 
-**Add example** installs one that comes with the app: *Object Wrapper & Whiten*, a line-by-line port of that Inkscape
-extension ([docs/examples/object-wrapper.vfext.js](docs/examples/object-wrapper.vfext.js)) — a centered square size box
-of a set size, color and opacity behind each object, grouped, and the optional white-if-single-fill-or-stroke rule. Or editable copies of the built-in *Hue Changer*, *Sticker Outline* and *Long Shadow / Extrude*, which are themselves written with this API.
+**Write an Extension with AI…** (Extensions › Custom): say what it should do, **Copy prompt** (the build instructions,
+[docs/EXTENSIONS.md](docs/EXTENSIONS.md), with your request at the end), paste that into Claude, ChatGPT, Gemini or another
+assistant, copy its whole answer and press **Paste answer**: the code opens in the editor, checked, ready to run.
 
-**Copy AI prompt** copies the build instructions ([docs/EXTENSIONS.md](docs/EXTENSIONS.md): how extensions work, the
-whole `vf` API, the object model, rules and a complete example) — paste it into Gemini, ChatGPT, Claude or another
-assistant, describe the extension you want, and paste the code it gives back with **Paste**. The example in that file
-is run by the tests, so it stays working.
+**The code editor** holds long files (thousands of lines: only the lines in view are drawn) and shows mistakes **with their
+line**: a syntax error is marked as you type (a red dot by the line number, a wavy line under the place, the list under the
+code; click one to go there, F8 for the next). An error while a command runs names its line too: in the message, on the
+extension's row in Manage Extensions (click it to open the code at that line) and in the code. `console.log` (or
+`vf.log`) prints to the **Log** under the code and in Manage Extensions, with the line it came from. **Save and run**
+(Ctrl+S) loads the new code at once and says which commands it added; **Ask AI to fix…** copies the prompt with the code and
+its problems. Ctrl+F finds (match case, whole word, regular expressions), Ctrl+H replaces, Ctrl+G goes to a line.
+
+Built-in ones written with this same API (editable copies under Add example): *Hue Changer*, *Sticker Outline*, *Long
+Shadow / Extrude* and **Color Palette from Art** (Extensions › Color): the colors of the selection, near-same ones merged,
+sorted by hue, lightness or use, as a row of labeled chips under the art and / or added to Swatches (as global colors if
+you like). Also *Object Wrapper & Whiten*, a port of that Inkscape extension.
 
 ### Edit Colors
 

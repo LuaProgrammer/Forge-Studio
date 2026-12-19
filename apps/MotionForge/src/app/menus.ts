@@ -4,6 +4,7 @@ import { commandKeys } from './command-keys';
 import { openRecent } from './open';
 import { clearRecents, listRecents } from '../io/recents';
 import { CMDS } from './commands';
+import { extMenu } from './extensions';
 import { MASK_MENU } from '../core/mask';
 import { FOLLOW_MENU } from '../anim/follow-path';
 import { SAVE_MENU } from '../ui/library/panel';
@@ -22,6 +23,7 @@ export const MENUS: [string, Entry[]][] = [
   ['Layer', [{ label: 'New', sub: ['new.rect', 'new.ellipse', 'new.polygon', 'new.star', 'new.burst', 'new.spiral', 'new.wave', { label: 'More shapes', sub: Object.keys(BOX_SHAPES).map((k) => 'new.' + k) }, '-', 'new.text', 'new.path', 'new.image', 'new.sound', '-', 'new.particles', 'new.null'] }, '-', 'node.edit', 'layer.toPath', 'text.outline', 'path.combine', 'path.break', '-', 'layer.dup', 'layer.del', '-', 'layer.up', 'layer.down', '-', 'layer.group', 'layer.ungroup', 'layer.unparent', '-', 'layer.lock', 'layer.unlockAll', '-', MASK_MENU, FOLLOW_MENU, 'layer.mblur', 'layer.solo', '-', SAVE_MENU, 'lib.unlink', '-', 'layer.center', 'layer.centerComp']],
   ['Animation', ['anim.rec', '-', 'anim.graph', '-', 'anim.smooth', 'anim.flow', 'anim.linear', 'anim.hold', '-', { label: 'Markers', sub: ['marker.add', '-', 'marker.prev', 'marker.next', '-', 'marker.clips', 'marker.clear'] }, '-', 'anim.even', 'anim.spread', 'anim.stretch', 'anim.reverse', 'anim.loopEnd', '-', 'layer.startHere', 'layer.endHere', 'layer.trimIn', 'layer.trimOut', 'layer.fullLength']],
   ['View', ['view.fit', 'view.100', 'view.zin', 'view.zout', '-', 'view.grid', 'view.gridSize', 'view.snap', 'view.snapSettings', '-', 'view.rulers', 'view.lockGuides', 'view.clearGuides', 'view.onion', '-', 'view.mode', '-', 'view.theme']],
+  ['Extensions', ['ext.manage', 'ext.writeAI']],
   ['Window', ['window.nextDoc', 'window.prevDoc', '-', 'window.properties', 'window.easing', 'window.library', 'window.sheet', 'window.timeline', '-', 'window.reset']],
   ['Help', ['app.quick', 'app.actions', 'help.keys', 'help.updates', 'help.about']],
 ];
@@ -51,7 +53,8 @@ function toItem(e: Entry): MenuItem {
 export function buildMenus() {
   const icons: Record<string, IconName> = {};
   for (const id in CMDS) { const g = CMDS[id].icon ? glyphOf(CMDS[id].icon) : undefined; if (g) icons[id] = g; }
-  const bar = new MenuBar(commandKeys, MENUS.map(([title, items]) => [title, items.map(toItem)]), icons);
+  // The Extensions menu is the live list from extensions.ts (its commands come and go).
+  const bar = new MenuBar(commandKeys, MENUS.map(([title, items]) => [title, title === 'Extensions' ? (extMenu as MenuItem[]) : items.map(toItem)]), icons);
   $('#menus').replaceChildren(bar.el);
   $('#menubar').append(updates.el);
 }

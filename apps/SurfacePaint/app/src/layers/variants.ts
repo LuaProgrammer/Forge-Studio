@@ -1,6 +1,6 @@
 // Variants (colorways): the same texture in several versions (red, blue, camo…). A variant remembers, for every layer
 // of every texture set, whether it shows, its opacity per channel, its Color settings (original / grayscale / tint,
-// hue, saturation, value) and a fill's base color. Switching is one undo step; layers added after a variant was saved
+// hue, saturation, value) and a fill's base color and adjustments (hue, roughness…: older variants have none and leave them). Switching is one undo step; layers added after a variant was saved
 // keep how they are. "Export all variants" writes one set of maps per variant, named after it.
 import { S, Layer, CH, Ch, walk } from '../core/state';
 import { markAll } from '../core/core';
@@ -10,7 +10,7 @@ import { composite } from './compositor';
 import { pushHistory, structEntry } from '../core/history';
 import { bus } from '../util';
 
-interface LayerLook { v: boolean; o: Record<Ch, number>; t?: any; c?: string }
+export interface LayerLook { v: boolean; o: Record<Ch, number>; t?: any; c?: string; a?: any }
 export interface Variant { name: string; look: Record<number, LayerLook> }
 /** The project's variants and the one shown last (saved in the project). */
 export const VAR = { list: [] as Variant[], cur: null as string | null };
@@ -20,13 +20,14 @@ function everyLayer(): Layer[] { const out: Layer[] = []; for (const t of setRec
 function lookOf(L: Layer): LayerLook {
   const o: LayerLook = { v: L.visible, o: { ...L.cho } };
   if ((L as any).tone) o.t = JSON.parse(JSON.stringify((L as any).tone));
-  if (L.type === 'fill') o.c = L.fill.ch.color.v;
+  if (L.type === 'fill') { o.c = L.fill.ch.color.v; o.a = JSON.parse(JSON.stringify(L.fill.adj)); }
   return o;
 }
 function setLook(L: Layer, k: LayerLook) {
   L.visible = k.v; for (const c of CH) if (k.o?.[c] !== undefined) L.cho[c] = k.o[c];
   (L as any).tone = k.t ? JSON.parse(JSON.stringify(k.t)) : undefined;
   if (L.type === 'fill' && k.c) { L.fill.ch.color.v = k.c; L.fillDirty = true; }
+  if (L.type === 'fill' && k.a) { L.fill.adj = { ...L.fill.adj, ...JSON.parse(JSON.stringify(k.a)) }; L.fillDirty = true; }
   L.thumbDirty = true;
 }
 /** How every layer looks now. */
@@ -55,7 +56,9 @@ export function deleteVariant(name: string) { VAR.list = VAR.list.filter((v) => 
 /** Does the stack look different from the variant shown (unsaved changes to it)? */
 export function variantChanged(): boolean {
   const v = VAR.list.find((x) => x.name === VAR.cur); if (!v) return false;
-  const now = capture(); return JSON.stringify(Object.keys(v.look).map((k) => [k, v.look[+k]])) !== JSON.stringify(Object.keys(v.look).map((k) => [k, now[+k]]));
+  // (a variant saved before fills' adjustments were kept has none: they don't count for it)
+  const now = capture(), as = (k: string) => { const n = now[+k]; if (n && v.look[+k] && !('a' in v.look[+k])) { const { a: _a, ...rest } = n; return rest; } return n; };
+  return JSON.stringify(Object.keys(v.look).map((k) => [k, v.look[+k]])) !== JSON.stringify(Object.keys(v.look).map((k) => [k, as(k)]));
 }
 
 /** Run `fn` once per variant with that variant showing on every texture set (maps up to date), then put the layers

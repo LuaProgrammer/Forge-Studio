@@ -6,7 +6,11 @@ const cmds: Command[] = [];
 let custom: Record<string, string[]> = {};
 try { custom = JSON.parse(localStorage.getItem('sp.keys') || '{}'); } catch { /* */ }
 
-export function registerCommands(list: Command[]) { cmds.length = 0; cmds.push(...list); }
+export function registerCommands(list: Command[]) { cmds.length = 0; cmds.push(...list, ...extra); }
+/** Commands extensions add (they come and go while the app runs; registerCommands keeps them). */
+const extra: Command[] = [];
+export function addExtraCommand(c: Command) { removeExtraCommand(c.id); extra.push(c); cmds.push(c); }
+export function removeExtraCommand(id: string) { for (const l of [extra, cmds]) { const i = l.findIndex((x) => x.id === id); if (i >= 0) l.splice(i, 1); } }
 export const commands = () => cmds;
 export const keysOf = (c: Command) => custom[c.id] ?? c.keys;
 export function setKeys(id: string, keys: string[] | null) {

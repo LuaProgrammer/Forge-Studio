@@ -1,4 +1,5 @@
 import { selectionDrawing } from '../io/drawing-files';
+import { extApi, extHost, installExtensions } from './extensions';
 import { compositionToDocument } from '../io/drawing-export';
 import { documentSvg } from '../io/drawing-svg';
 import { pasteDrawing } from '../io/vforge-import';
@@ -85,6 +86,7 @@ export async function init() {
   buildPanels(buildShell());
   installAppShell(); initTooltips(); installSliderGlide();
   Object.assign(CMDS, panelCommands());
+  installExtensions();
   buildMenus(); initDrop(); buildStatusZoom(); ControlBar.init();
   $$('.mtab').forEach(t => t.onclick = () => setMode(t.dataset.mode));
   View.init(); Timeline.init(); EaseUI.buildDock(); LibraryPanel.init(document.getElementById('pane-library')!);
@@ -115,7 +117,7 @@ export async function init() {
   // Patterns and picture fills load on their own time: draw again when one is ready.
   onPaintReady(() => View.request());
   initFollowPath(evalLayer);
-  (window as any).MF = { get P() { return P; }, Importer, Play, Sounds, mixSounds, Assets, activateTool, Fit, Tools, shapeHandles, evalLayer, Builder, UI, normalize: normalizeProject, S, Sheet, Exporter, View, Timeline, renderFrameCanvas, loadDemo, setMode, Hist, setValue, evalProp, runCmd, Docs, Nodes, TextEdit, textToShapes, FontSource, FontList, openProjectObj, projectJSON, enterNodeEdit, selectLayer, setParent, Prefs, gradPoints, layerBounds, layerWorld, KeyMap, warpMap, warpUnmap, Snap, Guides, alignLayers, applyPtPreset, addHelper, Pop, Tip, CMDS, panels, groupLayers, ungroupLayer, moveLayersTo, normalizeOrder, isGroup, Measure, LibraryPanel, Graph, Box, exportVideo, Drawing: { selectionDrawing, pasteDrawing, compositionToDocument, documentSvg, extractBundle } };
+  (window as any).MF = { get P() { return P; }, get ext() { return extApi(); }, extHost, Importer, Play, Sounds, mixSounds, Assets, activateTool, Fit, Tools, shapeHandles, evalLayer, Builder, UI, normalize: normalizeProject, S, Sheet, Exporter, View, Timeline, renderFrameCanvas, loadDemo, setMode, Hist, setValue, evalProp, runCmd, Docs, Nodes, TextEdit, textToShapes, FontSource, FontList, openProjectObj, projectJSON, enterNodeEdit, selectLayer, setParent, Prefs, gradPoints, layerBounds, layerWorld, KeyMap, warpMap, warpUnmap, Snap, Guides, alignLayers, applyPtPreset, addHelper, Pop, Tip, CMDS, panels, groupLayers, ungroupLayer, moveLayersTo, normalizeOrder, isGroup, Measure, LibraryPanel, Graph, Box, exportVideo, Drawing: { selectionDrawing, pasteDrawing, compositionToDocument, documentSvg, extractBundle } };
 }
 
 /** The tabs from last time. Nothing open (or nothing saved yet) means the app starts on Home. */

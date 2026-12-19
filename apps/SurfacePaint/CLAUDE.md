@@ -374,3 +374,11 @@ This replaces what earlier sections here say about the dock, the tool strip, the
 - `.empty` is a global class here: shared parts that use it need a rule in styles.css (`.dock.empty`).
 - Color picker: the suite's (`ui/colorpicker.ts`, `colorPanel(input)` edits a color input; popup `.cpk`, also in the Gradient Editor as `.gw-cpk`). `PREFS.colorPicker` / `colorFormat`; the old `colorMode` only decides the first format.
 - Undo: `settled(ms, fn)` (util.ts) groups quick changes and never splits while the mouse is held.
+
+## Extensions (Dec 2026, 0.19)
+
+- `ui/extensions.ts` is SurfacePaint's part of the suite's extensions (see the root CLAUDE.md): the `sp` API, `extensionItems()` for the Extensions menu (app.ts `menus`),
+  undo by layer snapshots (`snap` / `applySnap` are exported from layers.ts) plus the variants, `showVariantQuiet` (drops showVariant's own step). Commands for shortcuts go
+  through `addExtraCommand` / `removeExtraCommand` (ui/shortcuts.ts; `registerCommands` keeps them). `?raw` imports: the plugin in build.mjs + `src/raw.d.ts`.
+- Variants keep a fill's `adj` (`LayerLook.a`); older variants without it leave adjustments alone, and `variantChanged` ignores them for those.
+- Test hook: `__sp.ExtMod` (`extApi()`, `extHost()`), `__sp.ext`.

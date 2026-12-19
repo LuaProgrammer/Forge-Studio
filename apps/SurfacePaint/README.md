@@ -843,3 +843,22 @@ copy is written this often; after a crash it is offered when the app starts. It 
 - **Layer thumbnails** are read back from the graphics card without holding up the frame.
 - **Saving** encodes up to three layers at a time, and hands pixels straight to the server's encoder.
 - Material graphs keep each node's result between builds (see *Material Graph*).
+
+## Extensions
+
+**Extensions › Manage Extensions…**: add your own commands as small JavaScript files, the same way as in every Forge Studio
+app. **New…** opens the code editor with a working sample; **Import file…**, **Paste** (an AI assistant's whole answer
+works) and **Add example** add one; each can be turned off, edited, exported as a `.spext.js` file or removed. An extension
+calls `sp.register({ id, name, menu, run })` and gets one object, `sp`, for the layers of the texture set in front: their Color settings, fill layers’ color, roughness and adjustments, visibility, channel opacity and variants (one undo step per command, or a dialog with a live preview). Its commands show in the
+Extensions menu and in quick search, and can get shortcuts.
+
+**Write an Extension with AI…**: say what it should do, **Copy prompt** (how extensions work, SurfacePaint's whole API from
+[docs/EXTENSIONS.md](docs/EXTENSIONS.md), and your request), paste it into any AI assistant, copy its answer and press
+**Paste answer**: the code opens in the editor, checked, ready to run.
+
+The code editor holds long files and shows mistakes with their line: syntax errors as you type (a red dot by the line
+number, a wavy line, the list under the code), errors while a command runs in the message, on the extension's row and
+in the code; `console.log` prints to the Log with its line. Save and run (Ctrl+S), Ask AI to fix…, Ctrl+F / Ctrl+H find
+and replace, Ctrl+G go to a line.
+
+Built in: **Material Variations…** (Extensions › Variants): colorways of the selected layers saved as variants — the hue turned a step further each time, with saturation, a brightness swing and (fill layers) a roughness spread; preview any of them while choosing. Variants now also remember a fill layer's adjustments (hue, roughness…), so those are part of a colorway.

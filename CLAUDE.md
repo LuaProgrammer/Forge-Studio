@@ -129,6 +129,25 @@ not create releases: don't look for a way around it. The last message says which
 - Menus: `menu.ts` (`contextMenu`, `MenuBar`, items can be command ids via `MenuKeys`) + `menu.css`; VectorForge's and MotionForge's `ui/ctxmenu.ts`/`ui/menubar.ts` re-export
   it. SurfacePaint still has its own (`showMenu` in ui/widgets.ts: other item format, returns the element). Preferences' inside: `prefs.ts` (`preferencesBody`: pages, search
   over all of them, counts): VectorForge and MotionForge; SurfacePaint keeps its own window (icons, arrow keys) with the shared shortcuts editor. Test: `tests/e2e-menus.mjs`.
+- Extensions, in all four apps (Dec 19): `packages/controls/src/extensions.ts` + `.css` (`ExtHost`: storage per app (`vf.extensions`, `mf.extensions`, `sp.extensions`,
+  `cf.extensions`), runs each with `new Function(global, 'console', code)` and a sourceURL `<app>-ext-<id>.js`; syntax errors from acorn (a dependency of packages/controls:
+  `npm run setup` installs it) with line and column; errors while running mapped from the stack (`errorPlace`, `WRAP` measured once); commands wrapped by `guard`; per-extension
+  console → `log`; `builtins` = extensions shipped with the app under its own command ids (`host.builtin`), `menu(withBuiltin)`; `extensionsManager`, `editExtension`
+  (the code editor + Log, Save and run, Ask AI to fix…), `writeWithAI`, `buildPrompt` (generic part + the app's `apiDoc` + the request), `codeFromAnswer`, `openWindow`,
+  `askConfirm`, `askText`, `buildForm` (shared NumberBox / Slider / Dropdown; VectorForge's field names are aliases), `extDialog` (live preview through an `ExtTransaction`:
+  begin / preview / commit / cancel = the app's undo)). Each app: an API module and its prompt part in `docs/EXTENSIONS.md`, starters in `docs/examples/`: VectorForge
+  `ui/userext.ts` (`vf`, its own dialogs from extui.ts; builtins incl. Color Palette from Art = `ext.paletteFromArt`), MotionForge `app/extensions.ts` (`mf`; changes only
+  inside `mf.edit` / a dialog: snapshot of P, `Hist.commit`; Wiggle = `ext.wiggle`; the Extensions menu is the live `extMenu`), SurfacePaint `ui/extensions.ts` (`sp`;
+  undo = `snap` / `applySnap` of every layer of the set in front + the variants, one `structEntry`; Material Variations = `ext.materialVariations`; build.mjs reads
+  `?raw` imports; commands via `addExtraCommand` in ui/shortcuts.ts; variants now keep a fill's `adj` as `a`), ClipForge `src/extensions.ts` (`cf`; changes inside `cf.edit`
+  / a dialog use `cut.begin` / `live` / `finish` / `cancel`; `cf.sound.levels` from soundinfo peaks; Cut the Silences = `ext.cutSilences`). An API function that changes
+  things throws when called outside an edit (says how). Keys: each app's key handler ignores `.xw-back` windows. Tests: `tests/e2e-extensions.mjs` (all four; ClipForge
+  fixture `apps/ClipForge/tests/media/talk.wav`: tone, 1 s silence, tone, 1.5 s silence, tone), unit tests `apps/VectorForge/tests/userext.test.ts` (every app's example
+  parses and registers).
+- The code editor is shared: `packages/controls/src/codeeditor.ts` + `.css` (VectorForge's `ui/components/codeeditor.ts` re-exports it). A textarea under an overlay
+  that draws only the lines in view (`.ce-ln`), colored per line with a state carried over (`highlightLine`; block comments, template strings, Lua / Python long strings),
+  re-colored from the first changed line; problems (`setProblems` + the `lint` option, both shown: `.ce-lno.error` gutter marks, `.ce-squiggle`, `.ce-problems` list, F8),
+  find / replace (`.ce-find`, Ctrl+F / H, F3), Ctrl+G, status line. No code folding (a textarea can't hide lines).
 - Linked files: `filelinks.ts` (`FileLinks`: watches paths by `modified`, reads changed ones while the window is in front). VectorForge: `io/filelink.ts` (File › Place Linked
   File…, item id `file:<path>` on a `libLink` group, `followFiles` on every load; Properties' Linked file section). Test: `tests/e2e-linked.mjs` (runs the real server headless with
   `FORGE_DIALOG`). Next: MotionForge and SurfacePaint (needs a stat in its own server), ClipForge's clips.
@@ -176,7 +195,7 @@ go wherever the user likes. They will be improved later, after they are shared. 
 
 The video editor is **ClipForge** (Dec 18): Premiere-like, one window, no pages or nodes, dark yellow accent (#C9A227 to start), the user's
 own icon set later, Premiere's shortcuts as the first preset, MotionForge animations as live vector clips. Its spec is the Claude Doc
-https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS (build steps at its end). Built so far: step 2, the frame (0.1.0), step 1 (packages/motion, timeruler), step 3, import and play (0.2.0), step 4, cutting (0.3.0), saving projects (0.4.0), recording and captions (0.5.0), step 5, export (0.6.0), all Dec 18; step 6, effects and a clip's Properties (0.7.0, Dec 19); step 7, MotionForge animations as live clips (0.8.0, Dec 19); step 8, sound (0.9.0, Dec 19); step 9, speed (0.10.0, Dec 19). Every build step of the spec is built: next is what the user finds when testing. The user releases only when they decide a version is stable (Dec 18): don't ask them to press Run workflow, say what is waiting.
+https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS (build steps at its end). Built so far: step 2, the frame (0.1.0), step 1 (packages/motion, timeruler), step 3, import and play (0.2.0), step 4, cutting (0.3.0), saving projects (0.4.0), recording and captions (0.5.0), step 5, export (0.6.0), all Dec 18; step 6, effects and a clip's Properties (0.7.0, Dec 19); step 7, MotionForge animations as live clips (0.8.0, Dec 19); step 8, sound (0.9.0, Dec 19); step 9, speed (0.10.0, Dec 19); extensions (0.11.0, Dec 19). Every build step of the spec is built: next is what the user finds when testing. The user releases only when they decide a version is stable (Dec 18): don't ask them to press Run workflow, say what is waiting.
 
 ## ClipForge (apps/ClipForge)
 

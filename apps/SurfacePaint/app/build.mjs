@@ -2,6 +2,7 @@
 import * as esbuild from 'esbuild';
 import { cpSync, mkdirSync, copyFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { join } from 'node:path';
 
 const watch = process.argv.includes('--watch');
 mkdirSync('dist/fonts', { recursive: true });
@@ -27,6 +28,8 @@ const opts = {
   // text shaping (the shared drawing code) is VectorForge's: here text is drawn by the browser
   alias: { harfbuzzjs: './src/io/noshaping.ts' },
   bundle: true, outdir: 'dist', format: 'esm', target: 'es2022', sourcemap: watch, minify: !watch,
+  // `file?raw` = the file's text (the AI prompt and example extensions; Vite's syntax, as in the other apps)
+  plugins: [{ name: 'raw', setup(b) { b.onResolve({ filter: /\?raw$/ }, (a) => ({ path: join(a.resolveDir, a.path.slice(0, -4)), namespace: 'raw' })); b.onLoad({ filter: /.*/, namespace: 'raw' }, (a) => ({ contents: readFileSync(a.path, 'utf8'), loader: 'text' })); } }],
   loader: { '.glsl': 'text' }, external: ['fonts/*'], legalComments: 'linked', logLevel: 'info'
 };
 if (watch) { const ctx = await esbuild.context(opts); await ctx.watch(); }

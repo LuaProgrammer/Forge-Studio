@@ -5,6 +5,8 @@
 @import '@forge/controls/colorpicker.css';
 @import '@forge/controls/shortcuts.css';
 @import '@forge/controls/quicksearch.css';
+@import '@forge/controls/codeeditor.css';
+@import '@forge/controls/extensions.css';
 @import '@forge/controls/gradient.css';
 @import '@forge/controls/richtext.css';
 @import '@forge/controls/layerlist.css';

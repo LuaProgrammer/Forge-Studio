@@ -1,0 +1,53 @@
+/* Extensions (extensions.ts): windows, forms, Manage Extensions, the log. Colors from the app's variables. */
+.xw-back { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.45); }
+.xw { display: flex; flex-direction: column; width: min(460px, calc(100vw - 40px)); max-height: calc(100vh - 40px); border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); box-shadow: 0 16px 48px rgba(0,0,0,.5); font: 12px system-ui, 'Segoe UI', sans-serif; }
+.xw.wide { width: min(900px, calc(100vw - 40px)); }
+.xw.tall { height: calc(100vh - 60px); }
+.xw-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 14px; border-bottom: 1px solid var(--line); }
+.xw-head b { flex: 1; font-size: 13px; color: var(--text-hi, var(--text)); }
+.xw-x { border: 0; background: none; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; padding: 2px 6px; border-radius: 4px; }
+.xw-x:hover { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); }
+.xw-body { flex: 1; min-height: 0; overflow: auto; padding: 12px 14px; display: flex; flex-direction: column; }
+.xw-form, .xm, .xw-editor { display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; }
+.xw-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.xw-row.end { justify-content: flex-end; }
+.xw-row .spacer { flex: 1; }
+.xw .btn { height: 26px; padding: 0 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--field); color: var(--text); cursor: pointer; font: inherit; }
+.xw .btn:hover { border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); }
+.xw .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent, #111); font-weight: 600; }
+.xw .btn.danger { background: #c0392b; border-color: #c0392b; color: #fff; }
+.xw .btn.small { height: 22px; padding: 0 8px; font-size: 11px; }
+.xw .btn.on { border-color: var(--accent); color: var(--text-hi, var(--text)); }
+.xw-msg { margin: 0; line-height: 1.5; white-space: pre-wrap; }
+.xw-note { margin: 0; color: var(--muted); line-height: 1.45; }
+.xw-fields { display: flex; flex-direction: column; gap: 8px; }
+.xw-field { display: grid; grid-template-columns: minmax(90px, 38%) 1fr; align-items: center; gap: 8px; }
+.xw-label { color: var(--muted); }
+.xw-text { width: 100%; box-sizing: border-box; padding: 5px 7px; border: 1px solid var(--line); border-radius: 4px; background: var(--field); color: var(--text); font: inherit; resize: vertical; }
+.xw-text:focus { outline: none; border-color: var(--accent); }
+.xw-color { width: 48px; height: 24px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: none; cursor: pointer; }
+.xw-check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.xw-steps { margin: 0; padding-left: 20px; color: var(--muted); line-height: 1.6; }
+.xw-status { color: var(--muted); font-size: 11px; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xw-status.ok { color: #6fcf7f; } .xw-status.bad { color: #ff8a8a; }
+.xw-editor .ce { min-height: 300px; }
+.xw-loghead { display: flex; align-items: center; justify-content: space-between; margin-bottom: -6px; }
+.xw-log { flex: none; height: 110px; overflow: auto; border: 1px solid var(--line); border-radius: 4px; background: var(--field); padding: 4px 0; font: 11px/16px ui-monospace, Consolas, monospace; }
+.xw-log.tall { height: 160px; }
+.xw-log[hidden] { display: none; }
+.xw-logline { display: flex; gap: 8px; padding: 0 8px; white-space: pre-wrap; word-break: break-word; cursor: default; }
+.xw-logline[title]:not([title='']) { cursor: pointer; }
+.xw-logline:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.xw-logline.warn { color: #e8b34a; } .xw-logline.error { color: #ff8a8a; }
+.xw-where { flex: none; color: var(--muted); }
+.xm-list { display: flex; flex-direction: column; gap: 4px; overflow: auto; max-height: 50vh; }
+.xm-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--field); }
+.xm-row.err { border-color: color-mix(in srgb, #ff6b6b 60%, var(--line)); }
+.xm-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.xm-main b { color: var(--text-hi, var(--text)); }
+.xm-sub { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xm-err { align-self: flex-start; max-width: 100%; border: 0; padding: 0; background: none; color: #ff8a8a; font: 11px ui-monospace, Consolas, monospace; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xm-err:hover { text-decoration: underline; }
+.xw-pick { position: fixed; z-index: 99999; min-width: 180px; padding: 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); box-shadow: 0 8px 24px rgba(0,0,0,.4); }
+.xw-pick button { display: block; width: 100%; padding: 5px 10px; border: 0; border-radius: 4px; background: none; color: var(--text); text-align: left; font: 12px system-ui, sans-serif; cursor: pointer; }
+.xw-pick button:hover { background: color-mix(in srgb, var(--accent) 25%, transparent); }

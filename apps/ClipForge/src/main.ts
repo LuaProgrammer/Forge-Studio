@@ -9,6 +9,8 @@ import '@forge/controls/sections.css';
 import '@forge/controls/startscreen.css';
 import '@forge/controls/shortcuts.css';
 import '@forge/controls/quicksearch.css';
+import '@forge/controls/codeeditor.css';
+import '@forge/controls/extensions.css';
 import '@forge/controls/filterbar.css';
 import '@forge/controls/menu.css';
 import './styles.css';
@@ -40,6 +42,7 @@ import { metersPanel } from './panels/meters';
 import { AFX_ORDER, TRANSITION_LENGTH } from './clipprops';
 import { presetById } from './motionpresets';
 import { canBeVertical, showingVertical } from './vertical';
+import { extApi, extMenu, installExtensions } from './extensions';
 import { autoProxy, hasProxy, makeProxy, onProxy, proxyMode, setProxyFolder, slowFiles } from './proxies';
 import { analyze, peakIn } from './soundinfo';
 import { playerPanel } from './panels/player';
@@ -438,6 +441,8 @@ keys.add([
   C('app.actions', 'Quick Actions…', 'Help', () => quick('action')),
   C('help.about', `About ${BRAND.name}`, 'Help', about),
 ]);
+// Extensions (the suite's: packages/controls/src/extensions.ts; ClipForge's `cf` in extensions.ts).
+const extHost = installExtensions({ tell, findMedia: (id) => bin.find(id), media: () => media });
 const MENUS: [string, BarItem[]][] = [
   ['File', ['file.new', 'file.open', 'file.save', 'file.saveAs', null, 'file.import', 'file.relink', null, 'caption.import', 'caption.export', null, 'file.export', 'file.revealExport', null, 'file.home']],
   ['Edit', ['edit.undo', 'edit.redo', null, 'edit.selectAll', 'edit.deselect', null, 'edit.keys', 'edit.prefs']],
@@ -445,6 +450,7 @@ const MENUS: [string, BarItem[]][] = [
   ['Sequence', ['play.toggle', 'play.start', 'play.end', 'play.prevEdit', 'play.nextEdit', null, 'view.zoomIn', 'view.zoomOut', 'view.zoomFit', null, 'view.snap', { label: 'Tools', sub: TOOLS.map(([id]) => `tool.${id}`) }, null, 'seq.addVideo', 'seq.addAudio', null, 'seq.makeVertical', 'seq.removeVertical', null, 'caption.add', 'caption.speech', 'record.toggle']],
   ['Marker', ['mark.in', 'mark.out', 'mark.clear', null, 'play.goIn', 'play.goOut', null, 'mark.add']],
   ['View', ['play.source', 'play.program', null, 'view.twoPlayers', 'view.safe', 'view.vertical', null, 'view.proxies']],
+  ['Extensions', extMenu],
   ['Window', ['window.bin', 'window.effects', 'window.properties', 'window.timeline', 'window.record', null, 'window.reset']],
   ['Help', ['app.quick', 'app.actions', null, 'help.about']],
 ];
@@ -477,7 +483,7 @@ function openPrefs(page?: string) {
       } },
       { id: 'keyboard', name: 'Keyboard', build: () => [h('h3', {}, 'Shortcuts'), shortcutsEditor({
         sets: keys.sets, comboOf, changed: () => keys.reindex(), resetAll: () => keys.sets.resetAll(),
-        groups: ['File', 'Edit', 'Tools', 'Clip', 'Playback', 'Marker', 'View', 'Window', 'Help'],
+        groups: ['File', 'Edit', 'Tools', 'Clip', 'Playback', 'Marker', 'View', 'Extensions', 'Window', 'Help'],
         rows: () => [...keys.actions.values()].map((c) => ({ id: c.id, label: c.label.replace(/…$/, ''), group: c.cat, keys: () => keys.keysFor(c.id), set: (k: string[]) => keys.setKeys(c.id, k), changed: () => keys.sets.changed(c.id), reset: () => { keys.sets.reset(c.id); keys.reindex(); } })),
       })] },
     ],
@@ -552,7 +558,7 @@ document.addEventListener('keydown', (e) => {
   const t = e.target as HTMLElement | null;
   // Boxes you type in keep their keys; a ticked box or a button doesn't (Ctrl+Z right after ticking one still undoes).
   const typing = t?.closest('textarea, select, [contenteditable="true"], input') as HTMLInputElement | null;
-  if (t && ((typing && !(typing.tagName === 'INPUT' && ['checkbox', 'radio', 'button', 'range'].includes(typing.type))) || t.closest('.cf-modal-back, .qs'))) return;
+  if (t && ((typing && !(typing.tagName === 'INPUT' && ['checkbox', 'radio', 'button', 'range'].includes(typing.type))) || t.closest('.cf-modal-back, .qs, .xw-back'))) return;
   if (document.body.classList.contains('cf-on-home') && !['app.quick', 'edit.prefs', 'edit.keys'].some((id) => keys.keysFor(id).includes(comboOf(e) ?? ''))) return;
   if (keys.handle(e)) e.stopPropagation();
 });
@@ -727,4 +733,4 @@ listen(async (p) => { if (p.toLowerCase().endsWith(`.${EXT}`)) await openPath(p)
 const startWith = launchFiles().find((p) => p.toLowerCase().endsWith(`.${EXT}`));
 if (startWith) void openPath(startWith);
 else if (PREFS.startScreen === false) void newProject(STARTERS[0]); else goHome();
-(window as unknown as { clipforge: unknown }).clipforge = { TRACKS, recorder, exporter, project: { current, dirty, save, openText: (t: string, n: string) => openText(t, n, null, null), doc }, cut, endOf, TL, keys, panels, seq, T, source, program, active, setSequence, bin, media, timeline, player, PREFS, screen, newProject };
+(window as unknown as { clipforge: unknown }).clipforge = { TRACKS, recorder, exporter, project: { current, dirty, save, openText: (t: string, n: string) => openText(t, n, null, null), doc }, cut, endOf, TL, keys, panels, seq, T, source, program, active, setSequence, bin, media, timeline, player, PREFS, screen, newProject, extHost, get ext() { return extApi({ tell, findMedia: (id) => bin.find(id), media: () => media }); } };
