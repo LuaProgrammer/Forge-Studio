@@ -2,7 +2,7 @@ import { held } from '../core/bindings';
 import { beginTextWidth, drawTextWidth, hitTextWidth, moveTextWidth, pointText, textWidthState, type TextWidthDrag } from '../core/tools/textwidth';
 import { deskChecks, deskCheckSize, deskOf, paintPageBackdrop } from './page-backdrop';
 import { drawGrid } from '@forge/drawing/grid';
-import { gridDefaults, shownGrid } from '../core/docgrid';
+import { docGrid, gridDefaults, shownGrid } from '../core/docgrid';
 import { allArtboards, artboardById, artboardOf, PAGE } from '../core/artboards';
 import { selectionBounds as selectionBoundsOf } from '@forge/drawing/geometry/compute';
 import { apply, rectUnion, type Vec } from '@forge/drawing/math/matrix';
@@ -132,8 +132,10 @@ export class CanvasView {
     // all the way out. Fit as soon as it shows.
     if (this.ed.viewport.width < 50 || this.ed.viewport.height < 50 || !this.el.isConnected || this.el.getBoundingClientRect().width < 50) { this.pendingFit = true; return; }
     this.pendingFit = false;
-    const vp = this.ed.viewport;
-    this.ed.viewport.fit((id ? artboardById(this.ed.store.doc, id) : null) ?? artboardOf(this.ed.store.doc, vp.visibleWorld()), 64);
+    const vp = this.ed.viewport, doc = this.ed.store.doc;
+    // No artboards (all deleted): the drawing is what there is to fit.
+    const target = (id ? artboardById(doc, id) : null) ?? (doc.noPage ? this.drawingBox() ?? { x: 0, y: 0, w: doc.width, h: doc.height } : artboardOf(doc, vp.visibleWorld()));
+    this.ed.viewport.fit(target, 64);
     this.ed.requestRender();
   }
 
@@ -250,13 +252,17 @@ export class CanvasView {
       ctx.save();
       ctx.shadowColor = 'rgba(255,255,255,.28)'; ctx.shadowBlur = 10 * k;
       ctx.fillStyle = desk.mode === 'checker' ? this.deskChecker(d) : '#ffffff';
-      ctx.fillRect(a0.x, a0.y, aw, ah);
+      if (!d.noPage) ctx.fillRect(a0.x, a0.y, aw, ah);
       for (const ab of d.artboards ?? []) ctx.fillRect(a0.x + ab.x * vp.zoom * k, a0.y + ab.y * vp.zoom * k, ab.w * vp.zoom * k, ab.h * vp.zoom * k);
       ctx.restore();
-      paintPageBackdrop(ctx, d, a0.x, a0.y, aw, ah);
+      if (!d.noPage) paintPageBackdrop(ctx, d, a0.x, a0.y, aw, ah);
       // More artboards (Illustrator): each with the page's backdrop.
       for (const ab of d.artboards ?? []) paintPageBackdrop(ctx, d, a0.x + ab.x * vp.zoom * k, a0.y + ab.y * vp.zoom * k, ab.w * vp.zoom * k, ab.h * vp.zoom * k);
 
+      // The grid goes under the objects (Preferences › Canvas and Document Properties can put it over them).
+      const grid = shownGrid(d, vp.zoom, Math.min(W, H) / k), gridAbove = !!grid && docGrid(d).above;
+      const paintTheGrid = () => { if (grid) drawGrid(ctx, grid, { x: a0.x, y: a0.y, scale: vp.zoom * k, W, H, dpr: k }); };
+      if (!gridAbove) paintTheGrid();
       // Scene; a seamless texture is also shown tiled all around the page, faded, so its edges can be matched.
       if (d.seamless) {
         ctx.save();
@@ -299,18 +305,17 @@ export class CanvasView {
       // Page border + pixel grid
       ctx.strokeStyle = desk.mode === 'checker' ? 'rgba(235,235,235,.9)' : 'rgba(0,0,0,.35)';
       ctx.lineWidth = 1;
-      ctx.strokeRect(Math.round(a0.x) + 0.5, Math.round(a0.y) + 0.5, Math.round(aw), Math.round(ah));
+      if (!d.noPage) ctx.strokeRect(Math.round(a0.x) + 0.5, Math.round(a0.y) + 0.5, Math.round(aw), Math.round(ah));
       for (const ab of d.artboards ?? []) ctx.strokeRect(Math.round(a0.x + ab.x * vp.zoom * k) + 0.5, Math.round(a0.y + ab.y * vp.zoom * k) + 0.5, Math.round(ab.w * vp.zoom * k), Math.round(ab.h * vp.zoom * k));
       // Bleed (Illustrator): a red box around the page.
       const bl = d.bleed;
-      if (bl && (bl.top || bl.right || bl.bottom || bl.left)) {
+      if (!d.noPage && bl && (bl.top || bl.right || bl.bottom || bl.left)) {
         const z = vp.zoom * k;
         ctx.strokeStyle = 'rgba(230,40,40,.9)';
         ctx.strokeRect(Math.round(a0.x - bl.left * z) + 0.5, Math.round(a0.y - bl.top * z) + 0.5, Math.round(aw + (bl.left + bl.right) * z), Math.round(ah + (bl.top + bl.bottom) * z));
       }
       if (ed.showPixelGrid && PREFS.pixelGrid !== false && vp.zoom * 100 >= (PREFS.pixelGridZoom ?? 4000)) this.pixelGrid();
-      const grid = shownGrid(d, vp.zoom, Math.min(W, H) / k);
-      if (grid) drawGrid(ctx, grid, { x: a0.x, y: a0.y, scale: vp.zoom * k, W, H, dpr: k });
+      if (gridAbove) paintTheGrid();
     } finally {
       vp.panX = savedPan[0]; vp.panY = savedPan[1];
       ctx.restore();

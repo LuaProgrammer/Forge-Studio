@@ -16,7 +16,7 @@ import { TextEdit } from '../tools/text-edit';
 import { newDialog } from '../ui/home/new-dialog';
 import { icon } from '../ui/icons';
 import { UI } from '../ui/ui';
-import { confirmBox } from '../ui/components/dialog';
+import { closeChoice } from '@forge/controls/closechoice';
 import { contextMenu } from '../ui/ctxmenu';
 import { View } from '../view/viewport';
 
@@ -99,9 +99,18 @@ export const Docs = {
     const d = this.list[i]; if (!d) return false;
     let discard = false;
     if (this.dirty(d)) {
-      if (!await confirmBox('Close tab', `Close “${this.name(d)}” without saving? Its changes will be lost.`, 'Close without saving')) return false;
+      const choice = await closeChoice({ name: this.name(d), what: 'composition' });
+      if (!choice) return false;
       i = this.list.indexOf(d); if (i < 0) return false;
-      discard = true;
+      if (choice === 'save') {
+        // Saving works on the composition in front.
+        if (i !== this.active || this.home) this.activate(i);
+        await saveProject();
+        if (this.dirty(d)) return false; // the save window was cancelled, or it failed
+        i = this.list.indexOf(d); if (i < 0) return false;
+      }
+      // 'keep' = the app keeps the latest changes (Recents) and the file isn't touched.
+      discard = choice === 'discard';
     }
     const front = d === this.cur();
     // Thrown away: nothing of these changes is kept (Recents goes back to the opened or saved version).

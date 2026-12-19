@@ -426,6 +426,15 @@ export function exportSVG(store: Store, opts: SvgExportOptions = {}): string {
     view = { ...view, x: 0, y: 0 };
   } else {
     body = d.root.map((id) => w.node(id)).join('');
+    // No artboards (all deleted): the page is the drawing's own box.
+    if (d.noPage) {
+      const b = selectionBounds(store, d.root.flatMap((id) => { const n = store.get(id); return n?.type === 'layer' ? n.children : [id]; }));
+      if (b && b.w > 0 && b.h > 0) {
+        view = { x: Math.floor(b.x), y: Math.floor(b.y), w: Math.ceil(b.x + b.w) - Math.floor(b.x), h: Math.ceil(b.y + b.h) - Math.floor(b.y) };
+        body = `<g transform="${matrixToSVG(translate(-view.x, -view.y)) || 'translate(0,0)'}">${body}</g>`;
+        view = { ...view, x: 0, y: 0 };
+      }
+    }
   }
   const bg = !opts.ids?.length && d.background.alpha > 0 ? `<rect id="vf-background" width="100%" height="100%" fill="${d.background.color}"${d.background.alpha < 1 ? ` fill-opacity="${n6(d.background.alpha)}"` : ''}/>` : '';
   const nv = opts.inkscape === false ? '' : `<sodipodi:namedview id="namedview1" pagecolor="${d.background.color}" inkscape:pageopacity="${n6(d.background.alpha)}" inkscape:document-units="px">${opts.ids?.length ? '' : d.guides.map((g) => `<sodipodi:guide position="${g.axis === 'x' ? `${n6(g.pos)},0` : `0,${n6(d.height - g.pos)}`}" orientation="${g.axis === 'x' ? '1,0' : '0,1'}"/>`).join('')}</sodipodi:namedview>`;

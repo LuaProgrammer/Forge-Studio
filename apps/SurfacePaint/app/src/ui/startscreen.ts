@@ -2,7 +2,7 @@ import { BRAND, logoImg } from '../brand';
 // The start screen (the shared one, packages/controls/src/startscreen.ts, with SurfacePaint's pages): shown in the empty viewport when no project is open (and from File › Start screen). Like the
 // home screens of Substance's apps: the workspaces down the left (Texture Painting, Material Lab, Material Graph),
 // and what to start from on the right: recent projects or files, samples, templates and your own materials.
-import { h, fmtAgo, fmtBytes, bus } from '../util';
+import { h, esc, fmtAgo, fmtBytes, bus } from '../util';
 import { icon } from './icons';
 import { StartScreen, type StartAction, type StartRecent } from '@forge/controls/startscreen';
 import { toast } from './toast';
@@ -12,7 +12,7 @@ import { api, isOnline } from '../io/api';
 import { listRecents, forgetRecent, type RecentProject } from '../io/recents';
 import { openProjectByName, openProjectPath, openProjectBlob } from '../io/project';
 import { samples, refreshSamples, type SampleProject } from '../library/previewmodels';
-import { showMenu } from './widgets';
+import { showMenu, modal } from './widgets';
 import { newProjectForm } from './dialogs';
 import { openMatLab, openMaterialGraph, openBuiltinGraph, continueMaterialGraph, templateThumb, TEMPLATES, GRAPH_TEMPLATES, canContinue, isMaterialFile } from '../proc/matlab';
 import { library, matThumb } from '../io/library';
@@ -60,6 +60,11 @@ export function startScreen(hooks: Hooks): HTMLElement {
       { label: 'Open', run: () => void openRecent(p) },
       { label: ss.pinned(norm(p.path)) ? 'Unpin' : 'Pin to the top', icon: 'pin', run: () => ss.togglePin(norm(p.path)) },
       { label: 'Remove from this list', run: () => void forget(p) },
+      { label: 'Move the file to the Recycle Bin…', run: () => void modal('Recycle Bin', '<p>Move <b>' + esc(p.name) + '</b> to the Recycle Bin? The project file goes there and it leaves this list.</p>', [{ label: 'Cancel', value: null }, { label: 'Move to Recycle Bin', value: 'go', primary: true }], { width: 420 }).then(async (v) => {
+        if (v !== 'go') return;
+        try { await api.trashProject(p.path); toast(p.name + ' moved to the Recycle Bin', 'ok'); } catch (e: any) { toast('Could not move it: ' + (e.message || e), 'bad'); return; }
+        recents = (recents || []).filter((x) => x.path !== p.path); lsSet(SEEN, lsGet<RecentProject[]>(SEEN, []).filter((x) => norm(x.path) !== norm(p.path))); ss.draw();
+      }) },
     ], x, y) });
   /** Until the server has answered. */
   const waiting = () => new Promise<Node[]>(() => {});

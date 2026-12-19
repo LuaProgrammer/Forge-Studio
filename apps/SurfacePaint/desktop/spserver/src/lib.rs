@@ -610,6 +610,23 @@ async fn post(srv: &Arc<Server>, path: &str, body: Body) -> Result<Resp, String>
             }
             ok()
         }
+        "/api/project-trash" => {
+            // a project file the person deleted in the app goes to the Recycle Bin (only one this app may already read)
+            let b = json_body(body).await;
+            let Some(p) = s(&b, "path").filter(|x| !x.is_empty()) else { return Ok(err("No path", 400)); };
+            let pb = resolve(Path::new(&p));
+            let known = library::ext_of(&pb) == "sfp" && (inside(&pb, &srv.projects_dir()) || srv.allowed_project_files.lock().contains(&pb));
+            if !known { return Ok(err("Not a project this app opened", 403)); }
+            if pb.is_file() {
+                let list = vec![pb.clone()];
+                let r = tokio::task::spawn_blocking(move || trash::delete_all(&list).map_err(|e| e.to_string())).await.map_err(|e| e.to_string())?;
+                if let Err(e) = r { return Ok(err(&format!("Could not move it to the Recycle Bin: {e}"), 500)); }
+            }
+            let rec: Vec<Value> = srv.setting("recentProjects").and_then(|v| v.as_array().cloned()).unwrap_or_default()
+                .into_iter().filter(|r| r.as_str().map(|x| resolve(Path::new(x)) != pb).unwrap_or(false)).collect();
+            srv.set_setting("recentProjects", json!(rec));
+            ok()
+        }
         "/api/recent-project" => {
             // remember a project you saved or opened (only one this app may already read: in Projects, or picked by you)
             let b = json_body(body).await;

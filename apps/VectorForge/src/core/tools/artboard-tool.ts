@@ -32,7 +32,7 @@ export class ArtboardTool implements Tool {
   busy() { return !!this.drag; }
   activate() { this.ed.requestRender(); }
 
-  private pickedBox(): AB | null { return artboardById(this.ed.store.doc, this.picked) ?? allArtboards(this.ed.store.doc)[0]; }
+  private pickedBox(): AB | null { return artboardById(this.ed.store.doc, this.picked) ?? allArtboards(this.ed.store.doc)[0] ?? null; }
   private handleAt(screen: Vec) {
     const a = this.pickedBox(); if (!a) return null;
     const vp = this.ed.viewport;
@@ -131,7 +131,13 @@ export class ArtboardTool implements Tool {
     ed.overlay = { lines: [], distances: [], marquee: null };
     if (!d) return;
     if (d.kind === 'new') {
-      if (d.r && d.r.w * ed.viewport.zoom > 4 && d.r.h * ed.viewport.zoom > 4) { const a = addArtboard(s, d.r); this.picked = a.id; s.commit('New artboard'); }
+      if (d.r && d.r.w * ed.viewport.zoom > 4 && d.r.h * ed.viewport.zoom > 4) {
+        const first = !!s.doc.noPage, at = { x: Math.round(d.r.x * 100) / 100, y: Math.round(d.r.y * 100) / 100 };
+        const a = addArtboard(s, d.r); this.picked = a.id;
+        // The first one after all were deleted becomes the page (the world moved): the view follows so nothing jumps.
+        if (first) this.followPage(at, d);
+        s.commit('New artboard');
+      }
     } else if (d.kind === 'move') { if (d.moved) s.commit(d.copy ? 'Duplicate artboard' : 'Move artboard'); }
     else s.commit('Resize artboard');
     this.changed();
@@ -151,8 +157,11 @@ export class ArtboardTool implements Tool {
   }
   remove() {
     const s = this.ed.store;
-    if (!deleteArtboard(s, this.picked)) { this.ed.status('The only artboard can’t be deleted'); return; }
-    this.picked = PAGE; s.commit('Delete artboard'); this.changed();
+    // Deleting the page makes the next artboard the page: the world moves, the view follows.
+    const next = this.picked === PAGE && !s.doc.noPage ? s.doc.artboards?.[0] : undefined;
+    if (!deleteArtboard(s, this.picked)) { this.ed.status('There is no artboard to delete'); return; }
+    if (next) { const vp = this.ed.viewport; vp.panX += next.x * vp.zoom; vp.panY += next.y * vp.zoom; s.emit('view'); }
+    this.picked = allArtboards(s.doc)[0]?.id ?? PAGE; s.commit('Delete artboard'); this.changed();
   }
   duplicate() {
     const s = this.ed.store, nb = duplicateArtboard(s, this.picked);
@@ -160,9 +169,10 @@ export class ArtboardTool implements Tool {
   }
   /** A new artboard the size of the picked one, beside the others. */
   addNew() {
-    const s = this.ed.store, a = this.pickedBox()!, all = allArtboards(s.doc);
+    const s = this.ed.store, all = allArtboards(s.doc);
+    const a = this.pickedBox() ?? { x: 0, y: 0, w: s.doc.width, h: s.doc.height };
     const gap = Math.max(20, Math.round(Math.min(a.w, a.h) * 0.1));
-    const x = Math.max(...all.map((b) => b.x + b.w)) + gap;
+    const x = all.length ? Math.max(...all.map((b) => b.x + b.w)) + gap : a.x;
     const nb = addArtboard(s, { x, y: a.y, w: a.w, h: a.h });
     this.picked = nb.id; s.commit('New artboard'); this.changed();
   }

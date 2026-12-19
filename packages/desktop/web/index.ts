@@ -52,6 +52,8 @@ const api = {
     createDirectory: async (path: string) => { await call('fs/mkdir', { path }, ''); },
     rename: async (path: string, to: string) => { await call('fs/rename', { path, to }, ''); },
     remove: async (path: string) => { await call('fs/remove', { path }, ''); },
+    /** To the recycle bin (Windows) instead of gone: a project file the person deletes in an app. */
+    trash: async (path: string) => { await call('fs/trash', { path }, ''); },
   },
   clipboard: {
     readText: async () => (await json<{ text: string }>(call('clipboard'))).text,
@@ -79,7 +81,8 @@ const api = {
     list: (dir: string) => json<{ name: string; size: number; modified: number }[]>(call('store/list', { dir })),
     read: async (dir: string, name: string) => (await call('store/file', { dir, name })).blob(),
     write: async (dir: string, name: string, data: Data | string) => { await call('store/file', { dir, name }, data as BodyInit, 'PUT'); },
-    remove: async (dir: string, name: string) => { await call('store/file', { dir, name }, undefined, 'DELETE'); },
+    /** `trash`: to the recycle bin instead of gone (a project the person deleted). */
+    remove: async (dir: string, name: string, trash = false) => { await call('store/file', trash ? { dir, name, trash: '1' } : { dir, name }, undefined, 'DELETE'); },
     settings: async (change: { set?: Record<string, string>; del?: string[]; clear?: boolean }) => { await call('store/settings', {}, JSON.stringify(change)); },
     setMigrated: async () => { await call('store/migrated', {}, ''); },
   },

@@ -25,7 +25,8 @@ class DiskFolder {
       },
     };
   }
-  async removeEntry(name: string) { await this.n.store.remove(this.name, name); }
+  /** `trash` (not in the standard): the file goes to the recycle bin. */
+  async removeEntry(name: string, o?: { recursive?: boolean; trash?: boolean }) { await this.n.store.remove(this.name, name, !!o?.trash); }
   async *entries() { for (const f of await this.n.store.list(this.name)) yield [f.name, this.file(f.name, f.modified)] as const; }
   async *keys() { for (const f of await this.n.store.list(this.name)) yield f.name; }
 }

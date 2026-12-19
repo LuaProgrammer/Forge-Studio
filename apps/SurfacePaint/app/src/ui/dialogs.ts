@@ -4,7 +4,7 @@ import { quickHooks } from '../layers/layers';
 import { BRAND, logoImg } from '../brand';
 // Larger dialogs: new project, open project, export, crash recovery, help.
 import { thumbnailPrefs } from '../library/previewmodelsui';
-import { S } from '../core/state';
+import { S, MESH_MAP_LABEL } from '../core/state';
 import { RES, SIZES, sizeLabel } from '../core/core';
 import { M } from '../core/model';
 import { api, isOnline } from '../io/api';
@@ -23,6 +23,7 @@ import { icon } from './icons';
 import { exportNotes } from '../io/exportcheck';
 import { toast } from './toast';
 import { confirmAsideDiscard } from './wstabs';
+import { closeChoice } from '@forge/controls/closechoice';
 import { DROP_SNAP_DEFAULT } from '@forge/controls/dragflow';
 
 // "Don't save" for this project a moment ago (e.g. File › Open, then the file turns out to be a material that opens
@@ -33,12 +34,11 @@ export async function confirmDiscard(): Promise<boolean> {
   if (!M.model) return confirmAsideDiscard();
   if (!S.dirty) return true;
   if (discarded && discarded.model === M.model && Date.now() - discarded.at < 30000) return true;
-  const v = await modal('Save changes to ' + S.name + '?', '<p>Your current project has changes that are not saved.</p>',
-    [{ label: 'Cancel', value: null }, { label: 'Don’t save', value: 'discard' }, { label: 'Save', value: 'save', primary: true }], { width: 420 });
+  const v = await closeChoice({ name: S.name, what: 'project', keepNote: 'Close it; the app keeps a recovery copy of your latest changes and offers it again later. The file itself is not changed' });
   if (v === 'save') { await saveProject(); return !S.dirty; }
   // Thrown away: the recovery copy of these changes goes too, so they never come back.
   if (v === 'discard') { discarded = { model: M.model, at: Date.now() }; void api.autosaveDelete().catch(() => {}); }
-  return v === 'discard';
+  return v === 'discard' || v === 'keep';
 }
 
 // ---------------------------------------------------------------- new project from a mesh (Substance's New project window)
@@ -93,8 +93,30 @@ export async function newProjectForm(): Promise<{ el: HTMLElement; create: () =>
   start.addEventListener('change', showBase); showBase();
   const texIn = toggleRow('Import the textures the file carries (as a fill layer)', () => np.importTextures, (v) => { np.importTextures = v; });
   const unwrap = sel('UV unwrap', [['missing', 'Only when the mesh has no UVs'], ['always', 'Always make new UVs (xatlas)']], np.unwrap, `New UVs: ${BRAND.name} lays them out itself; export the mesh with your maps so Roblox gets the same UVs`);
-  const BAKE: [string, string][] = [['ao', 'Ambient occlusion'], ['curvature', 'Curvature'], ['thickness', 'Thickness'], ['position', 'Position'], ['id', 'ID'], ['wsnormal', 'World space normal']];
-  const bakeBox = h('div.np-bake', {}, ...BAKE.map(([k, l]) => { const cb = h('input', { type: 'checkbox', checked: np.bake.includes(k) ? '' : undefined }) as HTMLInputElement; cb.addEventListener('change', () => { np.bake = cb.checked ? [...new Set([...np.bake, k])] : np.bake.filter((x) => x !== k); }); return h('label.tg', {}, cb, h('span.tg-box'), h('span.tg-lab', { text: l })); }));
+  // Every mesh map the baker makes (Normal and Height read the high poly meshes below).
+  const BAKE: [string, string][] = (['normal', 'ao', 'curvature', 'thickness', 'position', 'id', 'wsnormal', 'height', 'bent', 'opacity'] as const).map((k) => [k, MESH_MAP_LABEL[k]]);
+  const bakeBox = h('div.np-bake', {});
+  const drawBake = () => bakeBox.replaceChildren(...BAKE.map(([k, l]) => { const cb = h('input', { type: 'checkbox', checked: np.bake.includes(k) ? '' : undefined }) as HTMLInputElement; cb.addEventListener('change', () => { np.bake = cb.checked ? [...new Set([...np.bake, k])] : np.bake.filter((x) => x !== k); }); return h('label.tg', { title: 'Bake the ' + l.toLowerCase() + ' map when the project is made' }, cb, h('span.tg-box'), h('span.tg-lab', { text: l })); }));
+  drawBake();
+  // High poly meshes: a detailed version of the model, baked into the new project's maps. Picked here, loaded when the project is made.
+  const hps: { name: string; path?: string; files?: File[] }[] = [];
+  const hpList = h('div.np-hp', {});
+  const drawHp = () => {
+    hpList.replaceChildren(...(hps.length ? hps.map((x, i) => h('div.hp-it', { title: x.path || x.name }, h('span.hp-n', { text: x.name }), h('button.btn.ghost', { type: 'button', title: 'Take this high poly out', text: 'Remove', onclick: () => { hps.splice(i, 1); drawHp(); } }))) : [h('div.dim.hp-empty', { text: 'None: the maps bake from the low poly itself.' })]));
+  };
+  const addHp = (name: string, path?: string, files?: File[]) => {
+    hps.push({ name, path, files });
+    // A first high poly with nothing ticked: the maps it is for (Normal, Ambient occlusion, Curvature).
+    if (hps.length === 1 && !np.bake.length) { np.bake = ['normal', 'ao', 'curvature']; drawBake(); }
+    (adv as HTMLDetailsElement).open = true; drawHp();
+  };
+  const hpFile = h('input', { type: 'file', multiple: '', accept: [...MESH_EXT, 'bin'].map((e) => '.' + e).join(','), hidden: true }) as HTMLInputElement;
+  hpFile.addEventListener('change', () => { const fs = [...(hpFile.files || [])]; if (fs.length) addHp(fs.map((f) => f.name).join(', '), undefined, fs); hpFile.value = ''; });
+  const hpAdd = btn('Add high poly…', async () => {
+    try { const r = await api.browseModel(); if (r.path) addHp(r.path.split(/[\\/]/).pop()!, r.path.replace(/^"|"$/g, '')); else hpFile.click(); } catch { hpFile.click(); }
+  }, '', 'A detailed version of the same model, in the same place (FBX, OBJ, GLB or glTF). Its detail is baked into the low poly’s maps');
+  const hpBox = h('div', {}, hpList, h('div.row', {}, hpAdd), hpFile, h('p.note', { text: 'Export both meshes with the same transform. Several files can be added; their detail is baked together.' }));
+  drawHp();
   const bakeSize = sel('Bake size', SIZES(256).map((r) => [String(r), sizeLabel(r, true)] as [string, string]), String(np.bakeSize));
   const camIn = toggleRow('Add camera presets (front, back, sides, top, three-quarter)', () => np.cameras, (v) => { np.cameras = v; });
   const symSel = sel('Symmetry', [['off', 'Off'], ['x', 'Mirror X'], ['y', 'Mirror Y'], ['z', 'Mirror Z']], np.sym);
@@ -107,6 +129,7 @@ export async function newProjectForm(): Promise<{ el: HTMLElement; create: () =>
       h('span'), h('div', {}, baseBox),   // the cell stays when the base settings hide (the grid keeps its pairs)
       h('span.np-l', { text: 'UV unwrap' }), unwrap,
       h('span'), texIn,
+      h('span.np-l', { text: 'High poly meshes' }), hpBox,
       h('span.np-l', { text: 'Bake mesh maps' }), h('div', {}, bakeBox, h('div.row', {}, h('span.np-l', { text: 'at' }), bakeSize)),
       h('span.np-l', { text: 'Symmetry' }), symSel,
       h('span.np-l', { text: 'Export size' }), expSel,
@@ -154,7 +177,7 @@ export async function newProjectForm(): Promise<{ el: HTMLElement; create: () =>
     if (chosenFile) await openMeshFiles(chosenFile, opts);
     else if (chosenPath) await openMeshPath(chosenPath.replace(/^"|"$/g, ''), opts);
     else { toast('Choose a mesh file first'); return false; }
-    await afterNewProject(np, nameIn.value.trim());
+    await afterNewProject(np, nameIn.value.trim(), hps);
     toast('Project created from ' + S.name, 'ok');
     return true;
   } catch (e: any) { toast('Could not open the mesh: ' + e.message, 'bad', undefined, 8000); return false; }
@@ -163,7 +186,7 @@ export async function newProjectForm(): Promise<{ el: HTMLElement; create: () =>
 }
 
 /** The New project window's advanced settings that act on the opened project. */
-async function afterNewProject(np: { unwrap: string; bake: string[]; bakeSize: number; cameras: boolean; sym: string; exportSize: number }, name: string) {
+async function afterNewProject(np: { unwrap: string; bake: string[]; bakeSize: number; cameras: boolean; sym: string; exportSize: number }, name: string, hps: { name: string; path?: string; files?: File[] }[] = []) {
   if (name) { S.name = name; bus.emit('project'); }
   if (np.unwrap === 'always' && M.model) { const { regenerateUVs } = await import('../io/meshio'); await regenerateUVs(); bus.emit('mesh-maps'); }
   S.exportSize = np.exportSize ? Math.min(np.exportSize, RES) : RES;
@@ -177,10 +200,19 @@ async function afterNewProject(np: { unwrap: string; bake: string[]; bakeSize: n
     const at = (x: number, y: number, z: number, name: string, thumb = false) => ({ name, pos: [c.x + x * r, c.y + y * r, c.z + z * r] as [number, number, number], target: c.toArray() as [number, number, number], fov: 38, ...(thumb ? { thumb: true } : {}) });
     setCameraPresets([at(0, 0.05, 3.2, 'Front'), at(0, 0.05, -3.2, 'Back'), at(-3.2, 0.05, 0, 'Left'), at(3.2, 0.05, 0, 'Right'), at(0, 3.2, 0.01, 'Top'), at(2.0, 0.9, 2.5, 'Three-quarter', true)]);
   }
+  // The high poly meshes chosen in the form (the ones of an earlier project are dropped), then the maps bake from them.
+  const { hpMeshes, removeHighPoly } = await import('../baking/bake');
+  while (hpMeshes.length) removeHighPoly(hpMeshes.length - 1);
+  for (const hp of hps) {
+    try {
+      const md = hp.files ? await meshFromFiles(hp.files) : await loadMeshFromPath(hp.path!);
+      addHighPoly(md, hp.path ? hp.path.split(/[\\/]/).pop()! : md.name || hp.name, hp.path ?? null);
+    } catch (e: any) { toast('Could not load the high poly ' + hp.name + ': ' + e.message, 'bad', undefined, 8000); }
+  }
   if (np.bake.length) {
     S.bake.size = np.bakeSize;
     const { bakeAllSets } = await import('../baking/bake');
-    toast('Baking ' + np.bake.length + ' mesh map' + (np.bake.length === 1 ? '' : 's') + '…');
+    toast('Baking ' + np.bake.length + ' mesh map' + (np.bake.length === 1 ? '' : 's') + (hpMeshes.length ? ' from ' + hpMeshes.length + ' high poly mesh' + (hpMeshes.length === 1 ? '' : 'es') : '') + '…');
     await bakeAllSets(np.bake as any);
   }
   S.dirty = false;

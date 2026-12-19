@@ -3,7 +3,7 @@ import { packState, unpackState, type DocState, type PackedState } from '@forge/
 import type { VDocument } from '@forge/drawing/model/types';
 import { h, svgIcon } from './dom';
 import { ICONS } from './icons';
-import { askYesNo } from './dialogs';
+import { closeChoice } from '@forge/controls/closechoice';
 import { contextMenu } from './ctxmenu';
 import { PREFS } from './prefs';
 
@@ -40,7 +40,8 @@ export class Documents {
   /** The start page is showing (the Home tab, always first in the strip). */
   home = false;
   /** Ask before closing a document with unsaved changes. */
-  confirmClose: (name: string, go: () => void) => void = (name, go) => askYesNo('Close document', `Close “${name}” without saving? Its changes will be lost.`, 'Close without saving', go);
+  /** Save the document in front (the app's Save): true when it is saved now (not when the save window was cancelled). */
+  saveActive: () => Promise<boolean> = async () => false;
 
   constructor(private ed: Editor) {
     this.el = h('div', { class: 'doc-tabs' });
@@ -203,12 +204,23 @@ export class Documents {
     if (!t) return false;
     const name = this.live(i) ? this.ed.store.doc.name : t.meta.name;
     if (t.dirty) {
-      this.confirmClose(name, () => {
+      void closeChoice({ name, what: 'document' }).then(async (choice) => {
+        if (!choice || !this.tabs.includes(t)) return;
         const uid = this.live(this.tabs.indexOf(t)) ? this.ed.store.doc.uid : t.meta.uid;
-        // Thrown away: nothing of these changes is kept (Recents goes back to the opened or saved version).
-        t.dirty = false; this.discarding = true;
-        try { this.close(this.tabs.indexOf(t), blank); } finally { this.discarding = false; }
-        if (uid) this.onDiscard(uid);
+        if (choice === 'save') {
+          // Saving works on the document in front.
+          if (this.tabs.indexOf(t) !== this.active || this.home) this.switchTo(this.tabs.indexOf(t));
+          if (!(await this.saveActive()) || !this.tabs.includes(t)) return;
+          t.dirty = false; this.close(this.tabs.indexOf(t), blank);
+        } else if (choice === 'keep') {
+          // The app keeps the latest changes (Recents), the file isn't touched.
+          t.dirty = false; this.close(this.tabs.indexOf(t), blank);
+        } else {
+          // Thrown away: nothing of these changes is kept (Recents goes back to the opened or saved version).
+          t.dirty = false; this.discarding = true;
+          try { this.close(this.tabs.indexOf(t), blank); } finally { this.discarding = false; }
+          if (uid) this.onDiscard(uid);
+        }
       });
       return false;
     }

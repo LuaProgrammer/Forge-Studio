@@ -172,11 +172,37 @@ export class Dropdown {
   choose(v: string) {
     if (v === this.select.value && this.repick) this.onRepick?.(v);
     if (v !== this.select.value) {
-      this.select.value = v;
-      this.select.dispatchEvent(new Event('input', { bubbles: true }));
-      this.select.dispatchEvent(new Event('change', { bubbles: true }));
+      this.keepFocus(() => {
+        this.select.value = v;
+        this.select.dispatchEvent(new Event('input', { bubbles: true }));
+        this.select.dispatchEvent(new Event('change', { bubbles: true }));
+      });
     }
     this.sync();
+  }
+  /**
+   * A change often redraws the panel around the box (a grid kind shows other rows), and the box that has focus is then
+   * a new one. The focus stays with the person until they move it: the box at the same place takes it.
+   */
+  private keepFocus(change: () => void) {
+    if (document.activeElement !== this.input) { change(); return; }
+    const chain: { anc: Element; idx: number }[] = [];
+    for (let a = this.el.parentElement; a; a = a.parentElement) chain.push({ anc: a, idx: Array.from(a.querySelectorAll('.dd')).indexOf(this.el) });
+    change();
+    const restore = () => {
+      if (this.input.isConnected) return;
+      const ae = document.activeElement;
+      if (ae && ae !== document.body && ae !== document.documentElement) return; // focus went somewhere on purpose
+      const at = chain.find((c) => c.anc.isConnected);
+      if (!at) return;
+      const all = Array.from(at.anc.querySelectorAll<HTMLElement>('.dd'));
+      const same = (d: HTMLElement | undefined) => !!d && d.title === this.el.title;
+      const pick = same(all[at.idx]) ? all[at.idx] : all.find((d) => d.title && d.title === this.el.title) ?? all[at.idx];
+      const inp = pick?.querySelector<HTMLInputElement>('input.dd-in');
+      if (inp && !inp.disabled) inp.focus();
+    };
+    restore();
+    requestAnimationFrame(restore);
   }
 
   get value() { return this.select.value; }

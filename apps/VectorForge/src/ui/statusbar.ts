@@ -160,7 +160,7 @@ export class StatusBar {
       const nodes = all.reduce((a, n) => a + (n.type === 'path' ? n.d.reduce((b, sp) => b + sp.nodes.length, 0) : 0), 0);
       set('stats', `Objects ${all.length - layers} · Layers ${layers} · Nodes ${nodes}`);
     }
-    if (this.live.has('page')) set('page', `Page ${f(d.width)} × ${f(d.height)} ${u}${d.seamless ? ' · seamless' : ''}`);
+    if (this.live.has('page')) set('page', d.noPage ? 'No artboards' : `Page ${f(d.width)} × ${f(d.height)} ${u}${d.seamless ? ' · seamless' : ''}`);
     this.rotNB?.sync();
     if (this.artBtn) {
       const ab = artboardOf(d, ed.viewport.visibleWorld());

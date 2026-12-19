@@ -4,6 +4,7 @@
 //
 // The stack (stack.ts) builds on the GPU: a quick 512 version while you drag, the full size when you let go. Save
 // to Library makes it a material for model texturing; Export maps writes the PNG files.
+import { closeChoice } from '@forge/controls/closechoice';
 import { DRAWING_ACCEPT, drawingShapes } from '../decals/drawing';
 import { openSvgEditor, SVG_EDITABLE, svgOf } from './svgedit';
 import { codeWindow } from '../ui/codewin';
@@ -1744,14 +1745,14 @@ async function confirmMaterialDiscard(k: Kind): Promise<boolean> {
   const dirty = open ? ML.dirty : p ? p.dirty : !!dr?.dirty; if (!dirty) return true;
   const file = open ? ML.file : p ? p.file : dr?.file; const docName = open ? ML.doc!.name : p ? p.doc.name : dr?.doc.name;
   const name = file ? file.split(/[\\/]/).pop()!.replace(/\.sfp$/i, '') : docName || 'the material';
-  const v = await modal(`${KIND_NAME[k]}: save changes to ${name}?`, `<p>The ${k === 'graph' ? 'graph' : 'material'} you were making in <b>${KIND_NAME[k]}</b> has changes that are not saved in a file. Opening another one in ${KIND_NAME[k]} replaces it.</p>`,
-    [{ label: 'Cancel', value: null }, { label: 'Don’t save', value: 'discard' }, { label: 'Save', value: 'save', primary: true }], { width: 440 });
+  const v = await closeChoice({ name, what: k === 'graph' ? 'graph' : 'material', detail: `Opening another one in ${KIND_NAME[k]} replaces it.`, keepNote: 'Close it; the app keeps your latest changes as a draft. The file itself is not changed' });
   if (v === 'save') {
     if (!open) { if (ML.doc) park(); if (!unpark(k)) { ML.docN++; ML.doc = dr!.doc; ML.file = dr!.file ?? null; ML.savedName = dr!.saved; ML.dirty = true; } }
     return saveFile();
   }
   if (v === 'discard') { delete parked[k]; try { localStorage.removeItem(DRAFTS[k]); } catch { /* */ } }
-  return v === 'discard';
+  if (v === 'keep') delete parked[k];
+  return v === 'discard' || v === 'keep';
 }
 /** A material file opened anywhere (File › Open, a recent file, a double-click, a drop). */
 async function openMaterialFile(zip: JSZip, path: string | null, name: string) {

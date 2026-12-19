@@ -13,7 +13,8 @@ import { PREFS, setPrefs } from './prefs';
 import { Dropdown } from '@forge/controls/dropdown';
 import { contextMenu } from './ctxmenu';
 import { searchField } from './fields';
-import { editedAgo, type RecentDoc } from '../io/recents';
+import { editedAgo, trashRecent, type RecentDoc } from '../io/recents';
+import { native } from '@forge/desktop';
 
 interface Preset { name: string; w: number; h: number; unit?: Unit; seamless?: boolean; template?: boolean; mine?: boolean }
 type Cat = 'recent' | 'saved' | 'roblox' | 'mobile' | 'web' | 'print' | 'textures';
@@ -128,7 +129,7 @@ export function newDocView(mode: 'new' | 'setup', spec: DocSpecX, o: { variant: 
       h('span', { class: 'ndx-art thumb' }, r.thumb ? h('img', { src: r.thumb, alt: '', draggable: 'false' }) : h('span', { class: 'ndx-page' }), open ? h('i', { class: 'ndx-open' }, 'Open') : null),
       h('b', {}, r.name), h('small', {}, editedAgo(r.edited)));
     card.onclick = go;
-    card.oncontextmenu = (e) => { e.preventDefault(); contextMenu(e.clientX, e.clientY, [{ head: r.name }, { label: open ? 'Go to its tab' : 'Open', icon: 'folder', run: go }, ...(r.path ? [{ label: r.path, disabled: true }] : []), null, { label: 'Remove from recent files', icon: 'close', run: () => { o.files!.removeRecent(r); setTimeout(() => void paintGrid(), 50); } }]); };
+    card.oncontextmenu = (e) => { e.preventDefault(); contextMenu(e.clientX, e.clientY, [{ head: r.name }, { label: open ? 'Go to its tab' : 'Open', icon: 'folder', run: go }, ...(r.path ? [{ label: r.path, disabled: true }] : []), null, { label: 'Remove from recent files', icon: 'close', run: () => { o.files!.removeRecent(r); setTimeout(() => void paintGrid(), 50); } }, ...(r.path && native() ? [{ label: 'Move the file to the Recycle Bin…', icon: 'trash', run: () => askYesNo('Recycle Bin', `Move “${r.path}” to the Recycle Bin? It also leaves this list.`, 'Move to Recycle Bin', () => void trashRecent(r).then(() => void paintGrid())) }] : [])]); };
     return card;
   }));
 

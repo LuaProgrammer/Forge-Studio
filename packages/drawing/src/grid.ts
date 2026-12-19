@@ -40,7 +40,7 @@ export type GridLook = Required<Pick<DocGrid, 'color' | 'alpha' | 'width' | 'maj
 export type FullGrid = Required<Omit<DocGrid, 'majorColor' | 'spacingY'>> & Pick<DocGrid, 'majorColor' | 'spacingY'>;
 export const GRID_BASE: FullGrid = {
   type: 'rect', show: false, spacing: 10, major: 5, color: '#4c8dff', alpha: 0.25, width: 1, majorAlpha: 0.55, majorWidth: 1, marks: 'lines',
-  angle: 45, angle2: -30, x: 0, y: 0, rotation: 0, spokes: 12, cols: [10, 20, 30], rows: [10, 20, 30], nest: 4, cut: 2, spiral: true, corner: 'tl', pageOnly: false,
+  angle: 45, angle2: -30, x: 0, y: 0, rotation: 0, spokes: 12, cols: [10, 20, 30], rows: [10, 20, 30], nest: 4, cut: 2, spiral: true, corner: 'tl', pageOnly: false, above: false,
 };
 
 /** Which settings a kind uses (the panels only show those). */

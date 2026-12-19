@@ -56,6 +56,8 @@ export const api = {
   saveProjectFile: (path: string, zip: Blob) => json<{ path: string; name: string }>(req('PUT', '/api/project-file', zip, { 'X-Project-Path': encodeURIComponent(path) })),
   /** Projects you saved or opened lately (newest first); those still on disk may be opened and saved again. */
   recentProjects: () => json<{ projects: RecentProjectInfo[]; folder: string }>(req('GET', '/api/recent-projects')),
+  /** A project file the person deleted: to the Recycle Bin, and off the recent list. */
+  trashProject: (path: string) => json(req('POST', '/api/project-trash', { path })),
   noteRecentProject: (path: string, remove = false) => json(req('POST', '/api/recent-project', { path, remove })),
   pendingOpen: () => json<{ path: string | null }>(req('GET', '/api/pending-open')),
   saveProject: (name: string, zip: Blob) => json<{ path: string; name: string }>(req('PUT', '/api/projects/' + encodeURIComponent(name), zip)),

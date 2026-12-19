@@ -4,7 +4,7 @@
 import type { Rect, Vec } from '@forge/drawing/math/matrix';
 import type { Store } from '@forge/drawing/model/store';
 import type { Artboard, VDocument } from '@forge/drawing/model/types';
-import { worldBounds } from '@forge/drawing/geometry/compute';
+import { selectionBounds, worldBounds } from '@forge/drawing/geometry/compute';
 import { translateWorld } from '@forge/drawing/commands';
 import { captureNodes, placeNodes } from '@forge/drawing/placement';
 import { uid } from '@forge/drawing/model/factory';
@@ -12,10 +12,12 @@ import { uid } from '@forge/drawing/model/factory';
 export const PAGE = 'page';
 export interface AB extends Rect { id: string; name: string }
 
-/** Every artboard, the page first. */
+/** Every artboard, the page first (none at all after every artboard was deleted: `doc.noPage`). */
 export function allArtboards(doc: VDocument): AB[] {
-  return [{ id: PAGE, name: doc.pageName || 'Artboard 1', x: 0, y: 0, w: doc.width, h: doc.height }, ...(doc.artboards ?? []).map((a) => ({ ...a }))];
+  return [...(doc.noPage ? [] : [{ id: PAGE, name: doc.pageName || 'Artboard 1', x: 0, y: 0, w: doc.width, h: doc.height }]), ...(doc.artboards ?? []).map((a) => ({ ...a }))];
 }
+/** The page as a rectangle even when there are no artboards (what the numbers behind it still say). */
+const pageBox = (doc: VDocument): AB => ({ id: PAGE, name: doc.pageName || 'Artboard 1', x: 0, y: 0, w: doc.width, h: doc.height });
 export const artboardById = (doc: VDocument, id: string) => allArtboards(doc).find((a) => a.id === id) ?? null;
 /** The topmost artboard under a point (the last one drawn wins). */
 export function artboardAt(doc: VDocument, p: Vec, pad = 0): AB | null {
@@ -25,7 +27,7 @@ export function artboardAt(doc: VDocument, p: Vec, pad = 0): AB | null {
 }
 /** The artboard most of a rectangle is on (for "the focused artboard" and export). */
 export function artboardOf(doc: VDocument, r: Rect): AB {
-  let best = allArtboards(doc)[0], area = -1;
+  let best = allArtboards(doc)[0] ?? pageBox(doc), area = -1;
   for (const a of allArtboards(doc)) {
     const w = Math.min(a.x + a.w, r.x + r.w) - Math.max(a.x, r.x), h = Math.min(a.y + a.h, r.y + r.h) - Math.max(a.y, r.y);
     const ar = Math.max(0, w) * Math.max(0, h);
@@ -61,6 +63,12 @@ export function nextName(doc: VDocument) {
 }
 
 export function addArtboard(s: Store, r: Rect, name = nextName(s.doc)): Artboard {
+  // The first artboard after all were deleted becomes the page: the world moves so it sits at the origin.
+  if (s.doc.noPage) {
+    s.doc.noPage = false; s.doc.pageName = name;
+    setArtboardRect(s, PAGE, { x: Math.round(r.x * 100) / 100, y: Math.round(r.y * 100) / 100, w: Math.max(1, r.w), h: Math.max(1, r.h) }, false);
+    return { id: PAGE, name, x: 0, y: 0, w: s.doc.width, h: s.doc.height };
+  }
   const a: Artboard = { id: uid('ab'), name, x: Math.round(r.x * 100) / 100, y: Math.round(r.y * 100) / 100, w: Math.max(1, r.w), h: Math.max(1, r.h) };
   s.doc.artboards = [...(s.doc.artboards ?? []), a];
   s.emit('change');
@@ -120,12 +128,18 @@ export function duplicateArtboard(s: Store, id: string, at?: Vec): Artboard | nu
   return nb;
 }
 
-/** Remove an artboard (the page can't go while it is the only one; removing it makes the next one the page). */
+/** Remove an artboard (removing the page makes the next one the page; the last one leaves none: `doc.noPage`). */
 export function deleteArtboard(s: Store, id: string, withArt = false): boolean {
   const d = s.doc;
   const others = d.artboards ?? [];
+  if (d.noPage && id === PAGE) return false;
   if (id === PAGE) {
-    if (!others.length) return false;
+    if (!others.length) {
+      if (withArt) for (const nid of artworkOn(s, { x: 0, y: 0, w: d.width, h: d.height })) s.remove(nid);
+      d.noPage = true;
+      s.emit('change');
+      return true;
+    }
     const next = others[0];
     if (withArt) for (const nid of artworkOn(s, { x: 0, y: 0, w: d.width, h: d.height })) s.remove(nid);
     d.artboards = others.slice(1);
@@ -140,6 +154,14 @@ export function deleteArtboard(s: Store, id: string, withArt = false): boolean {
   d.artboards = others.filter((x) => x.id !== id);
   s.emit('change');
   return true;
+}
+
+/** What "the whole document" means for an export: the page, or (with no artboards) everything that is drawn. */
+export function documentArea(s: Store): Rect {
+  const d = s.doc;
+  if (!d.noPage) return { x: 0, y: 0, w: d.width, h: d.height };
+  const b = selectionBounds(s, d.root.flatMap((id) => { const n = s.get(id); return n?.type === 'layer' ? n.children : [id]; }));
+  return b && b.w > 0 && b.h > 0 ? { x: Math.floor(b.x), y: Math.floor(b.y), w: Math.max(1, Math.ceil(b.x + b.w) - Math.floor(b.x)), h: Math.max(1, Math.ceil(b.y + b.h) - Math.floor(b.y)) } : { x: 0, y: 0, w: d.width, h: d.height };
 }
 
 export function renameArtboard(s: Store, id: string, name: string) {

@@ -14,7 +14,7 @@ if (ram) Object.assign(IMAGE_FILLS, { side: ram >= 8 * 2 ** 30 ? 8192 : 4096, pi
 const app = new App(document.getElementById('app')!);
 (window as unknown as { vectorforge: App }).vectorforge = app;
 /** Test / benchmark hooks. */
-(window as unknown as { vfDev: unknown }).vfDev = { createNode, addFontFile, engine, pngExport: () => import('./io/png-export'), recents: () => import('./io/recents') };
+(window as unknown as { vfDev: unknown }).vfDev = { createNode, addFontFile, engine, pngExport: () => import('./io/png-export'), recents: () => import('./io/recents'), artboards: () => import('./core/artboards') };
 // Preload lazy modules once idle so copy/export are instant later.
 const idle = (window as unknown as { requestIdleCallback?: (cb: () => void) => void }).requestIdleCallback ?? ((cb: () => void) => setTimeout(cb, 300));
 idle(() => { app.warmup(); });

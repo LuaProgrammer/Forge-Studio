@@ -1,4 +1,5 @@
 import { invert, multiply, type Mat, type Rect } from '@forge/drawing/math/matrix';
+import { documentArea } from '../core/artboards';
 import type { Editor } from '../core/editor';
 import { localBounds, paintOverflow, selectionBounds } from '@forge/drawing/geometry/compute';
 import { engine } from '@forge/drawing/geometry/boolean';
@@ -44,7 +45,7 @@ export function renderRaster(ed: Editor, o: RasterOptions): { canvas: HTMLCanvas
   // An isolated radial menu slice keeps its whole square (the menu's center in the middle), so it is never trimmed.
   const framed = !!o.ids?.some((id) => { const n = s.get(id); return n?.type === 'group' && !!n.radialMenu?.isolate; });
   o = { ...o, trim: framed ? false : o.trim ?? (!o.region && !o.localNode && !!o.ids?.length) };
-  let r: Rect | null = o.localNode ? localBounds(s, o.localNode) : o.region ?? (o.ids?.length ? selectionBounds(s, o.ids) : { x: 0, y: 0, w: s.doc.width, h: s.doc.height });
+  let r: Rect | null = o.localNode ? localBounds(s, o.localNode) : o.region ?? (o.ids?.length ? selectionBounds(s, o.ids) : documentArea(s));
   if (!r || r.w <= 0 || r.h <= 0) return null;
   // Strokes and blur extend past geometric bounds — pad so exports never clip them.
   const roots = o.localNode ? [o.localNode] : o.padFor ?? o.ids ?? [];
@@ -125,7 +126,7 @@ function plan(ed: Editor, o: RasterOptions): Plan | null {
   // An isolated radial menu slice keeps its whole square (the menu's center in the middle), so it is never trimmed.
   const framed = !!o.ids?.some((id) => { const n = s.get(id); return n?.type === 'group' && !!n.radialMenu?.isolate; });
   o = { ...o, trim: framed ? false : o.trim ?? (!o.region && !o.localNode && !!o.ids?.length) };
-  let r: Rect | null = o.localNode ? localBounds(s, o.localNode) : o.region ?? (o.ids?.length ? selectionBounds(s, o.ids) : { x: 0, y: 0, w: s.doc.width, h: s.doc.height });
+  let r: Rect | null = o.localNode ? localBounds(s, o.localNode) : o.region ?? (o.ids?.length ? selectionBounds(s, o.ids) : documentArea(s));
   if (!r || r.w <= 0 || r.h <= 0) return null;
   const roots = o.localNode ? [o.localNode] : o.padFor ?? o.ids ?? [];
   const pad = roots.length && (!o.region || o.trim) ? paintOverflow(s, roots, !!o.localNode) : 0;

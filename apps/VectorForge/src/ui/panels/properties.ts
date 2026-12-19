@@ -842,11 +842,10 @@ export class PropertiesPanel extends Panel {
     preset.addEventListener('change', () => { const [w, hh] = preset.value.split('x').map(Number); if (w) { s.doc.width = w; s.doc.height = hh; s.emit('change'); this.commit('Artboard size'); } });
     this.sub('Document',
       h('div', { class: 'field wide' }, h('label', {}, 'Name'), name),
-      this.row(
+      ...(d().noPage ? [this.hint('No artboards. Make one with the Artboard tool.')] : [this.row(
         this.num('W', () => d().width, (v, f) => { s.doc.width = Math.max(1, Math.round(v)); s.emit('change'); if (f) this.commit('Artboard size'); }, { min: 1, integer: true }),
         this.num('H', () => d().height, (v, f) => { s.doc.height = Math.max(1, Math.round(v)); s.emit('change'); if (f) this.commit('Artboard size'); }, { min: 1, integer: true }),
-      ),
-      h('div', { class: 'field wide' }, h('label', {}, 'Size'), preset),
+      ), h('div', { class: 'field wide' }, h('label', {}, 'Size'), preset)]),
       this.row(h('span', { class: 'row-label' }, 'Background'), bg),
       d().guides.length ? this.row(this.btn(`Clear ${d().guides.length} guide${d().guides.length > 1 ? 's' : ''}`, () => { s.doc.guides = []; s.emit('change'); this.commit('Clear guides'); this.schedule(); })) : this.hint('Drag from the rulers to add guides.'),
     );

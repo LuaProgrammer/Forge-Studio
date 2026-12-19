@@ -815,6 +815,8 @@ When baking with high polys, **Match by mesh name** bakes each low poly part onl
 
 Without a high poly the low poly bakes itself, which is what edge wear and dirt need. Baking shows the 3D view only; painting brings your layout back.
 
+**Pre-baking while making the project**: *New project › Advanced settings* has *High poly meshes* (*Add high poly…*, several files allowed) and a list of every mesh map to bake (Normal, AO, Curvature, Thickness, Position, ID, World space normal, Height, Bent normals, Opacity) at a chosen size. The project opens, the high polys are loaded, and the ticked maps are baked from them. Closing asks Save / Save changes and exit (keeps the recovery copy) / Don't save / Cancel. A recent project on the Start screen can be moved to the Recycle Bin (new in the server: needs the rebuilt SurfacePaint.exe).
+
 ## Working on the code
 
 The app is TypeScript in `app\src`, bundled into `app\dist` (already built, so you only need Python to run it).

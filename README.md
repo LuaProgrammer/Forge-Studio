@@ -76,6 +76,7 @@ comes back from MotionForge, unless its shape was changed there. A message says 
 4. ✅ A small launcher with downloads and updates. ✅ Linked files that follow the file on disk: in VectorForge (File › Place Linked File…); MotionForge,
    SurfacePaint next.
 5. ✅ Extensions in every app (Dec 19): one system in `packages/controls` (Manage Extensions, Write with AI, the code editor with errors by line), each app with its own API and a starter (VectorForge Color Palette from Art, MotionForge Wiggle / Shake, SurfacePaint Material Variations).
+6. ✅ One closing question (Save / Save changes and exit / Close without saving), grids outside undo with a Stacking setting, deleting every artboard, the Recycle Bin for project files and high poly pre-baking in SurfacePaint's New project (Dec 19).
 
 ## Working on it
 

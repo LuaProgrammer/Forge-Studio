@@ -12,7 +12,10 @@ import { Prefs } from '../state/prefs';
 export function defaultEase() { const e = EASES[Prefs.defaultEase] || EASES.smooth; return cloneEase(e); }
 /** A new keyframe, with the easing new keyframes get (Preferences › Editing). */
 const newKey = (t: number, v: any) => ({ id: uid('k'), t, v: deep(v), e: defaultEase(), ...(Prefs.defaultEase === 'flow' ? { flow: true } : {}) });
+/** The property that was changed last (by hand or on the canvas): the K key adds a keyframe for it. */
+export const Touched: { id: string; name: string } = { id: '', name: '' };
 export function setValue(L, name, v, opts: any = {}) {
+  if (!opts.quiet) { Touched.id = L.id; Touched.name = name; }
   const p = getProp(L, name);
   if ((p.k && p.k.length) || (S.rec && !opts.static)) {
     const t = snapT(S.t);
@@ -22,6 +25,15 @@ export function setValue(L, name, v, opts: any = {}) {
     else { if (!p.k.length && p.v !== undefined && Math.abs(t) > EPS() && opts.seedStart) p.k.push(newKey(0, p.v)); p.k.push(newKey(t, v)); sortKeys(p); }
     p.v = deep(v);
   } else p.v = deep(v);
+}
+/** K: a keyframe at the playhead for the property touched last. Returns what happened for the message. */
+export function keyTouched(): 'none' | 'there' | 'added' {
+  const L = layerById(Touched.id);
+  if (!L || !L.props[Touched.name]) return 'none';
+  const p = getProp(L, Touched.name), t = snapT(S.t);
+  if (p.k && p.k.some(k => Math.abs(k.t - t) < EPS())) return 'there';
+  toggleKeyAt(L, Touched.name, t, S.t);
+  return 'added';
 }
 export function toggleKey(L, name) { toggleKeyAt(L, name, snapT(S.t), S.t); }
 export function toggleKeyAt(L, name, t, at = t) {

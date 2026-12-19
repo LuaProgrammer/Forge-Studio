@@ -192,6 +192,15 @@ not create releases: don't look for a way around it. The last message says which
 
 - VectorForge Properties (`apps/VectorForge/src/ui/panels/properties.ts`): with several objects selected, each kind present gets its section from the first object of that kind, and `same(n)` writes an edit to all selected objects of that kind (text words, runs and in-shape stay with the first). The Layers panel's right-click on an object row calls `onObjectMenu` (app.ts `layerObjectMenu`, built from `objectItems`, the same list as the canvas).
 
+- Dec 19 batch (VF 0.21, MF 0.24, SP 0.20, launcher 0.4.2): `packages/controls/src/closechoice.ts` + `.css` is the closing question in every app (`closeChoice` → `save` / `keep` = Save changes and exit:
+  closes without writing the file, Recents / the recovery copy keep the latest state / `discard`); `Documents.saveActive` (VF), `Docs.close` (MF), `confirmDiscard` etc. (SP). Recents notes
+  and take-backs run through one queue (`inLine`) and a note within 3 s of `forgetChanges` is ignored. Grids are out of undo (`metaString` / `Hist.snap` skip `grid`, restore keeps the live one) and
+  `DocGrid.above` ("Stacking"; default under the objects). `VDocument.noPage` = every artboard deleted (`documentArea(s)` is what exports use; DXF/EMF/WMF in `vector-formats.ts` and
+  `align.ts` 'page' still use `d.width/height`). `dropdown.ts` `keepFocus` restores focus when a choice rebuilds the panel. Recycle Bin: `packages/desktop/shell/src/trash.rs` (`fs/trash`,
+  `store/file` DELETE with `trash=1`; Windows `SHFileOperationW` is not compiled on Linux, only `npm run exe` checks it), web side `filesystem.trash`, `store.remove(…, trash)`;
+  SP: `POST /api/project-trash` (server change: needs a Windows exe rebuild). MF keys: `layer.dupRepeat` Ctrl+Alt+D, `anim.rec` Ctrl+K, `anim.keyTouched` K (`Touched` in anim/keyframes.ts);
+  `nudge()` steps the playhead with no selection. SP New project has High poly meshes (`afterNewProject` loads them with `addHighPoly` before `bakeAllSets`). Test: `tests/e2e-session.mjs`, `tests/e2e-discard.mjs`.
+
 ## Decided with the user (Dec 2026)
 
 Separate programs plus a small launcher. Shared controls come from VectorForge (dropdown, number box, slider, color picker, rich

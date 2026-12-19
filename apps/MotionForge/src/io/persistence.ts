@@ -62,7 +62,7 @@ export async function loadSession(): Promise<Session | null> {
 export const saveProjectCopy = (p, id: string) => writeText('projects', `${fileName(p.name)}.mfproj`, JSON.stringify(projectJSON(p, id)));
 export async function listProjects() { return (await listFiles('projects')).filter((f) => f.name.endsWith('.mfproj')).map((f) => ({ ...f, name: f.name.replace(/\.mfproj$/, '') })); }
 export const loadProjectCopy = (name: string) => readText('projects', `${name}.mfproj`);
-export const deleteProjectCopy = (name: string) => removeFile('projects', `${name}.mfproj`);
+export const deleteProjectCopy = (name: string) => removeFile('projects', `${name}.mfproj`, true);
 
 export function loadAssetsFrom(obj) {
   const jobs: any[] = [];

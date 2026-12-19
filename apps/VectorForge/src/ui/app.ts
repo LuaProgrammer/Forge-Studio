@@ -1015,6 +1015,7 @@ export class App {
       this.recentTimer = window.setTimeout(() => void this.noteActiveRecent(), 4000);
     });
     this.docs.onLeave = () => { clearTimeout(this.recentTimer); if (!this.docs.discarding) void this.noteActiveRecent(); };
+    this.docs.saveActive = async () => { await this.save(); return !this.docs.activeDirty(); };
     this.docs.onDiscard = (uid) => { clearTimeout(this.recentTimer); void forgetChanges(uid); this.autosave(); };
     this.docs.onHome = (shown) => {
       document.querySelector('.mb-home')?.classList.toggle('active', shown);

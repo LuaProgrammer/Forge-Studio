@@ -37,6 +37,15 @@ if (run('vf')) {
   check('vf: closing asks first', await press(p, 'Close without saving')); await wait(800);
   const after = await names();
   check('vf: Close without saving: Recents is back to the saved version', after?.includes('Kept') && !after.includes('Thrown away'), JSON.stringify(after));
+  // Save changes and exit: closes, and Recents keeps the latest changes (the file is not written)
+  await p.evaluate(() => { const v = window.vectorforge; v.docs.open(v.blankDoc()); }); await wait(600);
+  const uid3 = await p.evaluate(async () => { const v = window.vectorforge, x = v.ext; x.create('rect', { x: 10, y: 10, width: 50, height: 50, name: 'Kept by exit' }); x.commit('Draw'); v.docs.markClean(); x.create('rect', { x: 90, y: 10, width: 50, height: 50, name: 'Latest' }); x.commit('Draw'); await v.noteActiveRecent(); return v.store.doc.uid; });
+  await p.evaluate(() => window.vectorforge.docs.close()); await wait(400);
+  { const got = await p.evaluate(() => [...document.querySelectorAll('button')].filter((x) => x.offsetParent).map((x) => x.textContent.trim()).filter(Boolean).slice(-8)); console.log(got); }
+  check('vf: the dialog offers Save, Save changes and exit, Close without saving and Cancel', await p.evaluate(() => ['Save', 'Save changes and exit', 'Close without saving', 'Cancel'].every((t) => [...document.querySelectorAll('button')].some((x) => x.offsetParent && x.textContent.trim() === t))));
+  await press(p, 'Save changes and exit'); await wait(1000);
+  const kept = await p.evaluate(async (id) => { const d = await (await window.vfDev.recents()).loadRecent(id); return d ? Object.values(d.nodes).map((n) => n.name) : null; }, uid3);
+  check('vf: Save changes and exit keeps the latest changes in Recents', kept?.includes('Latest'), JSON.stringify(kept));
   // never kept before: it leaves Recents
   await p.evaluate(() => { const v = window.vectorforge; v.docs.open(v.blankDoc()); }); await wait(600);
   const uid2 = await p.evaluate(async () => { const v = window.vectorforge, x = v.ext; x.create('rect', { x: 10, y: 10, width: 50, height: 50 }); x.commit('Draw'); await v.noteActiveRecent(); return v.store.doc.uid; });
@@ -67,6 +76,13 @@ if (run('mf')) {
   check('mf: closing asks first', await press(p, 'Close without saving')); await closing; await wait(800);
   const after = await layers();
   check('mf: Close without saving: Recents is back to the saved version', after && !after.includes('Thrown away'), JSON.stringify(after));
+  // Save changes and exit keeps the latest state in Recents
+  const uid4 = await p.evaluate(async () => { const MF = window.MF; await MF.loadDemo('star'); MF.Docs.markSaved('/demo/star2.mfproj', 'star2.mfproj'); const L = MF.P.layers[0]; MF.ext.edit('Rename', () => MF.ext.rename(L.id, 'Latest')); await MF.noteActive(); return MF.Docs.cur().uid; });
+  const closing2 = p.evaluate(() => window.MF.Docs.close(window.MF.Docs.active)); await wait(400);
+  check('mf: the dialog offers all four choices', await p.evaluate(() => ['Save', 'Save changes and exit', 'Close without saving', 'Cancel'].every((t) => [...document.querySelectorAll('button')].some((x) => x.offsetParent && x.textContent.trim() === t))));
+  await press(p, 'Save changes and exit'); await closing2; await wait(800);
+  const kept2 = await p.evaluate(async (id) => { const t = await (await window.MF.recents()).loadRecentCopy(id); return t ? JSON.parse(t).project.layers.map((l) => l.name) : null; }, uid4);
+  check('mf: Save changes and exit keeps the latest changes in Recents', kept2?.includes('Latest'), JSON.stringify(kept2));
   check('mf: no page errors', !errs.length, errs.join('\n'));
   await p.close();
 }

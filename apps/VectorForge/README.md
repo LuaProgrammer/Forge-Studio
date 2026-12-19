@@ -348,6 +348,8 @@ Duplicate, Delete, Fit and *Move artwork*. Artboards are snap targets (edges, co
 on the canvas), the status bar shows the artboard you're looking at, and **Export** has an *Artboard* area and a
 *Batch › Artboards* list; previews keep each artboard's proportions.
 
+Delete can remove every artboard: the page then goes away until you drag a new one on the canvas, and exports use what is drawn. Closing a document asks *Save* / *Save changes and exit* (closes, Recent keeps your latest changes, the file isn't written) / *Close without saving* (Recent goes back to the version you opened or saved) / *Cancel*. The grid has a *Stacking* setting (under the objects by default, or over them) in the document's grid settings and in Preferences, and grid changes are not undo steps. Recent and the New File window can *Move the file to the Recycle Bin…* for a project that is a file.
+
 ### Effects
 
 **Extensions › Pixelate › Color Halftone…** (Illustrator's *Effect › Pixelate › Color Halftone*) opens the **Halftone

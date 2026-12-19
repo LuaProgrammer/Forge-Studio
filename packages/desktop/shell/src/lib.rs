@@ -13,6 +13,7 @@ pub mod picker;
 pub mod pictures;
 pub mod store;
 pub mod system;
+pub mod trash;
 #[cfg(feature = "window")]
 pub mod window;
 
@@ -248,6 +249,8 @@ async fn api_call(sh: &Arc<Shell>, m: Method, path: &str, q: Query, body: Body) 
             Ok(ok(Value::Array(blocking(move || std::fs::read_dir(p).map(|d| d.flatten().map(|e| json!({ "entry": e.file_name().to_string_lossy(), "type": if e.path().is_dir() { "DIRECTORY" } else { "FILE" } })).collect::<Vec<_>>())).await?.map_err(|e| e.to_string())?)))
         }
         "fs/mkdir" => { tokio::fs::create_dir_all(full(&arg("path"))?).await.map_err(|e| e.to_string())?; Ok(ok(json!({ "ok": true }))) }
+        // Moved to the recycle bin: for a project the person deletes (the app asks first).
+        "fs/trash" => { let p = full(&arg("path"))?; blocking(move || trash::to_trash(&p)).await??; Ok(ok(json!({ "ok": true }))) }
         "fs/remove" => { tokio::fs::remove_file(full(&arg("path"))?).await.map_err(|e| e.to_string())?; Ok(ok(json!({ "ok": true }))) }
         "fs/reveal" => { system::reveal(&full(&arg("path"))?, arg("folder") == "1"); Ok(ok(json!({ "ok": true }))) }
         "fs/folder" => {
@@ -278,6 +281,8 @@ async fn api_call(sh: &Arc<Shell>, m: Method, path: &str, q: Query, body: Body) 
             match m {
                 Method::GET => send_file(&p, 0, None).await,
                 Method::PUT => Ok(ok(json!({ "size": save_stream(&p, body).await? }))),
+                // `trash=1`: to the recycle bin (a project the person deleted), otherwise gone.
+                Method::DELETE if arg("trash") == "1" => { let p2 = p.clone(); blocking(move || trash::to_trash(&p2)).await??; Ok(ok(json!({ "ok": true }))) }
                 Method::DELETE => { if let Err(e) = tokio::fs::remove_file(&p).await { if e.kind() != std::io::ErrorKind::NotFound { return Err(e.to_string()); } } Ok(ok(json!({ "ok": true }))) }
                 _ => Ok(fail(405, "GET, PUT or DELETE")),
             }

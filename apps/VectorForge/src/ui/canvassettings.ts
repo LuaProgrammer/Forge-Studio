@@ -22,10 +22,10 @@ export function docGridSettings(ed: Editor): HTMLElement {
   const done = () => { s.emit('change'); ed.requestRender(); };
   return gridSettings({
     color: colors, get: () => docGrid(s.doc), base: fullGrid(PREFS.grid),
-    set: (p, final) => { patchGrid(s.doc, p); done(); if (final) s.commit('Grid'); },
+    set: (p) => { patchGrid(s.doc, p); done(); }, // the grid is a view setting: not an undo step
     snap: { on: () => st.enabled && st.grid, set: (v) => { st.grid = v; if (v) st.enabled = true; saveSnap(ed); done(); }, always: () => st.gridAlways, setAlways: (v) => { st.gridAlways = v; saveSnap(ed); } },
     keep: () => { const { show: _s, ...g } = docGrid(s.doc); setPrefs({ grid: g }); toast('New documents start with this grid'); },
-    reset: () => { s.doc.grid = { ...fullGrid({ show: !!s.doc.grid?.show }, PREFS.grid) }; done(); s.commit('Reset grid'); },
+    reset: () => { s.doc.grid = { ...fullGrid({ show: !!s.doc.grid?.show }, PREFS.grid) }; done(); },
   });
 }
 

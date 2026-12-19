@@ -38,7 +38,7 @@ import { Menu } from '../ui/components/menu';
 import { toast } from '../ui/components/toast';
 import { accentA, cssVar } from '../ui/theme';
 import { UI } from '../ui/ui';
-import { gridScreen, paintGrid } from './grid';
+import { compGrid, gridScreen, paintGrid } from './grid';
 import { Guides } from './guides';
 import { Onion } from './onion';
 import { shapeHandles } from './shape-handles';
@@ -146,6 +146,9 @@ export const View = {
     x.setTransform(d, 0, 0, d, 0, 0);
     if (!P.bg) drawBackdrop(x, x0, y0, W, H);
     if (P.bg) { x.fillStyle = css(P.bg); x.fillRect(x0, y0, W, H); }
+    // The grid goes under the layers (Preferences › Canvas and Composition settings can put it over them).
+    if (!compGrid().above) paintGrid(x, x0, y0, d);
+    x.setTransform(d, 0, 0, d, 0, 0);
     try { Onion.draw(x); } catch (err) { console.error(err); }
     x.setTransform(d, 0, 0, d, 0, 0);
     // While the shape builder is open its shapes are drawn as pieces and the rest of the composition fades.
@@ -154,7 +157,7 @@ export const View = {
     setSkipLayers(null);
     x.setTransform(d, 0, 0, d, 0, 0);
     if (Builder.st) { x.fillStyle = cssVar('paste') || '#282828'; x.globalAlpha = 1 - clamp(Builder.opts.canvasOpacity, 0, 100) / 100; x.fillRect(0, 0, this.vw, this.vh); x.globalAlpha = 1; }
-    paintGrid(x, x0, y0, d);
+    if (compGrid().above) paintGrid(x, x0, y0, d);
     x.strokeStyle = 'rgba(0,0,0,.6)'; x.lineWidth = 1; x.strokeRect(Math.round(x0) - 0.5, Math.round(y0) - 0.5, Math.round(W) + 1, Math.round(H) + 1);
     Guides.draw(x);
     this.overlays(x);

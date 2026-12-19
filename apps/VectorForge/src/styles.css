@@ -11,6 +11,7 @@
 @import '@forge/controls/quicksearch.css';
 @import '@forge/controls/codeeditor.css';
 @import '@forge/controls/extensions.css';
+@import '@forge/controls/closechoice.css';
 @import '@forge/controls/filterbar.css';
 @import '@forge/controls/menu.css';
 /* VectorForge — Illustrator-style gray workspace. Every interface gray is a theme variable (ui/theme.ts),

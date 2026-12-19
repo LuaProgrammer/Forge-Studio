@@ -1,6 +1,7 @@
 // Save / Save As (Ctrl+S, Ctrl+Shift+S): every format VectorCraft writes, picked by the file name's extension in the
 // save window. VectorForge (.vforge) and SVG (Inkscape SVG with the project inside) open again exactly as they were;
 // the rest are the page's art in that format (vector formats keep paths, raster formats are drawn at 1×, 96 dpi).
+import { documentArea } from '../core/artboards';
 import type { Editor } from '../core/editor';
 
 export type SaveFormat = 'vforge' | 'svg' | 'plainsvg' | 'svgz' | 'pdf' | 'ai' | 'eps' | 'dxf' | 'emf' | 'wmf' | 'png' | 'jpg' | 'webp' | 'bmp' | 'tiff' | 'ico' | 'psd';
@@ -62,7 +63,7 @@ export async function encodeDocument(ed: Editor, f: SaveFormat, serialize: () =>
     }
     case 'png': case 'jpg': case 'webp': {
       const { renderRasterBlob } = await import('./png-export');
-      const region = { x: 0, y: 0, w: s.doc.width, h: s.doc.height };
+      const region = documentArea(s);
       const bg = s.doc.background.alpha > 0 ? s.doc.background : f === 'jpg' ? { color: '#ffffff', alpha: 1 } : undefined;
       const blob = await renderRasterBlob(ed, { region, scale: 1, bleed: false, bgColor: bg }, f === 'png' ? 'image/png' : f === 'jpg' ? 'image/jpeg' : 'image/webp', 0.92);
       if (!blob) throw new Error('Nothing to draw');
@@ -71,7 +72,7 @@ export async function encodeDocument(ed: Editor, f: SaveFormat, serialize: () =>
     case 'bmp': case 'tiff': case 'ico': case 'psd': {
       const { renderRaster } = await import('./png-export');
       const fm = await import('./formats');
-      const region = { x: 0, y: 0, w: s.doc.width, h: s.doc.height };
+      const region = documentArea(s);
       const bg = s.doc.background.alpha > 0 ? s.doc.background : undefined;
       const out = renderRaster(ed, { region, scale: f === 'ico' ? Math.max(1, 512 / Math.max(region.w, region.h)) : 1, bleed: false, bgColor: bg });
       if (!out) throw new Error('Nothing to draw');

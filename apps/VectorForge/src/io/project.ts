@@ -69,9 +69,10 @@ export async function loadProject(name: string): Promise<VDocument> {
   const f = await (await d.getFileHandle(`${name}.vforge`)).getFile();
   return parseDoc(await f.text());
 }
+/** Deleting a project from the app: in the desktop app its file goes to the recycle bin (in a browser it is gone). */
 export async function deleteProject(name: string) {
   const d = await projectsDir();
-  await d?.removeEntry(`${name}.vforge`);
+  await (d as unknown as { removeEntry(n: string, o?: { trash?: boolean }): Promise<void> } | null)?.removeEntry(`${name}.vforge`, { trash: true });
 }
 
 /** Every open document tab, autosaved together so a restart brings the tabs back. */

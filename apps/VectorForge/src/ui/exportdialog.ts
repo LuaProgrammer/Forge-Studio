@@ -17,7 +17,7 @@ import { safeName } from '../io/download';
 import { rasterLimit, rasterLimitNote } from '../io/rasterlimits';
 import { baseName, canPickFolders, defaultFolder, dirName, fileExists, joinPath, pickFolder, pickSavePath, writeFilePath, writeInto, type Folder } from '../io/files';
 import { native } from '@forge/desktop';
-import { allArtboards, artboardById, artboardOf } from '../core/artboards';
+import { allArtboards, artboardById, artboardOf, documentArea } from '../core/artboards';
 import { askText, askYesNo, modal } from './dialogs';
 import { h, svgIcon, toast } from './dom';
 import { ICONS } from './icons';
@@ -95,8 +95,8 @@ export function exportDialog(ed: Editor) {
   const remember = () => setPrefs({ exportLast: { ...st } as never });
 
   const drawingBounds = () => selectionBounds(s, s.doc.root.flatMap((id) => (s.get(id)?.type === 'layer' ? (s.get(id) as { children: string[] }).children : [id]))) ?? { x: 0, y: 0, w: doc.width, h: doc.height };
-  const abRect = (): Rect => { const a = artboardById(doc, abId) ?? allArtboards(doc)[0]; return { x: a.x, y: a.y, w: a.w, h: a.h }; };
-  const areaRect = (): Rect | null => area === 'page' ? { x: 0, y: 0, w: doc.width, h: doc.height } : area === 'artboard' ? abRect() : area === 'document' ? drawingBounds() : area === 'selection' ? selectionBounds(s, sel) : custom;
+  const abRect = (): Rect => { const a = artboardById(doc, abId) ?? allArtboards(doc)[0]; return a ? { x: a.x, y: a.y, w: a.w, h: a.h } : documentArea(s); };
+  const areaRect = (): Rect | null => area === 'page' ? documentArea(s) : area === 'artboard' ? abRect() : area === 'document' ? drawingBounds() : area === 'selection' ? selectionBounds(s, sel) : custom;
   const row0 = () => st.rows[0];
 
   const body = h('div', { class: 'xp2' });

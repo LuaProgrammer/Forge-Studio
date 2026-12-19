@@ -7,6 +7,7 @@ import { fullGrid } from '@forge/drawing/grid';
 import type { DocGrid } from '@forge/drawing/model/types';
 import { css, hex2rgba, rgba2hex } from '@forge/motion/core/color';
 import { commit } from '../core/history';
+import { Autosave } from '../io/persistence';
 import { P } from '@forge/motion/core/model/project';
 import { h } from '@forge/motion/core/util';
 import { aroundOf, checksOf, defaultChecksOf, type CanvasLook } from '../render/backdrop';
@@ -36,10 +37,10 @@ export function compGridSettings(): HTMLElement {
   const st = snapO();
   return gridSettings({
     color: colors, get: compGrid, base: fullGrid(gridDefaults()),
-    set: (p, final) => { patchGrid(p); redraw(); if (final) commit('Grid'); },
+    set: (p) => { patchGrid(p); redraw(); Autosave.queue(); }, // a view setting: not an undo step
     snap: { on: () => Prefs.snap && snapO().grid, set: (v) => { snapO().grid = v; if (v) Prefs.snap = true; savePrefs(); redraw(); }, always: () => st.gridAlways !== false, setAlways: (v) => { snapO().gridAlways = v; savePrefs(); } },
     keep: () => { const { show: _s, ...g } = compGrid(); setPrefs({ canvasGrid: g }); toast('New compositions start with this grid'); },
-    reset: () => { const show = compGrid().show; delete P.grid; patchGrid({ show }); commit('Reset grid'); redraw(); },
+    reset: () => { const show = compGrid().show; delete P.grid; patchGrid({ show }); redraw(); Autosave.queue(); },
   });
 }
 /** Preferences › Canvas: the grid new compositions start with. */

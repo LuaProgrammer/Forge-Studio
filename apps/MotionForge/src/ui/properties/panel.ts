@@ -183,7 +183,7 @@ export const Props = {
       this.section('Checkerboard', 'compchecks', [checksSettings(true)]),
       h('div', { class: 'empty' }, 'Pick a tool on the left and drag on the canvas to create a layer, or select a layer to edit it here. Shift+click or drag a box to select several.', h('br'), h('br'),
         h('b', null, 'Double-click'), ' a path or shape (or press ', h('b', null, 'N'), ') to edit its nodes. Double-click text to type on the canvas.', h('br'), h('br'),
-        h('b', null, 'Auto-key'), ' (K) records every change as a keyframe at the playhead. Click a ◆ to add a keyframe — keep the mouse down and sweep over other ◆ to set them the same way.'));
+        h('b', null, 'Auto-key'), ' (Ctrl+K) records every change as a keyframe at the playhead. Click a ◆ to add a keyframe — keep the mouse down and sweep over other ◆ to set them the same way.'));
   },
   /** A section of the panel: VectorForge's card, folded by its header and moved by its grip (ui/sortsections.ts). */
   section(title, id, kids, act?: any, key = 'props') {

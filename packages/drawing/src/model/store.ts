@@ -325,8 +325,9 @@ export class Store {
     const { assets: _a, snapshots: _s, filePath: _f, ...rest } = this.doc;
     return JSON.stringify(rest);
   }
+  /** The document's own fields as undo keeps them: not the grid (a view setting: Undo and Redo leave it as it is). */
   private metaString(): string {
-    const { assets: _a, snapshots: _s, filePath: _f, nodes: _n, ...rest } = this.doc;
+    const { assets: _a, snapshots: _s, filePath: _f, nodes: _n, grid: _g, ...rest } = this.doc;
     return JSON.stringify(rest);
   }
   /**
@@ -494,8 +495,8 @@ export class Store {
     this.emit('history');
   }
   private restore(data: Frozen) {
-    const { assets, snapshots, filePath } = this.doc;
-    this.doc = { ...this.thaw(data), assets, snapshots, filePath };
+    const { assets, snapshots, filePath, grid } = this.doc;
+    this.doc = { ...this.thaw(data), assets, snapshots, filePath, ...(grid ? { grid } : {}) };
     this.baseline = data;
     this.version++;
     this.worldCache.clear();

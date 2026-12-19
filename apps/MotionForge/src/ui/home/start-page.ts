@@ -7,9 +7,11 @@ import { BRAND } from '../../brand';
 import { Docs } from '../../core/documents';
 import { MODK, fmtNum, h } from '@forge/motion/core/util';
 import { deleteProjectCopy, listProjects } from '../../io/persistence';
-import { editedAgo, listRecents, removeRecent, type RecentDoc } from '../../io/recents';
+import { editedAgo, listRecents, removeRecent, trashRecent, type RecentDoc } from '../../io/recents';
+import { native } from '@forge/desktop';
 import { Prefs, setPrefs } from '../../state/prefs';
 import { confirmBox } from '../components/dialog';
+import { toast } from '../components/toast';
 import { contextMenu } from '../ctxmenu';
 import { demoCards } from './demo-cards';
 import { createComposition, newView } from './new-view';
@@ -45,7 +47,7 @@ function recent() {
     return {
       key: r.id, time: r.edited, name: r.name, sub: `${ago(r.edited)} · ${sizeText(r)}`, path: r.path, img: r.thumb || null, whole: true, badge: there ? 'Open' : undefined,
       title: `${r.name}${r.path ? `\n${r.path}` : ''}${there ? '\nAlready open: click to go to its tab' : ''}\nRight-click for more · Delete takes it off the list`, open: go, forget,
-      menu: (x, y) => contextMenu(x, y, [{ head: r.name }, { label: there ? 'Go to its tab' : 'Open', icon: 'folder', run: go }, { label: screen.pinned(r.id) ? 'Unpin' : 'Pin to the top', icon: 'pin', run: () => screen.togglePin(r.id) }, null, { label: 'Remove from this list', icon: 'close', run: forget }]),
+      menu: (x, y) => contextMenu(x, y, [{ head: r.name }, { label: there ? 'Go to its tab' : 'Open', icon: 'folder', run: go }, { label: screen.pinned(r.id) ? 'Unpin' : 'Pin to the top', icon: 'pin', run: () => screen.togglePin(r.id) }, null, { label: 'Remove from this list', icon: 'close', run: forget }, ...(r.path && native() ? [{ label: 'Move the file to the Recycle Bin…', icon: 'trash', run: () => void confirmBox('Recycle Bin', `Move “${r.path}” to the Recycle Bin? It also leaves this list.`, 'Move to Recycle Bin').then(async (yes) => { if (yes) { if (!(await trashRecent(r))) toast('The file could not be moved to the Recycle Bin'); screen.draw(); } }) }] : [])]),
     };
   };
   const r = list[0];

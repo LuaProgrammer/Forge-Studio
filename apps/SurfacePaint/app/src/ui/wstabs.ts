@@ -4,6 +4,7 @@ import { BRAND } from '../brand';
 // project is packed into memory (the same file Save writes) and its GPU memory freed, then opened again from it when
 // you come back (its undo history starts over); Material Lab and Material Graph keep their material and undo, and free
 // their GPU memory when left. The home button shows the start screen, with everything kept as it was.
+import { closeChoice } from '@forge/controls/closechoice';
 import { h, bus, esc } from '../util';
 import { icon } from './icons';
 import { toast } from './toast';
@@ -67,10 +68,10 @@ export async function saveAside(): Promise<boolean> {
 /** Before a new or opened project replaces the one set aside: save it, leave it, or stay. */
 export async function confirmAsideDiscard(): Promise<boolean> {
   const a = ASIDE.painting; if (!a || !a.dirty) return true;
-  const v = await modal('Save changes to ' + a.label + '?', `<p><b>${esc(a.label)}</b> (in the Texture Painting tab) has changes that are not saved. A new project in Texture Painting replaces it.</p>`,
-    [{ label: 'Cancel', value: null }, { label: 'Don’t save', value: 'discard' }, { label: 'Save', value: 'save', primary: true }], { width: 440 });
+  const v = await closeChoice({ name: a.label, what: 'project', detail: 'A new project in Texture Painting replaces it.', keepNote: 'Close it; the app keeps a recovery copy of your latest changes and offers it again later. The file itself is not changed' });
   if (v === 'save') return saveAside();
   if (v === 'discard') { a.dirty = false; void api.autosaveDelete().catch(() => {}); return true; }
+  if (v === 'keep') { a.dirty = false; return true; }
   return false;
 }
 /** Go to a tab: the one you are in is set aside first. */

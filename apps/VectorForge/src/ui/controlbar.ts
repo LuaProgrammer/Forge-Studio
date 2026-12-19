@@ -243,6 +243,7 @@ export class ControlBar extends Panel {
   private artboardControls(): HTMLElement[][] {
     const ed = this.ed, s = ed.store, t = ed.tools.get('artboard') as ArtboardTool | undefined;
     if (!t) return [];
+    if (!allArtboards(s.doc).length) return [[h('span', { class: 'cb-hint' }, 'No artboards: drag on the canvas to make one'), this.act('plus', 'New artboard (the size of the page that was)', () => t.addNew())]];
     const ab = () => artboardById(s.doc, t.picked) ?? allArtboards(s.doc)[0];
     const name = h('input', { type: 'text', class: 'cb-abname', value: ab().name, spellcheck: 'false', title: 'Artboard name' });
     name.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') name.blur(); };
@@ -262,7 +263,7 @@ export class ControlBar extends Panel {
         this.unum('W', () => ab().w, (v, f) => set('w', v, f), { min: 1, prop: null }), this.unum('H', () => ab().h, (v, f) => set('h', v, f), { min: 1, prop: null }), this.unitSelect()],
       [this.act('plus', 'New artboard (the picked one’s size, beside the others)', () => t.addNew()),
         this.act('duplicate', 'Duplicate the artboard and its artwork (Ctrl+D)', () => t.duplicate()),
-        this.act('trash', 'Delete the artboard (Del)', () => t.remove(), { disabled: all.length < 2 }),
+        this.act('trash', 'Delete the artboard (Del); delete them all and the canvas has no page', () => t.remove()),
         this.act('zoomPage', 'Fit the artboard in the window', () => { ed.viewport.fit(ab()); ed.store.emit('view'); ed.requestRender(); })],
       [this.check('Move artwork', () => t.moveArt, (v) => { t.moveArt = v; }, 'Artwork on an artboard moves (and is copied) with it')],
     ];

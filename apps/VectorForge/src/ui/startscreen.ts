@@ -3,7 +3,10 @@
 // off), when the last document closes, and from the Home button at the start of the menu bar.
 import { StartScreen, type StartRecent } from '@forge/controls/startscreen';
 import { BRAND } from '../brand';
-import { editedAgo, type RecentDoc } from '../io/recents';
+import { editedAgo, trashRecent, type RecentDoc } from '../io/recents';
+import { native } from '@forge/desktop';
+import { askYesNo } from './dialogs';
+import { toast } from './dom';
 import { contextMenu } from './ctxmenu';
 import { newDocView, type DocSpecX, type FilesHooks } from './docdialog';
 import { h } from './dom';
@@ -56,7 +59,7 @@ export class StartPage {
       return {
         key: r.id, time: r.edited, name: r.name, sub: `${editedAgo(r.edited).replace(/^Edited /, '')} · ${size(r)}`, path: r.path, img: r.thumb || null, whole: true, badge: open ? 'Open' : undefined,
         title: `${r.name}${r.path ? `\n${r.path}` : ''}${open ? '\nAlready open: click to go to its tab' : ''}\nRight-click for more · Delete takes it off the list`, open: go, forget,
-        menu: (x, y) => contextMenu(x, y, [{ head: r.name }, { label: open ? 'Go to its tab' : 'Open', icon: 'folder', run: go }, { label: s.pinned(r.id) ? 'Unpin' : 'Pin to the top', icon: 'pin', run: () => s.togglePin(r.id) }, null, { label: 'Remove from this list', icon: 'close', run: forget }]),
+        menu: (x, y) => contextMenu(x, y, [{ head: r.name }, { label: open ? 'Go to its tab' : 'Open', icon: 'folder', run: go }, { label: s.pinned(r.id) ? 'Unpin' : 'Pin to the top', icon: 'pin', run: () => s.togglePin(r.id) }, null, { label: 'Remove from this list', icon: 'close', run: forget }, ...(r.path && native() ? [{ label: 'Move the file to the Recycle Bin…', icon: 'trash', run: () => askYesNo('Recycle Bin', `Move “${r.path}” to the Recycle Bin? It also leaves this list.`, 'Move to Recycle Bin', () => void trashRecent(r).then((ok) => { if (!ok) toast('The file could not be moved to the Recycle Bin'); s.draw(); })) }] : [])]),
       };
     };
     const r = list[0];

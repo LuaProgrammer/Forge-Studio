@@ -37,11 +37,12 @@ export async function readText(dir: string, name: string): Promise<string | null
   } catch { return null; }
 }
 
-export async function removeFile(dir: string, name: string) {
+/** `trash`: a project the person deleted goes to the recycle bin (desktop app; in a browser it is gone). */
+export async function removeFile(dir: string, name: string, trash = false) {
   try {
     const d = await folder(dir);
     if (!d) localStorage.removeItem(`${LS}${dir}/${name}`);
-    else await d.removeEntry(name);
+    else await (d as unknown as { removeEntry(n: string, o?: { trash?: boolean }): Promise<void> }).removeEntry(name, trash ? { trash: true } : undefined);
   } catch { /* not there */ }
 }
 

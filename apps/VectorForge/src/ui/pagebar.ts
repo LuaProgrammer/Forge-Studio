@@ -19,7 +19,7 @@ export class PageBar {
       h('div', { class: 'tb-items', style: { gridTemplateColumns: 'repeat(3, 30px)', gridTemplateRows: '28px' } },
         btn('pageNew', 'New page beside the others', (t) => t.addNew()),
         btn('pageDuplicate', 'Duplicate page with everything on it (Ctrl+D)', (t) => t.duplicate()),
-        btn('trash', 'Delete page (Delete)', (t) => t.remove())));
+        btn('trash', 'Delete page (Delete); delete them all and the canvas has no page', (t) => t.remove())));
     host.append(this.el);
     ed.store.on('tool', () => this.place());
   }
@@ -33,7 +33,7 @@ export class PageBar {
     this.el.hidden = !show;
     if (!show || !a) return;
     const del = this.el.querySelectorAll('.tb-item')[2] as HTMLElement;
-    del.classList.toggle('disabled', allArtboards(s.doc).length < 2);
+    del.classList.toggle('disabled', false);
     const vp = this.ed.viewport, W = this.host.clientWidth, H = this.host.clientHeight;
     const p0 = vp.toScreen({ x: a.x, y: a.y + a.h }), p1 = vp.toScreen({ x: a.x + a.w, y: a.y + a.h });
     const w = this.el.offsetWidth, hh = this.el.offsetHeight;

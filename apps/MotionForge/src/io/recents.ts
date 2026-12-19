@@ -1,6 +1,7 @@
 // Recently opened and made compositions for the Home page (VectorForge's recents): name, size, when it was last
 // edited, a thumbnail and where it can be opened from again. Every entry also keeps a copy in the app's own storage,
 // so one that was never saved can be reopened too.
+import { native } from '@forge/desktop';
 import { readText, removeFile, writeText } from './storage';
 
 export interface RecentDoc {
@@ -32,10 +33,19 @@ function save(list: RecentDoc[]) {
  */
 interface Base { entry?: RecentDoc; copy: string | null }
 const bases = new Map<string, Promise<Base>>();
+/** Notes and take-backs run one after the other, so a slow write can't land after a Close without saving. */
+let line: Promise<unknown> = Promise.resolve();
+const inLine = <T>(f: () => Promise<T>): Promise<T> => { const p = line.then(f, f); line = p.catch(() => null); return p; };
+const thrown = new Map<string, number>();
 
 /** Remember a composition; `copy` is its project file text. `saved`: it is as on disk (just opened or saved), so this
  *  is also what Close without saving goes back to. */
-export async function noteRecent(r: RecentDoc, copy: string, saved = false) {
+export function noteRecent(r: RecentDoc, copy: string, saved = false): Promise<void> {
+  // A note for a composition that was just thrown away is a late one (a timer, a slow write): ignored.
+  if (Date.now() - (thrown.get(r.id) ?? 0) < 3000) return Promise.resolve();
+  return inLine(() => note(r, copy, saved));
+}
+async function note(r: RecentDoc, copy: string, saved: boolean) {
   const list = listRecents();
   const prev = list.find((x) => x.id === r.id);
   if (!bases.has(r.id)) bases.set(r.id, readText(DIR, `${r.id}.mfproj`).catch(() => null).then((c) => ({ entry: prev, copy: c ?? null })));
@@ -51,7 +61,11 @@ export async function noteRecent(r: RecentDoc, copy: string, saved = false) {
 
 /** Close without saving: the entry and its copy go back to how they were when the composition was opened or last
  *  saved (one never kept before is taken out of the list). */
-export async function forgetChanges(id: string) {
+export function forgetChanges(id: string): Promise<void> {
+  thrown.set(id, Date.now());
+  return inLine(() => forget(id));
+}
+async function forget(id: string) {
   const b = await bases.get(id);
   bases.delete(id);
   if (!b) return;
@@ -79,4 +93,13 @@ export function editedAgo(t: number, now = Date.now()): string {
   const d = Math.round(h / 24); if (d < 30) return ago(d, 'day');
   const mo = Math.round(d / 30); if (mo < 12) return ago(mo, 'month');
   return ago(Math.round(mo / 12), 'year');
+}
+
+/** Delete a recent composition's file: in the desktop app it goes to the recycle bin, and it leaves the list. False when it isn't a file or can't be moved. */
+export async function trashRecent(r: RecentDoc): Promise<boolean> {
+  const n = native();
+  if (!n || !r.path) return false;
+  try { await n.filesystem.trash(r.path); } catch { return false; }
+  await removeRecent(r.id);
+  return true;
 }

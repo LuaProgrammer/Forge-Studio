@@ -281,6 +281,8 @@ The toolbar editor is VectorForge's.
 
 ## Keyboard and mouse
 
+* **Dec 19 (0.24)**: Ctrl+D only duplicates; **Ctrl+Alt+D** duplicates and repeats the last transform; **Ctrl+K** toggles auto-keyframe; **K** adds a keyframe for the property you touched last. With nothing selected the **arrow keys move the playhead**; with layers selected they move the layers. Closing a composition asks Save / Save changes and exit / Close without saving / Cancel. Grid changes are not undo steps; the grid settings have *Stacking* (under or over the layers; also a default in Preferences). Recent can *Move the file to the Recycle Bin…*.
+
 The defaults follow VectorForge (its Inkscape scheme) wherever it has the same command. Change any of them in
 Preferences › Keyboard (Shift+? opens it). Keys you had already changed there are kept.
 

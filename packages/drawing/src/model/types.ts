@@ -364,6 +364,8 @@ export interface DocGrid {
   spiral?: boolean; corner?: 'tl' | 'tr' | 'bl' | 'br';
   /** Drawn over the page only instead of the whole canvas. */
   pageOnly?: boolean;
+  /** Drawn over the objects instead of under them (under is the default). */
+  above?: boolean;
 }
 
 export interface Guide { id: string; axis: 'x' | 'y'; pos: number; locked?: boolean }
@@ -420,6 +422,8 @@ export interface VDocument {
    * height. Each has its own place and size in document units; they share the document's background.
    */
   artboards?: Artboard[];
+  /** Every artboard was deleted: no page is drawn or exported (the canvas is open), and the next artboard made becomes the page. */
+  noPage?: boolean;
   /** The page's own name as an artboard (default “Artboard 1”). */
   pageName?: string;
   /** Display unit of this document (Inkscape's document units). */

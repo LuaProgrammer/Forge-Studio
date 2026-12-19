@@ -1,5 +1,5 @@
 import { exportSvg, exportVforge } from '../io/drawing-files';
-import { animatedProps, keyRef, selKeysList, setValue } from '../anim/keyframes';
+import { animatedProps, keyRef, keyTouched, selKeysList, setValue } from '../anim/keyframes';
 import { breakApart, canBreak, canCombine, combinePaths } from '../core/combine';
 import { setBlur } from '../ui/properties/section-motion-blur';
 import { Tools } from '../tools/canvas-tools';
@@ -105,7 +105,8 @@ export const CMDS = {
   'node.edit': { label: 'Edit nodes', run: () => enterNodeEdit(selLayer()), enabled: () => { const L = selLayer(); return !!L && (L.type === 'path' || L.type === 'shape'); } },
   'layer.toPath': { label: 'Convert shape to path', run: () => { const L = selLayer(); if (L && shapeToPath(L)) { commit('Convert to path'); UI.refreshAll(); } }, enabled: () => { const L = selLayer(); return !!L && L.type === 'shape'; } },
   'text.outline': { label: 'Text to shapes…', run: () => textToShapesDialog(), enabled: () => { const L = selLayer(); return !!L && L.type === 'text'; } },
-  'layer.dup': { label: 'Duplicate (repeats the last move)', run: () => dupRepeat(), enabled: needSel },
+  'layer.dup': { label: 'Duplicate', run: () => dupRepeat(false), enabled: needSel },
+  'layer.dupRepeat': { label: 'Duplicate and repeat the last move', run: () => dupRepeat(true), enabled: needSel },
   'layer.del': { label: 'Delete layer(s)', run: () => { const ls = selLayers(); if (!ls.length) return; ls.forEach(L => removeLayer(L.id)); commit('Delete layer'); UI.refreshAll(); }, enabled: needSel },
   'layer.up': { label: 'Bring forward', run: () => { const ls = topSelLayers(); let m = false; for (const L of ls) m = moveAmongSiblings(L, -1) || m; if (m) { commit('Reorder'); UI.refreshAll(); } }, enabled: needSel },
   'layer.down': { label: 'Send backward', run: () => { const ls = [...topSelLayers()].reverse(); let m = false; for (const L of ls) m = moveAmongSiblings(L, 1) || m; if (m) { commit('Reorder'); UI.refreshAll(); } }, enabled: needSel },
@@ -127,7 +128,8 @@ export const CMDS = {
   'path.followLast': { label: 'Along the last selected', run: () => followCmd('last'), enabled: () => selectionOrder().length >= 2 },
   'path.stop': { label: 'Stop moving along path', run: () => { let n = 0; for (const L of selLayers()) if (stopFollowing(L, S.t)) n++; if (n) { commit('Stop moving along path'); UI.refreshAll(); } }, enabled: () => selLayers().some(l => l.follow) },
   'mask.release': { label: 'Release mask', run: () => { const n = releaseMasks(); if (!n) return; commit('Release mask'); UI.refreshAll(); }, enabled: () => selectionHasMask() },
-  'anim.rec': { label: 'Auto-key', key: 'K', run: () => toggleRec(), checked: () => S.rec },
+  'anim.rec': { label: 'Auto-key', key: 'Ctrl+K', run: () => toggleRec(), checked: () => S.rec },
+  'anim.keyTouched': { label: 'Add a keyframe for the property changed last', key: 'K', run: () => { const r = keyTouched(); if (r === 'none') return toast('Change a property first: K keys the one you touched last'); if (r === 'there') return toast('That property already has a keyframe here'); commit('Keyframe'); UI.refreshAll(); } },
   'anim.even': { label: 'Even out keyframes', run: () => retime('even') },
   'anim.spread': { label: 'Spread keyframes across the composition', run: () => retime('spread') },
   'anim.stretch': { label: 'Stretch keyframes to the composition (keep timing)', run: () => retime('stretch') },

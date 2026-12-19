@@ -6,7 +6,9 @@ import { hex2rgba, rgba2hex } from '@forge/motion/core/color';
 import { Docs } from '../../core/documents';
 import { newProject } from '@forge/motion/core/model/project';
 import { clamp, fmtNum, h } from '@forge/motion/core/util';
-import { editedAgo, listRecents, removeRecent, type RecentDoc } from '../../io/recents';
+import { editedAgo, listRecents, removeRecent, trashRecent, type RecentDoc } from '../../io/recents';
+import { native } from '@forge/desktop';
+import { confirmBox } from '../components/dialog';
 import { Prefs, setPrefs } from '../../state/prefs';
 import { pickColor } from '../components/color-popup';
 import { Dropdown } from '@forge/controls/dropdown';
@@ -69,7 +71,8 @@ export function newView(o: { inPage?: boolean; done: (s: CompSpec) => void; clos
     card.oncontextmenu = (e) => {
       e.preventDefault();
       contextMenu(e.clientX, e.clientY, [{ head: r.name }, { label: open ? 'Go to its tab' : 'Open', icon: 'folder', run: go }, ...(r.path ? [{ label: r.path, disabled: true }] : []), null,
-        { label: 'Remove from recent files', icon: 'close', run: () => void removeRecent(r.id).then(() => paintGrid()) }]);
+        { label: 'Remove from recent files', icon: 'close', run: () => void removeRecent(r.id).then(() => paintGrid()) },
+        ...(r.path && native() ? [{ label: 'Move the file to the Recycle Bin…', icon: 'trash', run: () => void confirmBox('Recycle Bin', `Move “${r.path}” to the Recycle Bin? It also leaves this list.`, 'Move to Recycle Bin').then(async (yes) => { if (yes) { await trashRecent(r); paintGrid(); } }) }] : [])]);
     };
     return card;
   }));

@@ -1,5 +1,29 @@
 [
   {
+    "tag": "",
+    "date": "2026-12-19",
+    "notes": {
+      "VectorForge": [
+        "0.21.0: The closing question has a new button, Save changes and exit: it closes the document and keeps your latest changes in Recent without writing the file. Save is in the accent color and Close without saving is muted, the same in all three apps. Close without saving can no longer leave the wrong preview in Recent. Grid changes are no longer undo steps, and a new Stacking setting puts the grid under (the default) or over the objects, for a document and in Preferences. The Artboard tool can delete every artboard: the canvas then has no page until you draw one, and exports use what is drawn. Dropdowns keep keyboard focus after they change the panel around them. Deleting a project from Recent or the New File window can move the file to the Recycle Bin."
+      ],
+      "MotionForge": [
+        "0.24.0: The closing question has a new button, Save changes and exit: it closes the document and keeps your latest changes in Recent without writing the file. Save is in the accent color and Close without saving is muted, the same in all three apps. Ctrl+D only duplicates; Ctrl+Alt+D duplicates and repeats the last transform. Ctrl+K turns auto-keyframe on and off, and K adds a keyframe for the property you touched last. With nothing selected the arrow keys move the playhead; with layers selected they move the layers. Grid changes are no longer undo steps, and a new Stacking setting puts the grid under (the default) or over the layers. Dropdowns keep keyboard focus after they change the settings around them (Grid kind). Deleting a project from Recent or the New window can move the file to the Recycle Bin."
+      ],
+      "SurfacePaint": [
+        "0.20.0: The closing question has the same buttons as the other apps, including Save changes and exit, which keeps your recovery copy. New project: Advanced settings can add high poly models, and the maps (now also Height, Bent normals and Opacity) are baked from them while the project is made. Dropdowns keep keyboard focus after they change the panel around them. Start screen: Move the file to the Recycle Bin… on a recent project (needs the new SurfacePaint.exe, which is built on Windows)."
+      ],
+      "ForgeStudio": [
+        "0.4.2: shares the new Recycle Bin code and dropdown fix with the apps."
+      ]
+    },
+    "versions": {
+      "VectorForge": "0.21.0",
+      "MotionForge": "0.24.0",
+      "SurfacePaint": "0.20.0",
+      "ForgeStudio": "0.4.2"
+    }
+  },
+  {
     "tag": "v2026.12.19-3",
     "date": "2026-12-19",
     "notes": {

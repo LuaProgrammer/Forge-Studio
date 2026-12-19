@@ -75,6 +75,7 @@ export function gridSettings(o: GridSettingsOptions): HTMLElement {
       line('Minor lines', 'color', 'alpha', 'width'),
       u.major || u.lists || u.golden || t === 'thirds' ? line('Major lines', 'majorColor', 'majorAlpha', 'majorWidth') : null,
       u.place ? row('Draw as', 'Lines, dots where they cross, or both', marks.el) : null,
+      row('Stacking', 'Whether the grid is drawn under the objects (the default) or over them', new Dropdown({ options: [{ value: 'below', label: 'Under the objects' }, { value: 'above', label: 'Over the objects' }], value: g().above ? 'above' : 'below', editable: false, title: 'Whether the grid is drawn under the objects (the default) or over them', cls: 'gset-kind', onChange: (v) => o.set({ above: v === 'above' }, true) }).el),
       u.place ? check('Over the page only', 'Draw the grid on the page instead of the whole canvas', () => g().pageOnly, (v) => o.set({ pageOnly: v }, true)) : null,
     ];
     const s = o.snap;

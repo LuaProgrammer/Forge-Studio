@@ -17,7 +17,7 @@ import { widthOutline } from '@forge/drawing/geometry/width';
 import { hasRuns } from '@forge/drawing/geometry/richtext';
 import { fillLayers, strokeLayers, paintOpacity } from '@forge/drawing/renderer/paint';
 import { fxBlur, fxShadow, fxChangesGeometry, fxGeometry } from '@forge/drawing/paint/paintfx';
-import { allArtboards } from '../core/artboards';
+import { allArtboards, documentArea } from '../core/artboards';
 import { renderRaster } from './png-export';
 
 /** 1 document px = 0.75 pt (96 → 72 dpi), like Illustrator's px documents. */
@@ -101,7 +101,7 @@ export async function exportPDF(ed: Editor, o: PdfOptions = {}): Promise<Blob> {
   const pagesId = pdf.reserve();
   const gsObjs = new Map<string, number>();
   const pageIds: number[] = [];
-  const areas: Rect[] = o.area ? [o.area] : o.artboards ?? (allArtboards(d).length > 1) ? allArtboards(d).map((a) => ({ x: a.x, y: a.y, w: a.w, h: a.h })) : [{ x: 0, y: 0, w: d.width, h: d.height }];
+  const areas: Rect[] = o.area ? [o.area] : o.artboards ?? (allArtboards(d).length > 1) ? allArtboards(d).map((a) => ({ x: a.x, y: a.y, w: a.w, h: a.h })) : [documentArea(s)];
   const only = o.ids?.length ? new Set(o.ids.flatMap((id) => [id, ...s.descendants(id), ...s.ancestors(id)])) : null;
   const rs = o.rasterScale ?? 3;
   for (const area of areas) {
