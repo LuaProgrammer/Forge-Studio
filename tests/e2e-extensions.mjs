@@ -49,6 +49,23 @@ async function app(o) {
   await setCode(`// @name Boom\n${g}.register({ id: 'boom', name: 'Boom Test',\n  run() { const a = ; } });\n`);
   let e = await ed(); await shot('syntax');
   check(`${tag}: a syntax error shows with its line while typing (list, gutter mark, squiggle)`, e.problems.some((x) => /^Line 3:/.test(x)) && e.marks.includes(3) && e.squiggles > 0, JSON.stringify(e));
+  // every mistake is listed, its words can be selected, and the list copies as text
+  await setCode(`// @name Boom\n${g}.register({ id: 'boom', name: 'Boom Test', run() {} });\nconst a = ;\nconst ok = 1;\nlet b = = 2;\n`);
+  e = await ed();
+  check(`${tag}: every syntax error is listed, not only the first (lines 3 and 5)`, e.problems.some((x) => /^Line 3:/.test(x)) && e.problems.some((x) => /^Line 5:/.test(x)) && e.marks.includes(3) && e.marks.includes(5), JSON.stringify(e.problems));
+  const sel = await p.evaluate(() => { const m = [...document.querySelectorAll('.xw .ce-problem .ce-msg')].at(-1); const r = document.createRange(); r.selectNodeContents(m); const s = getSelection(); s.removeAllRanges(); s.addRange(r); return { style: getComputedStyle(m).userSelect, text: s.toString(), head: document.querySelector('.xw .ce-problems-head')?.textContent ?? '' }; });
+  check(`${tag}: an error's words can be selected, and the list says how many there are`, sel.style === 'text' && sel.text.length > 5 && /2 errors/.test(sel.head), JSON.stringify(sel));
+  await p.evaluate(() => getSelection().removeAllRanges());
+  // the tooltip of a button inside the window shows above it
+  const tipAt = await p.evaluate(() => { const b = [...document.querySelectorAll('.xw button')].find((x) => x.textContent === 'Copy prompt for AI'); const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+  await p.mouse.move(tipAt[0] - 40, tipAt[1] - 40); await p.mouse.move(...tipAt, { steps: 4 }); await wait(900);
+  const tip = await p.evaluate(() => { const t = document.querySelector('.forge-tip'); if (!t || t.hidden) return { shown: false }; t.style.pointerEvents = 'auto'; const r = t.getBoundingClientRect(), top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); t.style.pointerEvents = ''; return { shown: true, open: t.matches(':popover-open'), onTop: t.contains(top), text: t.textContent.slice(0, 200) }; });
+  check(`${tag}: a tooltip over a window shows on top of everything`, tip.shown && tip.open && tip.onTop && /has no AI of its own/.test(tip.text), JSON.stringify(tip));
+  await shot('tooltip');
+  await p.mouse.move(5, 5); await wait(200);
+  await p.evaluate(() => { const b = [...document.querySelectorAll('.xw button')].find((x) => x.textContent === 'Copy prompt for AI'); b.click(); }); await wait(500);
+  const copied = await p.evaluate(() => ({ status: document.querySelector('.xw-status')?.textContent ?? '', button: [...document.querySelectorAll('.xw button')].some((x) => x.textContent === 'Copied ✓') }));
+  check(`${tag}: Copy prompt for AI says it was copied and what to do next`, copied.button && /Prompt copied\. Paste it into an AI assistant/.test(copied.status), JSON.stringify(copied));
   await setCode(`// @name Boom\n${g}.register({ id: 'boom', name: 'Boom Test',\n  run() {\n    console.log('about to fail', 42);\n    null.boom;\n  } });\n`);
   e = await ed(); check(`${tag}: fixed code has no problems`, !e.problems.length, JSON.stringify(e));
   await click('Add and run', '.xw'); await wait(500);

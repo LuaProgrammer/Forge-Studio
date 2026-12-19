@@ -3,6 +3,7 @@
 import { h } from '../util';
 import { icon } from './icons';
 import { rich } from './widgets';
+import { onTop } from './tooltip';
 
 interface Info { what: string; how: string[]; tip?: string }
 export const TOOL_INFO: Record<string, Info> = {
@@ -34,7 +35,7 @@ function show(btn: HTMLElement, id: string, label: string, keys: string) {
     inf?.tip ? h('p.tc-tip', { html: '<b>Use it for</b> ' + rich(inf.tip) }) : '');
   card.addEventListener('pointerenter', () => clearTimeout(hideT));
   card.addEventListener('pointerleave', hide);
-  document.body.appendChild(card);
+  document.body.appendChild(card); onTop(card);
   const r = btn.getBoundingClientRect(); const cr = card.getBoundingClientRect();
   card.style.left = r.right + 8 + 'px';
   card.style.top = Math.max(6, Math.min(innerHeight - cr.height - 6, r.top - 6)) + 'px';

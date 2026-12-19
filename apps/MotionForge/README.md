@@ -78,7 +78,7 @@ Home, tabs and recent files work as in VectorForge.
 
 * **Home** (the button left of File) opens at startup and when the last tab closes. It is the start screen all the suite's
   apps have, with its pages down the left: **Recent** (pictures of your files by day, pinned ones first, and *Continue* for the
-  last one), **New composition** (size presets for Roblox, sprites and video, your Saved ones, and the details), **Projects**
+  last one; a composition closed without saving comes back as you opened or last saved it), **New composition** (size presets for Roblox, sprites and video, your Saved ones, and the details), **Projects**
   and **Demos**. A search (/), pictures or a list, and a size slider. Arrows, Enter and Delete work on the cards, 1 to 4
   switch pages. Ctrl+N shows New composition as a window.
 * **Tabs**: one per composition, `*` when unsaved. Ctrl+Tab / Ctrl+Shift+Tab move between them; middle-click or × closes one (Ctrl+W does nothing).
@@ -479,7 +479,9 @@ Extensions menu and in quick search, and can get shortcuts.
 
 The code editor holds long files and shows mistakes with their line: syntax errors as you type (a red dot by the line
 number, a wavy line, the list under the code), errors while a command runs in the message, on the extension's row and
-in the code; `console.log` prints to the Log with its line. Save and run (Ctrl+S), Ask AI to fix…, Ctrl+F / Ctrl+H find
+in the code; `console.log` prints to the Log with its line. Every syntax mistake is listed, not only the first, and the
+messages can be selected and copied (Copy, Copy all). Save and run (Ctrl+S), Copy prompt for AI (a prompt with the code
+and its problems for your own AI assistant: the app has no AI of its own) and Paste AI answer, Ctrl+F / Ctrl+H find
 and replace, Ctrl+G go to a line.
 
 Built in: **Wiggle / Shake…** (Extensions › Animate): random jitter on Position, Rotation, Scale or Opacity of the selected layers, made of real keyframes added to the animation already there — a steady wiggle, or a shake that dies down; amount, wiggles a second, length and seed, previewed live.

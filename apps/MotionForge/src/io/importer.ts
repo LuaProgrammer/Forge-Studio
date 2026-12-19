@@ -18,6 +18,12 @@ import { Dialog } from '../ui/components/dialog';
 import { toast } from '../ui/components/toast';
 import { UI } from '../ui/ui';
 
+/** What went wrong, in words: never "undefined" (a failed file read gives an event, not an Error). */
+export function why(e: unknown): string {
+  const x = e as { message?: string; name?: string; target?: { error?: { message?: string; name?: string } } } | null;
+  return x?.message || x?.target?.error?.message || x?.target?.error?.name || (x?.name && x.name !== 'Error' ? x.name : '') || (typeof e === 'string' ? e : '') || 'the file could not be read';
+}
+
 
 /** The size a picture or SVG says it is. */
 async function sizeOf(file): Promise<[number, number]> {
@@ -49,7 +55,7 @@ export const Importer = {
         try {
           if (from.asNew || Docs.home) Docs.open(newProject({ name: f.name.replace(/\.[^.]+$/, ''), w: 512, h: 512, fps: Prefs.lastComp?.fps ?? 30, duration: Prefs.lastComp?.duration ?? 2 }));
           await this.model(f, side, at);
-        } catch (e) { console.error(e); toast('Could not open ' + f.name + ': ' + e.message, 3000); }
+        } catch (e) { console.error(e); toast('Could not open ' + f.name + ': ' + why(e), 6000); }
       }
     }
     for (const f of list) {
@@ -67,7 +73,7 @@ export const Importer = {
         if (from.asNew || Docs.home) await newCompositionFor(f);
         if (svg) await this.svg(f, undefined === at || Docs.home ? undefined : at);
         else await this.image(await readFileAs(f), f.name, at);
-      } catch (e) { console.error(e); toast('Could not open ' + f.name + ': ' + e.message, 3000); }
+      } catch (e) { console.error(e); toast('Could not open ' + f.name + ': ' + why(e), 6000); }
     }
   },
   async model(f: File, side: File[], at?: any) {
@@ -86,7 +92,7 @@ export const Importer = {
   async sound(f: File) {
     const data = await readFileAs(f);
     let id: string;
-    try { id = await addSoundAsset(f.name, data); } catch { toast(`Could not read ${f.name}: this computer can’t decode that kind of sound (WAV, MP3, OGG and M4A work almost everywhere)`, 4500); return; }
+    try { id = await addSoundAsset(f.name, data); } catch (e) { console.error(e); toast(`Could not read ${f.name} (${why(e)}): this computer can’t decode that kind of sound. WAV, MP3, OGG and M4A work almost everywhere.`, 7000); return; }
     const a = Assets[id];
     if (this.replaceFor) { const R = layerById(this.replaceFor); this.replaceFor = null; if (R && R.type === 'sound') { R.asset = id; commit('Replace sound'); UI.refreshAll(); return; } }
     const t0 = S.t, L = newLayer('sound', { name: f.name.replace(/\.[^.]+$/, ''), asset: id });

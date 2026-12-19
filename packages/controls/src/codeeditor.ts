@@ -260,10 +260,22 @@ export class CodeEditor {
     const ps = [...this.linted, ...this.given];
     this.problems = [...ps].sort((a, b) => a.line - b.line || (a.col ?? 0) - (b.col ?? 0));
     this.list.hidden = !this.problems.length;
-    this.list.replaceChildren(...this.problems.slice(0, 50).map((p) => h('button', { type: 'button', class: `ce-problem ${p.severity ?? 'error'}`, title: 'Go to this line', onclick: () => this.reveal(p.line, p.col ?? 1) },
-      h('span', { class: 'ce-where' }, `Line ${p.line}${p.col ? `:${p.col}` : ''}`), h('span', {}, p.message))));
+    // Each row: where (click to go there), the message (select it, or click to go there), and a copy button. The text
+    // can be selected and copied like any text: a click that made a selection doesn't move the caret.
+    const text = (p: Problem) => `Line ${p.line}${p.col ? `:${p.col}` : ''}: ${p.message}`;
+    const copy = (t: string, b: HTMLElement) => void navigator.clipboard?.writeText(t).then(() => { const was = b.textContent; b.textContent = 'Copied'; b.classList.add('done'); setTimeout(() => { b.textContent = was; b.classList.remove('done'); }, 1200); });
+    const go = (p: Problem) => () => { if (!window.getSelection()?.isCollapsed) return; this.reveal(p.line, p.col ?? 1); };
+    const n = this.problems.length, errs = this.problems.filter((p) => (p.severity ?? 'error') === 'error').length;
+    const all: HTMLElement = h('button', { type: 'button', class: 'ce-copy', title: 'Copy every problem as text', onclick: () => copy(this.problems.map(text).join('\n'), all) }, 'Copy all');
+    this.list.replaceChildren(
+      h('div', { class: 'ce-problems-head' }, h('span', {}, `${errs ? `${errs} error${errs === 1 ? '' : 's'}` : ''}${errs && n > errs ? ', ' : ''}${n > errs ? `${n - errs} warning${n - errs === 1 ? '' : 's'}` : ''}`), h('span', { class: 'spacer' }), all),
+      ...this.problems.slice(0, 200).map((p) => {
+        const c: HTMLElement = h('button', { type: 'button', class: 'ce-copy', title: 'Copy this message', onclick: (e: Event) => { e.stopPropagation(); copy(text(p), c); } }, 'Copy');
+        return h('div', { class: `ce-problem ${p.severity ?? 'error'}`, role: 'button', tabindex: '0', title: 'Click to go to this line; drag across the message to select it', onclick: go(p), onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter') this.reveal(p.line, p.col ?? 1); } },
+          h('span', { class: 'ce-where' }, `Line ${p.line}${p.col ? `:${p.col}` : ''}`), h('span', { class: 'ce-msg' }, p.message), c);
+      }));
     this.el.classList.toggle('has-problems', this.problems.some((p) => (p.severity ?? 'error') === 'error'));
-    this.paint();
+    this.paint(); this.caret();
   }
   get problemsShown() { return this.problems; }
   /** Put the caret at a line and column (1-based), scrolled into the middle of the view. */
@@ -462,7 +474,8 @@ export class CodeEditor {
     if (!ok) { ta.setRangeText(text, from, to, 'end'); ta.dispatchEvent(new Event('input')); }
     if (selStart !== undefined) ta.setSelectionRange(selStart, selEnd ?? selStart);
   }
-  private replaceAll(t: string) { const p = this.textarea.selectionStart; this.insert(t, 0, this.textarea.value.length); this.textarea.setSelectionRange(Math.min(p, t.length), Math.min(p, t.length)); }
+  /** Put this text in place of all the code, as one step Ctrl+Z takes back. */
+  replaceAll(t: string) { const p = this.textarea.selectionStart; this.insert(t, 0, this.textarea.value.length); this.textarea.setSelectionRange(Math.min(p, t.length), Math.min(p, t.length)); }
 
   private lineRange() {
     const ta = this.textarea, v = ta.value;

@@ -33,6 +33,10 @@ export class Documents {
   onHome: (shown: boolean) => void = () => {};
   /** About to leave the active document (switching, closing, going Home): the app notes it in Recents. */
   onLeave: () => void = () => {};
+  /** A document is being closed without saving: what it was is not noted anywhere (`onLeave` skips it). */
+  discarding = false;
+  /** A document was closed without saving (its uid): the app puts Recents back as it was. */
+  onDiscard: (uid: string) => void = () => {};
   /** The start page is showing (the Home tab, always first in the strip). */
   home = false;
   /** Ask before closing a document with unsaved changes. */
@@ -162,6 +166,8 @@ export class Documents {
     this.onSwitched();
   }
 
+  /** The active tab has changes that aren't saved. */
+  activeDirty() { return !!this.cur?.dirty; }
   /** True when the active tab is a fresh, unedited document (opening a file can reuse it). */
   activeIsPristine() {
     const t = this.cur, d = this.ed.store.doc;
@@ -196,7 +202,16 @@ export class Documents {
     const t = this.tabs[i];
     if (!t) return false;
     const name = this.live(i) ? this.ed.store.doc.name : t.meta.name;
-    if (t.dirty) { this.confirmClose(name, () => { t.dirty = false; this.close(this.tabs.indexOf(t), blank); }); return false; }
+    if (t.dirty) {
+      this.confirmClose(name, () => {
+        const uid = this.live(this.tabs.indexOf(t)) ? this.ed.store.doc.uid : t.meta.uid;
+        // Thrown away: nothing of these changes is kept (Recents goes back to the opened or saved version).
+        t.dirty = false; this.discarding = true;
+        try { this.close(this.tabs.indexOf(t), blank); } finally { this.discarding = false; }
+        if (uid) this.onDiscard(uid);
+      });
+      return false;
+    }
     if (i !== this.active) {
       this.tabs.splice(i, 1);
       if (i < this.active) this.active--;

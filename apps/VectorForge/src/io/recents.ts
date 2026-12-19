@@ -29,18 +29,49 @@ function store(list: RecentDoc[]) {
   listeners.forEach((f) => f());
 }
 
-/** Remember a document (call with the active one: its thumbnail is drawn from the canvas). */
-export async function noteRecent(doc: VDocument, thumb: string, edited = Date.now()) {
+/**
+ * What each entry was when its document was last opened or saved: "Close without saving" puts it back, so the copy
+ * kept here (and its picture) don't keep changes that were thrown away. Read before the first change is written.
+ */
+interface Base { entry?: RecentDoc; copy: string | null }
+const bases = new Map<string, Promise<Base>>();
+async function readCopy(id: string): Promise<string | null> {
+  const dir = await opfsDir('recents').catch(() => null);
+  try { return dir ? await (await (await dir.getFileHandle(`${id}.vforge`)).getFile()).text() : null; } catch { return null; }
+}
+
+/** Remember a document (call with the active one: its thumbnail is drawn from the canvas). `saved`: it is as on disk
+ *  (just opened or saved), so this is also what Close without saving goes back to. */
+export async function noteRecent(doc: VDocument, thumb: string, edited = Date.now(), saved = false) {
   if (!doc.uid) return;
   const list = listRecents().filter((r) => r.id !== doc.uid);
   const prev = listRecents().find((r) => r.id === doc.uid);
-  list.unshift({ id: doc.uid, name: doc.name, edited, w: doc.width, h: doc.height, thumb: thumb || prev?.thumb || '', path: doc.filePath ?? prev?.path });
+  if (!bases.has(doc.uid)) bases.set(doc.uid, readCopy(doc.uid).then((copy) => ({ entry: prev, copy })));
+  await bases.get(doc.uid);
+  const entry: RecentDoc = { id: doc.uid, name: doc.name, edited, w: doc.width, h: doc.height, thumb: thumb || prev?.thumb || '', path: doc.filePath ?? prev?.path };
+  list.unshift(entry);
   const dropped = list.slice(MAX);
   store(list);
+  const text = serializeDoc(doc);
+  if (saved) bases.set(doc.uid, Promise.resolve({ entry, copy: text }));
   const dir = await opfsDir('recents').catch(() => null);
   if (!dir) return;
-  await writeFile(dir, `${doc.uid}.vforge`, serializeDoc(doc)).catch(() => {});
+  await writeFile(dir, `${doc.uid}.vforge`, text).catch(() => {});
   for (const r of dropped) await dir.removeEntry(`${r.id}.vforge`).catch(() => {});
+}
+
+/** Close without saving: the entry and its copy go back to how they were when the document was opened or last saved
+ *  (one never kept before is taken out of the list). */
+export async function forgetChanges(id: string) {
+  const b = await bases.get(id);
+  bases.delete(id);
+  if (!b) return;
+  if (!b.entry) { await removeRecent(id); return; }
+  store([b.entry, ...listRecents().filter((r) => r.id !== id)].sort((x, y) => y.edited - x.edited));
+  const dir = await opfsDir('recents').catch(() => null);
+  if (!dir) return;
+  if (b.copy === null) await dir.removeEntry(`${id}.vforge`).catch(() => {});
+  else await writeFile(dir, `${id}.vforge`, b.copy).catch(() => {});
 }
 
 /** The kept copy of a recent document (null when there is none). */

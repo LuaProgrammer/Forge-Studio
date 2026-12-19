@@ -1,5 +1,20 @@
 [
   {
+    "tag": "",
+    "date": "2026-12-19",
+    "notes": {
+      "VectorForge": [
+        "0.20.1: The code editor lists every syntax mistake, not only the first, and you can select and copy the messages (Copy, Copy all). Ask AI to fix is now Copy prompt for AI: it says when the prompt is copied and that you paste it into your own AI assistant; Paste AI answer puts the assistant's code in place. Tooltips always show above everything, panels and windows included. Close without saving keeps nothing: Recents goes back to the version you opened or saved."
+      ],
+      "MotionForge": [
+        "0.23.1: The code editor lists every syntax mistake, not only the first, and you can select and copy the messages (Copy, Copy all). Ask AI to fix is now Copy prompt for AI: it says when the prompt is copied and that you paste it into your own AI assistant; Paste AI answer puts the assistant's code in place. Tooltips always show above everything, panels and windows included. Close without saving keeps nothing: Recents goes back to the version you opened or saved. A file that can't be read now says why instead of “undefined”."
+      ],
+      "SurfacePaint": [
+        "0.19.1: The code editor lists every syntax mistake, not only the first, and you can select and copy the messages (Copy, Copy all). Ask AI to fix is now Copy prompt for AI: it says when the prompt is copied and that you paste it into your own AI assistant; Paste AI answer puts the assistant's code in place. Tooltips always show above everything, panels and windows included. Don't save throws the changes away for good: no recovery copy of them is offered later."
+      ]
+    }
+  },
+  {
     "tag": "v2026.12.19-2",
     "date": "2026-12-19",
     "notes": {

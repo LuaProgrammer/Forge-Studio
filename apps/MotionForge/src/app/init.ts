@@ -84,7 +84,7 @@ export async function init() {
   applyUIScale();
   await loadEngine();
   buildPanels(buildShell());
-  installAppShell(); initTooltips(); installSliderGlide();
+  installAppShell(); initTooltips({ cls: 'vf-tip' }); installSliderGlide();
   Object.assign(CMDS, panelCommands());
   installExtensions();
   buildMenus(); initDrop(); buildStatusZoom(); ControlBar.init();
@@ -117,7 +117,7 @@ export async function init() {
   // Patterns and picture fills load on their own time: draw again when one is ready.
   onPaintReady(() => View.request());
   initFollowPath(evalLayer);
-  (window as any).MF = { get P() { return P; }, get ext() { return extApi(); }, extHost, Importer, Play, Sounds, mixSounds, Assets, activateTool, Fit, Tools, shapeHandles, evalLayer, Builder, UI, normalize: normalizeProject, S, Sheet, Exporter, View, Timeline, renderFrameCanvas, loadDemo, setMode, Hist, setValue, evalProp, runCmd, Docs, Nodes, TextEdit, textToShapes, FontSource, FontList, openProjectObj, projectJSON, enterNodeEdit, selectLayer, setParent, Prefs, gradPoints, layerBounds, layerWorld, KeyMap, warpMap, warpUnmap, Snap, Guides, alignLayers, applyPtPreset, addHelper, Pop, Tip, CMDS, panels, groupLayers, ungroupLayer, moveLayersTo, normalizeOrder, isGroup, Measure, LibraryPanel, Graph, Box, exportVideo, Drawing: { selectionDrawing, pasteDrawing, compositionToDocument, documentSvg, extractBundle } };
+  (window as any).MF = { get P() { return P; }, noteActive, recents: () => import('../io/recents'), get ext() { return extApi(); }, extHost, Importer, Play, Sounds, mixSounds, Assets, activateTool, Fit, Tools, shapeHandles, evalLayer, Builder, UI, normalize: normalizeProject, S, Sheet, Exporter, View, Timeline, renderFrameCanvas, loadDemo, setMode, Hist, setValue, evalProp, runCmd, Docs, Nodes, TextEdit, textToShapes, FontSource, FontList, openProjectObj, projectJSON, enterNodeEdit, selectLayer, setParent, Prefs, gradPoints, layerBounds, layerWorld, KeyMap, warpMap, warpUnmap, Snap, Guides, alignLayers, applyPtPreset, addHelper, Pop, Tip, CMDS, panels, groupLayers, ungroupLayer, moveLayersTo, normalizeOrder, isGroup, Measure, LibraryPanel, Graph, Box, exportVideo, Drawing: { selectionDrawing, pasteDrawing, compositionToDocument, documentSvg, extractBundle } };
 }
 
 /** The tabs from last time. Nothing open (or nothing saved yet) means the app starts on Home. */

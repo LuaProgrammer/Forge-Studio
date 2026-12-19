@@ -91,7 +91,7 @@ async function boot() {
   applyUiBrightness();   // the interface brightness from Preferences
   applyAppearance();     // corner radius, menu borders, UI scale
   installDropdowns({ fit: true }); installNumberInputs();   // the suite's dropdown and number box for every plain one
-  initTooltips();        // themed tooltips for every title
+  initTooltips({ cls: 'sp-tip', dashLead: false });        // themed tooltips for every title (above everything)
   try { initRenderer(canvas); } catch (e: any) { fatal(`This browser could not start WebGL 2, which ${BRAND.name} needs. Use a recent Chrome or Edge with hardware acceleration turned on. (` + e.message + ')'); return; }
   allocResolution(1024);
   initViewport(canvas);

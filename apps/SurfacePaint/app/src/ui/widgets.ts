@@ -8,6 +8,7 @@ import { h, clamp, esc, isHex, normHex } from '../util';
 import { Slider } from '@forge/controls/slider';
 import { currentList } from '@forge/controls/listpop';
 import { icon } from './icons';
+import { onTop } from '@forge/controls/tooltip';
 
 export type Upd = HTMLElement & { update?: () => void };
 const live = new Set<Upd>();
@@ -469,7 +470,7 @@ export function helpTip(html: string | (() => HTMLElement), title = '', label = 
   const open = () => {
     if (pop) return;
     pop = h('div.helptip-pop' + (typeof html === 'string' ? '' : '.wide'), { role: 'tooltip' }, title ? h('b', { text: title }) : '', typeof html === 'string' ? h('div', { html: rich(html) }) : html());
-    document.body.appendChild(pop);
+    document.body.appendChild(pop); onTop(pop);
     const r = b.getBoundingClientRect(); const w = pop.offsetWidth, ph = pop.offsetHeight;
     let x = r.left - w - 8; if (x < 6) x = Math.min(innerWidth - w - 6, r.right + 8);
     pop.style.left = x + 'px'; pop.style.top = Math.max(6, Math.min(innerHeight - ph - 6, r.top - 8)) + 'px';

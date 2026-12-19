@@ -44,7 +44,7 @@ not create releases: don't look for a way around it. The last message says which
 
 - Servers: `npx vite preview --port 4198` in `apps/VectorForge` and `--port 4199` in `apps/MotionForge` (build first, with `npx vite build`), and SurfacePaint's on
   7420: `cargo build --release -p spserver` in `apps/SurfacePaint/desktop`, then `SURFACEPAINT_ROOT=$PWD desktop/target/release/spserver` in `apps/SurfacePaint`.
-  Then `CHROME=/path/to/chrome node tests/e2e-<controls|drag|color|gradient|text|layers|start|exchange|hub|decals|fills|reopen|properties|quick|fill3d|keys|search|sections|menus|linked|extensions>.mjs`; each file's first lines say more.
+  Then `CHROME=/path/to/chrome node tests/e2e-<controls|drag|color|gradient|text|layers|start|exchange|hub|decals|fills|reopen|properties|quick|fill3d|keys|search|sections|menus|linked|extensions|discard>.mjs`; each file's first lines say more.
 - They are slow on software 3D (controls: about 8 minutes). Run one at a time, and stop leftover Chrome and server processes first: a test that hangs or finds
   nothing is usually one of those, or SurfacePaint's `ui_state.json` from the last run (delete it).
 - A shared part that moves into `packages/` gets such a test, with a real mouse, in all three apps.
@@ -131,9 +131,9 @@ not create releases: don't look for a way around it. The last message says which
   over all of them, counts): VectorForge and MotionForge; SurfacePaint keeps its own window (icons, arrow keys) with the shared shortcuts editor. Test: `tests/e2e-menus.mjs`.
 - Extensions, in all three apps (Dec 19): `packages/controls/src/extensions.ts` + `.css` (`ExtHost`: storage per app (`vf.extensions`, `mf.extensions`, `sp.extensions`),
   runs each with `new Function(global, 'console', code)` and a sourceURL `<app>-ext-<id>.js`; syntax errors from acorn (a dependency of packages/controls:
-  `npm run setup` installs it) with line and column; errors while running mapped from the stack (`errorPlace`, `WRAP` measured once); commands wrapped by `guard`; per-extension
+  `npm run setup` installs it) with line and column, every one of them (`syntaxProblems`: the line blanked and read again; only the first when brackets don't pair); errors while running mapped from the stack (`errorPlace`, `WRAP` measured once); commands wrapped by `guard`; per-extension
   console → `log`; `builtins` = extensions shipped with the app under its own command ids (`host.builtin`), `menu(withBuiltin)`; `extensionsManager`, `editExtension`
-  (the code editor + Log, Save and run, Ask AI to fix…), `writeWithAI`, `buildPrompt` (generic part + the app's `apiDoc` + the request), `codeFromAnswer`, `openWindow`,
+  (the code editor + Log, Save and run, Copy prompt for AI / Paste AI answer with the confirmation in `said`), `writeWithAI`, `buildPrompt` (generic part + the app's `apiDoc` + the request), `codeFromAnswer`, `openWindow`,
   `askConfirm`, `askText`, `buildForm` (shared NumberBox / Slider / Dropdown; VectorForge's field names are aliases), `extDialog` (live preview through an `ExtTransaction`:
   begin / preview / commit / cancel = the app's undo)). Each app: an API module and its prompt part in `docs/EXTENSIONS.md`, starters in `docs/examples/`: VectorForge
   `ui/userext.ts` (`vf`, its own dialogs from extui.ts; builtins incl. Color Palette from Art = `ext.paletteFromArt`), MotionForge `app/extensions.ts` (`mf`; changes only
@@ -146,6 +146,14 @@ not create releases: don't look for a way around it. The last message says which
   that draws only the lines in view (`.ce-ln`), colored per line with a state carried over (`highlightLine`; block comments, template strings, Lua / Python long strings),
   re-colored from the first changed line; problems (`setProblems` + the `lint` option, both shown: `.ce-lno.error` gutter marks, `.ce-squiggle`, `.ce-problems` list, F8),
   find / replace (`.ce-find`, Ctrl+F / H, F3), Ctrl+G, status line. No code folding (a textarea can't hide lines).
+- Tooltips are one copy: `packages/controls/src/tooltip.ts` (`initTooltips({ cls })`: `vf-tip` in VectorForge and MotionForge, `sp-tip` in SurfacePaint;
+  each app's `ui/tooltip.ts` re-exports it). The bubble is a manual popover, so it is in the browser's top layer, above every panel, window and z-index,
+  and it is lifted again on each show. Hover cards use `onTop(el)` the same way (VectorForge and SurfacePaint tool cards, SurfacePaint's help tips).
+  Never give a tooltip a z-index of its own instead. Test: `tests/e2e-extensions.mjs` (a tooltip over a window).
+- Close without saving keeps nothing (the user's rule, Dec 19): Recents' copies are written while you work, so `forgetChanges(uid)` (each app's
+  `io/recents.ts`) puts the entry and its copy back to the version opened or last saved (`noteRecent(…, saved)` records it), or takes a never-saved
+  one out. VectorForge: `Documents.discarding` / `onDiscard`; MotionForge: `Docs.close` (`cancelNote`). SurfacePaint's Don't save deletes the
+  recovery copy (`api.autosaveDelete`). Test: `tests/e2e-discard.mjs`.
 - Linked files: `filelinks.ts` (`FileLinks`: watches paths by `modified`, reads changed ones while the window is in front). VectorForge: `io/filelink.ts` (File › Place Linked
   File…, item id `file:<path>` on a `libLink` group, `followFiles` on every load; Properties' Linked file section). Test: `tests/e2e-linked.mjs` (runs the real server headless with
   `FORGE_DIALOG`). Next: MotionForge and SurfacePaint (needs a stat in its own server).

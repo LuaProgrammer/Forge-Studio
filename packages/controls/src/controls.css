@@ -135,3 +135,8 @@ body.flow-dragging :is(.vf-tip, .sp-tip, .toolcard) { display: none !important; 
 .gset .ci .ci-txt { display: none; }
 .gset .ci .ci-sw { flex: 1 1 auto; margin-right: 3px; }
 .gset-win { width: 300px; max-width: 100%; }
+
+/* Tooltips (tooltip.ts): in the browser's top layer, above everything; the popover's own placement is undone here. */
+.forge-top { position: fixed; z-index: 2147483647; inset: auto; margin: 0; overflow: visible; color: inherit; }
+.forge-tip:popover-open { display: block; }
+.forge-tip[hidden] { display: none; }

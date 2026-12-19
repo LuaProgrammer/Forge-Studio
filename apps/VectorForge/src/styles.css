@@ -470,7 +470,7 @@ h4.key-head { margin: 10px 0 4px; }
 .vf-tip kbd, .toolcard kbd { display: inline-block; font: 600 10.5px/15px var(--font); padding: 0 5px; min-width: 15px; text-align: center; border-radius: 3px; background: var(--field); border: 1px solid var(--line-2); border-bottom-width: 2px; color: var(--text-hi); }
 
 /* ───── tooltips and tool cards ───── */
-.vf-tip { position: fixed; z-index: 600; max-width: 320px; padding: 5px 8px; background: color-mix(in srgb, var(--win) 80%, #000); color: var(--text-hi); border: 1px solid var(--line); border-radius: var(--r); font-size: 12px; line-height: 1.4; box-shadow: 0 6px 18px var(--shadow); pointer-events: none; opacity: 0; transform: translateY(-2px); transition: opacity .1s, transform .1s; }
+.vf-tip { position: fixed; z-index: 2147483647; max-width: 320px; padding: 5px 8px; background: color-mix(in srgb, var(--win) 80%, #000); color: var(--text-hi); border: 1px solid var(--line); border-radius: var(--r); font-size: 12px; line-height: 1.4; box-shadow: 0 6px 18px var(--shadow); pointer-events: none; opacity: 0; transform: translateY(-2px); transition: opacity .1s, transform .1s; }
 .vf-tip.on { opacity: 1; transform: none; }
 .vf-tip[hidden] { display: none; }
 .vf-tip .tip-more { color: var(--muted); margin-top: 2px; }

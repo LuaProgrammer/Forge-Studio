@@ -3,7 +3,7 @@
 import type { ToolId } from '../core/editor';
 import { h, svgIcon } from './dom';
 import { ICONS, type IconName } from './icons';
-import { tipHtml } from './tooltip';
+import { onTop, tipHtml } from './tooltip';
 
 interface Info { what: string; how: string[]; tip?: string }
 export const TOOL_INFO: Record<ToolId, Info> = {
@@ -68,7 +68,7 @@ function show(btn: HTMLElement) {
     btn.classList.contains('has-more') ? h('p', { class: 'tc-more' }, 'Hold or right-click for more tools in this group.') : null);
   card.addEventListener('pointerenter', () => clearTimeout(hideT));
   card.addEventListener('pointerleave', hide);
-  document.body.append(card);
+  document.body.append(card); onTop(card);
   const r = btn.getBoundingClientRect(), cr = card.getBoundingClientRect();
   // Beside the button, on whichever side has room (the Tools panel can be on the right).
   card.style.left = `${r.right + 8 + cr.width > window.innerWidth ? r.left - cr.width - 8 : r.right + 8}px`;

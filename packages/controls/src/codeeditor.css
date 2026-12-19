@@ -24,8 +24,14 @@
 .ce.ro .ce-input { caret-color: transparent; }
 .ce-status { flex: none; padding: 2px 8px; font-size: 11px; color: var(--muted); border-top: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 70%, var(--field)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ce.has-problems .ce-status { color: #ff8a8a; }
-.ce-problems { flex: none; max-height: 96px; overflow: auto; border-top: 1px solid var(--line); background: color-mix(in srgb, #ff6b6b 6%, var(--field)); }
-.ce-problem { display: flex; gap: 8px; width: 100%; padding: 2px 8px; border: 0; background: none; color: var(--text); text-align: left; font: 11px/16px system-ui, sans-serif; cursor: pointer; }
+.ce-problems { flex: none; max-height: 140px; overflow: auto; border-top: 1px solid var(--line); background: color-mix(in srgb, #ff6b6b 6%, var(--field)); }
+.ce-problem { display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 2px 8px; border: 0; background: none; color: var(--text); text-align: left; font: 11px/16px system-ui, sans-serif; cursor: pointer; }
+.ce-problem .ce-msg { flex: 1; min-width: 0; white-space: pre-wrap; word-break: break-word; user-select: text; -webkit-user-select: text; cursor: text; }
+.ce-problems-head { position: sticky; top: 0; display: flex; align-items: center; gap: 8px; padding: 2px 8px; background: color-mix(in srgb, #ff6b6b 6%, var(--field)); color: var(--muted); font: 11px/18px system-ui, sans-serif; }
+.ce-problems-head .spacer { flex: 1; }
+.ce-copy { flex: none; padding: 0 6px; border: 1px solid var(--line); border-radius: 3px; background: var(--field); color: var(--muted); font: 10.5px/16px system-ui, sans-serif; cursor: pointer; opacity: .75; }
+.ce-copy:hover { opacity: 1; color: var(--text-hi); } .ce-copy.done { color: #6fcf7f; opacity: 1; }
+.ce-problem:not(:hover) .ce-copy { opacity: 0; } .ce-problem:focus-within .ce-copy { opacity: .75; }
 .ce-problem:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
 .ce-problem .ce-where { flex: none; color: #ff8a8a; font-family: ui-monospace, Consolas, monospace; }
 .ce-problem.warning .ce-where { color: #e8b34a; }

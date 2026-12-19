@@ -4,9 +4,9 @@ import { Hist } from './history';
 import { P, newProject, setProject } from '@forge/motion/core/model/project';
 import { $, MODK, clamp, h, uid } from '@forge/motion/core/util';
 import { Autosave } from '../io/persistence';
-import { noteActive } from '../io/note-recent';
+import { cancelNote, noteActive } from '../io/note-recent';
 import { saveProject } from '../io/save';
-import { listRecents } from '../io/recents';
+import { forgetChanges, listRecents } from '../io/recents';
 import { openRecent } from '../app/open';
 import { runCmd } from '../app/commands';
 import { setMode } from '../sheet/mode';
@@ -97,12 +97,16 @@ export const Docs = {
   /** Close a tab (asks first when it has unsaved changes). Closing the last one goes back to Home. */
   async close(i) {
     const d = this.list[i]; if (!d) return false;
+    let discard = false;
     if (this.dirty(d)) {
       if (!await confirmBox('Close tab', `Close “${this.name(d)}” without saving? Its changes will be lost.`, 'Close without saving')) return false;
       i = this.list.indexOf(d); if (i < 0) return false;
+      discard = true;
     }
     const front = d === this.cur();
-    if (front) { this.settle(); if (!this.home) noteActive(); }
+    // Thrown away: nothing of these changes is kept (Recents goes back to the opened or saved version).
+    if (discard) { cancelNote(); void forgetChanges(d.uid); }
+    if (front) { this.settle(); if (!this.home && !discard) noteActive(); }
     this.stash(); this.list.splice(i, 1);
     if (!this.list.length) {
       // Nothing open: an empty composition is kept out of sight, and Home shows.

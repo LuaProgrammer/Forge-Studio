@@ -70,7 +70,7 @@ export async function confirmAsideDiscard(): Promise<boolean> {
   const v = await modal('Save changes to ' + a.label + '?', `<p><b>${esc(a.label)}</b> (in the Texture Painting tab) has changes that are not saved. A new project in Texture Painting replaces it.</p>`,
     [{ label: 'Cancel', value: null }, { label: 'Don’t save', value: 'discard' }, { label: 'Save', value: 'save', primary: true }], { width: 440 });
   if (v === 'save') return saveAside();
-  if (v === 'discard') { a.dirty = false; return true; }
+  if (v === 'discard') { a.dirty = false; void api.autosaveDelete().catch(() => {}); return true; }
   return false;
 }
 /** Go to a tab: the one you are in is set aside first. */

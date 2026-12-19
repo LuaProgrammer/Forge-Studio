@@ -90,4 +90,4 @@ export async function openProjectObj(o, from: OpenInfo = {}) {
   Docs.open(normalizeProject(o.project), { uid: id, fileName: from.name || null, filePath: from.path || null, saved: true });
   if (from.name) toast('Opened ' + from.name);
 }
-export function readFileAs(file, how?: any) { return new Promise<any>((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; how === 'text' ? r.readAsText(file) : r.readAsDataURL(file); }); }
+export function readFileAs(file, how?: any) { return new Promise<any>((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error ?? new Error('The file could not be read')); how === 'text' ? r.readAsText(file) : r.readAsDataURL(file); }); }

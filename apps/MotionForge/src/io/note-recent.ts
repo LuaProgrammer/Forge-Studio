@@ -30,5 +30,8 @@ export function noteActive(delay = 0): Promise<void> | void {
     thumb = renderFrameCanvas(S.t, Math.max(1, Math.round(P.w * k)), Math.max(1, Math.round(P.h * k))).toDataURL('image/png');
   } catch (e) { console.warn('thumbnail failed', e); }
   const prev = listRecents().find((r) => r.id === d.uid);
-  return noteRecent({ id: d.uid, name: P.name, edited: edited.get(d.uid) ?? prev?.edited ?? Date.now(), w: P.w, h: P.h, fps: P.fps, duration: P.duration, thumb, path: d.filePath ?? undefined }, JSON.stringify(projectJSON()));
+  return noteRecent({ id: d.uid, name: P.name, edited: edited.get(d.uid) ?? prev?.edited ?? Date.now(), w: P.w, h: P.h, fps: P.fps, duration: P.duration, thumb, path: d.filePath ?? undefined }, JSON.stringify(projectJSON()), !Docs.dirty(d));
 }
+
+/** A note waiting to be written (after an edit) is dropped: the composition is being closed without saving. */
+export function cancelNote() { clearTimeout(later); }

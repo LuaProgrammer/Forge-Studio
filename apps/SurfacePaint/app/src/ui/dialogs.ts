@@ -36,7 +36,8 @@ export async function confirmDiscard(): Promise<boolean> {
   const v = await modal('Save changes to ' + S.name + '?', '<p>Your current project has changes that are not saved.</p>',
     [{ label: 'Cancel', value: null }, { label: 'Don’t save', value: 'discard' }, { label: 'Save', value: 'save', primary: true }], { width: 420 });
   if (v === 'save') { await saveProject(); return !S.dirty; }
-  if (v === 'discard') discarded = { model: M.model, at: Date.now() };
+  // Thrown away: the recovery copy of these changes goes too, so they never come back.
+  if (v === 'discard') { discarded = { model: M.model, at: Date.now() }; void api.autosaveDelete().catch(() => {}); }
   return v === 'discard';
 }
 

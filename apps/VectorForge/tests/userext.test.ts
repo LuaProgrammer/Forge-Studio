@@ -2,7 +2,7 @@
 // errors while running carry their line, answers from an assistant give their code, every app's examples are valid.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { buildPrompt, codeFromAnswer, errorPlace, extName, syntaxProblem } from '@forge/controls/extensions';
+import { buildPrompt, codeFromAnswer, errorPlace, extName, syntaxProblem, syntaxProblems } from '@forge/controls/extensions';
 import { highlight, highlightLine } from '../src/ui/components/codeeditor';
 
 const ex = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
@@ -15,6 +15,13 @@ describe('extensions', () => {
     expect(p?.col).toBe(11);
     expect(p?.message).toMatch(/Unexpected token/);
     expect(syntaxProblem('function f() {\n  return 1;\n')?.line).toBe(3);
+  });
+  it('finds every syntax error, not only the first', () => {
+    const ps = syntaxProblems('const a = ;\nconst ok = 1;\nlet b = = 2;\nvf.register({ id: "x", name: "X", run() {} });\nconst c = 3 +;\n');
+    expect(ps.map((p) => p.line)).toEqual([1, 3, 5]);
+    expect(syntaxProblems('vf.register({ id: "x", name: "X", run() {} });')).toEqual([]);
+    // A line whose brackets don't balance stops the search: what follows it could be wrong.
+    expect(syntaxProblems('function f( {\n  return 1;\n}\nconst z = ;\n').length).toBe(1);
   });
   it('maps an error while running to the line of the extension', () => {
     const code = 'const a = 1;\n\nfunction f() {\n  null.x;\n}\nf();';

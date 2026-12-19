@@ -1855,7 +1855,7 @@ body.menu-borders .pop-panel, body.menu-borders .float-panel, body.menu-borders 
 .pbar-l { margin: 4px 10px 0 0; font-size: 11px; color: var(--text-hi, #eee); background: rgba(20,20,20,.85); padding: 2px 8px; border-radius: var(--r, 3px); }
 body.is-busy, body.is-busy * { cursor: progress !important; }
 /* themed tooltips (ui/tooltip.ts) */
-.sp-tip { position: fixed; z-index: 6000; max-width: 320px; background: #1d1d1d; color: var(--text-hi, #eee); border: 1px solid #0d0d0d; border-radius: var(--r, 3px); padding: 5px 8px; font-size: 12px; line-height: 1.4;
+.sp-tip { position: fixed; z-index: 2147483647; max-width: 320px; background: #1d1d1d; color: var(--text-hi, #eee); border: 1px solid #0d0d0d; border-radius: var(--r, 3px); padding: 5px 8px; font-size: 12px; line-height: 1.4;
   box-shadow: 0 6px 18px rgba(0,0,0,.5); pointer-events: none; opacity: 0; transform: translateY(-2px); transition: opacity .1s, transform .1s; }
 .sp-tip.on { opacity: 1; transform: none; } .sp-tip[hidden] { display: none; }
 .sp-tip .tip-more { color: var(--text-dim, #aaa); margin-top: 2px; }

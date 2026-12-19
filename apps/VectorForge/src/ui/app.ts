@@ -61,7 +61,7 @@ import { CommandBar } from './commandbar';
 import { updateNotice } from '@forge/controls/updates';
 import { barZone, movableBar, placeBar, stripZone, toolsZone, type BarPlace } from '@forge/controls/barmove';
 import { StartPage } from './startscreen';
-import { listRecents, loadRecent, noteRecent, removeRecent, type RecentDoc } from '../io/recents';
+import { forgetChanges, listRecents, loadRecent, noteRecent, removeRecent, type RecentDoc } from '../io/recents';
 import { cutPath, division, flatten, fracture, pathfinder, splitPath, strokeToPath } from '../core/pathfinder';
 import { SelectTool } from '../core/tools/select-tool';
 import { DirectTool } from '../core/tools/direct-tool';
@@ -240,7 +240,7 @@ export class App {
     applyTheme();
     loadCustomCorners();
     installSliderGlide();
-    initTooltips();
+    initTooltips({ cls: 'vf-tip' });
     this.store = new Store();
     this.editor = new Editor(this.store);
     const ed = this.editor;
@@ -1014,7 +1014,8 @@ export class App {
       clearTimeout(this.recentTimer);
       this.recentTimer = window.setTimeout(() => void this.noteActiveRecent(), 4000);
     });
-    this.docs.onLeave = () => { clearTimeout(this.recentTimer); void this.noteActiveRecent(); };
+    this.docs.onLeave = () => { clearTimeout(this.recentTimer); if (!this.docs.discarding) void this.noteActiveRecent(); };
+    this.docs.onDiscard = (uid) => { clearTimeout(this.recentTimer); void forgetChanges(uid); this.autosave(); };
     this.docs.onHome = (shown) => {
       document.querySelector('.mb-home')?.classList.toggle('active', shown);
       document.body.classList.toggle('vf-home', shown);
@@ -1137,7 +1138,7 @@ export class App {
       thumb = out ? out.canvas.toDataURL('image/png') : '';
     } catch { /* keep the old picture */ }
     const prev = listRecents().find((x) => x.id === d.uid);
-    return noteRecent(d, thumb, this.lastEdit.get(d.uid) ?? prev?.edited ?? Date.now());
+    return noteRecent(d, thumb, this.lastEdit.get(d.uid) ?? prev?.edited ?? Date.now(), !this.docs.activeDirty());
   }
   /** The PNG renderer, loaded once at start (thumbnails must be drawn at once, not after a module loads). */
   private rasterize: typeof import('../io/png-export').rasterize | null = null;

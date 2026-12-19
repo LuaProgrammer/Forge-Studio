@@ -835,7 +835,8 @@ Edit › Preferences has categories down the left (**Interface**, **Editing**, *
 **Interface › Appearance** also has **Corner radius** (0 square, 3 as designed, up to 10 soft: every button, field, card, menu and window follows), **Menu borders** (a light edge round menus, dropdowns, pop-ups, tooltips and windows) and **UI scale** (90 to 150 %: the whole interface, with the 3D view kept sharp).
 
 **Files › Autosave every** (1 to 30 minutes, 4 by default, or Off): while a project has unsaved changes, a recovery
-copy is written this often; after a crash it is offered when the app starts. It never overwrites your project file.
+copy is written this often; after a crash it is offered when the app starts. It never overwrites your project file, and
+**Don’t save** deletes it: changes you throw away never come back.
 
 ## Speed
 
@@ -858,7 +859,9 @@ Extensions menu and in quick search, and can get shortcuts.
 
 The code editor holds long files and shows mistakes with their line: syntax errors as you type (a red dot by the line
 number, a wavy line, the list under the code), errors while a command runs in the message, on the extension's row and
-in the code; `console.log` prints to the Log with its line. Save and run (Ctrl+S), Ask AI to fix…, Ctrl+F / Ctrl+H find
+in the code; `console.log` prints to the Log with its line. Every syntax mistake is listed, not only the first, and the
+messages can be selected and copied (Copy, Copy all). Save and run (Ctrl+S), Copy prompt for AI (a prompt with the code
+and its problems for your own AI assistant: the app has no AI of its own) and Paste AI answer, Ctrl+F / Ctrl+H find
 and replace, Ctrl+G go to a line.
 
 Built in: **Material Variations…** (Extensions › Variants): colorways of the selected layers saved as variants — the hue turned a step further each time, with saturation, a brightness swing and (fill layers) a roughness spread; preview any of them while choosing. Variants now also remember a fill layer's adjustments (hue, roughness…), so those are part of a colorway.

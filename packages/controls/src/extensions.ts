@@ -77,6 +77,29 @@ export function syntaxProblem(code: string): Problem | null {
     return { line: x.loc?.line ?? 1, col: (x.loc?.column ?? 0) + 1, message: x.message.replace(/\s*\(\d+:\d+\)\s*$/, ''), severity: 'error' };
   }
 }
+/**
+ * Every syntax mistake, not only the first: the parser stops at the first one, so its line is blanked and the code
+ * read again, up to `max` times. A blanked line whose brackets don't balance would make mistakes of its own further
+ * down, so the search stops there (what follows could be wrong).
+ */
+export function syntaxProblems(code: string, max = 20): Problem[] {
+  const out: Problem[] = [], lines = code.split('\n');
+  // Brackets that don't pair up anywhere put every later line in the wrong place: only the first mistake is sure then.
+  const bare = code.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|(['"`])(?:\\[\s\S]|(?!\1)[^\\])*\1/g, '');
+  const count = (c: string) => bare.split(c).length - 1;
+  if (count('{') !== count('}') || count('(') !== count(')') || count('[') !== count(']')) max = 1;
+  for (let i = 0; i < max; i++) {
+    const p = syntaxProblem(lines.join('\n'));
+    if (!p) break;
+    if (out.some((q) => q.line === p.line)) break;
+    out.push(p);
+    const ln = lines[p.line - 1] ?? '';
+    const n = (c: string) => ln.split(c).length - 1;
+    if (n('{') !== n('}') || n('(') !== n(')') || n('[') !== n(']') || /[`'"]/.test(ln.replace(/(['"`])(?:\\.|(?!\1).)*\1/g, ''))) break;
+    lines[p.line - 1] = ln.replace(/\S/g, ' ');
+  }
+  return out;
+}
 const show = (a: unknown[]) => a.map((x) => (typeof x === 'string' ? x : (() => { try { return x instanceof Error ? x.message : JSON.stringify(x); } catch { return String(x); } })())).join(' ');
 
 // ───────────── the host ─────────────
@@ -325,7 +348,7 @@ export function extDialog(o: DialogSpec, tx: ExtTransaction, guard: (name: strin
 export function editExtension(host: ExtHost, x: StoredExtension | null, opts: { line?: number; col?: number; code?: string } = {}) {
   const log = h('div', { class: 'xw-log', title: 'What this extension printed (console.log) and its errors' });
   const ed = new CodeEditor({ value: opts.code ?? x?.code ?? host.o.sample, lang: 'js', toolbar: true, minHeight: 420, cls: 'xw-code',
-    lint: (t) => { const p = syntaxProblem(t); const out: Problem[] = p ? [p] : []; if (!p && !new RegExp(`\\b${host.o.global}\\.register\\s*\\(`).test(t)) out.push({ line: 1, message: `It doesn’t call ${host.o.global}.register: it adds no commands`, severity: 'warning' }); return out; },
+    lint: (t) => { const out: Problem[] = syntaxProblems(t), p = out[0]; if (!p && !new RegExp(`\\b${host.o.global}\\.register\\s*\\(`).test(t)) out.push({ line: 1, message: `It doesn’t call ${host.o.global}.register: it adds no commands`, severity: 'warning' }); return out; },
     onSave: () => void runIt(), onChange: () => { clearTimeout(later); later = window.setTimeout(showErrors, 300); } });
   let cur = x, later = 0;
   const showErrors = () => {
@@ -349,11 +372,22 @@ export function editExtension(host: ExtHost, x: StoredExtension | null, opts: { 
     status.className = `xw-status ${err ? 'bad' : 'ok'}`;
   };
   const status = h('span', { class: 'xw-status' });
+  /** A confirmation right where you looked: the button says it for a moment, the status line says what to do next. */
+  const said = (b: HTMLElement, label: string, next: string, bad = false) => {
+    const was = b.dataset.label ?? b.textContent ?? ''; b.dataset.label = was; b.textContent = label; b.classList.toggle('done', !bad);
+    setTimeout(() => { b.textContent = was; b.classList.remove('done'); }, 1800);
+    status.textContent = next; status.title = next; status.className = `xw-status ${bad ? 'bad' : 'ok'}`;
+  };
   const off = host.on(showErrors);
   const body = h('div', { class: 'xw-editor' }, ed.el, h('div', { class: 'xw-loghead' }, h('b', {}, 'Log'), h('button', { type: 'button', class: 'btn small', title: 'Clear this extension’s log', onclick: () => { host.log = host.log.filter((l) => l.ext !== cur?.id); showErrors(); } }, 'Clear')), log,
     h('div', { class: 'xw-row' }, status, h('span', { class: 'spacer' }),
       h('button', { type: 'button', class: 'btn', title: 'Copy the code', onclick: () => void navigator.clipboard?.writeText(ed.value).then(() => host.o.toast('Copied')) }, 'Copy'),
-      h('button', { type: 'button', class: 'btn', title: 'Copy the AI prompt with this code and its problems, to ask an assistant to fix or change it', onclick: () => void navigator.clipboard?.writeText(fixPrompt(host, ed.value, ed.problemsShown)).then(() => host.o.toast('Prompt copied: paste it into your assistant')) }, 'Ask AI to fix…'),
+      h('button', { type: 'button', class: 'btn', title: `Copies a prompt with this code and its problems. ${host.o.app} has no AI of its own: paste the prompt into an AI assistant (Claude, ChatGPT, Gemini…), add what you want changed, then copy its whole answer and press Paste AI answer.`, onclick: (e: Event) => { const b = e.currentTarget as HTMLElement; void navigator.clipboard?.writeText(fixPrompt(host, ed.value, ed.problemsShown)).then(() => { said(b, 'Copied ✓', 'Prompt copied. Paste it into an AI assistant (Claude, ChatGPT…), then copy its answer and press Paste AI answer.'); }, () => said(b, 'Couldn’t copy', 'The clipboard refused the prompt: try again.', true)); } }, 'Copy prompt for AI'),
+      h('button', { type: 'button', class: 'btn', title: 'Take the code out of the assistant’s answer you copied and put it in place of this code (Ctrl+Z in the editor brings the old code back)', onclick: async (e: Event) => {
+        const b = e.currentTarget as HTMLElement, t = await navigator.clipboard?.readText().catch(() => '') ?? '';
+        if (!t.includes(`${host.o.global}.`)) { said(b, 'Nothing to paste', `The clipboard has no ${host.o.app} extension: copy the assistant’s whole answer first.`, true); return; }
+        ed.replaceAll(codeFromAnswer(t)); said(b, 'Pasted ✓', 'The answer’s code is in. Check it, then Save and run (Ctrl+S).');
+      } }, 'Paste AI answer'),
       h('button', { type: 'button', class: 'btn', onclick: () => close() }, 'Close'),
       h('button', { type: 'button', class: 'btn primary', title: 'Save and load it again now (Ctrl+S)', onclick: () => runIt() }, cur ? 'Save and run' : 'Add and run')));
   const close = openWindow(cur ? `Edit — ${cur.name}` : 'New extension', body, { wide: true, tall: true, onClose: () => off() });
@@ -371,12 +405,13 @@ export function writeWithAI(host: ExtHost, done?: () => void) {
   ask.addEventListener('keydown', (e) => e.stopPropagation());
   const steps = h('ol', { class: 'xw-steps' },
     h('li', {}, 'Say what the extension should do, then Copy prompt.'),
-    h('li', {}, 'Paste it into an AI assistant (Claude, ChatGPT, Gemini…).'),
+    h('li', {}, `Paste it into an AI assistant (Claude, ChatGPT, Gemini…): ${host.o.app} has no AI of its own, the assistant writes the code.`),
     h('li', {}, 'Copy its whole answer, then Paste answer: the code opens in the editor, checked, ready to run.'));
-  const close = openWindow('Write an extension with AI', h('div', { class: 'xw-form' }, steps, ask, h('div', { class: 'xw-row' },
+  const note = h('p', { class: 'xw-said', hidden: true });
+  const close = openWindow('Write an extension with AI', h('div', { class: 'xw-form' }, steps, ask, note, h('div', { class: 'xw-row' },
     h('button', { type: 'button', class: 'btn', title: 'Read the whole prompt', onclick: () => { const v = new CodeEditor({ value: host.prompt(ask.value), lang: 'markdown', readOnly: true, toolbar: true, minHeight: 460 }); openWindow('The AI prompt', v.el, { wide: true, tall: true }); } }, 'View prompt'),
     h('span', { class: 'spacer' }),
-    h('button', { type: 'button', class: 'btn', title: 'Copy the prompt with what you asked for', onclick: () => void navigator.clipboard?.writeText(host.prompt(ask.value)).then(() => host.o.toast('Prompt copied: paste it into your assistant', 'ok')) }, 'Copy prompt'),
+    h('button', { type: 'button', class: 'btn', title: 'Copy the prompt with what you asked for', onclick: (e: Event) => { const b = e.currentTarget as HTMLElement; void navigator.clipboard?.writeText(host.prompt(ask.value)).then(() => { b.textContent = 'Copied ✓'; b.classList.add('done'); note.textContent = 'Prompt copied. Paste it into your AI assistant, then copy its whole answer and press Paste answer.'; note.hidden = false; setTimeout(() => { b.textContent = 'Copy prompt'; b.classList.remove('done'); }, 1800); }, () => { note.textContent = 'The clipboard refused the prompt: try again.'; note.hidden = false; }); } }, 'Copy prompt'),
     h('button', { type: 'button', class: 'btn primary', title: 'Take the code out of the assistant’s answer (copied) and open it in the editor', onclick: async () => {
       const t = await navigator.clipboard?.readText().catch(() => '') ?? '';
       if (!t.includes(`${host.o.global}.`)) { host.o.toast(`The clipboard has no ${host.o.app} extension (its code uses ${host.o.global}.register)`, 'error'); return; }
@@ -409,7 +444,7 @@ export function extensionsManager(host: ExtHost, pick: (items: { label: string; 
       return h('div', { class: `xm-row${err ? ' err' : ''}`, 'data-ext': x.id },
         h('label', { class: 'xw-check' }, on),
         h('div', { class: 'xm-main' }, h('b', {}, x.name),
-          err ? h('button', { type: 'button', class: 'xm-err', title: 'Open the code at this line', onclick: () => editExtension(host, x, { line: err.line, col: err.col }) }, `${err.line ? `Line ${err.line}: ` : ''}${err.message}`)
+          err ? h('div', { class: 'xm-err', role: 'button', tabindex: '0', title: 'Click to open the code at this line; drag across the message to select it', onclick: () => { if (window.getSelection()?.isCollapsed) editExtension(host, x, { line: err.line, col: err.col }); } }, `${err.line ? `Line ${err.line}: ` : ''}${err.message}`)
             : h('span', { class: 'xm-sub' }, x.enabled ? (cmds.length ? cmds.map((c) => c.name).join(' · ') : 'No commands registered') : 'Off')),
         b('Edit', 'Edit the code', () => editExtension(host, x)),
         b('Export', `Save as a ${host.o.fileSuffix} file to share`, () => { const a = h('a', { href: URL.createObjectURL(new Blob([x.code], { type: 'text/javascript' })), download: `${x.name.replace(/[^\p{L}\p{N} _.-]+/gu, ' ').trim() || 'extension'}${host.o.fileSuffix}` }) as HTMLAnchorElement; a.click(); }),

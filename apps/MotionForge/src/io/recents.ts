@@ -26,15 +26,38 @@ function save(list: RecentDoc[]) {
   try { localStorage.setItem(KEY, JSON.stringify(list.slice(0, MAX))); } catch { /* full: keep the old list */ }
 }
 
-/** Remember a composition; `copy` is its project file text. */
-export async function noteRecent(r: RecentDoc, copy: string) {
+/**
+ * What each entry was when its composition was last opened or saved: "Close without saving" puts it back, so the copy
+ * kept here (and its picture) don't keep changes that were thrown away. Read before the first change is written.
+ */
+interface Base { entry?: RecentDoc; copy: string | null }
+const bases = new Map<string, Promise<Base>>();
+
+/** Remember a composition; `copy` is its project file text. `saved`: it is as on disk (just opened or saved), so this
+ *  is also what Close without saving goes back to. */
+export async function noteRecent(r: RecentDoc, copy: string, saved = false) {
   const list = listRecents();
   const prev = list.find((x) => x.id === r.id);
-  const next = [{ ...r, thumb: r.thumb || prev?.thumb || '', path: r.path ?? prev?.path }, ...list.filter((x) => x.id !== r.id)];
+  if (!bases.has(r.id)) bases.set(r.id, readText(DIR, `${r.id}.mfproj`).catch(() => null).then((c) => ({ entry: prev, copy: c ?? null })));
+  await bases.get(r.id);
+  const entry = { ...r, thumb: r.thumb || prev?.thumb || '', path: r.path ?? prev?.path };
+  const next = [entry, ...listRecents().filter((x) => x.id !== r.id)];
   const dropped = next.slice(MAX);
   save(next);
+  if (saved) bases.set(r.id, Promise.resolve({ entry, copy }));
   await writeText(DIR, `${r.id}.mfproj`, copy);
   for (const d of dropped) await removeFile(DIR, `${d.id}.mfproj`);
+}
+
+/** Close without saving: the entry and its copy go back to how they were when the composition was opened or last
+ *  saved (one never kept before is taken out of the list). */
+export async function forgetChanges(id: string) {
+  const b = await bases.get(id);
+  bases.delete(id);
+  if (!b) return;
+  if (!b.entry) { await removeRecent(id); return; }
+  save([b.entry, ...listRecents().filter((r) => r.id !== id)].sort((x, y) => y.edited - x.edited));
+  if (b.copy === null) await removeFile(DIR, `${id}.mfproj`); else await writeText(DIR, `${id}.mfproj`, b.copy);
 }
 export const loadRecentCopy = (id: string) => readText(DIR, `${id}.mfproj`);
 
