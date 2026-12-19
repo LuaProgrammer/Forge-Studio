@@ -429,6 +429,14 @@
    "file": "ForgeStudio.zip",
    "size": 3552748,
    "sha256": "8696a56cd77e9aec5dfbb36699128c66177b059de1a9e28721d6aec19b0b82c5"
+  },
+  {
+   "version": "0.4.1",
+   "date": "2026-12-19",
+   "tag": "v2026.12.19-2",
+   "file": "ForgeStudio.zip",
+   "size": 3553599,
+   "sha256": "203f2a71f1f38fbaa20c70cf9cf901ce88281345db0dfb09636c70d3f6e5b447"
   }
  ]
 }
