@@ -1,6 +1,6 @@
 [
   {
-    "tag": "",
+    "tag": "v2026.12.19",
     "date": "2026-12-19",
     "notes": {
       "ClipForge": [
@@ -30,6 +30,13 @@
       "SurfacePaint": [
         "Extensions (0.19.0): SurfacePaint has extensions now (Extensions menu), like VectorForge. Write an Extension with AI…: say what it should do, Copy prompt, paste it into any AI assistant, then Paste answer: the code opens checked and ready. The code editor holds long files and every mistake shows its line (as you type, and when a command fails: in the message, in Manage Extensions and in the code), console.log prints to a Log, and it finds, replaces and goes to a line. Built in: Material Variations (Extensions › Variants) saves colorways of the selected layers as variants; variants now also keep a fill layer's adjustments (hue, roughness…)."
       ]
+    },
+    "versions": {
+      "VectorForge": "0.20.0",
+      "MotionForge": "0.23.0",
+      "ClipForge": "0.11.0",
+      "SurfacePaint": "0.19.0",
+      "ForgeStudio": "0.4.0"
     }
   },
   {

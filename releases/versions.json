@@ -127,6 +127,14 @@
    "file": "VectorForge.zip",
    "size": 6545421,
    "sha256": "460b1ee4bd83c2f5861998080302648772135c95a265fb4dea0010bbda03a5b7"
+  },
+  {
+   "version": "0.20.0",
+   "date": "2026-12-19",
+   "tag": "v2026.12.19",
+   "file": "VectorForge.zip",
+   "size": 6591257,
+   "sha256": "03012ce9720aa8a285bd86622221f55dcafcbd27681d3994d44aab1d1a9de0fa"
   }
  ],
  "MotionForge": [
@@ -241,6 +249,14 @@
    "file": "MotionForge.zip",
    "size": 5542670,
    "sha256": "35df76ff87865d36673b3b705cce48473fcc3d14ec0ade5552fcca8437c1291f"
+  },
+  {
+   "version": "0.23.0",
+   "date": "2026-12-19",
+   "tag": "v2026.12.19",
+   "file": "MotionForge.zip",
+   "size": 5612393,
+   "sha256": "0f9231975cab6e7a36923fcaa868ea5d432fdb3be9235aeba2619c10f5b4bf17"
   }
  ],
  "SurfacePaint": [
@@ -363,6 +379,14 @@
    "file": "SurfacePaint.zip",
    "size": 19761711,
    "sha256": "2cdd91244705926d9c5ae638b5b3fccc28f32d340c8fa42a235ee9fa1c7b56b6"
+  },
+  {
+   "version": "0.19.0",
+   "date": "2026-12-19",
+   "tag": "v2026.12.19",
+   "file": "SurfacePaint.zip",
+   "size": 19819955,
+   "sha256": "eb3e664cb6a09ff9a5894ff856bbcad9dee8ba2c77debfb00f1b5237d1ac5e6e"
   }
  ],
  "ForgeStudio": [
@@ -397,6 +421,14 @@
    "file": "ForgeStudio.zip",
    "size": 3553229,
    "sha256": "5efeed42ace1cd39b48d668c51690f09c770c103371f5d5b737f529a55ee731f"
+  },
+  {
+   "version": "0.4.0",
+   "date": "2026-12-19",
+   "tag": "v2026.12.19",
+   "file": "ForgeStudio.zip",
+   "size": 3552748,
+   "sha256": "8696a56cd77e9aec5dfbb36699128c66177b059de1a9e28721d6aec19b0b82c5"
   }
  ],
  "ClipForge": [
@@ -407,6 +439,14 @@
    "file": "ClipForge.zip",
    "size": 3343686,
    "sha256": "0bfa1f4bc3e8aa38cf545f172a98383ef29a2bf3c64a44f106260007c734a7e0"
+  },
+  {
+   "version": "0.11.0",
+   "date": "2026-12-19",
+   "tag": "v2026.12.19",
+   "file": "ClipForge.zip",
+   "size": 10744770,
+   "sha256": "1ee7474d95b5bf2aad441f19201f7352200820f69a8945acdbddabe368097408"
   }
  ]
 }
