@@ -54,8 +54,8 @@ npm run icons          # PNG and ICO icons from the SVGs in brand/
 | Folder | What's in it |
 |---|---|
 | `brand/` | Name, badge, colors, app id and logo. Change them here (see `brand/README.md`). |
-| `src/core/` | History, documents, layer editing. The project model, geometry and easing are shared: `packages/motion/src/core/` (with ClipForge). |
-| `packages/motion/src/render/` | Drawing: shapes, paint, effects, warps, particles (shared with ClipForge; `src/render/` keeps hit testing and the canvas backdrop). |
+| `src/core/` | History, documents, layer editing. The project model, geometry and easing are shared: `packages/motion/src/core/`. |
+| `packages/motion/src/render/` | Drawing: shapes, paint, effects, warps, particles (shared; `src/render/` keeps hit testing and the canvas backdrop). |
 | `src/anim/`, `src/view/`, `src/tools/`, `src/sheet/` | Keyframes and playback, the viewport, canvas tools, Sheet mode. |
 | `src/audio/` | Sound layers: reading sounds, their waveforms, playing them with the preview, mixing them for exports. |
 | `src/library/` | Library items: saving, placing, linked copies, previews and the built-in Starter set. |

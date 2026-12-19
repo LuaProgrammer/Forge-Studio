@@ -15,7 +15,6 @@ const ABOUT: Record<string, string> = {
   VectorForge: 'Vector art: shapes, paths, text and interface pieces.',
   MotionForge: 'Keyframe animation, sprite sheets and video.',
   SurfacePaint: 'Paint your 3D models and build materials.',
-  ClipForge: 'Edit videos: long ones for YouTube, short ones for TikTok.',
 };
 const REPO = 'https://github.com/LuaProgrammer/Forge-Studio';
 
@@ -201,8 +200,7 @@ async function pull() {
 }
 async function again() { try { await hub('restart'); await call('window/exit', {}, ''); } catch (e) { fail(e); } }
 
-/** A file to open in another app (forgestudio://edit/MotionForge/<the path's UTF-8 bytes in hex>.edit, from ClipForge's
- *  Edit in MotionForge): the app is started with it, as the Open button does. The start job only opens files of the
+/** A file to open in another app (forgestudio://edit/MotionForge/<the path's UTF-8 bytes in hex>.edit): the app is started with it, as the Open button does. The start job only opens files of the
  *  suite's own kinds that are there. */
 function editLinks(files: string[]) {
   for (const f of files) {

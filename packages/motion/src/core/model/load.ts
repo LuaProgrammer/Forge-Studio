@@ -1,5 +1,5 @@
 // Reading a MotionForge project (.mfproj) into something the renderer draws: the project filled out to the present
-// version, and its pictures as assets. MotionForge opens its files through these; ClipForge draws them as clips.
+// version, and its pictures as assets. MotionForge opens its files through these.
 // Sounds, 3D models and fonts are the app's to load (they need what the app has).
 import { Assets, newProject } from './project';
 import { PD, layerPropNames } from './schema';

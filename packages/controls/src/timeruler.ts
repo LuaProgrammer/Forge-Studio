@@ -1,5 +1,5 @@
-// The time ruler and the playhead's mark, one copy for every timeline (MotionForge's, ClipForge's). Ticks are frames;
-// labels are frame numbers (MotionForge) or timecode (ClipForge). A label is placed every 1, 2, 5, 10… frames or every
+// The time ruler and the playhead's mark, one copy for every timeline (MotionForge's). Ticks are frames;
+// labels are frame numbers or timecode. A label is placed every 1, 2, 5, 10… frames or every
 // half second, second, 5 seconds… so labels never crowd; small ticks in between when there is room.
 
 export interface RulerView {

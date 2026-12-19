@@ -23,7 +23,6 @@ const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').m
 const APPS = {
   VectorForge: { dir: 'apps/VectorForge', version: 'package.json', take: ['VectorForge.exe', 'WebView2Loader.dll', 'README.md'] },
   MotionForge: { dir: 'apps/MotionForge', version: 'package.json', take: ['MotionForge.exe', 'WebView2Loader.dll', 'README.md'] },
-  ClipForge: { dir: 'apps/ClipForge', version: 'package.json', take: ['ClipForge.exe', 'WebView2Loader.dll', 'README.md'] },
   SurfacePaint: { dir: 'apps/SurfacePaint', version: 'app/package.json', take: ['SurfacePaint.exe', 'WebView2Loader.dll', 'README.md', 'app/dist', 'Library/Presets', 'Library/README.txt', 'Model Presets For texture tests', 'Models/README.txt'] },
   ForgeStudio: { dir: '', version: 'hub/package.json', take: ['ForgeStudio.exe', 'WebView2Loader.dll'] },
 };

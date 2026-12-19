@@ -22,7 +22,7 @@ const REPO: &str = "https://github.com/LuaProgrammer/Forge-Studio";
 /// The list of versions in the repository: only when the one with the release can't be read. GitHub hands out copies of it
 /// that are up to five minutes old, whatever is asked for.
 const FEED: &str = "https://raw.githubusercontent.com/LuaProgrammer/Forge-Studio/main/latest.json";
-const APPS: [&str; 4] = ["VectorForge", "MotionForge", "SurfacePaint", "ClipForge"];
+const APPS: [&str; 3] = ["VectorForge", "MotionForge", "SurfacePaint"];
 const SELF: &str = "ForgeStudio";
 const TYPES: [&str; 4] = ["vforge", "svg", "mfproj", "sfp"];
 

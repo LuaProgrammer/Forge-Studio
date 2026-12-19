@@ -1,6 +1,6 @@
 // Sound layers in headless Chrome: a sound file imported at the playhead, its green bar with the waveform, Volume and Pan
 // keyframes heard in the mix, moving it in time, playing on the sound's clock, saving and opening it again, Properties,
-// and a video export carrying the sound. The sounds: ClipForge's test tone (3 s, apps/ClipForge/tests/media/tone.wav) and
+// and a video export carrying the sound. The sounds: a test tone (3 s, tests/media/tone.wav) and
 // tests/fixtures/pops.wav (three decaying pops, made with Python's wave module).
 // Usage: npm run build && npx vite preview --port 4199, then: CHROME=/path/to/chrome node tests/e2e-sound.mjs [url]   SHOTS=/folder keeps pictures
 import puppeteer from 'puppeteer-core';
@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const url = process.argv[2] ?? 'http://localhost:4199/';
 const pops = readFileSync(fileURLToPath(new URL('./fixtures/pops.wav', import.meta.url))).toString('base64');
-const tone = readFileSync(fileURLToPath(new URL('../../ClipForge/tests/media/tone.wav', import.meta.url))).toString('base64');
+const tone = readFileSync(fileURLToPath(new URL('./media/tone.wav', import.meta.url))).toString('base64');
 const b = await puppeteer.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
 const p = await b.newPage(), errs = [];
 p.on('pageerror', (e) => errs.push((e.stack || e.message).slice(0, 400)));

@@ -218,7 +218,7 @@ window starts again from the artwork as it is now (Cancel takes back only what i
 editor with a working sample, **Import file…** and **Paste** add one you have (a whole answer from an AI assistant works:
 its code block is taken out), **Add example** installs one that comes with the app, and each can be turned off, edited,
 exported as a `.vfext.js` file or removed (removing asks first). Extensions work the same way in every Forge Studio app
-(MotionForge `mf`, SurfacePaint `sp`, ClipForge `cf`); here an extension calls `vf.register({ id, name, menu, run })`
+(MotionForge `mf`, SurfacePaint `sp`); here an extension calls `vf.register({ id, name, menu, run })`
 and gets one object, `vf`, for everything: the selection and objects (as plain copies), creating, changing, grouping
 and moving them, page-space geometry helpers (`bounds`, `fit`, `scale`, `rotate`…), color mapping, the document's
 swatches (`vf.swatches`), PNG export, running any built-in command, Undo (`vf.commit` makes one step) and **dialogs built

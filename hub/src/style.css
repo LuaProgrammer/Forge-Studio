@@ -2,9 +2,8 @@
 @font-face { font-family: 'Source Sans 3'; font-weight: 400; src: url('../../apps/SurfacePaint/app/dist/fonts/source-sans-3-latin-400-normal.woff2') format('woff2'); }
 @font-face { font-family: 'Source Sans 3'; font-weight: 600; src: url('../../apps/SurfacePaint/app/dist/fonts/source-sans-3-latin-600-normal.woff2') format('woff2'); }
 :root { color-scheme: dark; --win: #181818; --panel: #252525; --card: #2a2a2a; --head: #202020; --field: #1b1b1b; --hover: #363636; --line: #111; --line-2: #3c3c3c; --text: #cdcdcd; --text-hi: #f2f2f2; --muted: #a0a0a0; --faint: #7a7a7a; --accent: #4b95ee; --r: 4px;
-  --VectorForge: #d97a45; --MotionForge: #9a5cf0; --SurfacePaint: #3f86ea; --ClipForge: #c9a227; --ForgeStudio: #8b8f97;
-  /* Text on an app's color: white, but dark on a light color (ClipForge's yellow). */
-  --on-VectorForge: #fff; --on-MotionForge: #fff; --on-SurfacePaint: #fff; --on-ClipForge: #1b1b1b; --on-ForgeStudio: #fff; }
+  --VectorForge: #d97a45; --MotionForge: #9a5cf0; --SurfacePaint: #3f86ea; --ForgeStudio: #8b8f97;
+  --on-VectorForge: #fff; --on-MotionForge: #fff; --on-SurfacePaint: #fff; --on-ForgeStudio: #fff; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body, #app { height: 100%; margin: 0; }

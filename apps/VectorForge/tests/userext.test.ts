@@ -28,13 +28,13 @@ describe('extensions', () => {
     expect(extName(codeFromAnswer(a))).toBe('Tiny');
   });
   it('builds the prompt from the app’s part and the request', () => {
-    const p = buildPrompt({ app: 'ClipForge', global: 'cf', apiVersion: 1, apiDoc: '## About ClipForge\n\nx', fileSuffix: '.cfext.js' }, 'Cut silences');
-    expect(p).toContain('# Writing a ClipForge extension');
-    expect(p).toContain('`cf.register(');
+    const p = buildPrompt({ app: 'SurfacePaint', global: 'sp', apiVersion: 1, apiDoc: '## About SurfacePaint\n\nx', fileSuffix: '.spext.js' }, 'Cut silences');
+    expect(p).toContain('# Writing a SurfacePaint extension');
+    expect(p).toContain('`sp.register(');
     expect(p).toContain('## What to make\n\nCut silences');
   });
   it('every app’s examples are valid JavaScript that registers a command', () => {
-    for (const [file, g] of [['VectorForge/docs/examples/palette-from-art.vfext.js', 'vf'], ['MotionForge/docs/examples/wiggle.mfext.js', 'mf'], ['SurfacePaint/docs/examples/material-variations.spext.js', 'sp'], ['ClipForge/docs/examples/cut-silences.cfext.js', 'cf']]) {
+    for (const [file, g] of [['VectorForge/docs/examples/palette-from-art.vfext.js', 'vf'], ['MotionForge/docs/examples/wiggle.mfext.js', 'mf'], ['SurfacePaint/docs/examples/material-variations.spext.js', 'sp']]) {
       const code = ex(file);
       expect(syntaxProblem(code), file).toBeNull();
       expect(code).toContain(`${g}.register(`);

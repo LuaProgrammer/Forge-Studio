@@ -1,6 +1,6 @@
 // What an app plugs into the shared renderer: its clock, whether it is playing, a few of its settings, and the 3D model
 // renderer (three.js lives in the app, so this package needs nothing outside packages/). MotionForge sets all of it in
-// app/init.ts; another app that draws MotionForge files (ClipForge) sets its own before drawing.
+// app/init.ts.
 export interface MotionHost {
   /** The time the app's editing happens at (the playhead), in seconds. */
   time(): number;

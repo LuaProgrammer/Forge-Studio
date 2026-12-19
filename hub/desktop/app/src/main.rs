@@ -10,10 +10,10 @@ struct Dist;
 
 fn app() -> App {
     App {
-        name: env!("APP_NAME").into(), id: "ForgeStudio", description: "Installs, updates and starts VectorForge, MotionForge, SurfacePaint and ClipForge", version: env!("APP_VERSION"), port: 37441,
+        name: env!("APP_NAME").into(), id: "ForgeStudio", description: "Installs, updates and starts VectorForge, MotionForge and SurfacePaint", version: env!("APP_VERSION"), port: 37441,
         types: &[],
-        // An app asking for its update starts the hub with "forgestudio://update/VectorForge.update"; ClipForge asking for a
-        // MotionForge file to be opened in MotionForge, with "forgestudio://edit/MotionForge/<the path in hex>.edit".
+        // An app asking for its update starts the hub with "forgestudio://update/VectorForge.update"; a link asking for a
+        // file to be opened in an app looks like "forgestudio://edit/MotionForge/<the path in hex>.edit".
         opens: &["update", "edit"],
         asset: |p| Dist::get(p).map(|f| f.data),
         project_icon: &[],

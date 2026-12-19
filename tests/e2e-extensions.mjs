@@ -3,8 +3,8 @@
 // line (message, the row in Manage Extensions, a mark in the code); a 4000-line file stays quick (only the lines in view
 // are drawn); Write with AI copies the prompt (the app's own API and the request) and takes an answer back; and each
 // app's starter extension does its job as one undo step.
-// Servers: 4198 VectorForge, 4199 MotionForge, 4197 ClipForge (vite preview), 7420 SurfacePaint.
-//   CHROME=/path/to/chrome node tests/e2e-extensions.mjs [vf mf sp cf]     SHOTS=/some/folder
+// Servers: 4198 VectorForge, 4199 MotionForge (vite preview), 7420 SurfacePaint.
+//   CHROME=/path/to/chrome node tests/e2e-extensions.mjs [vf mf sp]     SHOTS=/some/folder
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -96,34 +96,6 @@ async function app(o) {
   check(`${tag}: no page errors`, !errs.length, errs.join('\n'));
   await p.close();
 }
-
-if (run('cf')) await app({
-  tag: 'cf', name: 'ClipForge', g: 'cf', url: 'http://localhost:4197/', menubar: '.menubar',
-  ready: () => !!window.clipforge?.extHost, manage: ['Extensions', 'Manage Extensions…'], ai: ['Extensions', 'Write an Extension with AI…'], boomPath: ['Extensions', 'Boom Test'],
-  open: async (p) => {
-    const xy = await p.evaluate(() => { const e = [...document.querySelectorAll('.fst-card')].find((x) => x.textContent.includes('Long form 1080p')); const q = e.getBoundingClientRect(); return [q.x + q.width / 2, q.y + q.height / 2]; });
-    await p.mouse.click(...xy); await wait(800);
-    await (await p.$('.bin input[type=file]')).uploadFile(join(root, 'apps/ClipForge/tests/media/talk.wav'));
-    for (let i = 0; i < 60 && await p.evaluate(() => !window.clipforge.media.some((m) => m.ready)); i++) await wait(250);
-    await p.evaluate(() => { const c = window.clipforge; c.player.open(c.media[0]); c.program.seek(0); c.keys.run('clip.overwrite'); c.TL.pxPerSec = 120; c.cut.tell(); }); await wait(600);
-  },
-  async starter(p, t) {
-    const cf = (f) => p.evaluate(f);
-    const clip = await p.evaluate(() => { const q = document.querySelector('.tl-clip.audio').getBoundingClientRect(); return [q.x + 40, q.y + q.height / 2]; });
-    await p.mouse.click(...clip); await wait(300);
-    t.check('the sound clip is selected and 5.5 s long', await cf(() => window.clipforge.cut.sel.size === 1 && Math.abs(window.clipforge.cut.end() - 5.5) < 0.02), String(await cf(() => window.clipforge.cut.end())));
-    await t.menu('Extensions', 'Sound', 'Cut the Silences…');
-    for (let i = 0; i < 40 && !(await t.win()).includes('Cut the Silences'); i++) await wait(250);
-    await wait(800); await t.shot('silences-preview');
-    const live = await cf(() => window.clipforge.cut.end());
-    t.check('the dialog previews the cut on the timeline', live < 4.2 && live > 3, String(live));
-    await t.click('Cut', '.xw'); await wait(500);
-    const s = await cf(() => ({ end: window.clipforge.cut.end(), n: window.clipforge.cut.clips.length, undo: window.clipforge.cut.undoLabel() }));
-    t.check('OK keeps it: two silences out (−0.76 s and −1.26 s), three pieces, one undo step', Math.abs(s.end - 3.48) < 0.1 && s.n === 3 && s.undo === 'Cut the Silences', JSON.stringify(s));
-    await cf(() => window.clipforge.keys.run('edit.undo')); await wait(300);
-    t.check('Undo puts it back', await cf(() => Math.abs(window.clipforge.cut.end() - 5.5) < 0.02 && window.clipforge.cut.clips.length === 1));
-  },
-});
 
 if (run('mf')) await app({
   tag: 'mf', name: 'MotionForge', g: 'mf', url: 'http://localhost:4199/', menubar: '#menus',

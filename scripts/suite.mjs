@@ -15,7 +15,6 @@ const forge = { dir: '', setup: ['npm ci --no-audit --no-fund'], check: ['npx ts
 const APPS = {
   VectorForge: forge,
   MotionForge: forge,
-  ClipForge: forge,
   // Its web app is in app/. The exe is only the window and the server and reads app/dist beside it, so it is rebuilt only
   // when desktop/ changes (apps/SurfacePaint/desktop/README.md).
   SurfacePaint: { dir: 'app', setup: ['npm ci --no-audit --no-fund'], check: ['npx tsc --noEmit -p .'], build: ['npm run build', 'git checkout -- dist/vendor'], exe: [] },

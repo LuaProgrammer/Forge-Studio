@@ -1,10 +1,10 @@
 # Forge Studio: notes for Claude
 
-One repository for VectorForge, MotionForge, SurfacePaint and ClipForge (`apps/<name>/`), becoming a suite. `README.md` has the plan and its state.
+One repository for VectorForge, MotionForge, and SurfacePaint (`apps/<name>/`), becoming a suite. `README.md` has the plan and its state.
 
 ## Start here
 
-- Each app follows its own rules skill (vectorforge-rules, motionforge-rules, surfacepaint-rules, clipforge-rules) and its own README: read both before working on
+- Each app follows its own rules skill (vectorforge-rules, motionforge-rules, surfacepaint-rules) and its own README: read both before working on
   it. `apps/SurfacePaint/CLAUDE.md` too for SurfacePaint. Paths in those are relative to the app's folder.
 - The apps' three old repositories are backups: never commit there. Everything happens here, straight on `main`, author
   `Claude <noreply@anthropic.com>`, no other branches. `git pull` first: pressing *Run workflow* makes commits too.
@@ -42,9 +42,9 @@ not create releases: don't look for a way around it. The last message says which
 
 ## Running the end-to-end tests
 
-- Servers: `npx vite preview --port 4198` in `apps/VectorForge`, `--port 4199` in `apps/MotionForge` and `--port 4197` in `apps/ClipForge` (build first, with `npx vite build`), and SurfacePaint's on
+- Servers: `npx vite preview --port 4198` in `apps/VectorForge` and `--port 4199` in `apps/MotionForge` (build first, with `npx vite build`), and SurfacePaint's on
   7420: `cargo build --release -p spserver` in `apps/SurfacePaint/desktop`, then `SURFACEPAINT_ROOT=$PWD desktop/target/release/spserver` in `apps/SurfacePaint`.
-  Then `CHROME=/path/to/chrome node tests/e2e-<controls|drag|color|gradient|text|layers|start|exchange|hub|decals|fills|reopen|properties|quick|fill3d|keys|search|sections|menus|linked|clipforge>.mjs`; each file's first lines say more.
+  Then `CHROME=/path/to/chrome node tests/e2e-<controls|drag|color|gradient|text|layers|start|exchange|hub|decals|fills|reopen|properties|quick|fill3d|keys|search|sections|menus|linked|extensions>.mjs`; each file's first lines say more.
 - They are slow on software 3D (controls: about 8 minutes). Run one at a time, and stop leftover Chrome and server processes first: a test that hangs or finds
   nothing is usually one of those, or SurfacePaint's `ui_state.json` from the last run (delete it).
 - A shared part that moves into `packages/` gets such a test, with a real mouse, in all three apps.
@@ -60,16 +60,16 @@ not create releases: don't look for a way around it. The last message says which
   copy of the drawing code: model (`model/types.ts`), geometry, paints, SVG export. It is VectorForge's old `src/core`. A change there
   changes every app: check all, release the ones it reaches. It must compile under all three tsconfigs (VectorForge's is strict,
   SurfacePaint's TypeScript is older: no `Uint8ClampedArray<ArrayBuffer>`). SurfacePaint's build swaps `harfbuzzjs` for `src/io/noshaping.ts`.
-- `packages/motion` (`@forge/motion/…`; alias in MotionForge's and ClipForge's tsconfig + vite.config) is
+- `packages/motion` (`@forge/motion/…`; alias in MotionForge's tsconfig + vite.config) is
   MotionForge's model and renderer: `core/` (model, interp, groups, text, util, color, easing, geometry) and `render/` (`renderFrameCanvas`, `renderComp`).
   It reads the project from the module-level `P` (`setProject` to draw another one) and asks the app through `host.ts` (`setMotionHost`: `time`,
   `playing`, `warpGradients`, `renderModel` = three.js, which stays in MotionForge: `model3d/render.ts`, plugged in by app/init.ts). It must not import
   anything from an app. Editing stays in MotionForge (`core/group-edit.ts`, history, layer-ops). Reading a file is shared too: `core/model/load.ts` (`normalizeProject`,
   `addAsset` for pictures) and `core/sound.ts` (sound layers: `addSoundAsset`, `soundSpan`, `mixSounds`; `setSoundDecoder` = MotionForge's AudioContext). A change there
-  raises MotionForge and ClipForge. Its modules make canvases when loaded: unit tests that import ClipForge's `motion.ts` mock it (tests/clipprops.test.ts).
+  raises MotionForge. Its modules make canvases when loaded.
 - The time ruler is shared: `packages/controls/src/timeruler.ts` (`drawRuler` with frame-number or timecode labels, `drawPlayhead`, `timecode`). MotionForge's
-  timeline and ClipForge's use it; MotionForge's must stay pixel-identical (compare a screenshot of `#tlcanvas` before and after a change there).
-- The launcher lists ClipForge (`APPS` in hub.rs, `ABOUT` in hub/src/main.ts, logos in hub/scripts/build.mjs) and `scripts/release.mjs` packs it.
+  timeline uses it; MotionForge's must stay pixel-identical (compare a screenshot of `#tlcanvas` before and after a change there).
+- The launcher lists the apps (`APPS` in hub.rs, `ABOUT` in hub/src/main.ts, logos in hub/scripts/build.mjs) and `scripts/release.mjs` packs them.
   Links it takes (`opens` in hub/desktop/app/src/main.rs): `forgestudio://update/<App>.update` (an app's update) and `forgestudio://edit/<App>/<hex path>.edit` (open a file in an app).
 - `packages/controls` (`@forge/controls/…`) is the one copy of the shared controls, VectorForge's: `numbox`, `slider`, `dropdown`, `listpop` (the open list),
   `mathfield` (math, glide drag), `dom` (`h`, `svgIcon`), `controls.css` (imported before each app's own styles; colors from the app's variables).
@@ -123,14 +123,14 @@ not create releases: don't look for a way around it. The last message says which
 - Shortcuts are one editor (`shortcuts.ts` + `.css`): `shortcutsEditor` (rows from the app: `KeyRow` with keys/set/changed/reset/scope; `canShare` for MotionForge's tools) and
   `KeySets` (built-in presets + sets saved under a name as `mine:<n>`, written into the app's own key changes so its lookup is unchanged). VectorForge: `Keymap.sets` (PREFS
   `keyScheme`, `keys`, `keySet`, `keySets`), MotionForge: `keySets` in app/keymap.ts (Prefs `keys`, `keySet`, `keySets`), SurfacePaint: `keySets` in ui/shortcuts.ts (`sp.keys`,
-  `sp.keyset`, `sp.keysets`). `displayKey` is there too. Test: `tests/e2e-keys.mjs`. ClipForge adds a `premiere` preset.
+  `sp.keyset`, `sp.keysets`). `displayKey` is there too. Test: `tests/e2e-keys.mjs`.
 - Quick search is one box (`quicksearch.ts` + `.css`, `openQuickSearch`, `menuEntries`): the app gives entries and kinds. Shift+/ everywhere. VectorForge `ui/palette.ts`
   (commands, layers), MotionForge `ui/quicksearch.ts` (`app.quick`, `app.actions`), SurfacePaint `ui/palette.ts` (actions, layers, settings, assets). Test: `tests/e2e-search.mjs`.
 - Menus: `menu.ts` (`contextMenu`, `MenuBar`, items can be command ids via `MenuKeys`) + `menu.css`; VectorForge's and MotionForge's `ui/ctxmenu.ts`/`ui/menubar.ts` re-export
   it. SurfacePaint still has its own (`showMenu` in ui/widgets.ts: other item format, returns the element). Preferences' inside: `prefs.ts` (`preferencesBody`: pages, search
   over all of them, counts): VectorForge and MotionForge; SurfacePaint keeps its own window (icons, arrow keys) with the shared shortcuts editor. Test: `tests/e2e-menus.mjs`.
-- Extensions, in all four apps (Dec 19): `packages/controls/src/extensions.ts` + `.css` (`ExtHost`: storage per app (`vf.extensions`, `mf.extensions`, `sp.extensions`,
-  `cf.extensions`), runs each with `new Function(global, 'console', code)` and a sourceURL `<app>-ext-<id>.js`; syntax errors from acorn (a dependency of packages/controls:
+- Extensions, in all three apps (Dec 19): `packages/controls/src/extensions.ts` + `.css` (`ExtHost`: storage per app (`vf.extensions`, `mf.extensions`, `sp.extensions`),
+  runs each with `new Function(global, 'console', code)` and a sourceURL `<app>-ext-<id>.js`; syntax errors from acorn (a dependency of packages/controls:
   `npm run setup` installs it) with line and column; errors while running mapped from the stack (`errorPlace`, `WRAP` measured once); commands wrapped by `guard`; per-extension
   console → `log`; `builtins` = extensions shipped with the app under its own command ids (`host.builtin`), `menu(withBuiltin)`; `extensionsManager`, `editExtension`
   (the code editor + Log, Save and run, Ask AI to fix…), `writeWithAI`, `buildPrompt` (generic part + the app's `apiDoc` + the request), `codeFromAnswer`, `openWindow`,
@@ -139,10 +139,8 @@ not create releases: don't look for a way around it. The last message says which
   `ui/userext.ts` (`vf`, its own dialogs from extui.ts; builtins incl. Color Palette from Art = `ext.paletteFromArt`), MotionForge `app/extensions.ts` (`mf`; changes only
   inside `mf.edit` / a dialog: snapshot of P, `Hist.commit`; Wiggle = `ext.wiggle`; the Extensions menu is the live `extMenu`), SurfacePaint `ui/extensions.ts` (`sp`;
   undo = `snap` / `applySnap` of every layer of the set in front + the variants, one `structEntry`; Material Variations = `ext.materialVariations`; build.mjs reads
-  `?raw` imports; commands via `addExtraCommand` in ui/shortcuts.ts; variants now keep a fill's `adj` as `a`), ClipForge `src/extensions.ts` (`cf`; changes inside `cf.edit`
-  / a dialog use `cut.begin` / `live` / `finish` / `cancel`; `cf.sound.levels` from soundinfo peaks; Cut the Silences = `ext.cutSilences`). An API function that changes
-  things throws when called outside an edit (says how). Keys: each app's key handler ignores `.xw-back` windows. Tests: `tests/e2e-extensions.mjs` (all four; ClipForge
-  fixture `apps/ClipForge/tests/media/talk.wav`: tone, 1 s silence, tone, 1.5 s silence, tone), unit tests `apps/VectorForge/tests/userext.test.ts` (every app's example
+  `?raw` imports; commands via `addExtraCommand` in ui/shortcuts.ts; variants now keep a fill's `adj` as `a`). An API function that changes
+  things throws when called outside an edit (says how). Keys: each app's key handler ignores `.xw-back` windows. Tests: `tests/e2e-extensions.mjs` (all three), unit tests `apps/VectorForge/tests/userext.test.ts` (every app's example
   parses and registers).
 - The code editor is shared: `packages/controls/src/codeeditor.ts` + `.css` (VectorForge's `ui/components/codeeditor.ts` re-exports it). A textarea under an overlay
   that draws only the lines in view (`.ce-ln`), colored per line with a state carried over (`highlightLine`; block comments, template strings, Lua / Python long strings),
@@ -150,7 +148,7 @@ not create releases: don't look for a way around it. The last message says which
   find / replace (`.ce-find`, Ctrl+F / H, F3), Ctrl+G, status line. No code folding (a textarea can't hide lines).
 - Linked files: `filelinks.ts` (`FileLinks`: watches paths by `modified`, reads changed ones while the window is in front). VectorForge: `io/filelink.ts` (File › Place Linked
   File…, item id `file:<path>` on a `libLink` group, `followFiles` on every load; Properties' Linked file section). Test: `tests/e2e-linked.mjs` (runs the real server headless with
-  `FORGE_DIALOG`). Next: MotionForge and SurfacePaint (needs a stat in its own server), ClipForge's clips.
+  `FORGE_DIALOG`). Next: MotionForge and SurfacePaint (needs a stat in its own server).
 - Grids are shared: `packages/drawing/src/grid.ts` (`GRID_TYPES`, `gridView` = what shows at a zoom, `gridSnap`, `gridCell` for the paint bucket, `drawGrid`; a new kind is an entry
   there) and `packages/controls/src/gridsettings.ts` (`gridSettings`, `checkRow`: the settings rows). A document keeps its own in `doc.grid`, `desk*`, `check*`. VectorForge:
   `core/docgrid.ts`, `ui/canvassettings.ts`; MotionForge: `view/grid.ts`, `ui/canvas-settings.ts`, `render/backdrop.ts`. A grid snaps only while it shows. MotionForge has no paint bucket.
@@ -192,84 +190,3 @@ Separate programs plus a small launcher. Shared controls come from VectorForge (
 text, docking, layers list, section cards); gradient editor: VectorForge's plus SurfacePaint's smoothness and large window; start screen:
 SurfacePaint's; look: one dark gray with an accent per app. All apps have the same interface: panels and bars
 go wherever the user likes. They will be improved later, after they are shared. The video editor comes last.
-
-The video editor is **ClipForge** (Dec 18): Premiere-like, one window, no pages or nodes, dark yellow accent (#C9A227 to start), the user's
-own icon set later, Premiere's shortcuts as the first preset, MotionForge animations as live vector clips. Its spec is the Claude Doc
-https://claude.ai/artifact/Seb6YBLigTFtdBJBpyuPvS (build steps at its end). Built so far: step 2, the frame (0.1.0), step 1 (packages/motion, timeruler), step 3, import and play (0.2.0), step 4, cutting (0.3.0), saving projects (0.4.0), recording and captions (0.5.0), step 5, export (0.6.0), all Dec 18; step 6, effects and a clip's Properties (0.7.0, Dec 19); step 7, MotionForge animations as live clips (0.8.0, Dec 19); step 8, sound (0.9.0, Dec 19); step 9, speed (0.10.0, Dec 19); extensions (0.11.0, Dec 19). Every build step of the spec is built: next is what the user finds when testing. The user releases only when they decide a version is stable (Dec 18): don't ask them to press Run workflow, say what is waiting.
-
-## ClipForge (apps/ClipForge)
-
-- Rules skill: clipforge-rules. Accent #C9A227 (brand/brand.json), port 37441, project files `.cfproj` (the user's choice; `project.ts`: format `clipforge`, version 1,
-  media as links: `path` when known, else name + size; ids frozen once released), unsaved work kept in the app store `autosave/last.cfproj` (main.ts `keepUnsaved`),
-  settings `cf.prefs` (one object: prefs.ts). Icons in `src/icons.ts` are placeholders until the user's own set: swap them there, by name.
-- The player is the window's middle (`.center`, like the canvas in the other apps); Bin, Effects, Properties and Timeline are panels (`main.ts`
-  `WORKSPACES`: editing, effects). Commands are one table (`keys.add` in main.ts) that menus, quick search and the keyboard read; `PREMIERE` in
-  keys.ts is the first preset; a command not built yet uses `later('step …')` (greyed, says when). `sequence.ts`: starters, `RATES`, saved
-  starters (PREFS.starters, `mine:` ids), `timecode`. `transport.ts`: two playheads, `source` and `program` (`T` = program, the Timeline's), class `Transport` (`seek`, `play`, `shuttle`, `step`, `mark`,
-  `clock` = the sound card's time while sound plays); `active()` / `focus()` = the one the keys drive. `media.ts`: reading files with Mediabunny (the same
-  library MotionForge exports with): `probe`, `pictures` (CanvasSink), `sounds` (AudioBufferSink); a `Media` keeps only what can be saved, decoders are in
-  `readerOf`. `clipview.ts`: `ClipView`, one clip on one canvas following a Transport (frames on the sound's clock at 1×, else the frame at the
-  playhead, newest wins). The player (`panels/player.ts`, `open(m)`) has Source / Program tabs; each clip keeps its In, Out and playhead (`m.markIn`…). Timeline: track
-  heights (PREFS.trackH), `videoShare`, `TL` (tool, snap, zoom).
-- Cutting (0.3.0): `edit.ts` is the sequence apart from the screen: `Clip` (media id, track, `start`, source `in` / `out`, `link`), `TRACKS` (V2, V1, A1, A2; the higher video
-  track covers), `cut` (the one `Cut`: `clips`, `markers`, `sel`, `gap`, `off` = hidden / muted tracks). Every edit goes through `cut.run(label, f)` (one undo step) or a drag's
-  `begin` / `live(f)` (redone from the start on every move) / `finish(label)` / `cancel`. Anything that moves later material moves every track (`shift`) only as far as `room`
-  allows (Premiere's sync lock: linked sound never drifts). Halves of a linked pair cut at the same time stay linked (`halfLink`). `cut.lim.source` (main.ts) = how long a
-  clip's source is. Unit tests: `tests/edit.test.ts`. The Timeline (`panels/timeline.ts`) draws clips as divs in the lanes, one pointer handler picks what a press does
-  (`doing`: move, trim-/ripple- head or tail, roll, razor, slip, slide, hand; Alt alone, Ctrl ripple / insert), `snapBy` (reach() px); Bin drags read `binDrag` (bin.ts).
-  `programview.ts` plays the sequence in Program (topmost visible video clip, every unmuted audio clip scheduled on the sound card; `program.playEnd` = `cut.end()`).
-  Saving (0.4.0): `projectOf` / `readProject` / `signature` (what counts as a change); main.ts `save`, `openText`, `canLeave`, `relink`, `recentPage` (PREFS.recent).
-  A `Media` is read from `file` (dropped, picked in a browser) or `path` (desktop Import…: a Mediabunny StreamSource over `fs/read` ranges); neither or gone = `offline`,
-  relinked by name + size (bin.ts `add` / `addPaths`, `onRelink`). Sync: the clocks take `heardLate` (the sound card's output latency) off, in Source and Program.
-  Tracks (0.5.0): `TRACKS` is the live list (T1 Captions on top, then video, then audio), `addTrack`, `setTracks` (project `tracks`), `freeAudio`. Recording (0.5.0,
-  the user's request): ClipForge's own Rust job `record` (desktop/app/src/record.rs: cpal WASAPI on Windows, mic + loopback each to a 32-bit float WAV, >2 channels
-  folded to stereo by `fold`, silences filled by the clock in `writer`; `FORGE_FAKE_AUDIO=1` gives test devices anywhere; `cargo test -p clipforge --no-default-features`).
-  Page side: panels/record.ts, main.ts `placeRecording`, `recFolder` (Recordings beside the project, else Videos › ClipForge Recordings: the user's choice).
-  `program.quiet` plays without sound. Test: tests/e2e-record.mjs (runs the real server headless). Captions (0.5.0): clips of kind `caption` (`text`, `pos`, `size`,
-  media '') on T-tracks, so every edit works on them; captions.ts draws them (ProgramView `overlay`, `recaption` when only captions changed) and reads / writes SRT;
-  player.ts drags them in Program; properties.ts edits one. Speech to text (the user's choice: Whisper on the PC): speech.ts (`soundFor` = 16 kHz mono mix,
-  `transcribe`, `captionsFromSpeech`) + speech-worker.ts (transformers.js; its ONNX runtime wasm is bundled, ~26 MB; models from Hugging Face, cached by the WebView).
-  Not tested here: the model (Hugging Face is out of reach), WASAPI. Tests stand in with `window.__speechFake` and FORGE_FAKE_AUDIO.
-  Export (0.6.0): presets.ts (one small file: YouTube's numbers, checked Dec 18; captions 'srt' for long form, 'burn' for vertical: the user's choice), export.ts
-  (`runExport` from a `snapshot`: `Pictures` decodes the topmost video clip per frame at the output size with CanvasSinks, `mixSound` mixes 30 s pieces at 48 kHz,
-  CanvasSource + AudioBufferSource into an MP4 (fastStart 'reserve' when streaming to a path via fs/writeAt, else in memory → download), WAV for sound only;
-  AAC else Opus), panels/exports.ts (window, queue, status bar box). The e2e test checks exports with ffprobe/ffmpeg. Not yet: smart rendering, vertical crop.
-  Step 6 (0.7.0): a clip's values are `p` (name → `{v}` or keyframes `{v, k: [{t, v, e?}]}`, t from the clip's start; clipprops.ts `DEFS`, `FX`,
-  `TRANSITIONS`, `at` / `setAt` / `toggleKey`). Values like DaVinci (the user's choice, Dec 19): Position and Crop as shares of the frame (0.5 = middle), Zoom 1 = fit,
-  Opacity %, Volume whole % (0–400), Pan %. `fx` = effects in order, `tin` / `tout` = transitions (a `tin` beside the clip before is centered on the cut), `speed`,
-  `fadeIn` / `fadeOut`; kind `title` = text clip on a video track (`style` title | lower). edit.ts is speed-aware (`sp`, `srcAt`, `setSpeed`). Drawing: compositor.ts
-  (WebGL2, one shader per layer: fit → zoom → rotate → position, crop, color ops, sharpen, vignette, mirror, dim / wipe; blur in two FBO passes) used by programview.ts
-  (+ the `.pl-overlay` 2D canvas for captions) and export.ts; scene.ts `shownAt` (what shows, bottom to top, with transitions) and `Feed` (CanvasSinks per media);
-  audio.ts `levelAt` / `clipOutput` (gain + pan automation for preview and the offline mix). Program pixels are read with `views.program.comp.pixel(x, y)` (not a 2D
-  context). panels/clipsettings.ts draws the sections (keyframe rows `.kfrow[data-key]`), panels/effects.ts the library (`fxDrag`, `text/x-cf-effect` drops on the
-  Timeline), main.ts `applyItem`. Unit tests: tests/clipprops.test.ts.
-  Step 7 (0.8.0): media kind `motion` (a .mfproj; `m.motion` = the file kept inside the project when it has no `path`: presets and dropped files; `m.preset`).
-  motion.ts (`loadMotion`: assets, fonts, sound layers mixed once into `Motion.sound`; `drawMotion` swaps the module-level P in and out, a clip's `words` = text
-  layers' words on that clip), media.ts `PictureSink` / `SoundSink` (an animation's pictures and sound look like Mediabunny's sinks to the players and export),
-  scene.ts `Feed` draws it per clip at its shown size (titles too, each on its own canvas). motionpresets.ts = the animated presets (Effects › Animations, made in
-  MotionForge's format with packages/motion). main.ts `followMotion` (FileLinks on every motion media with a path: read again when it changes, `bin.reload`),
-  `editInMotionForge` (a preset is saved as .mfproj first, then `forgestudio://edit/MotionForge/<path as UTF-8 hex>.edit`: the launcher's page `editLinks` starts the app
-  with the file through its `start` job, which only opens files of the suite's kinds; hub main.rs `opens` has `edit`). Tests: tests/e2e-motionclips.mjs (preview),
-  tests/e2e-motionlink.mjs (real server: following, Edit in MotionForge), tests/e2e-hublinks.mjs (the launcher). Fixture: tests/media/sliding.mfproj.
-  ClipView redraws whenever its canvas is resized (Source went blank otherwise).
-  Step 8 (0.9.0): soundinfo.ts (`analyze(m)`: one pass per file in a queue, `SoundInfo` = peaks per channel at PEAKS_PER_SEC, `max`, `noise` = average √Hann spectrum of
-  the 48 quietest 1024-sample stretches; `peakSpan` reads a 4× pyramid; `waveHeight` = dB from −54; `noiseFinder`, `readyFor`). denoise.ts (`Denoiser`: STFT 1024 / hop 256
-  soft spectral gate, output exactly FRAME samples late; `fft`, `remap`) + denoise-worklet.ts (AudioWorklet `cf-denoise`, `?worker&url`). Sound effects are clip `fx` of
-  kinds in clipprops `AFX` (denoise, eq; `AFX_ORDER`, `fxDef`). audio.ts `clipOutput(ctx, c, from, to, when, rate, dest, noiseOf)`: worklet → EQ biquads → gain → pan →
-  dest; its `lead` makes playPiece start sources FRAME samples early; `soundFxReady(ctx)` loads the worklet once per context. Everything on the sound card goes through
-  `busOf(ctx)` (Source and Program), which `levelsNow` reads for panels/meters.ts. export.ts mixes each 30 s piece from 0.25 s before and drops that (no seams).
-  Timeline `soundOn` (waveform canvas of the visible part, `.tl-level` volume line: +12 dB top / −48 dB bottom, `.tl-fade` handles, drags in a capture handler).
-  ClipView `wave` draws a sound file in Source. main.ts `normalize` (G). Tests: tests/e2e-clipsound.mjs (fixture tests/media/noisy.wav), tests/denoise.test.ts.
-  Step 9 (0.10.0): smartrender.ts (`copyPlan`: the whole export's picture copied or not at all, an MP4 track has one decoder config; reasons as strings; `copyPictures`
-  re-times packets with `clone`; export.ts tries it before encoding, `ExportResult.smart` = true or why not; preset `source`). proxies.ts (`isHeavy`, `makeProxy` queue with
-  Mediabunny `Conversion` to 960 px H.264, key frame every 0.5 s, hardware then software; `proxyTrack(m)` read by `Feed` when `proxies` is on (Program, Source via
-  `pictures(m, w, true)`), never export; `m.proxy` path saved, browser blobs in memory; Auto from main.ts's 1.5 s loop and ProgramView `onSlow` (under 60 % of frames for 2 s);
-  `proxyState()` in the frame cache's key). framecache.ts (`FrameCache`: ImageBitmaps per rev / frame / size / look, 320 MB, furthest from the playhead first) in
-  programview.ts (`draw` quantizes to frames, `compose`, `prefill` ±¾ s on its own Compositor + Feed while paused, `checkCache` = signature of what shows, `forget()`).
-  Vertical copy: `cut.vertical` ({x: keyframed prop in sequence time}, in undo state and the project), vertical.ts (`frameX`, `showingVertical`, `verticalSize`),
-  Compositor `setView({w, h, x})` lays the scene out in the sequence's frame and cuts this one out (`layoutSize()` for decode sizes, `Layer.whole` for overlays),
-  player.ts (phone button, drag across Program = `setAt` at the playhead), clipsettings `verticalSettings`. Tests: tests/e2e-speed.mjs (fixture tests/media/smart.mp4:
-  1080p60 H.264 with B-frames, key frame every 0.5 s, gray block = frame mod 30, red block top-right), tests/speed.test.ts, proxies on disk in tests/e2e-record.mjs.
-  Not yet: offering to match the sequence to the first clip, effect presets / copying attributes, a curve editor for keyframes. Test: `tests/e2e-clipforge.mjs` (preview on 4197; launch Chrome with `--autoplay-policy=no-user-gesture-required`) with clips in
-  `apps/ClipForge/tests/media/` (made with ffmpeg: frame number = gray of the top-left block, so a test reads which frame shows), and its unit tests.
-  Headless Google Chrome decodes H.264 / AAC / VP9 / Opus in software: nothing here measures real speed.

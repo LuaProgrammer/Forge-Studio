@@ -12,7 +12,7 @@ rmSync(dist, { recursive: true, force: true }); mkdirSync(join(dist, 'logos'), {
 await build({ entryPoints: { app: join(hub, 'src/main.ts'), style: join(hub, 'src/style.css') }, bundle: true, minify: true, outdir: dist, target: 'es2022', loader: { '.woff2': 'file' }, external: ['*.svg'] });
 copyFileSync(join(hub, 'src/index.html'), join(dist, 'index.html'));
 copyFileSync(join(hub, 'brand/logo.svg'), join(dist, 'logos/ForgeStudio.svg'));
-for (const a of ['VectorForge', 'MotionForge', 'SurfacePaint', 'ClipForge']) copyFileSync(join(top, 'apps', a, 'brand/logo.svg'), join(dist, 'logos', `${a}.svg`));
+for (const a of ['VectorForge', 'MotionForge', 'SurfacePaint']) copyFileSync(join(top, 'apps', a, 'brand/logo.svg'), join(dist, 'logos', `${a}.svg`));
 console.log(`hub ${version} built`);
 
 if (process.argv.includes('--exe')) {

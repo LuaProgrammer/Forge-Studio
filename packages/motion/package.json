@@ -3,5 +3,5 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "MotionForge's model and renderer, shared: ClipForge draws MotionForge files with it. The app plugs in its clock and 3D (src/host.ts)."
+  "description": "MotionForge's model and renderer, shared. The app plugs in its clock and 3D (src/host.ts)."
 }

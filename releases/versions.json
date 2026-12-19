@@ -430,23 +430,5 @@
    "size": 3552748,
    "sha256": "8696a56cd77e9aec5dfbb36699128c66177b059de1a9e28721d6aec19b0b82c5"
   }
- ],
- "ClipForge": [
-  {
-   "version": "0.1.0",
-   "date": "2026-12-18",
-   "tag": "v2026.12.18-2",
-   "file": "ClipForge.zip",
-   "size": 3343686,
-   "sha256": "0bfa1f4bc3e8aa38cf545f172a98383ef29a2bf3c64a44f106260007c734a7e0"
-  },
-  {
-   "version": "0.11.0",
-   "date": "2026-12-19",
-   "tag": "v2026.12.19",
-   "file": "ClipForge.zip",
-   "size": 10744770,
-   "sha256": "1ee7474d95b5bf2aad441f19201f7352200820f69a8945acdbddabe368097408"
-  }
  ]
 }

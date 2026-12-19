@@ -1,6 +1,6 @@
 {
   "_about": "The suite's own name. Each app keeps its name, logo and file types in apps/<app>/brand/.",
   "name": "Forge Studio",
-  "tagline": "Vector art, motion, 3D textures and video that work together",
-  "apps": ["VectorForge", "MotionForge", "SurfacePaint", "ClipForge"]
+  "tagline": "Vector art, motion and 3D textures that work together",
+  "apps": ["VectorForge", "MotionForge", "SurfacePaint"]
 }

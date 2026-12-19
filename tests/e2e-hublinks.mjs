@@ -1,4 +1,4 @@
-// The launcher opening a file in an app from a link (ClipForge's Edit in MotionForge sends
+// The launcher opening a file in an app from a link (a link such as
 // forgestudio://edit/MotionForge/<the path's UTF-8 bytes in hex>.edit). The launcher runs without Windows (--serve); the
 // link arrives as Windows would hand it over, at start and to the running launcher, and the page asks its `start` job to
 // start MotionForge with that file (caught here: nothing is installed on this made-up computer).

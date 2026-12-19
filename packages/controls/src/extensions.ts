@@ -1,5 +1,5 @@
 // Extensions, the same in every Forge Studio app: small JavaScript files that add commands. Each app gives them one
-// object (`vf` in VectorForge, `mf` in MotionForge, `sp` in SurfacePaint, `cf` in ClipForge: `ExtHostOptions.makeApi`)
+// object (`vf` in VectorForge, `mf` in MotionForge, `sp` in SurfacePaint: `ExtHostOptions.makeApi`)
 // and a description of it for the AI prompt (`apiDoc`); everything else is here and shared:
 //  • running them, and errors with their line and column: syntax errors from a real parser (acorn) before they run,
 //    errors while running from the stack (each extension's code is named with a sourceURL, the wrapper's lines taken off);

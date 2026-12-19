@@ -1,5 +1,5 @@
 // Sound layers (MotionForge 0.22): a sound file on a composition's timeline. Shared, so every app that draws MotionForge
-// files hears them the same way: MotionForge's preview and exports, and ClipForge's MotionForge clips.
+// files hears them the same way: MotionForge's preview and exports.
 //
 // Where the sound is: its first sample is at `L.shift` seconds on the timeline (0 when unset). Moving the bar moves
 // `L.shift` with it; trimming the start leaves it, so the sound then starts further in. It is heard from the layer's in
